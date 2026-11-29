@@ -18,6 +18,17 @@ import KernovaAgentRuntime
 import KernovaPlatformPOSIX
 import Testing
 
+/// Records into `freed` when it is deinitialized.
+private final class FreedProbe: Sendable {
+    let freed: Recorder<Int>
+
+    init(_ freed: Recorder<Int>) {
+        self.freed = freed
+    }
+
+    deinit { freed.record(1) }
+}
+
 /// A started stream that reads to the end, calling `readMore()` after every `.received`.
 private final class DrainedStream: Sendable {
     let queue = DispatchQueue(label: "app.kernova.tests.posix.drained")
@@ -25,10 +36,15 @@ private final class DrainedStream: Sendable {
     let receipts = Recorder<Int>()
     let ends = Recorder<ByteStreamEvent>()
     let released = Recorder<Int>()
+    /// Records once the stream is freed: its `released` closure, which only the stream holds, holds the probe.
+    let freed = Recorder<Int>()
 
     init(adopting descriptor: Int32, sends: POSIXByteStream.SendMode) throws {
-        let released = released
-        stream = try POSIXByteStream(adopting: descriptor, sends: sends) { released.record(1) }
+        let (released, probe) = (released, FreedProbe(freed))
+        stream = try POSIXByteStream(adopting: descriptor, sends: sends) {
+            _ = probe
+            released.record(1)
+        }
         let (stream, receipts, ends) = (stream, receipts, ends)
         stream.start(on: queue) { event in
             switch event {
@@ -63,12 +79,13 @@ extension SocketTests {
         @Test(
             """
             640 streams with far-side traffic and a pending write, shut down twice from another thread, each \
-            deliver one .ended, never EBADF, and release once
+            deliver one .ended, never EBADF, release once, and are freed
             """,
             .timeLimit(.minutes(2)), arguments: [POSIXByteStream.SendMode.nonBlocking, .blocking])
         func shutdownChurn(sends: POSIXByteStream.SendMode) async throws {
             for round in 0..<40 {
-                try await withThrowingTaskGroup(of: Void.self) { group in
+                let freed = try await withThrowingTaskGroup(of: Void.self) { group in
+                    var freed: [Recorder<Int>] = []
                     for lane in 0..<16 {
                         let (local, far) = try RawSocket.pair(sendBuffer: 4_096)
                         #if canImport(Darwin)
@@ -76,6 +93,7 @@ extension SocketTests {
                         _ = setsockopt(far, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
                         #endif
                         let drained = try DrainedStream(adopting: local, sends: sends)
+                        freed.append(drained.freed)
                         group.addTask {
                             // Sends until the stream's shutdown makes a send fail; `far` closes only after.
                             let senderDone = Recorder<Int>()
@@ -117,6 +135,12 @@ extension SocketTests {
                         }
                     }
                     try await group.waitForAll()
+                    return freed
+                }
+                // Nothing outside a stream holds it now, so only a cycle through its own state keeps it.
+                for stream in freed {
+                    var waiter = stream.waiter()
+                    _ = try await waiter.next { _ in true }
                 }
             }
         }

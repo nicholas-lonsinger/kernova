@@ -179,21 +179,7 @@ public final class SocketReadiness: Sendable {
         while true {
             // Emptied before the snapshot, so a wake claimed after it leaves its byte for the poll below.
             while drain.withUnsafeMutableBytes({ read(wakeRead, $0.baseAddress, $0.count) }) > 0 {}
-            let (polled, released) = state.withLock { state -> ([(Int, pollfd)], [Released]) in
-                state.wakePending = false
-                var released: [Released] = []
-                var polled: [(Int, pollfd)] = []
-                for (id, entry) in state.entries {
-                    if let then = entry.cancelled {
-                        state.entries[id] = nil
-                        released.append(Released(queue: entry.queue, then: then))
-                    } else if !entry.armed.isEmpty {
-                        polled.append((id, pollfd(fd: entry.descriptor, events: Self.events(entry.armed), revents: 0)))
-                    }
-                }
-                return (polled, released)
-            }
-            for item in released { item.queue.async(execute: item.then) }
+            let polled = snapshot()
 
             var descriptors = [pollfd(fd: wakeRead, events: Int16(POLLIN), revents: 0)] + polled.map(\.1)
             guard poll(&descriptors, nfds_t(descriptors.count), -1) > 0 else {
@@ -221,6 +207,28 @@ public final class SocketReadiness: Sendable {
             }
             for item in fired { item.queue.async { item.ready(item.directions) } }
         }
+    }
+
+    /// Drops what was cancelled, handing each cancel's `then` to its queue, and returns what is armed. A
+    /// method of its own, so the waiting thread holds none of the cancelled closures, nor what they retain,
+    /// while it polls.
+    private func snapshot() -> [(Int, pollfd)] {
+        let (polled, released) = state.withLock { state -> ([(Int, pollfd)], [Released]) in
+            state.wakePending = false
+            var released: [Released] = []
+            var polled: [(Int, pollfd)] = []
+            for (id, entry) in state.entries {
+                if let then = entry.cancelled {
+                    state.entries[id] = nil
+                    released.append(Released(queue: entry.queue, then: then))
+                } else if !entry.armed.isEmpty {
+                    polled.append((id, pollfd(fd: entry.descriptor, events: Self.events(entry.armed), revents: 0)))
+                }
+            }
+            return (polled, released)
+        }
+        for item in released { item.queue.async(execute: item.then) }
+        return polled
     }
 
     private struct Released {

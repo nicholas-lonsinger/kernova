@@ -49,9 +49,9 @@ public protocol ByteStream: Sendable {
     /// inside this call. A write error says only that writing failed: the read side keeps delivering what the far
     /// side sent.
     func write(_ chunks: [Data], _ completion: @escaping @Sendable (ByteStreamError?) -> Void)
-    /// Ends both directions. A pending write completes with an error; `.ended` is delivered once if it was not;
-    /// every thread the stream parks is woken, and once both have been delivered the stream releases its
-    /// descriptor and threads itself. Idempotent, any thread.
+    /// Ends both directions. A pending write completes with an error, and `.ended` is delivered once if it was
+    /// not; the stream's descriptor and any thread it made go once the last OS call on them has returned.
+    /// Idempotent, any thread.
     func shutdown()
 }
 

@@ -314,7 +314,7 @@ struct ChunkCursor: Sendable {
 }
 
 /// The calls whose spelling differs between Darwin and Linux.
-enum Glue {
+private enum Glue {
     static func shutdownSocket(_ descriptor: Int32) {
         _ = shutdown(descriptor, Int32(SHUT_RDWR))
     }
