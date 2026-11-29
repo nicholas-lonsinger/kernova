@@ -66,7 +66,7 @@ public final class ClipboardTransferOperation: Sendable {
     public static let defaultIdleGap: TimeInterval = 2.0
 
     /// How an owner ends an operation; a Cancel ends it through
-    /// ``requestCancel()``.
+    /// ``endCancelledIfLive()``.
     public enum Terminal: Sendable {
         case completed
         case failed(ClipboardTransferFailure)
@@ -155,7 +155,7 @@ public final class ClipboardTransferOperation: Sendable {
     private let clock: any EngineClock
     /// Stops what this operation measures, when it can be cancelled at all. `nil`
     /// is what leaves the readout without a Cancel button.
-    private let onCancelRequested: (@MainActor @Sendable () -> Void)?
+    private let onCancelRequested: (@MainActor @Sendable (ClipboardTransferOperation) -> Bool)?
     private let reporter: ClipboardTransferReporter
 
     // MARK: - Locked state
@@ -165,13 +165,16 @@ public final class ClipboardTransferOperation: Sendable {
         let startedAt: EngineInstant
         /// Floor for the denominator — what the whole operation advertised before
         /// any transfer began. Units revise the figure upward, never below this.
-        let expectedBytes: UInt64
+        /// A completed operation lets both floors go: its last readout states
+        /// what its transfers moved, which is all a reader that asked for only
+        /// some of what was offered asked for.
+        private(set) var expectedBytes: UInt64
         /// Whether the operation knows its bytes; one that does not measures
         /// its files alone.
         let bytesKnown: Bool
         /// Floor for the file count, so a drop's bar counts every dropped file
         /// rather than each in turn.
-        let expectedItems: Int
+        private(set) var expectedItems: Int
         private(set) var units: [UInt64: UnitState] = [:]
         /// Bytes moved across the whole operation.
         ///
@@ -195,8 +198,6 @@ public final class ClipboardTransferOperation: Sendable {
         /// screen and the terminal must clear it.
         var revealed = false
         var isFinished = false
-        /// Whether a Cancel was the terminal.
-        var wasCancelled = false
         /// The armed idle terminal, `nil` while none is.
         ///
         /// A transfer beginning, or any terminal, cancels it under the lock, and
@@ -315,11 +316,12 @@ public final class ClipboardTransferOperation: Sendable {
                     label = "failed"
                     isFailure = true
                 } else {
+                    expectedBytes = 0
+                    expectedItems = 0
                     outcome = .completed(final: snapshot(at: now, header: header))
                     label = "completed"
                 }
             case .cancelled:
-                wasCancelled = true
                 outcome = .cancelled(final: snapshot(at: now, header: header))
                 label = "cancelled"
             case .failed(let failure):
@@ -378,13 +380,17 @@ public final class ClipboardTransferOperation: Sendable {
     /// Starts measuring one operation, publishing to `reporter`.
     ///
     /// `expectedBytes`/`expectedItems` are a **floor** for the denominator, for
-    /// an operation that knows its whole set up front (a drop); units revise it
-    /// upward as they are declared. `expectedBytes` nil is an operation that
+    /// an operation that knows up front what may be asked of it (a drop, a
+    /// paste's files); units revise it upward as they are declared, and the
+    /// completed readout drops it. `expectedBytes` nil is an operation that
     /// cannot know its bytes: its readout counts files alone.
     ///
-    /// `onCancelRequested` stops what this operation measures, and is what puts
-    /// a Cancel affordance on the readout. It runs once at most, on the main
-    /// actor, right after a Cancel ended the operation (``requestCancel()``).
+    /// `onCancelRequested` is the owner's Cancel, and is what puts a Cancel
+    /// affordance on the readout. It runs on the main actor for each Cancel
+    /// clicked on the readout (``requestCancel()``), handed this operation: it
+    /// decides whether to cancel, ends the operation through
+    /// ``endCancelledIfLive()`` where it commits that, stops what the operation
+    /// measures, and returns whether it cancelled.
     public init(
         gesture: ClipboardTransferGesture,
         direction: ClipboardProgressSnapshot.Direction,
@@ -394,7 +400,7 @@ public final class ClipboardTransferOperation: Sendable {
         revealDelay: TimeInterval = ClipboardTransferOperation.defaultRevealDelay,
         idleGap: TimeInterval = ClipboardTransferOperation.defaultIdleGap,
         clock: any EngineClock = makePlatformEngineClock(),
-        onCancelRequested: (@MainActor @Sendable () -> Void)? = nil,
+        onCancelRequested: (@MainActor @Sendable (ClipboardTransferOperation) -> Bool)? = nil,
         reporter: ClipboardTransferReporter
     ) {
         self.header = Header(
@@ -525,30 +531,29 @@ public final class ClipboardTransferOperation: Sendable {
     /// which gives it in the same step as it records.
     public var isLive: Bool { state.withLock { !$0.isFinished } }
 
-    /// Whether a Cancel ended it (``requestCancel()``).
-    ///
-    /// The Cancel ends the operation before its owner's stop runs, so an owner
-    /// that starts transfers from other threads, finding the operation ended,
-    /// reads this to learn whether a Cancel has already stopped what it would
-    /// start.
-    public var wasCancelled: Bool { state.withLock { $0.wasCancelled } }
-
-    /// A Cancel: ends the operation `cancelled`, at what had arrived, and then
-    /// stops what it measures. An operation that has already ended, or that
-    /// nothing can stop, is left alone. Returns whether it cancelled.
+    /// A Cancel on this operation's readout: hands it to the owner, which decides
+    /// and stops what the operation measures, and returns whether it cancelled
+    /// anything. One that nothing can stop is left alone.
     @MainActor
     @discardableResult
     public func requestCancel() -> Bool {
-        guard let onCancelRequested else { return false }
+        onCancelRequested?(self) ?? false
+    }
+
+    /// Ends the operation `cancelled`, at what had arrived, when it has not
+    /// ended yet; whether it did.
+    ///
+    /// The owner's Cancel calls it where it commits the Cancel — under whatever
+    /// orders the starts of its transfers — so no transfer starts between the
+    /// operation ending and the owner stopping.
+    public func endCancelledIfLive() -> Bool {
         var cancelled = false
         update { state in
             guard !state.isFinished else { return Outcome() }
             cancelled = true
             return state.finish(.cancelled, at: clock.now, header: header)
         }
-        guard cancelled else { return false }
-        onCancelRequested()
-        return true
+        return cancelled
     }
 
     // MARK: - Event plumbing

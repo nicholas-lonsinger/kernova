@@ -77,7 +77,9 @@ public final class ClipboardItemExchange {
         /// its next copy.
         case linkLost
         /// This side's user cancelled a paste of it on its readout: this side pulls nothing more of it, and the
-        /// far side's clipboard holds it still, so a fresh copy there is what pastes it again.
+        /// far side's clipboard holds it still. What pastes it again is a new offer of it: the far side's next copy
+        /// while it offers at every copy, and while it offers on command, also the host's command that offers that
+        /// clipboard as it stands — Copy Guest Clipboard to Mac, or Copy Mac Clipboard to Guest.
         case cancelledHere
     }
 
@@ -94,8 +96,9 @@ public final class ClipboardItemExchange {
     var onServed: (() -> Void)?
     /// Hears each pull of the far side's offer that landed here.
     var onLanded: (() -> Void)?
-    /// Hears each pull of the far side's offer that failed a paste, with the error it failed with:
-    /// `TOO_LARGE` when the representation, or the offer's file set, is over the paste ceiling.
+    /// Hears each pull of the far side's offer that failed a paste waiting on it, with the error it failed with,
+    /// whatever its code — `TOO_LARGE` among them, when the representation or the offer's file set is over the
+    /// paste ceiling.
     var onPullFailed: ((WireError) -> Void)?
     /// A guest: the host asks this side to offer its clipboard, to be answered once.
     var onOfferRequested: ((OfferRequest) -> Void)?

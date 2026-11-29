@@ -53,34 +53,6 @@ public protocol StatusItemCalloutSlot: AnyObject {
     var readoutForClick: (() -> TransientStatusItemPopover.ShowResult?)? { get set }
 }
 
-/// What a callout slot anchors to: a menu-bar status item.
-@MainActor
-protocol CalloutAnchor: AnyObject {
-    /// Whether the app shows the item.
-    var isVisible: Bool { get }
-    /// Whether the item's button is on a screen right now.
-    var isButtonOnScreen: Bool { get }
-    var button: NSStatusBarButton? { get }
-    var menu: NSMenu? { get set }
-}
-
-extension NSStatusItem: CalloutAnchor {}
-
-/// What puts a callout's popover up and takes it down.
-@MainActor
-protocol CalloutPresenting: AnyObject {
-    /// Called after a popover this presenter showed closed by any means.
-    var onClose: (() -> Void)? { get set }
-    /// Whether a popover is up.
-    var isShown: Bool { get }
-    func show(
-        content: NSViewController, from anchor: NSView, preferredEdge: NSRectEdge, behavior: NSPopover.Behavior,
-        contentSize: NSSize?)
-    func close()
-}
-
-extension PopoverPresenter: CalloutPresenting {}
-
 /// The menu-bar status item's one popover slot: a callout anchored to the
 /// item's button, for whatever Kernova shows there without the user asking.
 ///
@@ -177,13 +149,12 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
 
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "TransientStatusItemPopover")
 
-    private let anchor: any CalloutAnchor
+    private let statusItem: NSStatusItem
     /// The dropdown, detached while a popover is up or a wait holds the main thread.
     private let menu: NSMenu
     private let isDropdownOpenProvider: () -> Bool
-    private let mainThreadHeld: () -> Bool
 
-    private let presenter: any CalloutPresenting
+    private let presenter = PopoverPresenter()
     private var tenancy = Tenancy()
     /// What the popover up shows, so a re-host can put it back up.
     private var presented: NSViewController?
@@ -198,21 +169,10 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
     ///
     /// `isDropdownOpen` reports whether that dropdown is on screen, which
     /// `NSMenu` doesn't expose.
-    public convenience init(statusItem: NSStatusItem, menu: NSMenu, isDropdownOpen: @escaping () -> Bool) {
-        self.init(
-            anchor: statusItem, menu: menu, presenter: PopoverPresenter(), isDropdownOpen: isDropdownOpen,
-            mainThreadHeld: { NestedEventLoopWait.holdsMainThread })
-    }
-
-    init(
-        anchor: any CalloutAnchor, menu: NSMenu, presenter: any CalloutPresenting,
-        isDropdownOpen: @escaping () -> Bool, mainThreadHeld: @escaping () -> Bool
-    ) {
-        self.anchor = anchor
+    public init(statusItem: NSStatusItem, menu: NSMenu, isDropdownOpen: @escaping () -> Bool) {
+        self.statusItem = statusItem
         self.menu = menu
-        self.presenter = presenter
         self.isDropdownOpenProvider = isDropdownOpen
-        self.mainThreadHeld = mainThreadHeld
         super.init()
         // The backstop for a close this type didn't initiate; a close that a
         // newer callout has already replaced leaves the detachment in place.
@@ -247,10 +207,10 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
     /// Logs nothing: the caller logs the outcome at the level its own rate
     /// calls for.
     public func show(_ content: NSViewController, as lifetime: CalloutLifetime) -> ShowResult {
-        let visible = anchor.isVisible
-        let onScreen = anchor.isButtonOnScreen
+        let visible = statusItem.isVisible
+        let onScreen = statusItem.isButtonOnScreen
         let dropdownOpen = isDropdownOpen
-        guard let button = anchor.button, visible, onScreen, !dropdownOpen else {
+        guard let button = statusItem.button, visible, onScreen, !dropdownOpen else {
             return .skipped(.unreachable(visible: visible, onScreen: onScreen, menuOpen: dropdownOpen))
         }
         guard let showing = tenancy.begin(lifetime) else {
@@ -320,7 +280,7 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
         defer { rehosting = false }
         change()
         guard tenancy.current != nil, let presented else { return }
-        guard let button = anchor.button else { return dismiss() }
+        guard let button = statusItem.button else { return dismiss() }
         presenter.close()
         present(presented, from: button)
     }
@@ -369,11 +329,11 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
     /// wait holds the main thread, routing a click on the status item to
     /// ``statusItemTapped()`` otherwise.
     @objc private func syncMenuAttachment() {
-        let attached = tenancy.current == nil && !mainThreadHeld()
-        guard attached != (anchor.menu != nil) else { return }
-        anchor.menu = attached ? menu : nil
-        anchor.button?.target = attached ? nil : self
-        anchor.button?.action = attached ? nil : #selector(statusItemTapped)
+        let attached = tenancy.current == nil && !NestedEventLoopWait.holdsMainThread
+        guard attached != (statusItem.menu != nil) else { return }
+        statusItem.menu = attached ? menu : nil
+        statusItem.button?.target = attached ? nil : self
+        statusItem.button?.action = attached ? nil : #selector(statusItemTapped)
     }
 
     /// Handles a click on the status item while the dropdown is detached: by a
@@ -381,15 +341,15 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
     @objc private func statusItemTapped() {
         guard tenancy.current == nil else {
             dismiss()
-            guard anchor.menu != nil else {
+            guard statusItem.menu != nil else {
                 return Self.logger.log(.notice, "A click while a wait holds the main thread closed the callout")
             }
             // Deferred a tick: popping the menu from inside the button-action
             // callback the same click is still delivering re-enters menu
             // tracking mid-event. By then a wait may hold the main thread.
             return performOnMainRunLoop { [weak self] in
-                guard let self, self.anchor.menu != nil else { return }
-                self.anchor.button?.performClick(nil)
+                guard let self, self.statusItem.menu != nil else { return }
+                self.statusItem.button?.performClick(nil)
             }
         }
         switch readoutForClick?() {

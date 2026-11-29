@@ -1134,15 +1134,27 @@ package final class GuestDragTake: GuestDragTaking {
         failOwed()
     }
 
-    /// Ends the writes as cancelled, the readout with them: every write still
-    /// owed fails as cancelled, and a readout still live ends cancelled. The
-    /// readout's Cancel reaches here once it has ended the readout; the app
-    /// terminating reaches here first, and the readout's end calls back in,
-    /// to find the writes already ended.
+    /// A Cancel on `operation`'s readout, committed in one main-actor step:
+    /// while the writes are still owed and `operation` is their live readout,
+    /// it ends cancelled and the writes with it. Whether it cancelled.
+    private func cancelled(_ operation: ClipboardTransferOperation) -> Bool {
+        guard terminal == nil, readout === operation, operation.endCancelledIfLive() else { return false }
+        endWritesCancelled()
+        return true
+    }
+
+    /// Ends the writes as cancelled for the app terminating, a readout still
+    /// live ending cancelled with them.
     private func cancelWrites() {
         guard terminal == nil else { return }
+        _ = readout?.endCancelledIfLive()
+        endWritesCancelled()
+    }
+
+    /// Ends the writes as cancelled: every write still owed fails as
+    /// cancelled.
+    private func endWritesCancelled() {
         terminal = .cancelled
-        readout?.requestCancel()
         for cancel in inFlight.values { cancel() }
         failOwed()
         retireIfDone()
@@ -1168,7 +1180,7 @@ package final class GuestDragTake: GuestDragTaking {
             expectedBytes: sized.contains { $0.sizeEstimate == 0 } ? nil : sized.reduce(0) { $0 + $1.sizeEstimate },
             expectedItems: items.count,
             revealDelay: progressRevealDelay, idleGap: progressIdleGap, clock: clock,
-            onCancelRequested: { [weak self] in self?.cancelWrites() },
+            onCancelRequested: { [weak self] in self?.cancelled($0) ?? false },
             reporter: reporter)
         readout = operation
         return operation

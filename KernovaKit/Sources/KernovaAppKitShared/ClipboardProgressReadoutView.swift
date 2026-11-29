@@ -53,7 +53,11 @@ public final class ClipboardProgressReadoutView: NSView {
     private let metrics: Metrics
     private let headline = NSTextField(labelWithString: "")
     private let cancelButton = FirstClickButton(title: "Cancel", target: nil, action: nil)
-    private let bar = NSProgressIndicator()
+    /// The bar the readout shows ``barOperation``'s progress on (``showFraction(of:)``).
+    private var bar = ClipboardProgressReadoutView.makeBar(fraction: 0)
+    /// The operation whose values alone ``bar`` has held; nil before the first snapshot.
+    private var barOperation: ClipboardTransferOperationID?
+    private let rows = NSStackView()
     private let byteProgress = NSTextField(labelWithString: "")
     private let itemCounter = NSTextField(labelWithString: "")
     private let timeRemaining = NSTextField(labelWithString: "")
@@ -110,13 +114,6 @@ public final class ClipboardProgressReadoutView: NSView {
         cancelButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         cancelButton.setContentHuggingPriority(.required, for: .horizontal)
 
-        bar.style = .bar
-        bar.isIndeterminate = false
-        bar.minValue = 0
-        bar.maxValue = 1
-        bar.doubleValue = 0
-        bar.controlSize = .small
-
         for label in [byteProgress, itemCounter, timeRemaining, pendingNote] {
             label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
             label.textColor = .secondaryLabelColor
@@ -156,7 +153,8 @@ public final class ClipboardProgressReadoutView: NSView {
         timeRow.distribution = .fill
         timeRow.spacing = 8
 
-        let stack = NSStackView(views: [headlineRow, bar, byteRow, timeRow])
+        let stack = rows
+        for row in [headlineRow, bar, byteRow, timeRow] { stack.addArrangedSubview(row) }
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = Self.rowSpacing
@@ -186,7 +184,7 @@ public final class ClipboardProgressReadoutView: NSView {
         headline.stringValue = ClipboardProgressFormat.headline(
             direction: snapshot.direction, peerName: snapshot.peerName,
             gesture: snapshot.gesture)
-        bar.doubleValue = snapshot.fractionComplete
+        showFraction(of: snapshot)
         byteProgress.stringValue = ClipboardProgressFormat.byteProgress(snapshot) ?? ""
         itemCounter.stringValue =
             ClipboardProgressFormat.itemCounter(
@@ -197,6 +195,42 @@ public final class ClipboardProgressReadoutView: NSView {
         pendingNote.stringValue = pending ?? ""
         pendingNote.isHidden = pending == nil
         setAccessibilityLabel(ClipboardProgressFormat.summary(snapshot))
+    }
+
+    /// Shows `snapshot`'s fraction on a bar that has held only its operation's
+    /// values: a new operation's bar takes the place of the last one's, already
+    /// at its fraction, and within an operation the bar animates as it does.
+    ///
+    /// A determinate `NSProgressIndicator` animates from the value it holds to
+    /// the one it is given: on one bar kept across transfers (macOS 27.2, live),
+    /// a paste whose first frame read 12% was drawn at about 64%, the previous
+    /// transfer's final fill.
+    private func showFraction(of snapshot: ClipboardProgressSnapshot) {
+        guard snapshot.operationID != barOperation else {
+            bar.doubleValue = snapshot.fractionComplete
+            return
+        }
+        let fresh = Self.makeBar(fraction: snapshot.fractionComplete)
+        if let index = rows.arrangedSubviews.firstIndex(of: bar) {
+            rows.removeArrangedSubview(bar)
+            bar.removeFromSuperview()
+            rows.insertArrangedSubview(fresh, at: index)
+            fresh.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+        }
+        bar = fresh
+        barOperation = snapshot.operationID
+    }
+
+    /// A determinate bar holding `fraction`.
+    private static func makeBar(fraction: Double) -> NSProgressIndicator {
+        let bar = NSProgressIndicator()
+        bar.style = .bar
+        bar.isIndeterminate = false
+        bar.minValue = 0
+        bar.maxValue = 1
+        bar.controlSize = .small
+        bar.doubleValue = fraction
+        return bar
     }
 
     /// Runs the cancel handler for whatever the readout is currently showing.

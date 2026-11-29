@@ -18,9 +18,11 @@ import KernovaWire
 ///
 /// Its pulls report as a paste on one readout per run of them: the first pull starts a run, and the run ends at
 /// its idle gap with nothing in flight (``ClipboardTransferOperation/finishWhenIdle()``), the next pull starting
-/// the next one. A pull that fails records its failure there, so the run ends failed. The readout's Cancel spends
-/// the offer: no later ask pulls anything, the pulls in flight are cancelled, and the side's exchange lets the
-/// offer go (``ClipboardItemExchange/RemoteEnding/cancelledHere``).
+/// the next one. A run a file starts measures every file the offer has yet to land from its start. A pull that
+/// fails records its failure there, so the run ends failed. The readout's Cancel spends the offer: it ends the run
+/// and closes the offer in one step under the lock every pull starts under, so no later ask pulls anything; the
+/// pulls in flight are cancelled, and the side's exchange lets the offer go
+/// (``ClipboardItemExchange/RemoteEnding/cancelledHere``).
 ///
 /// Safe from any thread: a paste asks on whatever thread the pasteboard fires its provider on, and a pull ends
 /// on the connection's queue, so neither waits for the main actor.
@@ -29,7 +31,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     enum Closing: Sendable {
         /// The link, the clipboard setting or the far side ended it: the run fails, interrupted.
         case interrupted
-        /// This side let it go — its clipboard moved on, or a Cancel spent it: the run ends unreported.
+        /// This side let it go, its clipboard moved on: the run ends unreported.
         case letGo
     }
 
@@ -127,7 +129,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         /// What every pull of the offer lands against, from the first of them.
         var budget: ByteBudget?
         var nextAttempt: UInt64 = 0
-        /// No more pulls: released, or the far side ended the offer.
+        /// No more pulls: released, the far side ended the offer, or a Cancel spent it.
         var closed = false
         /// The readout of the run of pulls under way, or of the last one; nil once this side let a run in flight go.
         var readout: ClipboardTransferOperation?
@@ -173,24 +175,33 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     /// Ends the offer here: what landed stays servable, nothing more is pulled, every pull in flight is
     /// cancelled, and everyone waiting on one hears nil now. A run with pulls in flight ends as `closing` says.
     func close(_ closing: Closing) {
-        let (ids, asks, interrupted) = state.withLock { state -> ([ItemPullID], [Ask], ClipboardTransferOperation?) in
-            state.closed = true
-            let pulling = state.pulling.values
-            state.pulling = [:]
-            guard !pulling.isEmpty else { return ([], [], nil) }
-            let interrupted: ClipboardTransferOperation?
+        let (cut, interrupted) = state.withLock { state -> ([Pulling], ClipboardTransferOperation?) in
+            let cut = Self.cut(&state)
+            guard !cut.isEmpty else { return (cut, nil) }
             switch closing {
-            case .interrupted: interrupted = state.readout
+            case .interrupted:
+                return (cut, state.readout)
             case .letGo:
                 // Let go, the readout retires unreported (`ClipboardTransferOperation`'s deinit).
                 state.readout = nil
-                interrupted = nil
+                return (cut, nil)
             }
-            return (pulling.compactMap(\.id), pulling.flatMap(\.asks), interrupted)
         }
         interrupted?.finish(.failed(.interrupted(fileCount: nil)))
-        for id in ids { link.cancelPull(id) }
-        for ask in asks { ask.completion(nil) }
+        stop(cut)
+    }
+
+    /// Closes the offer in `state`, taking from it every pull in flight.
+    private static func cut(_ state: inout State) -> [Pulling] {
+        state.closed = true
+        defer { state.pulling = [:] }
+        return Array(state.pulling.values)
+    }
+
+    /// Cancels the pulls `cut` took from the offer, and answers everyone waiting on one nil.
+    private func stop(_ cut: [Pulling]) {
+        for id in cut.compactMap(\.id) { link.cancelPull(id) }
+        for ask in cut.flatMap(\.asks) { ask.completion(nil) }
     }
 
     /// Ends the offer here as ``close(_:)`` does, and tells the far side, over the connection it arrived on, that
@@ -265,7 +276,8 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
                 state.pulling[key]?.asks.append(ask)
                 return .joined
             }
-            guard !state.closed, began(key, in: &state) else { return .answer(nil) }
+            guard !state.closed else { return .answer(nil) }
+            began(key, in: &state)
             let attempt = state.nextAttempt
             state.nextAttempt += 1
             state.pulling[key] = Pulling(attempt: attempt, ceiling: ask.ceiling, asks: [ask])
@@ -278,34 +290,64 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         }
     }
 
-    /// Begins `key`'s unit on the run's readout, a run whose idle gap ended it giving way to a new one; false when a
-    /// Cancel ended it, which spends the offer. Under the lock every pull starts under, so no pull starts once the
-    /// Cancel has ended the run, even before its stop closes the offer.
-    private func began(_ key: Key, in state: inout State) -> Bool {
+    /// Begins `key`'s unit on the run's readout, starting a run when none is under way: none ran yet, or the last
+    /// one ended at its idle gap. A Cancel or an interruption ends a run only in the step that closes the offer, and
+    /// no pull starts on a closed offer.
+    ///
+    /// A run a file starts is floored at every file the offer has yet to land — each item's FILE or FOLDER
+    /// representation, the one a paste of its file URL pulls — so a multi-file paste's bar measures them all from its
+    /// first. An estimate of 0, which may mean unknown, leaves the run counting files, as a drag out's readout does.
+    private func began(_ key: Key, in state: inout State) {
         let representation = items[key.item].representations[key.representation]
-        let name = representation.storage == .inline ? nil : String(decoding: representation.name, as: UTF8.self)
-        if let readout = state.readout {
-            if readout.unitBegan(id: key.unit, expectedBytes: representation.sizeEstimate, name: name) { return true }
-            if readout.wasCancelled { return false }
+        let isFile = Self.isFile(representation)
+        let name = isFile ? String(decoding: representation.name, as: UTF8.self) : nil
+        if let readout = state.readout,
+            readout.unitBegan(id: key.unit, expectedBytes: representation.sizeEstimate, name: name)
+        {
+            return
         }
+        let files = isFile ? unlandedFileEstimates(in: state) : []
         let readout = ClipboardTransferOperation(
-            gesture: .paste, direction: .inbound, peerName: readouts.peerName, revealDelay: readouts.revealDelay,
-            clock: readouts.clock, onCancelRequested: { [weak self] in self?.cancelledHere() },
-            reporter: readouts.reporter)
+            gesture: .paste, direction: .inbound, peerName: readouts.peerName,
+            expectedBytes: files.contains(0) ? nil : files.reduce(0) { $0.saturatingAdding($1) },
+            expectedItems: files.count, revealDelay: readouts.revealDelay, clock: readouts.clock,
+            onCancelRequested: { [weak self] in self?.cancel($0) ?? false }, reporter: readouts.reporter)
         state.readout = readout
         let reporter = readouts.reporter
         // A run is a gesture of its own, so a refusal it repeats is news (`ClipboardTransferReporter.gestureBegan`);
         // the hop is queued ahead of every publication of the run's.
         DispatchQueue.main.async { MainActor.assumeIsolated { reporter.gestureBegan() } }
         readout.unitBegan(id: key.unit, expectedBytes: representation.sizeEstimate, name: name)
-        return true
     }
 
-    /// The readout's Cancel ended the run: the offer is spent, and the exchange lets it go.
+    /// The size estimate of each item's FILE or FOLDER representation that has not landed.
+    private func unlandedFileEstimates(in state: State) -> [UInt64] {
+        items.indices.compactMap { index in
+            let representations = items[index].representations
+            guard let file = representations.firstIndex(where: Self.isFile),
+                state.landed[Key(item: index, representation: file)] == nil
+            else { return nil }
+            return representations[file].sizeEstimate
+        }
+    }
+
+    private static func isFile(_ representation: Representation) -> Bool {
+        representation.storage == .file || representation.storage == .folder
+    }
+
+    /// A Cancel on `readout`, committed under the lock every pull starts under: while `readout` is the offer's run
+    /// and still live, the run ends cancelled and the offer closes in that one step, so no pull starts in between.
+    /// Then the pulls in flight are cancelled, and the exchange lets the offer go. Whether it cancelled.
     @MainActor
-    private func cancelledHere() {
-        close(.letGo)
+    private func cancel(_ readout: ClipboardTransferOperation) -> Bool {
+        let cut = state.withLock { state -> [Pulling]? in
+            guard state.readout === readout, readout.endCancelledIfLive() else { return nil }
+            return Self.cut(&state)
+        }
+        guard let cut else { return false }
+        stop(cut)
         cancelled(self)
+        return true
     }
 
     /// Opens attempt `attempt` at pulling `key`, an INLINE pull no larger than `ceiling`, or settles it failed. A
@@ -383,14 +425,13 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
             {
                 // The attempt ends here, and the retry begins its unit again.
                 readout?.unitEnded(id: key.unit, succeeded: false)
-                if began(key, in: &state) {
-                    let attempt = state.nextAttempt
-                    state.nextAttempt += 1
-                    let larger = pulling.asks.filter { ($0.ceiling ?? 0) > refused }
-                    state.pulling[key] = Pulling(attempt: attempt, ceiling: next, asks: larger)
-                    retry = (attempt, next)
-                    failing = pulling.asks.filter { ($0.ceiling ?? 0) <= refused }
-                }
+                began(key, in: &state)
+                let attempt = state.nextAttempt
+                state.nextAttempt += 1
+                let larger = pulling.asks.filter { ($0.ceiling ?? 0) > refused }
+                state.pulling[key] = Pulling(attempt: attempt, ceiling: next, asks: larger)
+                retry = (attempt, next)
+                failing = pulling.asks.filter { ($0.ceiling ?? 0) <= refused }
             }
             if !failing.isEmpty {
                 readout?.recordShortfall(
