@@ -54,10 +54,10 @@ public struct ClipboardTransferOperationID: Hashable, Comparable, Sendable {
 ///
 /// **Each operation is a gesture of its own.** It announces itself to the
 /// reporter as it starts (``ClipboardTransferReporter/gestureBegan()``), ahead of
-/// every publication of its own, so a refusal it repeats is news; and a
-/// completion inside the reveal gate, which publishes no readout, still answers
-/// the failures that stood before it began
-/// (``ClipboardTransferReporter/completed(startedAt:)``).
+/// every publication of its own, so a refusal it raises that repeats one recorded
+/// before it began is announced again; and a completion inside the reveal gate,
+/// which publishes no readout, still answers the refusal of its gesture that
+/// stood before it began (``ClipboardTransferReporter/completed(_:startedAt:)``).
 ///
 /// Lock-based rather than `@MainActor`: stream lanes drive it from any thread.
 public final class ClipboardTransferOperation: Sendable {
@@ -522,8 +522,9 @@ public final class ClipboardTransferOperation: Sendable {
     /// `.completed` reports a shortfall ``recordShortfall(_:)`` recorded instead. A
     /// completed operation ending inside the reveal gate publishes no readout, so
     /// an operation nobody saw never flashes UI, though it still answers the
-    /// failures that stood before it began; a `.failed` one always reports, since
-    /// a refusal is owed an answer whether or not a bar was on screen.
+    /// refusal of its gesture that stood before it began; a `.failed` one always
+    /// reports, since a refusal is owed an answer whether or not a bar was on
+    /// screen.
     public func finish(_ terminal: Terminal) {
         update { $0.finish(Ending(terminal), at: clock.now, header: header) }
     }
@@ -648,7 +649,7 @@ public final class ClipboardTransferOperation: Sendable {
                 case .finished(let finish):
                     reporter.publish(from: self, .finished(finish))
                 case .completedUnseen(let startedAt):
-                    reporter.completed(startedAt: startedAt)
+                    reporter.completed(header.gesture, startedAt: startedAt)
                 }
             }
         }

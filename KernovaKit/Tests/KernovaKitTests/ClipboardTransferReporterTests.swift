@@ -57,6 +57,48 @@ struct ClipboardTransferReporterTests {
         #expect(!newerStopped.withLock { $0 })
     }
 
+    // MARK: - What answers a refusal
+
+    /// A standing refusal, a completion after it, and whether the rule says the completion answers it.
+    struct AnswerCase: Sendable, CustomTestStringConvertible {
+        let refused: ClipboardTransferGesture
+        /// Whether the refusal was recorded before the completing operation began.
+        let refusedBeforeStart: Bool
+        let completed: ClipboardTransferGesture
+        let answers: Bool
+
+        var testDescription: String {
+            "\(refused) refused \(refusedBeforeStart ? "before" : "after") a \(completed) began: "
+                + (answers ? "cleared" : "stays")
+        }
+    }
+
+    @Test(
+        "A completion clears a standing refusal only of its own gesture, recorded before it began",
+        arguments: [
+            AnswerCase(refused: .drop, refusedBeforeStart: true, completed: .paste, answers: false),
+            AnswerCase(refused: .paste, refusedBeforeStart: true, completed: .paste, answers: true),
+            AnswerCase(refused: .paste, refusedBeforeStart: false, completed: .paste, answers: false),
+        ])
+    func completionAnswersOnlyItsOwnGesture(_ answer: AnswerCase) async throws {
+        let reporter = makeReporter(clock: GatedEngineClock())
+        let refusal = ClipboardTransferFinish(
+            gesture: answer.refused, outcome: .failed(.transferFailed), peerName: "macOS TEST",
+            date: Date().addingTimeInterval(answer.refusedBeforeStart ? -1 : 1))
+        if answer.refusedBeforeStart { reporter.finish(refusal) }
+        // A clock nothing advances keeps the operation inside its reveal gate: it completes unseen, as a quick
+        // paste does, or one a pasteboard reader other than the user's paste asked for.
+        let operation = ClipboardTransferOperation(
+            gesture: answer.completed, direction: .inbound, peerName: "macOS TEST", revealDelay: 1,
+            clock: GatedEngineClock(), reporter: reporter)
+        if !answer.refusedBeforeStart { reporter.finish(refusal) }
+
+        operation.finish(.completed)
+        try await drainMainQueue()
+
+        #expect(reporter.refusal == (answer.answers ? nil : refusal))
+    }
+
     // MARK: - The log
 
     @Test("the public log line of a drag out naming the entry the VM couldn't read holds none of its names")
