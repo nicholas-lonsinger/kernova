@@ -33,7 +33,11 @@ struct AppClipboardReadoutTests {
         let cancelled = Locked(false)
         let operation = ClipboardTransferOperation(
             gesture: gesture, direction: .inbound, peerName: instance.name, revealDelay: 0,
-            clock: GatedEngineClock(), onCancelRequested: { cancelled.withLock { $0 = true } },
+            clock: GatedEngineClock(),
+            onCancelRequested: { operation in
+                cancelled.withLock { $0 = true }
+                return operation.endCancelledIfLive()
+            },
             reporter: instance.clipboardTransfers)
         instance.clipboardTransfers.publish(
             from: operation,

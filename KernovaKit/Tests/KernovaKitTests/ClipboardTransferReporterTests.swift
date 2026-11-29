@@ -13,17 +13,20 @@ struct ClipboardTransferReporterTests {
         ClipboardTransferReporter(clock: clock)
     }
 
+    /// An operation whose Cancel sets `stopped`.
     private func makeOperation(
-        _ reporter: ClipboardTransferReporter,
-        gesture: ClipboardTransferGesture = .paste,
-        onCancelRequested: (@MainActor @Sendable () -> Void)? = nil
+        _ reporter: ClipboardTransferReporter, stopped: Locked<Bool>
     ) -> ClipboardTransferOperation {
         ClipboardTransferOperation(
-            gesture: gesture, direction: .inbound, peerName: "macOS TEST",
+            gesture: .paste, direction: .inbound, peerName: "macOS TEST",
             // Nothing is driven through the operation itself here; a clock
             // nothing advances or releases keeps it from timing anything.
             revealDelay: 0, idleGap: 0, clock: GatedEngineClock(),
-            onCancelRequested: onCancelRequested, reporter: reporter)
+            onCancelRequested: { operation in
+                stopped.withLock { $0 = true }
+                return operation.endCancelledIfLive()
+            },
+            reporter: reporter)
     }
 
     private func snapshot(
@@ -43,8 +46,8 @@ struct ClipboardTransferReporterTests {
         let reporter = makeReporter(clock: clock)
         let olderStopped = Locked(false)
         let newerStopped = Locked(false)
-        let older = makeOperation(reporter, onCancelRequested: { olderStopped.withLock { $0 = true } })
-        let newer = makeOperation(reporter, onCancelRequested: { newerStopped.withLock { $0 = true } })
+        let older = makeOperation(reporter, stopped: olderStopped)
+        let newer = makeOperation(reporter, stopped: newerStopped)
 
         reporter.publish(from: older, .running(snapshot(bytes: 1), since: Date()))
         reporter.publish(from: newer, .running(snapshot(bytes: 2), since: Date()))
@@ -61,7 +64,7 @@ struct ClipboardTransferReporterTests {
         let names = ["Tax Returns", "Q3", "return.pdf"]
         var account = DragOutAccount(items: 3)
         account.landed = 2
-        account.unreadable = .one(entry: DragOutEntry(names))
+        account.unreadable = .one(entry: ItemEntry(names))
         let finish = ClipboardTransferFinish(
             gesture: .dragOut, outcome: .failed(.dragOutShortfall(account)), peerName: "macOS TEST")
 

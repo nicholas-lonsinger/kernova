@@ -61,12 +61,12 @@ public final class ClipboardTransferOperation: Sendable {
     /// `ClipboardProgressAutoReveal`.
     public static let defaultRevealDelay: TimeInterval = 0.3
 
-    /// How long a peer-driven operation may sit with nothing in flight before
+    /// How long an operation may sit with nothing in flight before
     /// ``finishWhenIdle()`` calls it over.
     public static let defaultIdleGap: TimeInterval = 2.0
 
     /// How an owner ends an operation; a Cancel ends it through
-    /// ``requestCancel()``.
+    /// ``endCancelledIfLive()``.
     public enum Terminal: Sendable {
         case completed
         case failed(ClipboardTransferFailure)
@@ -155,7 +155,7 @@ public final class ClipboardTransferOperation: Sendable {
     private let clock: any EngineClock
     /// Stops what this operation measures, when it can be cancelled at all. `nil`
     /// is what leaves the readout without a Cancel button.
-    private let onCancelRequested: (@MainActor @Sendable () -> Void)?
+    private let onCancelRequested: (@MainActor @Sendable (ClipboardTransferOperation) -> Bool)?
     private let reporter: ClipboardTransferReporter
 
     // MARK: - Locked state
@@ -165,13 +165,16 @@ public final class ClipboardTransferOperation: Sendable {
         let startedAt: EngineInstant
         /// Floor for the denominator — what the whole operation advertised before
         /// any transfer began. Units revise the figure upward, never below this.
-        let expectedBytes: UInt64
+        /// A completed operation lets both floors go: its last readout states
+        /// what its transfers moved, which is all a reader that asked for only
+        /// some of what was offered asked for.
+        private(set) var expectedBytes: UInt64
         /// Whether the operation knows its bytes; one that does not measures
         /// its files alone.
         let bytesKnown: Bool
         /// Floor for the file count, so a drop's bar counts every dropped file
         /// rather than each in turn.
-        let expectedItems: Int
+        private(set) var expectedItems: Int
         private(set) var units: [UInt64: UnitState] = [:]
         /// Bytes moved across the whole operation.
         ///
@@ -223,6 +226,21 @@ public final class ClipboardTransferOperation: Sendable {
             declaredBytes = declaredBytes &- (previous?.expected ?? 0) &+ state.expected
             transferredBytes = transferredBytes &- (previous?.observed ?? 0) &+ state.observed
             units[id] = state
+        }
+
+        /// Starts transfer `id` over from its estimate: a transfer that begins
+        /// again after it ended lands everything afresh, so neither what the
+        /// earlier attempt landed nor what it declared counts. The readout may
+        /// fall back with it, and its next update past the new count is
+        /// forwarded at once.
+        mutating func restart(_ id: UInt64) {
+            guard var unit = units[id], unit.landed > 0 || unit.declared > 0 || unit.completed else { return }
+            if unit.completed { completedCount -= 1 }
+            unit.landed = 0
+            unit.declared = 0
+            unit.completed = false
+            setUnit(id, unit)
+            coalescer.rebase(bytesTransferred: progress.done)
         }
 
         /// Calls off the armed idle terminal.
@@ -298,6 +316,8 @@ public final class ClipboardTransferOperation: Sendable {
                     label = "failed"
                     isFailure = true
                 } else {
+                    expectedBytes = 0
+                    expectedItems = 0
                     outcome = .completed(final: snapshot(at: now, header: header))
                     label = "completed"
                 }
@@ -360,14 +380,17 @@ public final class ClipboardTransferOperation: Sendable {
     /// Starts measuring one operation, publishing to `reporter`.
     ///
     /// `expectedBytes`/`expectedItems` are a **floor** for the denominator, for
-    /// an operation that knows its whole set up front (a drop); units revise it
-    /// upward as they are declared. `expectedBytes` nil is an operation that
+    /// an operation that knows up front what may be asked of it (a drop, a
+    /// paste's files); units revise it upward as they are declared, and the
+    /// completed readout drops it. `expectedBytes` nil is an operation that
     /// cannot know its bytes: its readout counts files alone.
     ///
-    /// `onCancelRequested` stops what this operation measures — the transfers,
-    /// not the offer behind them — and is what puts a Cancel affordance on the
-    /// readout. It runs once at most, on the main actor, right after a Cancel
-    /// ended the operation (``requestCancel()``).
+    /// `onCancelRequested` is the owner's Cancel, and is what puts a Cancel
+    /// affordance on the readout. It runs on the main actor for each Cancel
+    /// clicked on the readout (``requestCancel()``), handed this operation: it
+    /// decides whether to cancel, ends the operation through
+    /// ``endCancelledIfLive()`` where it commits that, stops what the operation
+    /// measures, and returns whether it cancelled.
     public init(
         gesture: ClipboardTransferGesture,
         direction: ClipboardProgressSnapshot.Direction,
@@ -377,7 +400,7 @@ public final class ClipboardTransferOperation: Sendable {
         revealDelay: TimeInterval = ClipboardTransferOperation.defaultRevealDelay,
         idleGap: TimeInterval = ClipboardTransferOperation.defaultIdleGap,
         clock: any EngineClock = makePlatformEngineClock(),
-        onCancelRequested: (@MainActor @Sendable () -> Void)? = nil,
+        onCancelRequested: (@MainActor @Sendable (ClipboardTransferOperation) -> Bool)? = nil,
         reporter: ClipboardTransferReporter
     ) {
         self.header = Header(
@@ -412,10 +435,17 @@ public final class ClipboardTransferOperation: Sendable {
     // MARK: - Transfer events
 
     /// Records that one of this operation's transfers started, declaring it if
-    /// this is the first the operation has heard of it.
-    public func unitBegan(id: UInt64, expectedBytes: UInt64 = 0, name: String? = nil) {
+    /// this is the first the operation has heard of it, and returns whether it
+    /// did: false once the operation has ended. One that begins again after it
+    /// ended starts over from its estimate, what its earlier attempt landed and
+    /// declared no longer counted.
+    @discardableResult
+    public func unitBegan(id: UInt64, expectedBytes: UInt64 = 0, name: String? = nil) -> Bool {
         apply(id: id, declaring: UnitState(estimate: expectedBytes, name: name)) { state, unit in
-            if !state.activeUnits.contains(unit) { state.activeUnits.append(unit) }
+            if !state.activeUnits.contains(unit) {
+                state.restart(unit)
+                state.activeUnits.append(unit)
+            }
             state.lastActiveName = state.units[unit]?.name ?? state.lastActiveName
             // A transfer in flight means the operation isn't idle: call off the
             // terminal armed for the gap this transfer just filled.
@@ -478,8 +508,9 @@ public final class ClipboardTransferOperation: Sendable {
     /// transfer ends if nothing has begun since, and its owner still holds it —
     /// one let go of first retires its readout instead.
     ///
-    /// For a peer-driven operation, where nothing on this side knows the peer has
-    /// stopped asking. Nothing in flight is not "finished" — a multi-file paste is
+    /// For an operation whose transfers something else asks for — a paste's
+    /// app, a drag's destination — where nothing tells this side it has stopped
+    /// asking. Nothing in flight is not "finished" — a multi-file paste is
     /// walked one file at a time, so the gap between two of them looks exactly
     /// like the end, and this gap is what tells them apart.
     public func finishWhenIdle() {
@@ -495,47 +526,60 @@ public final class ClipboardTransferOperation: Sendable {
     ///
     /// A caller that *caches* an operation across events must ask before reusing
     /// one: events after a terminal are dropped, and a reused finished operation
-    /// silently measures nothing at all.
+    /// silently measures nothing at all. One whose events come from several
+    /// threads reads the answer from ``unitBegan(id:expectedBytes:name:)``,
+    /// which gives it in the same step as it records.
     public var isLive: Bool { state.withLock { !$0.isFinished } }
 
-    /// A Cancel: ends the operation `cancelled`, at what had arrived, and then
-    /// stops what it measures. An operation that has already ended, or that
-    /// nothing can stop, is left alone. Returns whether it cancelled.
+    /// A Cancel on this operation's readout: hands it to the owner, which decides
+    /// and stops what the operation measures, and returns whether it cancelled
+    /// anything. One that nothing can stop is left alone.
     @MainActor
     @discardableResult
     public func requestCancel() -> Bool {
-        guard let onCancelRequested else { return false }
+        onCancelRequested?(self) ?? false
+    }
+
+    /// Ends the operation `cancelled`, at what had arrived, when it has not
+    /// ended yet; whether it did.
+    ///
+    /// The owner's Cancel calls it where it commits the Cancel — under whatever
+    /// orders the starts of its transfers — so no transfer starts between the
+    /// operation ending and the owner stopping.
+    public func endCancelledIfLive() -> Bool {
         var cancelled = false
         update { state in
             guard !state.isFinished else { return Outcome() }
             cancelled = true
             return state.finish(.cancelled, at: clock.now, header: header)
         }
-        guard cancelled else { return false }
-        onCancelRequested()
-        return true
+        return cancelled
     }
 
     // MARK: - Event plumbing
 
-    /// Shared event path.
+    /// Shared event path; whether the event was recorded.
     ///
     /// `declaring` is non-nil only for `unitBegan`, the one event allowed to
     /// introduce a transfer. Progress and terminals for an unknown transfer are
     /// dropped: one landing after the operation ended must never mint a new unit,
     /// since nothing would arm a terminal for it.
+    @discardableResult
     private func apply(
         id: UInt64, declaring declared: UnitState?, _ mutate: (inout State, UInt64) -> Void
-    ) {
+    ) -> Bool {
+        var recorded = false
         update { state in
             guard !state.isFinished else { return Outcome() }
             if state.units[id] == nil {
                 guard let declared else { return Outcome() }
                 state.setUnit(id, declared)
             }
+            recorded = true
             mutate(&state, id)
             return state.resolve(at: clock.now, revealDelay: revealDelay, header: header)
         }
+        return recorded
     }
 
     /// Completes the operation once it has stayed idle for the whole gap.

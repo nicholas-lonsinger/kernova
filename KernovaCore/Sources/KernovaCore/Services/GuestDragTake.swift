@@ -79,7 +79,7 @@ package enum GuestDragWriteError: Error, Equatable, Sendable {
     /// The drag's transfers failed, for the reason the drag's readout reports.
     case failed(ClipboardTransferFailure)
     /// This item failed for a reason of its own, and the drag's other writes went on.
-    case itemFailed(DragOutItemFailure)
+    case itemFailed(ItemPullFailure)
 }
 
 /// What a take hears from the guest on its stream.
@@ -431,7 +431,7 @@ package final class GuestDragTake: GuestDragTaking {
         /// For a reason every write of the take shares, which ends them all.
         case shared(ClipboardTransferFailure)
         /// For a reason of the item's own.
-        case item(DragOutItemFailure)
+        case item(ItemPullFailure)
     }
 
     nonisolated private static let logger = KernovaLogger(
@@ -1134,15 +1134,27 @@ package final class GuestDragTake: GuestDragTaking {
         failOwed()
     }
 
-    /// Ends the writes as cancelled, the readout with them: every write still
-    /// owed fails as cancelled, and a readout still live ends cancelled. The
-    /// readout's Cancel reaches here once it has ended the readout; the app
-    /// terminating reaches here first, and the readout's end calls back in,
-    /// to find the writes already ended.
+    /// A Cancel on `operation`'s readout, committed in one main-actor step:
+    /// while the writes are still owed and `operation` is their live readout,
+    /// it ends cancelled and the writes with it. Whether it cancelled.
+    private func cancelled(_ operation: ClipboardTransferOperation) -> Bool {
+        guard terminal == nil, readout === operation, operation.endCancelledIfLive() else { return false }
+        endWritesCancelled()
+        return true
+    }
+
+    /// Ends the writes as cancelled for the app terminating, a readout still
+    /// live ending cancelled with them.
     private func cancelWrites() {
         guard terminal == nil else { return }
+        _ = readout?.endCancelledIfLive()
+        endWritesCancelled()
+    }
+
+    /// Ends the writes as cancelled: every write still owed fails as
+    /// cancelled.
+    private func endWritesCancelled() {
         terminal = .cancelled
-        readout?.requestCancel()
         for cancel in inFlight.values { cancel() }
         failOwed()
         retireIfDone()
@@ -1168,7 +1180,7 @@ package final class GuestDragTake: GuestDragTaking {
             expectedBytes: sized.contains { $0.sizeEstimate == 0 } ? nil : sized.reduce(0) { $0 + $1.sizeEstimate },
             expectedItems: items.count,
             revealDelay: progressRevealDelay, idleGap: progressIdleGap, clock: clock,
-            onCancelRequested: { [weak self] in self?.cancelWrites() },
+            onCancelRequested: { [weak self] in self?.cancelled($0) ?? false },
             reporter: reporter)
         readout = operation
         return operation
@@ -1185,20 +1197,12 @@ package final class GuestDragTake: GuestDragTaking {
     /// written: shared when every write shares its cause — the offer or its
     /// connection gone, or this Mac's volume full.
     static func failure(for error: WireError, owed: Int) -> PullFailure {
-        switch error.code {
-        case .itemOfferStale, .cancelled, .shuttingDown: .shared(.interrupted(fileCount: owed))
-        case .writeFailed where error.posixErrno == ENOSPC: .shared(.diskFull(needed: nil, available: nil))
-        case .itemRepresentationUnavailable: .item(.unsupplied)
-        case .writeFailed where error.posixErrno == EPERM: .item(.refused)
-        case .writeFailed, .itemUnpackRefused, .itemDecmpfsRefused: .item(.unwritable)
-        case .readFailed: .item(.unreadable(entry: unreadEntry(of: error)))
-        default: .item(.failed)
+        let failure = ClipboardTransferFailure(pullEndedWith: error, fileCount: owed)
+        switch failure {
+        case .itemFailed(let own): return .item(own)
+        case .interrupted, .diskFull: return .shared(failure)
+        default: return .item(.failed)
         }
-    }
-
-    /// The entry a READ_FAILED `error` names, bytes that aren't UTF-8 replaced, or nil when it names none.
-    private static func unreadEntry(of error: WireError) -> DragOutEntry? {
-        DragOutEntry((error.item?.path ?? []).map { String(decoding: $0, as: UTF8.self) })
     }
 
     private static func describe(_ result: DragTakeResult) -> String {
