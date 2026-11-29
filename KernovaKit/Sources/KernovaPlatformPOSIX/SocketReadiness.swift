@@ -113,7 +113,7 @@ public final class SocketReadiness: Sendable {
         }
         wakeRead = ends[0]
         wakeWrite = ends[1]
-        let started = ReadinessThread.start(Unmanaged.passRetained(self))
+        let started = DetachedThread.start { [self] in run() }
         guard started == 0 else {
             close(wakeRead)
             close(wakeWrite)
@@ -179,21 +179,7 @@ public final class SocketReadiness: Sendable {
         while true {
             // Emptied before the snapshot, so a wake claimed after it leaves its byte for the poll below.
             while drain.withUnsafeMutableBytes({ read(wakeRead, $0.baseAddress, $0.count) }) > 0 {}
-            let (polled, released) = state.withLock { state -> ([(Int, pollfd)], [Released]) in
-                state.wakePending = false
-                var released: [Released] = []
-                var polled: [(Int, pollfd)] = []
-                for (id, entry) in state.entries {
-                    if let then = entry.cancelled {
-                        state.entries[id] = nil
-                        released.append(Released(queue: entry.queue, then: then))
-                    } else if !entry.armed.isEmpty {
-                        polled.append((id, pollfd(fd: entry.descriptor, events: Self.events(entry.armed), revents: 0)))
-                    }
-                }
-                return (polled, released)
-            }
-            for item in released { item.queue.async(execute: item.then) }
+            let polled = snapshot()
 
             var descriptors = [pollfd(fd: wakeRead, events: Int16(POLLIN), revents: 0)] + polled.map(\.1)
             guard poll(&descriptors, nfds_t(descriptors.count), -1) > 0 else {
@@ -221,6 +207,28 @@ public final class SocketReadiness: Sendable {
             }
             for item in fired { item.queue.async { item.ready(item.directions) } }
         }
+    }
+
+    /// Drops what was cancelled, handing each cancel's `then` to its queue, and returns what is armed. A
+    /// method of its own, so the waiting thread holds none of the cancelled closures, nor what they retain,
+    /// while it polls.
+    private func snapshot() -> [(Int, pollfd)] {
+        let (polled, released) = state.withLock { state -> ([(Int, pollfd)], [Released]) in
+            state.wakePending = false
+            var released: [Released] = []
+            var polled: [(Int, pollfd)] = []
+            for (id, entry) in state.entries {
+                if let then = entry.cancelled {
+                    state.entries[id] = nil
+                    released.append(Released(queue: entry.queue, then: then))
+                } else if !entry.armed.isEmpty {
+                    polled.append((id, pollfd(fd: entry.descriptor, events: Self.events(entry.armed), revents: 0)))
+                }
+            }
+            return (polled, released)
+        }
+        for item in released { item.queue.async(execute: item.then) }
+        return polled
     }
 
     private struct Released {
@@ -252,39 +260,4 @@ public final class SocketReadiness: Sendable {
     }
 }
 
-/// The detached thread `SocketReadiness.run()` holds for the life of the process.
-private enum ReadinessThread {
-    /// Starts it, handing it the retained readiness; the error number `pthread_create` returned.
-    static func start(_ readiness: Unmanaged<SocketReadiness>) -> Int32 {
-        // Darwin and Musl import `pthread_t` as a pointer, Glibc as an integer; Darwin's start routine takes a
-        // non-optional context.
-        #if canImport(Glibc)
-        var thread = pthread_t()
-        #else
-        var thread: pthread_t?
-        #endif
-        #if canImport(Darwin)
-        let created = pthread_create(
-            &thread, nil, { Unmanaged<SocketReadiness>.fromOpaque($0).takeRetainedValue().run() },
-            readiness.toOpaque())
-        #else
-        let created = pthread_create(
-            &thread, nil,
-            { context in
-                guard let context else { preconditionFailure("the readiness thread started without its context") }
-                Unmanaged<SocketReadiness>.fromOpaque(context).takeRetainedValue().run()
-            }, readiness.toOpaque())
-        #endif
-        guard created == 0 else {
-            readiness.release()
-            return created
-        }
-        #if canImport(Glibc)
-        pthread_detach(thread)
-        #else
-        if let thread { pthread_detach(thread) }
-        #endif
-        return 0
-    }
-}
 #endif

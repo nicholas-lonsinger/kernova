@@ -28,7 +28,14 @@ public struct DarwinVsockDialer: TransportDialer {
             case .failure(.transient): completion(.failure(.transient))
             case .success(let descriptor):
                 do throws(ByteStreamError) {
-                    completion(.success(try POSIXByteStream(adopting: descriptor)))
+                    // Blocking sends, because a non-blocking AF_VSOCK send in a macOS guest older than 26.4
+                    // that outruns the host's credit frees up to 64 KiB of its data and still counts it sent
+                    // (xnu-11417.140.69: `vsock_send` frees the chunk with EWOULDBLOCK, `sendit` hides the
+                    // error after a partial copy). The blocking send waits for the credit in `vsock_send`.
+                    // Apple's rdar://152542875; fixed in xnu-12377.101.15, macOS 26.4. Issue #2174 holds
+                    // this until every macOS the agent supports has the fix; deleting it is this argument,
+                    // `POSIXByteStream.SendMode.blocking` and `BlockingSender`.
+                    completion(.success(try POSIXByteStream(adopting: descriptor, sends: .blocking)))
                 } catch {
                     close(descriptor)
                     completion(.failure(.transient))
