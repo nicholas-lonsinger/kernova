@@ -15,7 +15,7 @@ extension NSImage {
     /// bar's current appearance, must stay
     /// non-template (a re-tint would flatten the track's alpha into the arc), and
     /// carries `accessibilityDescription` over. The result is always square.
-    public func withProgressRing(fraction: Double) -> NSImage {
+    func withProgressRing(fraction: Double) -> NSImage {
         let base = self
         let side = max(base.size.width, base.size.height)
         guard side > 0 else { return base }

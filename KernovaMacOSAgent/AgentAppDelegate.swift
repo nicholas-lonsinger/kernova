@@ -1,9 +1,11 @@
 import AppKit
 import Foundation
 import KernovaAgentRuntime
+import KernovaClipboardItems
 import KernovaKit
 import KernovaLogging
 import KernovaPlatformDarwin
+import KernovaTransferProgress
 
 // Guest-side agent for macOS VMs managed by Kernova. Run with no arguments, or
 // `session`, it is the session peer: an `.accessory` menu-bar app holding the
@@ -47,6 +49,9 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
     /// The display version the agent claims: "<version> (<build>)", the shape the host labels its bundled
     /// payloads with.
     private static var versionLabel: String { "\(version) (\(buildNumber))" }
+
+    /// What the agent's transfer readouts and refusals call the machine on the other end.
+    private static let hostName = "Mac"
 
     /// The peers' dialer: `UnansweredDialer` in a build `Config/Targets/KernovaMacOSAgent.xcconfig` gives the
     /// hang-before-Hello fault, from `KERNOVA_AGENT_FAULT`.
@@ -121,34 +126,28 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
         let stagingRoot = ClipboardFileStaging.processRoot
         stagingRoot.reclaimAbandonedRoots()
 
+        // The one reporter the clipboard and the drops report on, which the status item shows.
+        let transfers = ClipboardTransferReporter()
         let clipboard = GuestClipboard(
-            stagingRoot: stagingRoot,
-            onNotice: { [weak self] in
-                DispatchQueue.main.async {
-                    self?.statusItemController?.clipboardNoticeRaised()
-                }
-            },
-            onActivityChanged: { [weak self] in
-                DispatchQueue.main.async {
-                    self?.statusItemController?.clipboardActivityChanged()
-                }
-            })
+            stagingRoot: stagingRoot, reports: ClipboardEndReports(reporter: transfers, peerName: { Self.hostName }))
         let state = DarwinSessionState.sessionPeer()
         clipboard.setOnConsole(state.console == .on)
         let dragPeer = GuestDragOutRuntimePeer()
         let dragOut = GuestDragOut(peer: dragPeer, system: .live, stagingRoot: stagingRoot)
-        let peer = MacAgentPeer(
-            role: .sessionPeer, label: Self.versionLabel, logs: logs, state: state, dialer: Self.dialer,
-            hostConnectionChanged: { [weak self] _ in
-                // The controller re-reads the state, so the hops' order doesn't matter.
-                Task { @MainActor in self?.statusItemController?.connectionStateChanged() }
-            },
+        let items = MacAgentPeer.SessionItems(
+            dropReadouts: TransferReadouts(reporter: transfers, peerName: Self.hostName),
             revealDrop: { urls in
                 DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting(urls) }
             },
             owners: { calls in
                 dragPeer.calls = calls
                 return ItemFeatureOwners(clipboard: clipboard.owner(calls: calls), drag: dragOut.owner)
+            })
+        let peer = MacAgentPeer(
+            role: .sessionPeer(items), label: Self.versionLabel, logs: logs, state: state, dialer: Self.dialer,
+            hostConnectionChanged: { [weak self] _ in
+                // The controller re-reads the state, so the hops' order doesn't matter.
+                Task { @MainActor in self?.statusItemController?.connectionStateChanged() }
             })
         self.peer = peer
         self.clipboard = clipboard
@@ -175,7 +174,7 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
             connectionState: { peer.hostConnection },
             logForwardingEnabled: { logs.isForwarding },
             clipboardActivity: { [weak clipboard] in clipboard?.activity ?? .disabled },
-            clipboardNotice: { [weak clipboard] in clipboard?.standingNotice },
+            transfers: transfers,
             onQuit: stop
         )
 

@@ -1177,7 +1177,7 @@ package final class GuestDragTake: GuestDragTaking {
         if case .delivered(let delivered)? = delivery.settled { sized = delivered } else { sized = items }
         let operation = ClipboardTransferOperation(
             gesture: .dragOut, direction: .inbound, peerName: peerName,
-            expectedBytes: sized.contains { $0.sizeEstimate == 0 } ? nil : sized.reduce(0) { $0 + $1.sizeEstimate },
+            expectedBytes: ClipboardTransferOperation.expectedBytes(estimates: sized.map(\.sizeEstimate)),
             expectedItems: items.count,
             revealDelay: progressRevealDelay, idleGap: progressIdleGap, clock: clock,
             onCancelRequested: { [weak self] in self?.cancelled($0) ?? false },

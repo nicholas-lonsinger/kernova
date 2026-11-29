@@ -7,10 +7,10 @@ import Foundation
 import KernovaLogging
 
 /// One peer's clipboard transfer state, as every surface renders it — the host
-/// keeps one per VM.
+/// keeps one per VM, a guest agent one for its host.
 ///
-/// Several producers publish here (a VM's clipboard service, its drop service,
-/// its drag out), and the report is the highest-ranked running
+/// Several producers publish here (a clipboard end, a drop's sender or
+/// receiver, a drag out), and the report is the highest-ranked running
 /// operation, else the last one to finish, else nothing. Whatever the readout
 /// leaves out is counted on it as ``ClipboardProgressSnapshot/pendingBehind``,
 /// so work behind the bar is legible rather than absent. A refusal

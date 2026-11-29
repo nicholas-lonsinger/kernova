@@ -1,13 +1,5 @@
-/// Why a clipboard, drop or drag transfer failed, as the side that failed
-/// reports it.
+/// Why a drop did not land in the guest, as the guest reported it.
 public enum ClipboardErrorCode: Sendable {
-    /// The offer's paste-bound reps exceed the deadline-safe cap, so the guest
-    /// refused the paste pull.
-    case pasteTooLarge
-
-    /// The paste failed for a reason with no more specific code.
-    case pasteFailed
-
     /// The guest has no room to write a dropped file into its Downloads folder.
     case dropDiskFull
 

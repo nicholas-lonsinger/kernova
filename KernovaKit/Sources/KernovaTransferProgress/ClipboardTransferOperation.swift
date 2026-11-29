@@ -415,6 +415,16 @@ public final class ClipboardTransferOperation: Sendable {
             State(startedAt: clock.now, expectedBytes: expectedBytes, expectedItems: expectedItems))
     }
 
+    /// The `expectedBytes` floor of an operation that may move items of these size estimates: their sum,
+    /// saturating, or nil — counting files alone — when any is 0, which may mean unknown as well as empty.
+    public static func expectedBytes(estimates: [UInt64]) -> UInt64? {
+        guard !estimates.contains(0) else { return nil }
+        return estimates.reduce(0) { sum, estimate in
+            let (total, overflow) = sum.addingReportingOverflow(estimate)
+            return overflow ? .max : total
+        }
+    }
+
     /// Retires a readout its owner let go of without a terminal.
     ///
     /// The reporter holds the operation weakly, so without this the last bar

@@ -2,6 +2,7 @@ import AppKit
 import KernovaAgentCore
 import KernovaAppKitShared
 import KernovaLogging
+import KernovaTransferProgress
 
 /// Owns the agent's menu-bar `NSStatusItem` and its dropdown.
 ///
@@ -9,6 +10,11 @@ import KernovaLogging
 /// rather than offering switches that would fight host policy. Dynamic lines are
 /// rebuilt on `menuNeedsUpdate` from the closures supplied at init; the icon is
 /// updated live so it tracks state while the menu is closed.
+///
+/// The agent's transfers show as the host's do, from its one reporter: a
+/// progress ring on the icon, the readout with its Cancel atop the dropdown and
+/// in the status item's callout, and each refusal in the callout and atop the
+/// dropdown while it stands.
 @MainActor
 final class AgentStatusItemController: NSObject, NSMenuDelegate {
     private static let logger = KernovaLogger(
@@ -20,38 +26,46 @@ final class AgentStatusItemController: NSObject, NSMenuDelegate {
     private let connectionState: () -> HostConnectionState
     private let logForwardingEnabled: () -> Bool
     private let clipboardActivity: () -> ClipboardActivity
-    /// The clipboard notice that stands, if any.
-    private let clipboardNotice: () -> ClipboardActivity?
+    private let transfers: ClipboardTransferReporter
     private let onQuit: () -> Void
 
     /// Whether the dropdown is currently on screen, which `NSMenu` doesn't
     /// expose.
     private var isMenuOpen = false
 
-    /// The status item's popover slot, which carries the clipboard notice.
+    /// The status item's popover slot, shared by the transfer readout's callout
+    /// and the refusal notice.
     private lazy var calloutSlot = TransientStatusItemPopover(
         statusItem: statusItem, menu: menu,
         isDropdownOpen: { [weak self] in self?.isMenuOpen ?? false })
+
+    /// The dropdown readout, its reveal in the callout, and the callout a click
+    /// shows while a paste holds the main thread.
+    private lazy var readout = ClipboardProgressStatusItemPresenter(
+        menu: menu, slot: calloutSlot, onCancel: { [weak self] id in self?.cancelTransfer(id) })
 
     init(
         connectionState: @escaping () -> HostConnectionState,
         logForwardingEnabled: @escaping () -> Bool,
         clipboardActivity: @escaping () -> ClipboardActivity,
-        clipboardNotice: @escaping () -> ClipboardActivity?,
+        transfers: ClipboardTransferReporter,
         onQuit: @escaping () -> Void
     ) {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.connectionState = connectionState
         self.logForwardingEnabled = logForwardingEnabled
         self.clipboardActivity = clipboardActivity
-        self.clipboardNotice = clipboardNotice
+        self.transfers = transfers
         self.onQuit = onQuit
         super.init()
 
         menu.delegate = self
         menu.autoenablesItems = false
         calloutSlot.attachDropdown()
-        setIcon(for: connectionState())
+        transfers.onReportChanged = { [weak self] in self?.transferReportChanged($0) }
+        transfers.onRefusalChanged = { [weak self] in self?.refusalChanged($0) }
+        // Builds the readout, whose presenter is what a click during a held paste reaches.
+        transferReportChanged(transfers.report)
     }
 
     // MARK: - Icon
@@ -61,41 +75,7 @@ final class AgentStatusItemController: NSObject, NSMenuDelegate {
     /// Takes no state: each change is hopped to main through its own task, with
     /// no ordering guarantee, so the current state is re-read instead.
     func connectionStateChanged() {
-        setIcon(for: connectionState())
-    }
-
-    // MARK: - Clipboard notice
-
-    /// Shows the clipboard notice the agent just recorded as a callout on the
-    /// status item.
-    ///
-    /// The notice ends a gesture the user made in this guest and produces no
-    /// other signal — the paste simply yields nothing, the copy simply crosses
-    /// short — so the line is shown rather than left for whenever the menu is
-    /// next opened, as an error: up until the user clicks it or the status
-    /// item, or the notice stops standing. The dropdown keeps the same line
-    /// while it stands, which is the fallback when the status item can't carry
-    /// the callout.
-    func clipboardNoticeRaised() {
-        // Delivered asynchronously, so a later activity may already have
-        // ended the notice.
-        guard let notice = clipboardNotice() else { return }
-        let line = AgentMenuText.clipboardLine(notice)
-        let content = AgentClipboardNoticeViewController(line: line)
-        let lifetime = CalloutLifetime.error(
-            announcement: line, stands: { [weak self] in self?.clipboardNotice() == notice })
-        if case .skipped(let reason) = calloutSlot.show(content, as: lifetime) {
-            Self.logger.log(
-                .info, "Clipboard notice skipped — \(String(describing: reason), privacy: .public)")
-            return
-        }
-        Self.logger.log(.info, "Showing a clipboard notice")
-    }
-
-    /// The clipboard's activity changed: a notice up that no longer stands
-    /// goes.
-    func clipboardActivityChanged() {
-        calloutSlot.failuresChanged()
+        setIcon()
     }
 
     private static func symbolName(for state: HostConnectionState) -> String {
@@ -107,8 +87,8 @@ final class AgentStatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
-    private func setIcon(for state: HostConnectionState) {
-        let name = Self.symbolName(for: state)
+    private func setIcon() {
+        let name = Self.symbolName(for: connectionState())
         guard
             let image = NSImage(
                 systemSymbolName: name, accessibilityDescription: "Kernova Guest Agent")
@@ -121,24 +101,58 @@ final class AgentStatusItemController: NSObject, NSMenuDelegate {
         }
         image.isTemplate = true
         statusItem.button?.title = ""
-        statusItem.button?.image = image
+        statusItem.button?.image = readout.ringed(image)
+    }
+
+    // MARK: - Transfers
+
+    private func transferReportChanged(_ report: ClipboardTransferReport) {
+        readout.apply(report)
+        setIcon()
+    }
+
+    /// Stops the operation the readout on screen was rendered for.
+    private func cancelTransfer(_ id: ClipboardTransferOperationID) {
+        guard !transfers.cancel(id) else { return }
+        Self.logger.log(.notice, "Cancel found no live transfer for the readout it was shown on")
+    }
+
+    /// Shows the refusal that now stands as a callout on the status item, as an
+    /// error: up until the user clicks it or the status item, or it stops
+    /// standing. Its transfer was one this guest's user is waiting on or made,
+    /// and a refusal produces no other signal in the guest — the paste yields
+    /// nothing, the drop stops — so the line is shown rather than left for the
+    /// next time the dropdown opens. The dropdown keeps the same line while it
+    /// stands, which is the fallback when the status item can't carry the
+    /// callout.
+    private func refusalChanged(_ refusal: ClipboardTransferFinish?) {
+        calloutSlot.failuresChanged()
+        guard let refusal, let line = AgentMenuText.refusalLine(refusal) else { return }
+        let lifetime = CalloutLifetime.error(
+            announcement: line, stands: { [transfers] in transfers.refusal == refusal })
+        if case .skipped(let reason) = calloutSlot.show(AgentNoticeViewController(line: line), as: lifetime) {
+            Self.logger.log(.info, "Transfer notice skipped — \(String(describing: reason), privacy: .public)")
+            return
+        }
+        Self.logger.log(.info, "Showing a transfer notice")
     }
 
     // MARK: - NSMenuDelegate
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        // Opening the dropdown means the user came looking — the notice's line
-        // is in the menu below.
+        // Opening the dropdown means the user came looking — the readout and
+        // the refusal's line are in the menu below.
         calloutSlot.dismiss()
 
         menu.removeAllItems()
 
-        let activity = clipboardActivity()
-        // A notice is what the callout announced, so it reads at the top level
+        readout.insertItemsIfActive()
+
+        // A refusal is what the callout announced, so it reads at the top level
         // while it stands; the latest activity is state the Status submenu
         // holds.
-        if let notice = clipboardNotice() {
-            addInfoItem(AgentMenuText.clipboardLine(notice))
+        if let refusal = transfers.refusal, let line = AgentMenuText.refusalLine(refusal) {
+            addInfoItem(line)
             menu.addItem(.separator())
         }
 
@@ -149,7 +163,7 @@ final class AgentStatusItemController: NSObject, NSMenuDelegate {
         let statusMenu = NSMenu()
         statusMenu.autoenablesItems = false
         addInfoItem(AgentMenuText.logForwardingLine(logForwardingEnabled()), to: statusMenu)
-        addInfoItem(AgentMenuText.clipboardLine(activity), to: statusMenu)
+        addInfoItem(AgentMenuText.clipboardLine(clipboardActivity()), to: statusMenu)
         statusMenuItem.submenu = statusMenu
         menu.addItem(statusMenuItem)
 

@@ -10,11 +10,11 @@ public enum ClipboardTransferGesture: Equatable, Sendable {
     /// pulling the bytes it advertised. The app pasted into sits blocked until
     /// the bytes land.
     case paste
-    /// The guest's clipboard written to the Mac's, whether passthrough or
-    /// Copy Guest Clipboard to Mac brought it.
+    /// The peer's clipboard written to this side's, whether passthrough or a
+    /// Copy command brought it.
     case copy
-    /// This side's clipboard offered to the peer, whether passthrough or
-    /// Copy Mac Clipboard to Guest offered it.
+    /// This side's clipboard offered to the peer, whether passthrough or a
+    /// Copy command offered it.
     case forward
     /// Files dropped on the VM display — the host sends, the guest receives.
     case drop

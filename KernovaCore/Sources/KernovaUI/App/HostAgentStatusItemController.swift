@@ -297,12 +297,7 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
             return
         }
         image.isTemplate = true
-        if let snapshot = transferProgressPresenter.snapshot {
-            statusItem.button?.image = image.withProgressRing(
-                fraction: snapshot.fractionComplete)
-            return
-        }
-        statusItem.button?.image = image
+        statusItem.button?.image = transferProgressPresenter.ringed(image)
     }
 
     /// Updates the tooltip.
