@@ -113,7 +113,7 @@ public final class SocketReadiness: Sendable {
         }
         wakeRead = ends[0]
         wakeWrite = ends[1]
-        let started = ReadinessThread.start(Unmanaged.passRetained(self))
+        let started = DetachedThread.start { [self] in run() }
         guard started == 0 else {
             close(wakeRead)
             close(wakeWrite)
@@ -252,39 +252,4 @@ public final class SocketReadiness: Sendable {
     }
 }
 
-/// The detached thread `SocketReadiness.run()` holds for the life of the process.
-private enum ReadinessThread {
-    /// Starts it, handing it the retained readiness; the error number `pthread_create` returned.
-    static func start(_ readiness: Unmanaged<SocketReadiness>) -> Int32 {
-        // Darwin and Musl import `pthread_t` as a pointer, Glibc as an integer; Darwin's start routine takes a
-        // non-optional context.
-        #if canImport(Glibc)
-        var thread = pthread_t()
-        #else
-        var thread: pthread_t?
-        #endif
-        #if canImport(Darwin)
-        let created = pthread_create(
-            &thread, nil, { Unmanaged<SocketReadiness>.fromOpaque($0).takeRetainedValue().run() },
-            readiness.toOpaque())
-        #else
-        let created = pthread_create(
-            &thread, nil,
-            { context in
-                guard let context else { preconditionFailure("the readiness thread started without its context") }
-                Unmanaged<SocketReadiness>.fromOpaque(context).takeRetainedValue().run()
-            }, readiness.toOpaque())
-        #endif
-        guard created == 0 else {
-            readiness.release()
-            return created
-        }
-        #if canImport(Glibc)
-        pthread_detach(thread)
-        #else
-        if let thread { pthread_detach(thread) }
-        #endif
-        return 0
-    }
-}
 #endif

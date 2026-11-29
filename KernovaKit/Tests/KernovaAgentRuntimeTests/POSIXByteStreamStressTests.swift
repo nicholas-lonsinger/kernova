@@ -26,9 +26,9 @@ private final class DrainedStream: Sendable {
     let ends = Recorder<ByteStreamEvent>()
     let released = Recorder<Int>()
 
-    init(adopting descriptor: Int32) throws {
+    init(adopting descriptor: Int32, sends: POSIXByteStream.SendMode) throws {
         let released = released
-        stream = try POSIXByteStream(adopting: descriptor) { released.record(1) }
+        stream = try POSIXByteStream(adopting: descriptor, sends: sends) { released.record(1) }
         let (stream, receipts, ends) = (stream, receipts, ends)
         stream.start(on: queue) { event in
             switch event {
@@ -65,8 +65,8 @@ extension SocketTests {
             640 streams with far-side traffic and a pending write, shut down twice from another thread, each \
             deliver one .ended, never EBADF, and release once
             """,
-            .timeLimit(.minutes(2)))
-        func shutdownChurn() async throws {
+            .timeLimit(.minutes(2)), arguments: [POSIXByteStream.SendMode.nonBlocking, .blocking])
+        func shutdownChurn(sends: POSIXByteStream.SendMode) async throws {
             for round in 0..<40 {
                 try await withThrowingTaskGroup(of: Void.self) { group in
                     for lane in 0..<16 {
@@ -75,7 +75,7 @@ extension SocketTests {
                         var on: Int32 = 1
                         _ = setsockopt(far, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
                         #endif
-                        let drained = try DrainedStream(adopting: local)
+                        let drained = try DrainedStream(adopting: local, sends: sends)
                         group.addTask {
                             // Sends until the stream's shutdown makes a send fail; `far` closes only after.
                             let senderDone = Recorder<Int>()
@@ -84,7 +84,8 @@ extension SocketTests {
                                 while sendNoSignal(far, bytes) > 0 {}
                                 senderDone.record(1)
                             }
-                            // 200 KB into a 4 KiB buffer the far side never reads stays pending.
+                            // 200 KB into a 4 KiB buffer the far side never reads stays pending; a blocking
+                            // stream's send waits in the kernel until the shutdown ends it.
                             let writeDone = Recorder<ByteStreamError?>()
                             drained.queue.async { [stream = drained.stream] in
                                 stream.write([Data(count: 200_000)]) { writeDone.record($0) }

@@ -23,22 +23,33 @@ import Dispatch
 import KernovaAgentRuntime
 import KernovaSynchronization
 
-/// A `ByteStream` over a connected stream socket in non-blocking mode, waiting through `SocketReadiness`
-/// whenever the socket is not ready. The host's streams to its guests, and the Linux agent's stream to the host.
+/// A `ByteStream` over a connected stream socket, reading without blocking and waiting through
+/// `SocketReadiness` whenever the socket has nothing to read. How it sends is its ``SendMode``. The host's
+/// streams to its guests, and each agent's stream to the host.
 ///
 /// A write to a socket the far side closed fails with `EPIPE` and never raises SIGPIPE: Darwin sets
 /// `SO_NOSIGPIPE` on the socket, Linux passes `MSG_NOSIGNAL` to each `sendmsg`.
 public final class POSIXByteStream: ByteStream {
+    /// How a stream's writes wait for the socket to take more.
+    public enum SendMode: Sendable {
+        /// Non-blocking `sendmsg(2)` on the start queue, waiting through `SocketReadiness` for the socket to
+        /// turn writable.
+        case nonBlocking
+        /// Blocking `sendmsg(2)` on a thread of the stream's own, so a send waits in the kernel for the far
+        /// side's room.
+        case blocking
+    }
+
     private let descriptor: Int32
     private let readiness: SocketReadiness
+    /// The thread a `.blocking` stream sends on; nil for `.nonBlocking`.
+    private let sender: BlockingSender?
     private let released: (@Sendable () -> Void)?
     private let state: Locked<State>
 
     private struct PendingWrite: Sendable {
-        var chunks: [Data]
-        /// The chunk the next byte comes from, and the offset within it.
-        var index = 0
-        var offset = 0
+        /// What is left to send, for a non-blocking stream; a blocking stream's sender holds its own.
+        var cursor: ChunkCursor?
         var completion: @Sendable (ByteStreamError?) -> Void
     }
 
@@ -51,24 +62,28 @@ public final class POSIXByteStream: ByteStream {
         var pendingWrite: PendingWrite?
         var endDelivered = false
         var isShutDown = false
-        /// The registration's cancel and the shutdown delivery still to run before the descriptor closes.
+        /// What still runs before the descriptor closes: the registration's cancel, the shutdown delivery, and
+        /// a blocking stream's sender returning from its last send.
         var releasesOutstanding = 0
         var buffer = [UInt8](repeating: 0, count: ByteStreamLimits.maxReceive)
     }
 
-    /// Takes ownership of `descriptor`, a connected stream socket, and puts it in non-blocking,
-    /// close-on-exec mode, so no child process the agent execs inherits the connection. Throws the OS's
-    /// error, closing nothing, when the descriptor is not a socket or refuses either mode, or when
-    /// `SocketReadiness` cannot start.
+    /// Takes ownership of `descriptor`, a connected stream socket, and puts it in close-on-exec mode, so no
+    /// child process the agent execs inherits the connection, and in the blocking mode `sends` names. Throws
+    /// the OS's error, closing nothing, when the descriptor is not a socket or refuses either mode, or when
+    /// `SocketReadiness` or a blocking stream's sender cannot start.
     ///
     /// `released` runs once the descriptor is closed and the stream holds nothing more: on the start queue
     /// after `shutdown()`, or inside `shutdown()` when the stream was never started.
-    public init(adopting descriptor: Int32, released: (@Sendable () -> Void)? = nil) throws(ByteStreamError) {
+    public init(
+        adopting descriptor: Int32, sends: SendMode = .nonBlocking, released: (@Sendable () -> Void)? = nil
+    ) throws(ByteStreamError) {
         var type: Int32 = 0
         var length = socklen_t(MemoryLayout<Int32>.size)
         guard getsockopt(descriptor, SOL_SOCKET, SO_TYPE, &type, &length) == 0 else { throw .system(errno) }
         let flags = fcntl(descriptor, F_GETFL)
-        guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else { throw .system(errno) }
+        let modeFlags = sends == .nonBlocking ? flags | O_NONBLOCK : flags & ~O_NONBLOCK
+        guard flags >= 0, fcntl(descriptor, F_SETFL, modeFlags) == 0 else { throw .system(errno) }
         let descriptorFlags = fcntl(descriptor, F_GETFD)
         guard descriptorFlags >= 0, fcntl(descriptor, F_SETFD, descriptorFlags | FD_CLOEXEC) == 0 else {
             throw .system(errno)
@@ -79,6 +94,8 @@ public final class POSIXByteStream: ByteStream {
         else { throw .system(errno) }
         #endif
         readiness = try SocketReadiness.shared()
+        // Last: nothing after it throws, so a sender that started is never left running.
+        sender = sends == .blocking ? try BlockingSender(sendingOn: descriptor) : nil
         self.descriptor = descriptor
         self.released = released
         state = Locked(State())
@@ -112,35 +129,48 @@ public final class POSIXByteStream: ByteStream {
         queue?.async { [self] in readReady() }
     }
 
-    /// Sends at once, on the caller's thread, what the socket accepts, and the rest on the start queue as it
-    /// drains; completes on the start queue.
+    /// A non-blocking stream sends at once, on the caller's thread, what the socket accepts, and the rest on
+    /// the start queue as it drains; a blocking stream hands the write to its sender. Completes on the start
+    /// queue.
     public func write(_ chunks: [Data], _ completion: @escaping @Sendable (ByteStreamError?) -> Void) {
         let refused = state.withLock { state -> (DispatchQueue, ByteStreamError)? in
             guard let queue = state.queue else { preconditionFailure("a write before start") }
             if state.isShutDown { return (queue, .shutDown) }
             precondition(state.pendingWrite == nil, "a second write while one is outstanding")
-            state.pendingWrite = PendingWrite(chunks: chunks.filter { !$0.isEmpty }, completion: completion)
+            if let sender {
+                state.pendingWrite = PendingWrite(completion: completion)
+                // Under the lock, so no send is handed over after `shutdown()` stops the sender.
+                sender.send(ChunkCursor(chunks)) { [self] error in blockingSendEnded(error) }
+            } else {
+                state.pendingWrite = PendingWrite(cursor: ChunkCursor(chunks), completion: completion)
+            }
             return nil
         }
         if let (queue, error) = refused {
             return queue.async { completion(error) }
         }
-        writeReady()
+        if sender == nil { writeReady() }
     }
 
-    /// Shuts the socket both ways, cancels the registration, and closes the descriptor once the registration
-    /// no longer watches it and the final deliveries have run.
+    /// Shuts the socket both ways, cancels the registration, stops a blocking stream's sender, and closes the
+    /// descriptor once the registration no longer watches it, the sender has returned from its last send and
+    /// the final deliveries have run.
     public func shutdown() {
         let actions = state.withLock { state -> (DispatchQueue?, @Sendable () -> Void)? in
             guard !state.isShutDown else { return nil }
             state.isShutDown = true
-            Glue.shutdownSocket(descriptor)
             guard let queue = state.queue, let registration = state.registration else {
+                // Never started: nothing was written, so the sender made no call on the descriptor.
+                sender?.stop {}
+                Glue.shutdownSocket(descriptor)
                 close(descriptor)
                 return (nil, { [released] in released?() })
             }
+            // First: it shuts the write side, which `SHUT_RDWR` skips on Darwin once the read side has ended.
+            sender?.stop { queue.async { [self] in release() } }
+            Glue.shutdownSocket(descriptor)
             registration.cancel { [self] in release() }
-            state.releasesOutstanding = 2
+            state.releasesOutstanding = sender == nil ? 2 : 3
             let completion = state.pendingWrite?.completion
             state.pendingWrite = nil
             let handler = state.endDelivered ? nil : state.handler
@@ -160,13 +190,14 @@ public final class POSIXByteStream: ByteStream {
 
     // MARK: Reading and writing
 
-    /// Reads once, waiting for readiness when the socket has nothing yet.
+    /// Reads once, waiting for readiness when the socket has nothing yet. `MSG_DONTWAIT` keeps the read from
+    /// blocking whatever the descriptor's mode.
     private func readReady() {
         let event = state.withLock { state -> (ByteStreamEvent, @Sendable (ByteStreamEvent) -> Void)? in
             guard !state.isShutDown, !state.endDelivered, !state.readSuspended, let handler = state.handler
             else { return nil }
             let read = state.buffer.withUnsafeMutableBytes { buffer in
-                let count = recv(descriptor, buffer.baseAddress, buffer.count, 0)
+                let count = recv(descriptor, buffer.baseAddress, buffer.count, Int32(MSG_DONTWAIT))
                 return (count: count, error: count < 0 ? errno : 0)
             }
             let event: ByteStreamEvent
@@ -187,34 +218,23 @@ public final class POSIXByteStream: ByteStream {
         if let (event, handler) = event { handler(event) }
     }
 
-    /// Writes what the pending write still holds, waiting for readiness when the socket takes no more;
-    /// completes it once written or failed.
+    /// A non-blocking stream's send: writes what the pending write still holds, waiting for readiness when the
+    /// socket takes no more; completes it once written or failed.
     private func writeReady() {
         let next = state.withLock { state -> (DispatchQueue, @Sendable () -> Void)? in
-            guard !state.isShutDown, var pending = state.pendingWrite, let queue = state.queue else { return nil }
+            guard !state.isShutDown, var pending = state.pendingWrite, var cursor = pending.cursor,
+                let queue = state.queue
+            else { return nil }
             var failure: ByteStreamError?
-            while pending.index < pending.chunks.count {
-                let sent = Glue.send(descriptor, pending.chunks, from: pending.index, offset: pending.offset)
-                if sent.count < 0 {
-                    if sent.error == EINTR { continue }
-                    if sent.error == EAGAIN || sent.error == EWOULDBLOCK { break }
-                    failure = .system(sent.error)
-                    break
-                }
-                var remaining = sent.count
-                while remaining > 0 {
-                    let left = pending.chunks[pending.index].count - pending.offset
-                    if remaining >= left {
-                        remaining -= left
-                        pending.index += 1
-                        pending.offset = 0
-                    } else {
-                        pending.offset += remaining
-                        remaining = 0
-                    }
-                }
+            while !cursor.isSent {
+                guard let error = cursor.send(on: descriptor) else { continue }
+                if error == EINTR { continue }
+                if error == EAGAIN || error == EWOULDBLOCK { break }
+                failure = .system(error)
+                break
             }
-            guard failure != nil || pending.index == pending.chunks.count else {
+            guard failure != nil || cursor.isSent else {
+                pending.cursor = cursor
                 state.pendingWrite = pending
                 state.registration?.arm(.write)
                 return nil
@@ -228,8 +248,20 @@ public final class POSIXByteStream: ByteStream {
         queue.async(execute: completion)
     }
 
-    /// The registration's cancel or the shutdown delivery ran; the last closes the descriptor and drops the
-    /// handler and registration, after the lock is released, then reports the release.
+    /// A blocking stream's send returned, on its sender's thread: completes the pending write on the start
+    /// queue, unless `shutdown()` already did.
+    private func blockingSendEnded(_ error: ByteStreamError?) {
+        let next = state.withLock { state -> (DispatchQueue, @Sendable (ByteStreamError?) -> Void)? in
+            guard let pending = state.pendingWrite, let queue = state.queue else { return nil }
+            state.pendingWrite = nil
+            return (queue, pending.completion)
+        }
+        guard let (queue, completion) = next else { return }
+        queue.async { completion(error) }
+    }
+
+    /// The registration's cancel, the shutdown delivery or the sender's end ran; the last closes the
+    /// descriptor and drops the handler and registration, after the lock is released, then reports the release.
     private func release() {
         let dropped = state.withLock { state -> (Any?, Any?)? in
             state.releasesOutstanding -= 1
@@ -246,8 +278,43 @@ public final class POSIXByteStream: ByteStream {
     }
 }
 
+/// Where a write stands among its chunks: the chunk its next byte comes from, and the offset within it.
+struct ChunkCursor: Sendable {
+    private let chunks: [Data]
+    private var index = 0
+    private var offset = 0
+
+    /// A write of `chunks`' bytes, in order.
+    init(_ chunks: [Data]) {
+        self.chunks = chunks.filter { !$0.isEmpty }
+    }
+
+    /// Every byte has been sent.
+    var isSent: Bool { index == chunks.count }
+
+    /// One `sendmsg(2)` of what is left on `descriptor`, moving past what it took; the `errno` it failed with,
+    /// or nil.
+    mutating func send(on descriptor: Int32) -> Int32? {
+        let sent = Glue.send(descriptor, chunks, from: index, offset: offset)
+        guard sent.count >= 0 else { return sent.error }
+        var remaining = sent.count
+        while remaining > 0 {
+            let left = chunks[index].count - offset
+            if remaining >= left {
+                remaining -= left
+                index += 1
+                offset = 0
+            } else {
+                offset += remaining
+                remaining = 0
+            }
+        }
+        return nil
+    }
+}
+
 /// The calls whose spelling differs between Darwin and Linux.
-private enum Glue {
+enum Glue {
     static func shutdownSocket(_ descriptor: Int32) {
         _ = shutdown(descriptor, Int32(SHUT_RDWR))
     }
