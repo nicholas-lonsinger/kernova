@@ -102,11 +102,11 @@ public final class MacAgentPeer: Sendable {
         let power = session == nil ? MacPowerAdapter.systemPeer() : MacPowerAdapter.sessionPeer()
         if let state { power.consoleChanged(state.console) }
         self.power = power
-        let built = session?.owners(calls) ?? ItemFeatureOwners()
+        let built = session?.owners(calls)
         let drop = session.map { Self.dropReceiver(sink: sink, readouts: $0.dropReadouts, reveal: $0.revealDrop) }
         let itemLogger = KernovaLogger(subsystem: "app.kernova.macosagent", category: "ItemSource")
         let itemRouter = ItemFeatureRouter<Void>(
-            clipboard: built.clipboard, drop: drop?.owner, drag: built.drag, logger: itemLogger)
+            clipboard: built?.clipboard, drop: drop?.owner, drag: built?.drag, logger: itemLogger)
         let items =
             session != nil
             ? ItemAdapters(
@@ -261,16 +261,15 @@ public final class MacAgentPeer: Sendable {
     }
 }
 
-/// The owners of the item features a session peer serves besides DROP, which the peer owns itself; a feature
-/// with none is advertised absent.
+/// The owners of the item features a session peer serves besides DROP, which the peer owns itself.
 public struct ItemFeatureOwners: Sendable {
     /// CLIPBOARD's owner.
-    public var clipboard: ItemFeatureOwner<Void>?
+    public let clipboard: ItemFeatureOwner<Void>
     /// DRAG's owner.
-    public var drag: DragFeatureOwner<Void>?
+    public let drag: DragFeatureOwner<Void>
 
-    /// Owners for the features given one.
-    public init(clipboard: ItemFeatureOwner<Void>? = nil, drag: DragFeatureOwner<Void>? = nil) {
+    /// Owners for CLIPBOARD and DRAG.
+    public init(clipboard: ItemFeatureOwner<Void>, drag: DragFeatureOwner<Void>) {
         self.clipboard = clipboard
         self.drag = drag
     }

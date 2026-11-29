@@ -310,10 +310,6 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
             expectedItems: files.count, revealDelay: readouts.revealDelay, clock: readouts.clock,
             onCancelRequested: { [weak self] in self?.cancel($0) ?? false }, reporter: readouts.reporter)
         state.readout = readout
-        let reporter = readouts.reporter
-        // A run is a gesture of its own, so a refusal it repeats is news (`ClipboardTransferReporter.gestureBegan`);
-        // the hop is queued ahead of every publication of the run's.
-        DispatchQueue.main.async { MainActor.assumeIsolated { reporter.gestureBegan() } }
         readout.unitBegan(id: key.unit, expectedBytes: representation.sizeEstimate, name: name)
     }
 

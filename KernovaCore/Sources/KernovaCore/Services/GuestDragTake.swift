@@ -475,8 +475,8 @@ package final class GuestDragTake: GuestDragTaking {
     /// Asks the guest to hand the drag over, and starts watching the condition
     /// the take holds under.
     ///
-    /// Announced to the reporter as a gesture of its own: a write can fail
-    /// before its readout publishes anything, and its refusal would otherwise
+    /// Announced to the reporter as a gesture of its own: a take can be refused
+    /// before any readout of it exists, and its refusal would otherwise
     /// collapse into the identical one the last take left standing
     /// (`ClipboardTransferReporter.gestureBegan`).
     func begin() {

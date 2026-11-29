@@ -52,6 +52,13 @@ public struct ClipboardTransferOperationID: Hashable, Comparable, Sendable {
 /// operation that finishes inside the gate never flashes UI), and it publishes
 /// exactly one terminal to its ``ClipboardTransferReporter``.
 ///
+/// **Each operation is a gesture of its own.** It announces itself to the
+/// reporter as it starts (``ClipboardTransferReporter/gestureBegan()``), ahead of
+/// every publication of its own, so a refusal it repeats is news; and a
+/// completion inside the reveal gate, which publishes no readout, still answers
+/// the failures that stood before it began
+/// (``ClipboardTransferReporter/completed(startedAt:)``).
+///
 /// Lock-based rather than `@MainActor`: stream lanes drive it from any thread.
 public final class ClipboardTransferOperation: Sendable {
     /// How long an operation must have been running before its progress shows.
@@ -117,6 +124,8 @@ public final class ClipboardTransferOperation: Sendable {
     private enum ReporterCall: Sendable {
         case running(ClipboardProgressSnapshot, since: Date)
         case finished(ClipboardTransferFinish)
+        /// A completion inside the reveal gate, of an operation begun then.
+        case completedUnseen(startedAt: Date)
     }
 
     private enum LogEvent: Sendable {
@@ -331,8 +340,12 @@ public final class ClipboardTransferOperation: Sendable {
             }
             let logs: [LogEvent] = [ended(label, at: now)]
             // A refusal is owed an answer whether or not a bar ever appeared; a
-            // completion nobody saw has nothing to say.
-            guard revealed || isFailure else { return Outcome(logs: logs) }
+            // completion nobody saw has no readout to show, and a cancel needs
+            // one to be clicked.
+            guard revealed || isFailure else {
+                guard case .completed = outcome else { return Outcome(logs: logs) }
+                return Outcome(call: .completedUnseen(startedAt: header.startedDate), logs: logs)
+            }
             let finish = ClipboardTransferFinish(
                 gesture: header.gesture, outcome: outcome, peerName: header.peerName, date: Date())
             return Outcome(call: .finished(finish), logs: logs)
@@ -413,16 +426,17 @@ public final class ClipboardTransferOperation: Sendable {
         self.reporter = reporter
         self.state = Locked(
             State(startedAt: clock.now, expectedBytes: expectedBytes, expectedItems: expectedItems))
+        // Queued ahead of every publication of this operation's, which hop the same way.
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { reporter.gestureBegan() }
+        }
     }
 
     /// The `expectedBytes` floor of an operation that may move items of these size estimates: their sum,
     /// saturating, or nil — counting files alone — when any is 0, which may mean unknown as well as empty.
     public static func expectedBytes(estimates: [UInt64]) -> UInt64? {
         guard !estimates.contains(0) else { return nil }
-        return estimates.reduce(0) { sum, estimate in
-            let (total, overflow) = sum.addingReportingOverflow(estimate)
-            return overflow ? .max : total
-        }
+        return estimates.reduce(0) { $0.saturatingAdding($1) }
     }
 
     /// Retires a readout its owner let go of without a terminal.
@@ -506,10 +520,10 @@ public final class ClipboardTransferOperation: Sendable {
     ///
     /// For a caller that owns the loop. Idempotent; later events are dropped.
     /// `.completed` reports a shortfall ``recordShortfall(_:)`` recorded instead. A
-    /// completed or cancelled operation ending inside the reveal gate publishes
-    /// nothing, so an operation nobody saw never flashes UI; a `.failed` one
-    /// always reports, since a refusal is owed an answer whether or not a bar
-    /// was on screen.
+    /// completed operation ending inside the reveal gate publishes no readout, so
+    /// an operation nobody saw never flashes UI, though it still answers the
+    /// failures that stood before it began; a `.failed` one always reports, since
+    /// a refusal is owed an answer whether or not a bar was on screen.
     public func finish(_ terminal: Terminal) {
         update { $0.finish(Ending(terminal), at: clock.now, header: header) }
     }
@@ -633,6 +647,8 @@ public final class ClipboardTransferOperation: Sendable {
                     reporter.publish(from: self, .running(snapshot, since: since))
                 case .finished(let finish):
                     reporter.publish(from: self, .finished(finish))
+                case .completedUnseen(let startedAt):
+                    reporter.completed(startedAt: startedAt)
                 }
             }
         }
