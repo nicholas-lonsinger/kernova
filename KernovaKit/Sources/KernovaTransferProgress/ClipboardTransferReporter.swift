@@ -7,10 +7,10 @@ import Foundation
 import KernovaLogging
 
 /// One peer's clipboard transfer state, as every surface renders it — the host
-/// keeps one per VM.
+/// keeps one per VM, a guest agent one for its host.
 ///
-/// Several producers publish here (a VM's clipboard service, its drop service,
-/// its drag out), and the report is the highest-ranked running
+/// Several producers publish here (a clipboard end, a drop's sender or
+/// receiver, a drag out), and the report is the highest-ranked running
 /// operation, else the last one to finish, else nothing. Whatever the readout
 /// leaves out is counted on it as ``ClipboardProgressSnapshot/pendingBehind``,
 /// so work behind the bar is legible rather than absent. A refusal
@@ -20,10 +20,11 @@ import KernovaLogging
 ///
 /// **A refusal is never lost behind another operation.** It shows the moment it
 /// is recorded, over any running readout, so the surfaces that interrupt fire at
-/// once; the running operation's next emission takes the readout back. When that
-/// operation then ends, its terminal clears the refusal only where it disproves
-/// it: a completion answers the failures that stood before it began, which is
-/// what lets a retry clear the line it is retrying.
+/// once; the running operation's next emission takes the readout back. A refusal
+/// is cleared only by what answers it (``answers(_:gesture:startedAt:)``): a
+/// newer refusal, or an operation of the refusal's own gesture, begun after it,
+/// that completes or is cancelled — a retry of what failed. An operation of
+/// another gesture says nothing about it, whatever started that operation.
 ///
 /// Not `@Observable` — KernovaKit deploys to macOS 12, which has no Observation.
 /// It notifies through ``onReportChanged`` instead, and the host mirrors that
@@ -62,7 +63,8 @@ public final class ClipboardTransferReporter {
 
     /// The refusal that stands, whether or not a running readout hides it from
     /// ``report``: from the moment it is recorded until a newer refusal
-    /// replaces it, or an operation begun after it completes or is cancelled.
+    /// replaces it, or an operation of its gesture begun after it completes or
+    /// is cancelled.
     public private(set) var refusal: ClipboardTransferFinish?
 
     /// Called on each distinct value of ``refusal``.
@@ -168,12 +170,12 @@ public final class ClipboardTransferReporter {
         record(finish, startedAt: nil)
     }
 
-    /// Records that a gesture begun at `startedAt` delivered everything it
-    /// asked for with no readout to dwell on: it clears the refusal a
-    /// completion of it would displace.
-    public func completed(startedAt: Date) {
+    /// Records that a transfer of `gesture` begun at `startedAt` delivered
+    /// everything it asked for with no readout to dwell on: it clears the
+    /// refusal it answers (``answers(_:gesture:startedAt:)``).
+    public func completed(_ gesture: ClipboardTransferGesture, startedAt: Date) {
         guard let standing = lastFinish, standing.failure != nil,
-            !Self.keeps(standing, failed: false, startedAt: startedAt)
+            Self.answers(standing, gesture: gesture, startedAt: startedAt)
         else { return }
         clearFinished()
     }
@@ -229,16 +231,15 @@ public final class ClipboardTransferReporter {
     /// same refusal, and one message is what the user is owed. A gesture
     /// announced in between is a later one, so its repeat is announced again.
     ///
-    /// `startedAt` is when the finishing operation began, for the finishes that
-    /// must not install themselves over a standing refusal because they
-    /// disprove nothing about it.
+    /// `startedAt` is when the finishing operation began: a finish that did not
+    /// fail installs itself over a standing refusal only where it answers it.
     private func record(_ finish: ClipboardTransferFinish, startedAt: Date?) {
         if absorbsRepeats, let standing = lastFinish, standing.isSameNews(as: finish) {
             recompute()
             return
         }
-        if let standing = lastFinish, standing.failure != nil,
-            Self.keeps(standing, failed: finish.failure != nil, startedAt: startedAt)
+        if let standing = lastFinish, standing.failure != nil, finish.failure == nil,
+            !Self.answers(standing, gesture: finish.gesture, startedAt: startedAt)
         {
             recompute()
             return
@@ -252,13 +253,16 @@ public final class ClipboardTransferReporter {
         recompute()
     }
 
-    /// Whether the refusal `standing` stands over a finish — `failed` or not, by
-    /// an operation begun at `startedAt` when it ran one: running to the end
-    /// says nothing about a transfer that failed alongside, while a refusal
-    /// older than the operation is one the operation retried, so that one is
-    /// cleared.
-    private static func keeps(_ standing: ClipboardTransferFinish, failed: Bool, startedAt: Date?) -> Bool {
-        !failed && (startedAt.map { standing.date >= $0 } ?? false)
+    /// Whether a transfer of `gesture` begun at `startedAt` that ended without
+    /// failing — completed or cancelled — answers the refusal `standing`: only
+    /// one of its own gesture recorded before it began, which it retried. It
+    /// says nothing of another gesture's refusal, nor of one that failed while
+    /// it ran; one with no start answers none.
+    static func answers(
+        _ standing: ClipboardTransferFinish, gesture: ClipboardTransferGesture, startedAt: Date?
+    ) -> Bool {
+        guard let startedAt else { return false }
+        return standing.gesture == gesture && standing.date < startedAt
     }
 
     /// The one running readout every surface shows.

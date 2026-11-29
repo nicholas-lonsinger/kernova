@@ -48,9 +48,8 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     private let ceiling: @Sendable () -> UInt64
     private let registry: ClipboardPullRegistry
     private let logger: KernovaLogger
-    private let readouts: ClipboardPasteReadouts.Resolved
+    private let readouts: TransferReadouts
     private let landed: @Sendable () -> Void
-    private let failed: @Sendable (WireError) -> Void
     private let cancelled: @MainActor @Sendable (ClipboardRemoteOffer) -> Void
     private let state = Locked(State())
 
@@ -138,8 +137,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     init(
         header: ItemSetHeaderValue, items: [OfferedItem], link: any ClipboardItemLink, staging: ClipboardFileStaging,
         generation: UInt64, ceiling: @escaping @Sendable () -> UInt64, registry: ClipboardPullRegistry,
-        logger: KernovaLogger, readouts: ClipboardPasteReadouts.Resolved, landed: @escaping @Sendable () -> Void,
-        failed: @escaping @Sendable (WireError) -> Void,
+        logger: KernovaLogger, readouts: TransferReadouts, landed: @escaping @Sendable () -> Void,
         cancelled: @escaping @MainActor @Sendable (ClipboardRemoteOffer) -> Void
     ) {
         token = header.token
@@ -153,7 +151,6 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         self.logger = logger
         self.readouts = readouts
         self.landed = landed
-        self.failed = failed
         self.cancelled = cancelled
     }
 
@@ -309,14 +306,10 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         let files = isFile ? unlandedFileEstimates(in: state) : []
         let readout = ClipboardTransferOperation(
             gesture: .paste, direction: .inbound, peerName: readouts.peerName,
-            expectedBytes: files.contains(0) ? nil : files.reduce(0) { $0.saturatingAdding($1) },
+            expectedBytes: ClipboardTransferOperation.expectedBytes(estimates: files),
             expectedItems: files.count, revealDelay: readouts.revealDelay, clock: readouts.clock,
             onCancelRequested: { [weak self] in self?.cancel($0) ?? false }, reporter: readouts.reporter)
         state.readout = readout
-        let reporter = readouts.reporter
-        // A run is a gesture of its own, so a refusal it repeats is news (`ClipboardTransferReporter.gestureBegan`);
-        // the hop is queued ahead of every publication of the run's.
-        DispatchQueue.main.async { MainActor.assumeIsolated { reporter.gestureBegan() } }
         readout.unitBegan(id: key.unit, expectedBytes: representation.sizeEstimate, name: name)
     }
 
@@ -410,8 +403,8 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     }
 
     /// Attempt `attempt` at pulling `key` landed nothing, failing with `error`. A TOO_LARGE INLINE pull is pulled
-    /// again, its unit starting over, for the asks that take more than it did; every other ask hears nil, and its
-    /// owner and the run's readout hear the failure, over the offer's budget for a TOO_LARGE one.
+    /// again, its unit starting over, for the asks that take more than it did; every other ask hears nil, and the
+    /// run's readout records the failure, over the offer's budget for a TOO_LARGE one.
     private func settle(_ key: Key, _ attempt: UInt64, failedWith error: WireError) {
         let (failing, retry, readout) = state.withLock {
             state -> ([Ask], (attempt: UInt64, ceiling: UInt64)?, ClipboardTransferOperation?) in
@@ -440,7 +433,6 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
             if retry == nil { readout?.unitEnded(id: key.unit, succeeded: false) }
             return (failing, retry, readout)
         }
-        if !failing.isEmpty { failed(error) }
         for ask in failing { ask.completion(nil) }
         if let retry {
             start(key, retry.attempt, ceiling: retry.ceiling)
@@ -453,10 +445,11 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     private static let inlineName = Data("content".utf8)
 }
 
-/// Where an end reports the runs of pulls its pastes make of the far side's offers (``ClipboardRemoteOffer``):
-/// on `reporter`, under the far side's name as `peerName` gives it when each offer arrives, each readout showing
-/// once it has run `revealDelay` and timed on `clock`.
-public struct ClipboardPasteReadouts {
+/// Where an end reports, on `reporter` under the far side's name as `peerName` gives it: each refusal its events
+/// carry (``ClipboardEndEvent/refusal``), and the runs of pulls its pastes make of the far side's offers
+/// (``ClipboardRemoteOffer``), each offer's named as it arrives, each readout showing once it has run `revealDelay`
+/// and timed on `clock`.
+public struct ClipboardEndReports {
     let reporter: ClipboardTransferReporter
     let peerName: @MainActor () -> String
     let revealDelay: TimeInterval
@@ -474,16 +467,9 @@ public struct ClipboardPasteReadouts {
     }
 
     /// What one offer's readouts are built from: these, its far side named as it arrived.
-    struct Resolved: Sendable {
-        let reporter: ClipboardTransferReporter
-        let peerName: String
-        let revealDelay: TimeInterval
-        let clock: any EngineClock
-    }
-
     @MainActor
-    func resolved() -> Resolved {
-        Resolved(reporter: reporter, peerName: peerName(), revealDelay: revealDelay, clock: clock)
+    func readouts() -> TransferReadouts {
+        TransferReadouts(reporter: reporter, peerName: peerName(), revealDelay: revealDelay, clock: clock)
     }
 }
 

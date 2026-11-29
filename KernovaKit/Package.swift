@@ -197,12 +197,14 @@ var targets: [Target] = [
         swiftSettings: sharedSwiftSettings
     ),
     // The item adapters a shell registers: the sink landing pulls through `KernovaTreeTransfer` and the source
-    // serving offers through it, over the runtime's `ItemSink` and `ItemSource`.
+    // serving offers through it, over the runtime's `ItemSink` and `ItemSource`, and the drop receiver reporting
+    // each drop's progress.
     .target(
         name: "KernovaItemTransfer",
         dependencies: [
             "KernovaAgentRuntime", "KernovaAgentCore", "KernovaTreeTransfer", "KernovaContainer",
             "KernovaContainerPipeline", "KernovaFileTree", "KernovaWire", "KernovaSynchronization", "KernovaLogging",
+            "KernovaTransferProgress",
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -325,7 +327,7 @@ var targets: [Target] = [
         dependencies: [
             "KernovaAgentRuntime", "KernovaAgentCore", "KernovaAgentSimulation", "KernovaWire", "KernovaLogging",
             "KernovaSynchronization", "KernovaPlatformPOSIX", "KernovaAgentHost", "KernovaItemTransfer",
-            "KernovaFileTree", "KernovaPortableTestSupport",
+            "KernovaFileTree", "KernovaPortableTestSupport", "KernovaTransferProgress",
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -451,7 +453,7 @@ if declaresAppleTargets {
             dependencies: [
                 "KernovaAgentInstall", "KernovaAgentRuntime", "KernovaAgentCore", "KernovaPlatformPOSIX", "KernovaWire",
                 "KernovaDigest", "KernovaLogging", "KernovaSynchronization", "KernovaItemTransfer", "KernovaFileTree",
-                "KernovaConsole", "KernovaKit",
+                "KernovaConsole", "KernovaKit", "KernovaTransferProgress",
             ],
             swiftSettings: sharedSwiftSettings
         ),

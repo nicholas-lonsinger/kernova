@@ -935,7 +935,8 @@ message DropPolicy {
 }
 
 // The peer's END body on DROP_OFFER, sent once every item has landed or been
-// skipped. A RESET instead says why the drop stopped.
+// skipped. A RESET instead says why the drop stopped: CANCELLED, that the
+// peer's user stopped it; the items it landed before stay.
 message DropLanded {
   reserved 1;
   reserved "items";

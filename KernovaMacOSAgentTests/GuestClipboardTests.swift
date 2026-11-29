@@ -5,51 +5,32 @@ import KernovaAgentRuntime
 import KernovaClipboardItems
 import KernovaFileTree
 import KernovaItemTransfer
-import KernovaSynchronization
 import KernovaTestSupport
+import KernovaTransferProgress
 import KernovaWire
 import Testing
 
 @testable import KernovaKit
 
 /// The guest's clipboard over the session peer's CLIPBOARD items: when its copies are offered to the host, what
-/// becomes of the host's offers, and what the menu shows of each — over a fake pasteboard only the test polls and a
-/// link recording what it is asked to send.
+/// becomes of the host's offers, and what the menu shows of the connection — over a fake pasteboard only the test
+/// polls and a link recording what it is asked to send.
 @Suite("GuestClipboard", .caseScoped)
 @MainActor
 struct GuestClipboardTests {
     private let staging = TestStagingRoot()
-    private let scratch = TestScratchDirectory(prefix: "guest-clipboard")
 
     private struct Rig {
         let pasteboard: FakePasteboard
         let clipboard: GuestClipboard
-        /// Notified at each notice the clipboard raises.
-        let noticed: AsyncGate
-        private let raised: Locked<Int>
-
-        init(pasteboard: FakePasteboard, clipboard: (@escaping @Sendable () -> Void) -> GuestClipboard) {
-            let noticed = AsyncGate()
-            let raised = Locked(0)
-            self.pasteboard = pasteboard
-            self.noticed = noticed
-            self.raised = raised
-            self.clipboard = clipboard {
-                raised.withLock { $0 += 1 }
-                noticed.notify()
-            }
-        }
-
-        /// How many notices the clipboard raised.
-        var notices: Int { raised.withLock { $0 } }
     }
 
     private func rig() -> Rig {
         let pasteboard = FakePasteboard(pollsOnlyWhenTold: true)
-        let root = staging.root
-        return Rig(pasteboard: pasteboard) {
-            GuestClipboard(pasteboard: pasteboard, stagingRoot: root, onNotice: $0)
-        }
+        let reports = ClipboardEndReports(reporter: ClipboardTransferReporter(), peerName: { "Mac" })
+        return Rig(
+            pasteboard: pasteboard,
+            clipboard: GuestClipboard(pasteboard: pasteboard, stagingRoot: staging.root, reports: reports))
     }
 
     /// The host's policy, passthrough `on` or off, its paste ceiling `maxPasteBytes` (0: the default).
@@ -69,12 +50,6 @@ struct GuestClipboardTests {
     /// A tick of the pasteboard's watch.
     private func poll(_ rig: Rig) {
         ClipboardPasteboardWatch.pollForTesting(rig.pasteboard)
-    }
-
-    /// Copies `text` in the guest and polls the pasteboard.
-    private func copy(_ text: String, _ rig: Rig) {
-        #expect(rig.pasteboard.setString(text, forType: .string))
-        poll(rig)
     }
 
     private static func token(_ byte: UInt8) -> Data { Data(repeating: byte, count: 16) }
@@ -98,13 +73,6 @@ struct GuestClipboardTests {
         try await rig.pasteboard.changed.wait { rig.pasteboard.changeCount != before }
     }
 
-    private func guestFile() throws -> URL {
-        try FileManager.default.createDirectory(at: scratch.url, withIntermediateDirectories: true)
-        let file = scratch.url.appendingPathComponent("a.bin")
-        try Data("the guest's file".utf8).write(to: file)
-        return file
-    }
-
     // MARK: - Gating
 
     @Test("The status reads disabled until a connection carries the clipboard, enabled while one does, disabled after")
@@ -115,35 +83,6 @@ struct GuestClipboardTests {
         #expect(rig.clipboard.activity == .enabled)
         rig.clipboard.setLink(nil)
         #expect(rig.clipboard.activity == .disabled)
-    }
-
-    // MARK: - What a read of the guest's clipboard shows
-
-    @Test(
-        "A copy offered whole shows as shared; one that lost a file says how many items, and one of only lost files says nothing crossed"
-    )
-    func copyOutcomesAreShown() async throws {
-        let rig = rig()
-        let link = RecordingLink()
-        openGate(rig, link)
-        copy("copied in the guest", rig)
-        try await link.changed.wait { link.offers.count == 1 }
-        #expect(rig.clipboard.activity == .offeredToHost)
-        #expect(rig.notices == 0)
-
-        let readable = try guestFile()
-        let missing = scratch.url.appendingPathComponent("missing.bin")
-        #expect(rig.pasteboard.setFiles([readable, missing]))
-        poll(rig)
-        try await rig.noticed.wait { rig.notices == 1 }
-        #expect(rig.clipboard.activity == .copyPartlyCarried(skipped: 1))
-        #expect(link.offers.count == 2)
-
-        #expect(rig.pasteboard.setFiles([missing]))
-        poll(rig)
-        try await rig.noticed.wait { rig.notices == 2 }
-        #expect(rig.clipboard.activity == .copyCarriedNothing)
-        #expect(link.offers.count == 2)
     }
 
     // MARK: - The host's offers

@@ -7,6 +7,29 @@ import Foundation
 import KernovaSynchronization
 import KernovaWire
 
+/// Reads every one of an offer's `count` items at once through `read`, which asks for one item and answers it,
+/// then hands `done` them all in offer order, or nil once any is not held; `done` runs on whichever thread
+/// answered last.
+public func readOfferedItems(
+    count: Int, _ read: (UInt32, @escaping @Sendable (OfferedItem?) -> Void) -> Void,
+    done: @escaping @Sendable ([OfferedItem]?) -> Void
+) {
+    guard count > 0 else { return done([]) }
+    let state = Locked((items: [OfferedItem?](repeating: nil, count: count), left: count))
+    for index in 0..<count {
+        read(UInt32(index)) { item in
+            let read = state.withLock { state -> [OfferedItem?]? in
+                state.items[index] = item
+                state.left -= 1
+                return state.left == 0 ? state.items : nil
+            }
+            guard let read else { return }
+            let held = read.compactMap { $0 }
+            done(held.count == count ? held : nil)
+        }
+    }
+}
+
 /// One item pull: the connection it runs on and its stream, on either side.
 public struct ItemPullID: Hashable, Sendable {
     /// The connection the pull belongs to.

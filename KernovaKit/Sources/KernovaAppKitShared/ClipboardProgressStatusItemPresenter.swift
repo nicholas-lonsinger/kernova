@@ -9,8 +9,8 @@ import KernovaTransferProgress
 /// thread shows it in the callout too (``StatusItemCalloutSlot/readoutForClick``).
 ///
 /// A status-item controller keeps its own icon and menu structure, drives this
-/// from its `menuNeedsUpdate`, and reads `snapshot` back to compose the icon
-/// ring and tooltip.
+/// from its `menuNeedsUpdate`, rings its icon through ``ringed(_:)``, and reads
+/// `snapshot` back for anything else it shows of the readout.
 @MainActor
 public final class ClipboardProgressStatusItemPresenter {
     private static let logger = KernovaLogger(
@@ -151,6 +151,13 @@ public final class ClipboardProgressStatusItemPresenter {
             closingSurface()
             onCancel(id)
         }
+    }
+
+    /// `icon`, a template symbol, with the readout's progress ring drawn around
+    /// it while a readout is on screen; `icon` itself otherwise.
+    public func ringed(_ icon: NSImage) -> NSImage {
+        guard let snapshot else { return icon }
+        return icon.withProgressRing(fraction: snapshot.fractionComplete)
     }
 
     /// Inserts the readout rows at the top of a dropdown being rebuilt, when a

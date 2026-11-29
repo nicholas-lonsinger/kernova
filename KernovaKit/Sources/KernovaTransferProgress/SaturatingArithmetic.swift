@@ -7,7 +7,7 @@ extension FixedWidthInteger {
     /// small one that then *passes* the cap it should fail, and a trapping `+`
     /// turns the same input into a process kill. Saturating keeps the
     /// comparison honest — an absurd total stays absurd.
-    public func saturatingAdding(_ other: Self) -> Self {
+    package func saturatingAdding(_ other: Self) -> Self {
         let (sum, overflow) = addingReportingOverflow(other)
         guard overflow else { return sum }
         return other < 0 ? .min : .max

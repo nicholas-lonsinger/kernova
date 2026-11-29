@@ -475,8 +475,8 @@ package final class GuestDragTake: GuestDragTaking {
     /// Asks the guest to hand the drag over, and starts watching the condition
     /// the take holds under.
     ///
-    /// Announced to the reporter as a gesture of its own: a write can fail
-    /// before its readout publishes anything, and its refusal would otherwise
+    /// Announced to the reporter as a gesture of its own: a take can be refused
+    /// before any readout of it exists, and its refusal would otherwise
     /// collapse into the identical one the last take left standing
     /// (`ClipboardTransferReporter.gestureBegan`).
     func begin() {
@@ -1177,7 +1177,7 @@ package final class GuestDragTake: GuestDragTaking {
         if case .delivered(let delivered)? = delivery.settled { sized = delivered } else { sized = items }
         let operation = ClipboardTransferOperation(
             gesture: .dragOut, direction: .inbound, peerName: peerName,
-            expectedBytes: sized.contains { $0.sizeEstimate == 0 } ? nil : sized.reduce(0) { $0 + $1.sizeEstimate },
+            expectedBytes: ClipboardTransferOperation.expectedBytes(estimates: sized.map(\.sizeEstimate)),
             expectedItems: items.count,
             revealDelay: progressRevealDelay, idleGap: progressIdleGap, clock: clock,
             onCancelRequested: { [weak self] in self?.cancelled($0) ?? false },

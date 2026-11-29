@@ -1,7 +1,6 @@
 import KernovaTestSupport
+import KernovaTransferProgress
 import Testing
-
-@testable import KernovaKit
 
 @Suite("SaturatingArithmetic", .caseScoped)
 struct SaturatingArithmeticTests {

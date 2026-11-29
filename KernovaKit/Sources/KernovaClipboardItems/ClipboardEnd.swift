@@ -3,6 +3,7 @@ import KernovaAgentCore
 import KernovaAgentRuntime
 import KernovaKit
 import KernovaLogging
+import KernovaTransferProgress
 import KernovaWire
 
 /// One side's whole clipboard over the agent connection, the same at the host and a guest agent: its pasteboard,
@@ -17,7 +18,7 @@ import KernovaWire
 /// again when either returns.
 @MainActor
 public final class ClipboardEnd<Role: ClipboardEndRole> {
-    /// Hears what this end does that its owner reports or shows.
+    /// Hears what this end does, once the end has reported the refusal it carries.
     public var onEvent: ((ClipboardEndEvent) -> Void)?
 
     private let pasteboard: any ClipboardPasteboard
@@ -28,6 +29,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     private let promiseStaging: ClipboardFileStaging
     private var nextPromiseGeneration: UInt64 = 1
     private let pasteCeiling: @Sendable () -> Int
+    private let reports: ClipboardEndReports
     private let logger: KernovaLogger
     private var mayOffer = false
     /// The connection that carries the clipboard now, whose item calls the exchange makes.
@@ -86,22 +88,23 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     /// An end over `pasteboard` offering as `gate` says, its writes' providers held by `providerRegistry` and
     /// recorded in `ledger`, landing the far side's representations, and calling in its own copied promises, in
     /// clipboard staging labelled `stagingLabel` under `stagingRoot`, under the paste ceiling `pasteCeiling` reads
-    /// each time it is needed, its pastes' pulls reported as `readouts` says. It offers nothing until a connection
-    /// carries the clipboard and it may offer.
+    /// each time it is needed, its refusals and its pastes' pulls reported as `reports` says. It offers nothing until
+    /// a connection carries the clipboard and it may offer.
     public init(
         pasteboard: any ClipboardPasteboard, gate: ClipboardOfferGate, stagingLabel: String,
         stagingRoot: ProcessStagingRoot, pasteCeiling: @escaping @Sendable () -> Int,
-        readouts: ClipboardPasteReadouts, providerRegistry: LazyClipboardProviderRegistry = .shared,
+        reports: ClipboardEndReports, providerRegistry: LazyClipboardProviderRegistry = .shared,
         ledger: ClipboardWriteLedger = .shared, logger: KernovaLogger
     ) {
         self.pasteboard = pasteboard
         self.pasteCeiling = pasteCeiling
+        self.reports = reports
         self.logger = logger
         publisher = ClipboardPasteboardPublisher(
             pasteboard: pasteboard, providerRegistry: providerRegistry, ledger: ledger)
         exchange = ClipboardItemExchange(
             side: Role.side, gate: gate, stagingLabel: stagingLabel, stagingRoot: stagingRoot,
-            pasteCeiling: pasteCeiling, readouts: readouts, logger: logger)
+            pasteCeiling: pasteCeiling, reports: reports, logger: logger)
         promiseStaging = ClipboardFileStaging(label: "\(stagingLabel)-promises", root: stagingRoot)
         exchange.onRemoteOffer = { [weak self] in self?.publish($0) }
         exchange.onRemoteOfferEnded = { [weak self] in self?.remoteEnded($0, $1) }
@@ -111,7 +114,6 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         exchange.onRequestRefused = { [weak self] in self?.emit(.requestRefused($0)) }
         exchange.onServed = { [weak self] in self?.emit(.served) }
         exchange.onLanded = { [weak self] in self?.emit(.landed) }
-        exchange.onPullFailed = { [weak self] in self?.emit(.pullFailed($0)) }
         publisher.onPasteRefused = { [weak self] in self?.emit(.pasteRefused) }
     }
 
@@ -371,7 +373,15 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         emit(.retracted(retraction, ending))
     }
 
+    /// Reports the refusal `event` carries, then hands it to ``onEvent``.
     private func emit(_ event: ClipboardEndEvent) {
+        if let refusal = event.refusal {
+            // Each refusal is a gesture of its own, owed its message even when the one before raised the same.
+            reports.reporter.gestureBegan()
+            reports.reporter.finish(
+                ClipboardTransferFinish(
+                    gesture: refusal.gesture, outcome: .failed(refusal.failure), peerName: reports.peerName()))
+        }
         onEvent?(event)
     }
 }

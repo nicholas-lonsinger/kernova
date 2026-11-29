@@ -15,8 +15,9 @@ import Synchronization
 /// A dropped file promise is called in as the drop is taken, so the offer carries an item per name its source
 /// gives, and every pull of one waits for its file. Each offer ends once, whichever end ends it: the peer
 /// releasing it once its items have landed or been skipped, saying how many landed, or refusing it with why it
-/// could not land them, or the hub withdrawing it when DROP's console peer changes. The peer's word is the
-/// only one on what landed: every other item the drop carried is reported skipped. Nothing is offered again.
+/// could not land them — `CANCELLED` when the guest's user stopped it, which reports nothing — or the hub
+/// withdrawing it when DROP's console peer changes. The peer's word is the only one on what landed: every other
+/// item the drop carried is reported skipped. Nothing is offered again.
 package final class HubDropService: Sendable {
     /// One open offer: what serves its pulls, where its promises land, and what the drop carried.
     private struct Offer {
@@ -133,12 +134,15 @@ package final class HubDropService: Sendable {
         release(offer.staging, after: offer.promises)
         let items = offer.source.items.count
         guard case .completed(let body) = closure else {
+            guard let failure = Self.failure(ending: closure, items: items) else {
+                return Self.logger.log(.notice, "The guest's user cancelled a drop")
+            }
             Self.logger.log(.warning, "A drop ended before it landed: \(String(describing: closure), privacy: .public)")
-            return report(Self.failure(ending: closure, items: items), to: offer.peerName)
+            return report(failure, to: offer.peerName)
         }
         guard let failure = Self.failure(released: body, items: items, lost: offer.lost) else {
             Self.logger.log(.notice, "A drop landed all \(items, privacy: .public) item(s)")
-            return reporter.completed(startedAt: offer.began)
+            return reporter.completed(.drop, startedAt: offer.began)
         }
         Self.logger.log(
             .notice,
@@ -156,9 +160,12 @@ package final class HubDropService: Sendable {
         return skipped > 0 ? .itemsSkipped(count: skipped) : nil
     }
 
-    /// What a drop whose offer of `items` items ended by `closure`, before the peer released it, reports.
-    static func failure(ending closure: StreamClosure, items: Int) -> ClipboardTransferFailure {
+    /// What a drop whose offer of `items` items ended by `closure`, before the peer released it, reports: nothing
+    /// for one the guest's user cancelled, the one drop a peer refuses `CANCELLED`.
+    static func failure(ending closure: StreamClosure, items: Int) -> ClipboardTransferFailure? {
         switch closure {
+        case .resetByPeer(let error) where error.code == .cancelled:
+            return nil
         case .resetByPeer(let error) where error.code == .tooLarge:
             return .tooLarge(limitBytes: Int(clamping: error.limit))
         case .resetByPeer(let error):

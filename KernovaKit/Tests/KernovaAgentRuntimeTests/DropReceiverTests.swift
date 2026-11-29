@@ -19,6 +19,8 @@ import KernovaAgentSimulation
 import KernovaFileTree
 import KernovaItemTransfer
 import KernovaPortableTestSupport
+import KernovaSynchronization
+import KernovaTransferProgress
 import KernovaWire
 import Testing
 
@@ -26,28 +28,63 @@ import Testing
 /// them in its Downloads folder.
 @Suite("Drop receiver")
 struct DropReceiverTests {
-    /// A hub serving DROP from `source`, and a peer runtime whose receiver lands in the scratch Downloads folder.
+    /// The host's serves of the source entries it holds, each waiting until the test lets them go.
+    private final class ServeHold: Sendable {
+        private let held: Set<String>
+        private let released = Locked(false)
+        private let gate = AsyncGate()
+
+        init(_ held: Set<String>) {
+            self.held = held
+        }
+
+        /// Returns once `name` may be served: at once unless it is held.
+        func serve(_ name: String) throws {
+            guard held.contains(name) else { return }
+            try gate.block { released.withLock { $0 } }
+        }
+
+        /// Lets every held serve go.
+        func release() {
+            released.withLock { $0 = true }
+            gate.notify()
+        }
+    }
+
+    /// A hub serving DROP from `source`, and a peer runtime whose receiver lands in the scratch Downloads folder,
+    /// reporting each drop on `reporter` with no reveal delay.
     private final class Bench: Sendable {
         let scratch: PortableScratchDirectory
         let harness: HubHarness
         let runtime: PeerAgentRuntime
         let hostEvents = Recorder<ItemTransferEvent>()
         let landed = Recorder<[String]>()
+        let reporter = ClipboardTransferReporter()
+        /// Notified at each change of the reporter's report.
+        let reported = AsyncGate()
+        let hold: ServeHold
 
         var source: String { scratch.path + "/source" }
 
-        init() async throws {
+        /// A bench whose host holds its serve of each source entry `held` names until ``ServeHold/release()``.
+        init(holding held: Set<String> = []) async throws {
+            hold = ServeHold(held)
             scratch = try PortableScratchDirectory(prefix: "drop-receiver")
             try FileManager.default.createDirectory(atPath: scratch.path + "/source", withIntermediateDirectories: true)
             try FileManager.default.createDirectory(
                 atPath: scratch.path + "/Downloads", withIntermediateDirectories: true)
-            let (source, hostEvents, landed) = (scratch.path + "/source", hostEvents, landed)
+            let (source, hostEvents, landed, hold) = (scratch.path + "/source", hostEvents, landed, hold)
             let hostRouter = ItemFeatureRouter<PeerHandle>(
                 drop: ItemFeatureOwner(
                     usable: { _ in }, events: { _, event in hostEvents.record(event) },
                     content: { _, _, representation in
-                        .success(
-                            .tree(path: source + "/" + String(decoding: representation.name, as: UTF8.self)))
+                        let name = String(decoding: representation.name, as: UTF8.self)
+                        do {
+                            try hold.serve(name)
+                        } catch {
+                            return .failure(WireError(.internal, debugDetail: "the test never released \(name)"))
+                        }
+                        return .success(.tree(path: source + "/" + name))
                     }), logger: Fixture.logger)
             harness = HubHarness(
                 policy: SimItems.policy(PolicySnapshot()),
@@ -59,8 +96,12 @@ struct DropReceiverTests {
                 itemEvents: { hostRouter.deliver($0) })
             try await harness.attached()
             let sink = ItemSinkAdapter(fileSystem: POSIXTreeFileSystem())
+            let (reporter, reported) = (reporter, reported)
+            await MainActor.run { reporter.onReportChanged = { _ in reported.notify() } }
             let receiver = DropReceiver(
-                directory: scratch.path + "/Downloads", sink: sink, logger: Fixture.logger
+                directory: scratch.path + "/Downloads", sink: sink,
+                readouts: TransferReadouts(reporter: reporter, peerName: "Mac", revealDelay: 0),
+                logger: Fixture.logger
             ) { names in landed.record(names.map { String(decoding: $0, as: UTF8.self) }) }
             let peerRouter = ItemFeatureRouter<Void>(drop: receiver.owner, logger: Fixture.logger)
             runtime = PeerAgentRuntime(
@@ -107,7 +148,20 @@ struct DropReceiverTests {
             return closure
         }
 
+        /// The readout the reporter shows running, once it shows one.
+        @MainActor
+        func runningReadout(fileID: String = #fileID, line: Int = #line) async throws -> ClipboardTransferOperationID {
+            var shown: ClipboardTransferOperationID?
+            try await reported.wait(fileID: fileID, line: line) {
+                guard case .running(let snapshot, _) = reporter.report else { return false }
+                shown = snapshot.operationID
+                return true
+            }
+            return try #require(shown)
+        }
+
         func close() async throws {
+            hold.release()
             try await Backstop("runtime.close").park { resume in runtime.close { resume(()) } }
             harness.hub.close()
         }
@@ -124,6 +178,25 @@ struct DropReceiverTests {
         var landed = bench.landed.waiter()
         #expect(try await landed.next { _ in true } == ["b.txt"])
         #expect(try await bench.offerEnd() == .completed(remoteEndBody: Data([0x10, 1])))
+        try await bench.close()
+    }
+
+    @Test("A Cancel on a drop's readout refuses it CANCELLED while its first item is still arriving")
+    func cancelStopsTheDrop() async throws {
+        let bench = try await Bench(holding: ["a.txt"])
+        for name in ["a.txt", "b.txt", "c.txt"] { try bench.write(name, to: name) }
+
+        _ = try await bench.drop(["a.txt", "b.txt", "c.txt"]).get()
+        let readout = try await bench.runningReadout()
+        #expect(await MainActor.run { bench.reporter.cancel(readout) })
+
+        // The first item's serve is held until the bench closes, so a drop the Cancel left running ends only once
+        // that item lands.
+        guard case .resetByPeer(let refusal) = try await bench.offerEnd() else {
+            Issue.record("the drop was not refused")
+            return try await bench.close()
+        }
+        #expect(refusal.code == .cancelled)
         try await bench.close()
     }
 }

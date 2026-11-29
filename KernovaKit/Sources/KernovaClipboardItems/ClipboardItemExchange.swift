@@ -96,10 +96,6 @@ public final class ClipboardItemExchange {
     var onServed: (() -> Void)?
     /// Hears each pull of the far side's offer that landed here.
     var onLanded: (() -> Void)?
-    /// Hears each pull of the far side's offer that failed a paste waiting on it, with the error it failed with,
-    /// whatever its code — `TOO_LARGE` among them, when the representation or the offer's file set is over the
-    /// paste ceiling.
-    var onPullFailed: ((WireError) -> Void)?
     /// A guest: the host asks this side to offer its clipboard, to be answered once.
     var onOfferRequested: ((OfferRequest) -> Void)?
     /// The host: nothing the far side offered for this end's request was taken, and why; an answer naming only
@@ -152,21 +148,21 @@ public final class ClipboardItemExchange {
     private let pasteCeiling: @Sendable () -> Int
     private let pulls = ClipboardPullRegistry()
     private let serves = ClipboardServeWaits()
-    private let readouts: ClipboardPasteReadouts
+    private let reports: ClipboardEndReports
     private let logger: KernovaLogger
 
     /// An exchange taking the far side's offers as `gate` admits them, landing their representations in clipboard
     /// staging labelled `stagingLabel` under `stagingRoot`, reading the paste ceiling from `pasteCeiling` each
-    /// time a pull needs it, and reporting each offer's pulls as `readouts` says.
+    /// time a pull needs it, and reporting each offer's pulls as `reports` says.
     init(
         side: Side, gate: ClipboardOfferGate, stagingLabel: String, stagingRoot: ProcessStagingRoot,
-        pasteCeiling: @escaping @Sendable () -> Int, readouts: ClipboardPasteReadouts, logger: KernovaLogger
+        pasteCeiling: @escaping @Sendable () -> Int, reports: ClipboardEndReports, logger: KernovaLogger
     ) {
         self.side = side
         self.gate = gate
         staging = ClipboardFileStaging(label: stagingLabel, root: stagingRoot)
         self.pasteCeiling = pasteCeiling
-        self.readouts = readouts
+        self.reports = reports
         self.logger = logger
     }
 
@@ -572,7 +568,9 @@ public final class ClipboardItemExchange {
         }
         if !header.request.isEmpty { request?.answer = header.token }
         reading.insert(header.token)
-        readItems(of: header, on: link) { [weak self] items in self?.read(header, items, on: link) }
+        readOfferedItems(count: header.count, { link.readItem(header.token, item: $0, $1) }) { [weak self] items in
+            MainActorBridge.async { self?.read(header, items, on: link) }
+        }
     }
 
     private func read(_ header: ItemSetHeaderValue, _ items: [OfferedItem]?, on link: any ClipboardItemLink) {
@@ -594,33 +592,6 @@ public final class ClipboardItemExchange {
         onRemoteOffer?(remote)
     }
 
-    /// Reads every item of `header`'s offer at once, handing `done` them all, or nil once any is not held.
-    private func readItems(
-        of header: ItemSetHeaderValue, on link: any ClipboardItemLink,
-        _ done: @escaping @MainActor ([OfferedItem]?) -> Void
-    ) {
-        let count = header.count
-        let read = Locked<[OfferedItem?]>(Array(repeating: nil, count: count))
-        let left = Locked(count)
-        let finish: @Sendable () -> Void = {
-            let items = read.withLock { $0 }
-            let held = items.compactMap { $0 }
-            MainActorBridge.async { done(held.count == items.count ? held : nil) }
-        }
-        guard count > 0 else { return finish() }
-        for index in 0..<count {
-            link.readItem(header.token, item: UInt32(index)) { item in
-                read.withLock { $0[index] = item }
-                if left.withLock({ left in
-                    left -= 1
-                    return left == 0
-                }) {
-                    finish()
-                }
-            }
-        }
-    }
-
     /// The far side's offer `header` of `items`, its pulls landing in a staging generation of its own.
     private func remoteOffer(
         _ header: ItemSetHeaderValue, _ items: [OfferedItem], on link: any ClipboardItemLink
@@ -631,9 +602,8 @@ public final class ClipboardItemExchange {
         return ClipboardRemoteOffer(
             header: header, items: items, link: link, staging: staging, generation: generation,
             ceiling: { UInt64(clamping: max(ceiling(), 0)) }, registry: pulls, logger: logger,
-            readouts: readouts.resolved(),
+            readouts: reports.readouts(),
             landed: { [weak self] in MainActorBridge.async { self?.onLanded?() } },
-            failed: { [weak self] error in MainActorBridge.async { self?.onPullFailed?(error) } },
             cancelled: { [weak self] in self?.cancelledHere($0) })
     }
 }

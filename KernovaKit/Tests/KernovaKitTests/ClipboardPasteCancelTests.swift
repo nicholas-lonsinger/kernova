@@ -153,7 +153,7 @@ struct ClipboardPasteCancelTests {
         let end = ClipboardEnd<ClipboardGuest>(
             pasteboard: pasteboard, gate: .onCommand, stagingLabel: "paste-cancel", stagingRoot: staging.root,
             pasteCeiling: { ClipboardPasteLimit.defaultBytes },
-            readouts: ClipboardPasteReadouts(reporter: reporter, peerName: { "Mac" }, revealDelay: 0, clock: clock),
+            reports: ClipboardEndReports(reporter: reporter, peerName: { "Mac" }, revealDelay: 0, clock: clock),
             providerRegistry: LazyClipboardProviderRegistry(), ledger: ClipboardWriteLedger(), logger: Self.logger)
         end.setLink(link)
         end.handle(

@@ -1,4 +1,5 @@
 import Foundation
+import KernovaTransferProgress
 import KernovaWire
 
 /// The receive-side gate on the items a peer offered: which representations

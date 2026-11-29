@@ -10,6 +10,7 @@ import KernovaFileTree
 import KernovaItemTransfer
 import KernovaLogging
 import KernovaSynchronization
+import KernovaTransferProgress
 import KernovaWire
 
 /// This process's v2 peer: its claim, its connection to the host through `PeerAgentRuntime`, its power adapter
@@ -41,19 +42,56 @@ public final class MacAgentPeer: Sendable {
     /// reports its payload installed before the watch sees `current` move and closes the connection.
     private let queue: DispatchQueue
 
-    /// The peer of `role`, labelled `label`, its records forwarded through `logs`. It dials once
-    /// `setPeerState(_:)` gives it a session to serve, or at once with `state`. A session peer lands what the
-    /// host drops in the user's Downloads folder and hands each drop's items to `revealDrop`, and serves the
-    /// other item features `owners` builds owners for, each calling into the connection through the calls it
-    /// is handed. Each change of ``hostConnection`` reaches `hostConnectionChanged`, on the runtime's queue.
-    /// It reaches the host through `dialer`.
+    /// Which peer a process runs, and what a session peer serves of the item features.
+    public enum Role {
+        /// A "For everyone" install's daemon, which serves no items: `ItemFeatureAvailability.advertised(by:)`
+        /// says why.
+        case systemPeer
+        /// The peer of a user's session, serving the item features its ``SessionItems`` name.
+        case sessionPeer(SessionItems)
+
+        /// The role it claims.
+        var claimed: PeerRole {
+            switch self {
+            case .systemPeer: .systemPeer
+            case .sessionPeer: .sessionPeer
+            }
+        }
+
+        /// What it serves of the item features, when it is a session peer.
+        var sessionItems: SessionItems? {
+            if case .sessionPeer(let items) = self { items } else { nil }
+        }
+    }
+
+    /// What a session peer serves of the item features: DROP, landing each drop in the user's Downloads folder,
+    /// reporting it as `dropReadouts` says and handing what landed to `revealDrop`; and the features `owners`
+    /// builds owners for, each calling into the connection through the calls it is handed.
+    public struct SessionItems {
+        let dropReadouts: TransferReadouts
+        let revealDrop: @Sendable ([URL]) -> Void
+        let owners: (PeerItemCalls) -> ItemFeatureOwners
+
+        public init(
+            dropReadouts: TransferReadouts, revealDrop: @escaping @Sendable ([URL]) -> Void,
+            owners: @escaping (PeerItemCalls) -> ItemFeatureOwners
+        ) {
+            self.dropReadouts = dropReadouts
+            self.revealDrop = revealDrop
+            self.owners = owners
+        }
+    }
+
+    /// The peer `role` names, labelled `label`, its records forwarded through `logs`. It dials once
+    /// `setPeerState(_:)` gives it a session to serve, or at once with `state`. Each change of
+    /// ``hostConnection`` reaches `hostConnectionChanged`, on the runtime's queue. It reaches the host through
+    /// `dialer`.
     public init(
-        role: PeerRole, label: String, logs: LogForwarding, state: PeerSessionState?, dialer: any TransportDialer,
-        hostConnectionChanged: @escaping @Sendable (HostConnectionState) -> Void = { _ in },
-        revealDrop: @escaping @Sendable ([URL]) -> Void = { _ in },
-        owners: (PeerItemCalls) -> ItemFeatureOwners = { _ in ItemFeatureOwners() }
+        role: Role, label: String, logs: LogForwarding, state: PeerSessionState?, dialer: any TransportDialer,
+        hostConnectionChanged: @escaping @Sendable (HostConnectionState) -> Void = { _ in }
     ) {
-        claim = DarwinIdentity.current(role: role, versionLabel: label)
+        let session = role.sessionItems
+        claim = DarwinIdentity.current(role: role.claimed, versionLabel: label)
         let running = DarwinIdentity.runningSlot()
         let peer = Locked<MacAgentPeer?>(nil)
         let queue = DispatchQueue(label: "app.kernova.macosagent.peer")
@@ -61,17 +99,16 @@ public final class MacAgentPeer: Sendable {
         let (adapter, installer) = Self.updateInstaller(for: claim, running: running, queue: queue, peer: peer)
         let sink = ItemSinkAdapter(fileSystem: POSIXTreeFileSystem())
         let calls = PeerItemCalls(sink: sink)
-        let power = role == .systemPeer ? MacPowerAdapter.systemPeer() : MacPowerAdapter.sessionPeer()
+        let power = session == nil ? MacPowerAdapter.systemPeer() : MacPowerAdapter.sessionPeer()
         if let state { power.consoleChanged(state.console) }
         self.power = power
-        // A system peer serves no items: `ItemFeatureAvailability.advertised(by:)` says why.
-        let built = role == .sessionPeer ? owners(calls) : ItemFeatureOwners()
-        let drop = role == .sessionPeer ? Self.dropReceiver(sink: sink, reveal: revealDrop) : nil
+        let built = session?.owners(calls)
+        let drop = session.map { Self.dropReceiver(sink: sink, readouts: $0.dropReadouts, reveal: $0.revealDrop) }
         let itemLogger = KernovaLogger(subsystem: "app.kernova.macosagent", category: "ItemSource")
         let itemRouter = ItemFeatureRouter<Void>(
-            clipboard: built.clipboard, drop: drop?.owner, drag: built.drag, logger: itemLogger)
+            clipboard: built?.clipboard, drop: drop?.owner, drag: built?.drag, logger: itemLogger)
         let items =
-            role == .sessionPeer
+            session != nil
             ? ItemAdapters(
                 source: ItemSourceAdapter(fileSystem: POSIXTreeFileSystem(), logger: itemLogger) {
                     itemRouter.content($0, $1, $2, $3)
@@ -114,7 +151,7 @@ public final class MacAgentPeer: Sendable {
         Self.logger.log(
             .notice,
             """
-            The \(role == .systemPeer ? "system" : "session", privacy: .public) peer \(label, privacy: .public) \
+            The \(session == nil ? "system" : "session", privacy: .public) peer \(label, privacy: .public) \
             starts, scope \(String(describing: self.claim.scope), privacy: .public), payload \
             \(self.claim.payloadHash.isEmpty ? "none" : lowercaseHex(self.claim.payloadHash), privacy: .public)
             """)
@@ -148,15 +185,16 @@ public final class MacAgentPeer: Sendable {
     }
 
     /// DROP's receiver: it lands each drop in the user's Downloads folder, which the agent, unsandboxed, reads
-    /// as the real one, and hands what landed to `reveal`.
+    /// as the real one, reports it as `readouts` says, and hands what landed to `reveal`.
     private static func dropReceiver(
-        sink: ItemSinkAdapter<POSIXTreeFileSystem>, reveal: @escaping @Sendable ([URL]) -> Void
+        sink: ItemSinkAdapter<POSIXTreeFileSystem>, readouts: TransferReadouts,
+        reveal: @escaping @Sendable ([URL]) -> Void
     ) -> DropReceiver<POSIXTreeFileSystem> {
         let downloads =
             FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads", isDirectory: true)
         return DropReceiver(
-            directory: downloads.path, sink: sink,
+            directory: downloads.path, sink: sink, readouts: readouts,
             logger: KernovaLogger(subsystem: "app.kernova.macosagent", category: "Drop")
         ) { names in
             reveal(
@@ -223,16 +261,15 @@ public final class MacAgentPeer: Sendable {
     }
 }
 
-/// The owners of the item features a session peer serves besides DROP, which the peer owns itself; a feature
-/// with none is advertised absent.
+/// The owners of the item features a session peer serves besides DROP, which the peer owns itself.
 public struct ItemFeatureOwners: Sendable {
     /// CLIPBOARD's owner.
-    public var clipboard: ItemFeatureOwner<Void>?
+    public let clipboard: ItemFeatureOwner<Void>
     /// DRAG's owner.
-    public var drag: DragFeatureOwner<Void>?
+    public let drag: DragFeatureOwner<Void>
 
-    /// Owners for the features given one.
-    public init(clipboard: ItemFeatureOwner<Void>? = nil, drag: DragFeatureOwner<Void>? = nil) {
+    /// Owners for CLIPBOARD and DRAG.
+    public init(clipboard: ItemFeatureOwner<Void>, drag: DragFeatureOwner<Void>) {
         self.clipboard = clipboard
         self.drag = drag
     }

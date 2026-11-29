@@ -39,7 +39,6 @@ final class HubClipboardService {
     /// The VM's name, for logs and reports.
     @ObservationIgnored private let label: @MainActor () -> String
 
-    @ObservationIgnored private let reporter: ClipboardTransferReporter
     @ObservationIgnored private let sink: ItemSinkAdapter<POSIXTreeFileSystem>
     @ObservationIgnored private var peer: PeerHandle?
 
@@ -55,11 +54,10 @@ final class HubClipboardService {
     ) {
         self.gate = gate
         self.sink = sink
-        self.reporter = reporter
         self.label = label
         end = ClipboardEnd(
             pasteboard: pasteboard, gate: gate, stagingLabel: "host-\(stagingKey)", stagingRoot: stagingRoot,
-            pasteCeiling: maxPasteBytes, readouts: ClipboardPasteReadouts(reporter: reporter, peerName: label),
+            pasteCeiling: maxPasteBytes, reports: ClipboardEndReports(reporter: reporter, peerName: label),
             logger: Self.logger)
         end.onEvent = { [weak self] in self?.heard($0) }
         end.setMayOffer(true)
@@ -122,57 +120,13 @@ final class HubClipboardService {
         end.handle(event, on: link)
     }
 
-    // MARK: - Reporting
+    // MARK: - Logging
 
     private func heard(_ event: ClipboardEndEvent) {
-        if case .retracted(let retraction, let ending) = event,
+        guard case .retracted(let retraction, let ending) = event,
             let line = ClipboardRetractionLog.line(retraction, on: .host(vm: label()), because: ending)
-        {
-            Self.logger.log(.notice, "\(line, privacy: .public)")
-        }
-        guard let refusal = Self.refusal(for: event) else { return }
-        Self.logger.log(
-            .notice,
-            "Clipboard refusal for '\(self.label(), privacy: .public)': \(String(describing: refusal.failure), privacy: .public)"
-        )
-        // Each refusal is a gesture of its own, owed its message even when the one before raised the same.
-        reporter.gestureBegan()
-        reporter.finish(
-            ClipboardTransferFinish(gesture: refusal.gesture, outcome: .failed(refusal.failure), peerName: label()))
-    }
-
-    /// What `event` reports to the VM's transfer report, or nil when it reports nothing. The Mac's clipboard is
-    /// sent to the guest as `.forward` whether a copy or Copy to Guest offered it; the guest's arrives as `.copy`
-    /// whether passthrough or Copy to Mac brought it. A read that finds nothing on the Mac's clipboard a
-    /// pasteboard carries says so only to the command that asked for it; a retraction is logged, never reported;
-    /// a failed pull ends its paste's readout failed, which reports it.
-    static func refusal(for event: ClipboardEndEvent)
-        -> (gesture: ClipboardTransferGesture, failure: ClipboardTransferFailure)?
-    {
-        switch event {
-        case .readEnded(_, .offered(let skipped)) where skipped > 0:
-            (.forward, .itemsSkipped(count: skipped))
-        case .readEnded(_, .unreadable):
-            (.forward, .itemsUnreadable)
-        case .readEnded(.command, .nothingToCopy), .readEnded(.command, .nothingCarriable):
-            (.forward, .nothingToCopy)
-        case .published(.writtenWithoutFiles(let count, let limitBytes)):
-            (.copy, .filesLeftOut(count: count, limitBytes: limitBytes))
-        case .published(.tooLarge(let limitBytes)):
-            (.copy, .tooLarge(limitBytes: limitBytes))
-        case .published(.writeFailed):
-            (.copy, .transferFailed)
-        case .requestRefused(.nothingToCopy):
-            (.copy, .nothingToCopy)
-        case .requestRefused(.unreadable):
-            (.copy, .itemsUnreadable)
-        case .requestRefused(.failed):
-            (.copy, .transferFailed)
-        case .pasteRefused:
-            (.paste, .transferFailed)
-        case .readBegan, .readEnded, .notAdmitted, .published, .retracted, .served, .landed, .pullFailed:
-            nil
-        }
+        else { return }
+        Self.logger.log(.notice, "\(line, privacy: .public)")
     }
 }
 

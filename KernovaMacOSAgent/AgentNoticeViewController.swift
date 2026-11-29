@@ -1,10 +1,10 @@
 import AppKit
 import KernovaAppKitShared
 
-/// Content for the callout the status item shows when a clipboard gesture made
-/// in this guest ends in a notice: the dropdown's own line for it.
+/// Content for the callout the status item shows when a transfer this guest
+/// took part in ends in a refusal: the dropdown's own line for it.
 @MainActor
-final class AgentClipboardNoticeViewController: NSViewController {
+final class AgentNoticeViewController: NSViewController {
     private let line: String
 
     init(line: String) {
@@ -14,7 +14,7 @@ final class AgentClipboardNoticeViewController: NSViewController {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
-        fatalError("AgentClipboardNoticeViewController does not support NSCoder")
+        fatalError("AgentNoticeViewController does not support NSCoder")
     }
 
     override func loadView() {

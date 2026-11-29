@@ -1,5 +1,6 @@
 import KernovaAgentCore
 import KernovaKit
+import KernovaTransferProgress
 
 /// When a side offers its clipboard to the other: the one thing the clipboard setting gates. Everything after an
 /// offer is the same either way, and so is its end: a later copy on the side that offered withdraws it.
@@ -69,7 +70,7 @@ public enum ClipboardReadOutcome: Sendable, Equatable {
     case superseded
 }
 
-/// What a ``ClipboardEnd`` did that its owner reports or shows.
+/// What a ``ClipboardEnd`` did, which its owner shows or logs; the end reports each event's ``refusal`` itself.
 public enum ClipboardEndEvent: Sendable, Equatable {
     /// A read of this side's pasteboard began; its ``readEnded(_:_:)`` follows once.
     case readBegan(ClipboardOfferTrigger)
@@ -88,9 +89,42 @@ public enum ClipboardEndEvent: Sendable, Equatable {
     case served
     /// A pull of the far side's offer landed here.
     case landed
-    /// A pull of the far side's offer failed a paste waiting on it, with the error it failed with, whatever its
-    /// code — `TOO_LARGE` among them, over the paste ceiling. The paste's readout reports the failure too.
-    case pullFailed(WireError)
     /// The pasteboard refused a paste's bytes of this side's write of the far side's offer.
     case pasteRefused
+}
+
+extension ClipboardEndEvent {
+    /// The refusal this event reports, the gesture it ended and why; nil for one that reports none.
+    ///
+    /// This side's clipboard is offered as `.forward` whether a copy or a command offered it; the far side's
+    /// arrives as `.copy` whether passthrough or a command brought it. A read that finds nothing a pasteboard
+    /// carries says so only to the command that asked for it, so only the host reports it: a guest has no command,
+    /// and the host hears its own request's answer as ``requestRefused(_:)``. A failed pull ends its paste's
+    /// readout failed, which reports it; a retraction is logged, never reported.
+    var refusal: (gesture: ClipboardTransferGesture, failure: ClipboardTransferFailure)? {
+        switch self {
+        case .readEnded(_, .offered(let skipped)) where skipped > 0:
+            (.forward, .itemsSkipped(count: skipped))
+        case .readEnded(_, .unreadable):
+            (.forward, .itemsUnreadable)
+        case .readEnded(.command, .nothingToCopy), .readEnded(.command, .nothingCarriable):
+            (.forward, .nothingToCopy)
+        case .published(.writtenWithoutFiles(let count, let limitBytes)):
+            (.copy, .filesLeftOut(count: count, limitBytes: limitBytes))
+        case .published(.tooLarge(let limitBytes)):
+            (.copy, .tooLarge(limitBytes: limitBytes))
+        case .published(.writeFailed):
+            (.copy, .transferFailed)
+        case .requestRefused(.nothingToCopy):
+            (.copy, .nothingToCopy)
+        case .requestRefused(.unreadable):
+            (.copy, .itemsUnreadable)
+        case .requestRefused(.failed):
+            (.copy, .transferFailed)
+        case .pasteRefused:
+            (.paste, .transferFailed)
+        case .readBegan, .readEnded, .notAdmitted, .published, .retracted, .served, .landed:
+            nil
+        }
+    }
 }
