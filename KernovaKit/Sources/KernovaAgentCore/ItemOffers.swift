@@ -293,12 +293,12 @@ package struct ItemOfferRegistry: Sendable {
         connection.reset(stream, WireError(code))
     }
 
-    /// Ends the far side's offer or request of `token` from this side: END with `endBody` once it is whole,
-    /// RESET CANCELLED before.
-    mutating func release(_ token: Data, endBody: Data, connection: inout Connection) {
+    /// Ends the far side's offer or request of `token` from this side: END once it is whole, RESET CANCELLED
+    /// before.
+    mutating func release(_ token: Data, connection: inout Connection) {
         guard let entry = remoteStream(token) else { return }
         if entry.complete, connection.canQueue(on: entry.stream) {
-            connection.end(entry.stream, body: endBody)
+            connection.end(entry.stream, body: Data())
         } else if connection.canReset(entry.stream) {
             connection.reset(entry.stream, WireError(.cancelled))
         }

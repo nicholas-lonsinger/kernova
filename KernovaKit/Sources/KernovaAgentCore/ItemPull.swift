@@ -17,7 +17,7 @@ struct ItemPullServer: Sendable {
     private struct Pull: Sendable {
         var id: ItemPullID
         var feature: FeatureID
-        var token: Data
+        var request: PullRequest
         /// The bytes the outstanding read reserved, the most it may return; nil when none is outstanding.
         var granted: Int?
         /// The source finished and this side's END is queued.
@@ -35,7 +35,7 @@ struct ItemPullServer: Sendable {
         case .failure(let error):
             connection.reset(id.stream, error)
         case .success(let (feature, representation)):
-            pulls.append(Pull(id: id, feature: feature, token: request.token))
+            pulls.append(Pull(id: id, feature: feature, request: request))
             outbox.append(.source(.serve(id, feature, request, representation)))
             serve(id.stream, connection: &connection, outbox: &outbox)
         }
@@ -97,7 +97,8 @@ struct ItemPullServer: Sendable {
     /// The registry changed: a pull of an offer no longer open is stale, unless this side has sent all of it.
     mutating func offersChanged(_ offers: ItemOfferRegistry, connection: inout Connection) {
         let open = offers.localTokens
-        for pull in pulls where !open.contains(pull.token) && !pull.ended && connection.canReset(pull.id.stream) {
+        for pull in pulls
+        where !open.contains(pull.request.token) && !pull.ended && connection.canReset(pull.id.stream) {
             connection.reset(pull.id.stream, WireError(.itemOfferStale))
         }
     }
@@ -106,7 +107,7 @@ struct ItemPullServer: Sendable {
         guard let index = pulls.firstIndex(where: { $0.id.stream == stream }) else { return }
         let pull = pulls.remove(at: index)
         outbox.append(.source(.release(pull.id)))
-        outbox.append(.event(.serveEnded(pull.feature, pull.id, Self.result(closure))))
+        outbox.append(.event(.serveEnded(pull.feature, pull.id, pull.request, Self.result(closure))))
     }
 
     /// The puller's `PullOutcome` when it ENDed; otherwise how the stream closed.

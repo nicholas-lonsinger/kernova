@@ -134,7 +134,7 @@ struct ClipboardItemBridgeTests {
             Issue.record("expected an offer, got \(outcome)")
             throw CancellationError()
         }
-        #expect(lost == 0)
+        #expect(lost.isEmpty)
         return source
     }
 

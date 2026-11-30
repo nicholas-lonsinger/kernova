@@ -156,9 +156,9 @@ struct ItemMachines: Sendable {
         transfer.withdraw(token, code: code, connection: &connection)
     }
 
-    /// Releases the far side's offer or request of `token`, END carrying `endBody` once it is whole.
-    mutating func release(_ token: Data, endBody: Data, connection: inout Connection) {
-        transfer.release(token, endBody: endBody, connection: &connection)
+    /// Releases the far side's offer or request of `token`, END once it is whole.
+    mutating func release(_ token: Data, connection: inout Connection) {
+        transfer.release(token, connection: &connection)
     }
 
     /// Refuses the far side's offer or request of `token` with `error`.

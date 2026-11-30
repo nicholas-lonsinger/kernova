@@ -475,7 +475,7 @@ package final class PropertyChecker {
                     fail("\(where_) the sink holds pull \(pull.stream) after its end")
                 }
             }
-        case .event(.serveEnded(let feature, let id, let result)):
+        case .event(.serveEnded(let feature, let id, _, let result)):
             let pull = key(id, serving: true)
             guard var record = itemPulls[pull], !record.ended else {
                 return fail("\(where_) pull \(pull.stream) ended twice or never began")

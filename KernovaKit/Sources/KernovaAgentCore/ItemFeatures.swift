@@ -260,30 +260,6 @@ struct DropOffers: Sendable {
     }
 }
 
-/// What a peer's END of a DROP offer says landed: how many of the offer's items it landed, skipping the rest.
-public struct DropLanded: Sendable, Equatable {
-    /// How many items landed.
-    public var landed: Int
-
-    /// Says `landed` items landed.
-    public init(landed: Int) {
-        self.landed = landed
-    }
-
-    /// What `endBody`, a peer's END body on DROP_OFFER, says landed; nil when it does not decode.
-    public init?(endBody: Data) {
-        guard let landed = try? Kernova_V2_DropLanded(serializedBytes: endBody) else { return nil }
-        self.landed = Int(landed.landed)
-    }
-
-    /// The END body saying so.
-    public var endBody: Data {
-        var body = Kernova_V2_DropLanded()
-        body.landed = UInt32(landed)
-        return body.encoded
-    }
-}
-
 /// DRAG on one connection: the peer's offers of drags in progress in the guest, and the host's takes of them.
 /// Only a peer opens DRAG_OFFER and only the host DRAG_TAKE. A take runs both ways: the host sends
 /// `DragTakeControl`s, the peer `DragTakeReport`s and then its END, which the host's END answers; the host's RESET

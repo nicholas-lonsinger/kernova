@@ -175,7 +175,7 @@ package final class SimItemSide {
             case .pullEnded(let feature, let id, let result):
                 pullsEnded.append((world.now, feature, id, result))
                 answered(id, in: &answeredPulls, "pull \(id.stream.rawValue)", link: link, side: side, world: world)
-            case .serveEnded(let feature, let id, let result): servesEnded.append((world.now, feature, id, result))
+            case .serveEnded(let feature, let id, _, let result): servesEnded.append((world.now, feature, id, result))
             case .pullAdvanced: break
             }
         case .reply:

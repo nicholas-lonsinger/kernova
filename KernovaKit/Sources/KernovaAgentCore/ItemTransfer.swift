@@ -289,8 +289,9 @@ public enum ItemTransferEvent: Sendable, Equatable {
     /// its sink's answer to its `.commit` or `.abort`, so the sink holds nothing of it but what it published;
     /// it may follow the connection's `.closed`.
     case pullEnded(FeatureID, ItemPullID, ItemPullResult)
-    /// A pull this side served, of an offer of `FeatureID`'s, ended. Once per `.serve`.
-    case serveEnded(FeatureID, ItemPullID, ItemServeResult)
+    /// A pull this side served, of the item `PullRequest` names of an offer of `FeatureID`'s, ended. Once per
+    /// `.serve`.
+    case serveEnded(FeatureID, ItemPullID, PullRequest, ItemServeResult)
 
     /// The feature of the offer or request this event is about.
     public var feature: FeatureID {
@@ -298,7 +299,7 @@ public enum ItemTransferEvent: Sendable, Equatable {
         case .offerReceived(let header): header.feature
         case .offerRequested, .requestEnded: .clipboard
         case .offerEnded(let feature, _, _, _), .pullAdvanced(let feature, _, _), .pullEnded(let feature, _, _),
-            .serveEnded(let feature, _, _):
+            .serveEnded(let feature, _, _, _):
             feature
         }
     }
@@ -426,9 +427,9 @@ struct ItemTransfer: Sendable {
     }
 
     /// Releases the far side's offer or request of `token`: this side pulls nothing more of it, or has answered
-    /// it. Once the offer is whole the release is END with `endBody`, its kind's acceptor END body.
-    mutating func release(_ token: Data, endBody: Data = Data(), connection: inout Connection) {
-        offers.release(token, endBody: endBody, connection: &connection)
+    /// it. Once the offer is whole the release is END.
+    mutating func release(_ token: Data, connection: inout Connection) {
+        offers.release(token, connection: &connection)
     }
 
     /// Refuses the far side's offer or request of `token` with `error`: this side pulls nothing of it, or

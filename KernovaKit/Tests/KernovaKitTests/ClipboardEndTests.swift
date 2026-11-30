@@ -83,7 +83,7 @@ struct ClipboardEndTests {
         }
         #expect(sandbox.grants(of: copied) == 1)
 
-        host.handle(.serveEnded(.clipboard, id, .landed), on: link)
+        host.handle(.serveEnded(.clipboard, id, PullRequest(), .landed), on: link)
 
         #expect(sandbox.grants(of: copied) == 0)
         #expect(sandbox.unheldGiveBacks.isEmpty)
@@ -95,7 +95,8 @@ struct ClipboardEndTests {
         let (pair, offer) = try await openCopy(copied, gate: .everyCopy)
         let (id, request) = Self.pull(of: offer)
         let host = pair.host
-        host.handle(.serveEnded(.clipboard, id, .closed(.connectionLost)), on: try #require(pair.wire).hostLink)
+        host.handle(
+            .serveEnded(.clipboard, id, PullRequest(), .closed(.connectionLost)), on: try #require(pair.wire).hostLink)
 
         let served = try await offCooperativePool { host.content(id, request) }
 
