@@ -71,14 +71,15 @@ enum AgentMenuText {
         case .timedOut:
             return "the transfer from the host timed out, so the paste didn't finish"
         case .itemFailed(.unreadable(let entry)):
-            let unread = entry.map { "\u{201C}\($0.components.joined(separator: "/"))\u{201D}" } ?? "what was copied"
-            return "the host couldn't read \(unread), so the paste didn't finish"
+            return "the host couldn't read \(entry.map(quoted) ?? "what was copied"), so the paste didn't finish"
         case .itemFailed(.unsupplied):
             return "the host could no longer supply what was copied, so the paste didn't finish"
-        case .itemFailed(.refused), .itemFailed(.unwritable):
+        case .itemFailed(.unwritable(let entry?)):
+            return "\(quoted(entry)) couldn't be saved here, so the paste didn't finish"
+        case .itemFailed(.refused), .itemFailed(.unwritable(nil)):
             return "what was copied couldn't be saved here, so the paste didn't finish"
-        case .itemFailed(.failed), .transferFailed, .peerReported, .dragOutShortfall, .itemsSkipped, .itemsUnreadable,
-            .sendFailed, .dropStopped, .nothingToCopy:
+        case .itemFailed(.failed), .transferFailed, .shortfall, .itemsSkipped, .itemsUnreadable, .sendFailed,
+            .dropStopped, .nothingToCopy:
             return "paste failed"
         }
     }
@@ -90,14 +91,19 @@ enum AgentMenuText {
             return "not enough disk space, so the drop didn't finish"
         case .itemFailed(.refused):
             return "the guest agent isn't allowed to save in Downloads, so the drop didn't finish"
-        case .itemFailed(.unwritable):
-            return "a dropped item couldn't be saved in Downloads, so the drop didn't finish"
+        case .itemFailed(.unwritable(let entry)):
+            return "\(entry.map(quoted) ?? "a dropped item") couldn't be saved in Downloads, so the drop didn't finish"
         case .interrupted:
             return "the files stopped arriving from the host, so the drop didn't finish"
-        case .tooLarge, .peerReported, .timedOut, .transferFailed, .itemFailed, .dragOutShortfall, .itemsSkipped,
-            .itemsUnreadable, .sendFailed, .dropStopped, .nothingToCopy, .filesLeftOut:
+        case .tooLarge, .timedOut, .transferFailed, .itemFailed, .shortfall, .itemsSkipped, .itemsUnreadable,
+            .sendFailed, .dropStopped, .nothingToCopy, .filesLeftOut:
             return "the drop didn't finish"
         }
+    }
+
+    /// `entry`'s path from its item, quoted.
+    private static func quoted(_ entry: ItemEntry) -> String {
+        "\u{201C}\(entry.components.joined(separator: "/"))\u{201D}"
     }
 
     static func quit() -> String { "Quit Kernova Guest Agent" }

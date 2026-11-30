@@ -95,7 +95,7 @@ public struct ItemFeatureRouter<Peer: Sendable>: Sendable {
         guard let owner = owner(of: event.feature) else {
             return assertionFailure("an item event of \(event.feature), which has no owner to be advertised")
         }
-        if case .serveEnded(let feature, _, let result) = event { log(served: result, of: feature) }
+        if case .serveEnded(let feature, _, _, let result) = event { log(served: result, of: feature) }
         owner.events(peer, event)
     }
 

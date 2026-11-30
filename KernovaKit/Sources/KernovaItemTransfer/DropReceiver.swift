@@ -17,11 +17,12 @@ import KernovaWire
 
 /// A peer's DROP owner: it lands each offer the host drops into one directory, one item at a time in offer
 /// order, each item's FILE or FOLDER representation under the offer's name for it, Keep Both-named against
-/// what is already there. Once every item has ended it releases the offer, its END saying how many items landed
-/// (``DropLanded``), and hands `landed` the names it published.
+/// what is already there. Once every item has landed but those the host could not serve, which it skips, it
+/// releases the offer, so the host knows what landed from how its serves ended, and hands `landed` the names it
+/// published.
 ///
-/// An item the host cannot serve is skipped. A landing that fails, or a landing directory this side cannot
-/// open, stops the drop: it refuses the offer with that error, so the host hears why. An offer the host
+/// A landing that fails, a landing directory this side cannot open, or an item with no FILE or FOLDER
+/// representation stops the drop: it refuses the offer with that error, so the host hears why. An offer the host
 /// withdraws lands nothing more, and hands `landed` nothing.
 ///
 /// Each drop reports on one readout, each item's pull a unit of it. Every item of the offer is read before the
@@ -156,7 +157,7 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
     }
 
     /// The representation a drop lands of `item`, its first FILE or FOLDER one, with its index; nil when it has
-    /// none, and is skipped.
+    /// none.
     private static func carried(_ item: OfferedItem) -> (index: Int, representation: Representation)? {
         item.representations.firstIndex { [.file, .folder].contains($0.storage) }.map { ($0, item.representations[$0]) }
     }
@@ -166,8 +167,9 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
             return
         }
         guard let (representation, offered) = Self.carried(job.items[index]) else {
-            logger.log(.warning, "A dropped item offers no file or folder: it is skipped")
-            return next(token)
+            let detail = "a dropped item offers no file or folder"
+            logger.log(.error, "\(detail, privacy: .public)")
+            return finish(token, refusing: WireError(.streamProtocolError, debugDetail: detail))
         }
         let order: ItemPullOrder
         do throws(WireError) {
@@ -252,7 +254,7 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
         case .landed(.named(let name)):
             jobs.withLock { $0[token]?.landed.append(name) }
             next(token)
-        case .closed(.resetByPeer(let error)) where Self.unservable.contains(error.code):
+        case .closed(.resetByPeer(let error)) where DropSkippedItem.resetCodes.contains(error.code):
             logger.log(
                 .warning,
                 "The host could not serve a dropped item, \(error.code, privacy: .public) errno \(error.posixErrno, privacy: .public): it is skipped"
@@ -266,10 +268,6 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
             finish(token, refusing: WireError(.internal, debugDetail: "\(result)"))
         }
     }
-
-    /// The codes a host resets a pull with when it cannot produce the item, which leaves the drop's other
-    /// items to land.
-    private static var unservable: Set<ErrorCode> { [.readFailed, .itemRepresentationUnavailable] }
 
     private func next(_ token: Data) {
         jobs.withLock { $0[token]?.next += 1 }
@@ -293,7 +291,7 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
             runtime?.refuseOffer(token, error)
         } else {
             job.readout?.finish(.completed)
-            runtime?.releaseOffer(token, endBody: DropLanded(landed: job.landed.count).endBody)
+            runtime?.releaseOffer(token)
         }
         logger.log(
             .notice,

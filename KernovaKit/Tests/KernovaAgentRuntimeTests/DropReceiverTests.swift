@@ -66,8 +66,11 @@ struct DropReceiverTests {
 
         var source: String { scratch.path + "/source" }
 
-        /// A bench whose host holds its serve of each source entry `held` names until ``ServeHold/release()``.
-        init(holding held: Set<String> = []) async throws {
+        /// A bench whose host holds its serve of each source entry `held` names until ``ServeHold/release()``, and
+        /// whose peer lands through `landing`.
+        init(holding held: Set<String> = [], landingThrough landing: InterposedFileSystem = InterposedFileSystem())
+            async throws
+        {
             hold = ServeHold(held)
             scratch = try PortableScratchDirectory(prefix: "drop-receiver")
             try FileManager.default.createDirectory(atPath: scratch.path + "/source", withIntermediateDirectories: true)
@@ -95,7 +98,7 @@ struct DropReceiverTests {
                     sink: MemoryItems(), features: hostRouter.features),
                 itemEvents: { hostRouter.deliver($0) })
             try await harness.attached()
-            let sink = ItemSinkAdapter(fileSystem: POSIXTreeFileSystem())
+            let sink = ItemSinkAdapter(fileSystem: landing)
             let (reporter, reported) = (reporter, reported)
             await MainActor.run { reporter.onReportChanged = { _ in reported.notify() } }
             let receiver = DropReceiver(
@@ -168,7 +171,7 @@ struct DropReceiverTests {
     }
 
     @Test(
-        "An item the host cannot serve is skipped, the rest of the drop lands, and the release counts only what landed")
+        "An item the host cannot serve is skipped and the rest lands; the host hears that serve end, naming it, first")
     func unservableItemIsSkipped() async throws {
         let bench = try await Bench()
         try bench.write("b", to: "b.txt")
@@ -177,7 +180,33 @@ struct DropReceiverTests {
 
         var landed = bench.landed.waiter()
         #expect(try await landed.next { _ in true } == ["b.txt"])
-        #expect(try await bench.offerEnd() == .completed(remoteEndBody: Data([0x10, 1])))
+        #expect(try await bench.offerEnd() == .completed(remoteEndBody: Data()))
+        let events = bench.hostEvents.elements
+        let unserved = events.firstIndex {
+            guard case .serveEnded(.drop, _, let request, .closed(.resetLocally(let error))) = $0 else { return false }
+            return request.item == 0 && error.code == .readFailed && error.item?.path == [Data("gone.txt".utf8)]
+        }
+        let released = events.firstIndex {
+            if case .offerEnded(.drop, .local, _, .completed) = $0 { true } else { false }
+        }
+        #expect(try #require(unserved) < (try #require(released)))
+        try await bench.close()
+    }
+
+    @Test("A dropped item that can't be written stops the drop: the host hears it refused, never released")
+    func unwritableItemStopsTheDrop() async throws {
+        let bench = try await Bench(landingThrough: InterposedFileSystem(writeFailure: EIO))
+        try bench.write("a", to: "a.txt")
+        // Empty, it lands with no write, so a drop that went on past the first item would land it and release.
+        try bench.write("", to: "b.txt")
+
+        _ = try await bench.drop(["a.txt", "b.txt"]).get()
+
+        guard case .resetByPeer(let refusal) = try await bench.offerEnd() else {
+            Issue.record("the drop was not refused")
+            return try await bench.close()
+        }
+        #expect(refusal.code == .writeFailed)
         try await bench.close()
     }
 

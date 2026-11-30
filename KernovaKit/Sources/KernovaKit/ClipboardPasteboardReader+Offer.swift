@@ -15,14 +15,15 @@ extension ClipboardPasteboardReader {
         /// nothing is offered.
         case suppressed(ClipboardSnapshotPolicy.SkipReason)
 
-        /// The offer, with `lost` counting the pasteboard's items whose file it
-        /// leaves out, gone or not openable by this process, whether or not
-        /// the rest of the item crosses.
-        case offer(ClipboardOfferSource, lost: Int)
+        /// The offer, with `lost` naming each file of the pasteboard's items
+        /// that it leaves out, gone or not openable by this process, whether
+        /// or not the rest of the item crosses.
+        case offer(ClipboardOfferSource, lost: [String])
 
         /// The pasteboard held items and none of them is offerable; `lost`
-        /// counts those whose file is gone or not openable by this process.
-        case nothingOfferable(lost: Int)
+        /// names each of their files that is gone or not openable by this
+        /// process.
+        case nothingOfferable(lost: [String])
 
         /// The pasteboard holds the reader's own publisher's write of the far
         /// side's offer, which the far side holds already: nothing is offered.
@@ -31,9 +32,9 @@ extension ClipboardPasteboardReader {
 
     /// One pasteboard item, classified on the main actor.
     private enum PendingItem: Sendable {
-        /// Inline types of pasteboard item `item`, none of them read; `fileLeftOut` when the item named a file
+        /// Inline types of pasteboard item `item`, none of them read; `fileLeftOut` names the file the item named
         /// that is gone.
-        case inline(item: Int, types: [String], fileLeftOut: Bool)
+        case inline(item: Int, types: [String], fileLeftOut: String?)
         /// A file or folder on disk, named by the URL pasteboard item `others.item` names and reached by `reach`,
         /// nil while a copy's file is still to be bookmarked. Not yet looked at, it is offered with the item's
         /// `others` types INLINE beside it; an image file also offers its bytes INLINE when `inliningImage`.
@@ -92,9 +93,9 @@ extension ClipboardPasteboardReader {
         if let written = publisher.ledger.standingWrite(on: pasteboard) {
             guard written.publisher !== publisher else { return .heldByFarSide }
             guard let offer = ClipboardOfferSource.offer(of: written.source, on: pasteboard) else {
-                return .nothingOfferable(lost: 0)
+                return .nothingOfferable(lost: [])
             }
-            return .offer(offer, lost: 0)
+            return .offer(offer, lost: [])
         }
         return await read(pasteboard, promises: promises, calledIn: [], rule: .clipboard, sizeOf: sizeOf) {
             try promiseDestination()
@@ -142,7 +143,7 @@ extension ClipboardPasteboardReader {
 
         let grants = pasteboard.fileGrants
         var pending: [PendingItem] = []
-        var lost = 0
+        var lost: [String] = []
         var fileAccess: PasteboardFileAccess?
         // The read's access to the generation's files, let go at this block's end unless the offer holds it.
         do {
@@ -180,16 +181,17 @@ extension ClipboardPasteboardReader {
                         .promise(receiver, promisedRepresentation(promises[receiver]), others: (index, offerable)))
                     continue
                 }
-                if case .vanished = resolution, rule == .drop {
-                    lost += 1
+                let vanished: String? =
+                    if case .vanished(let url) = resolution { url.lastPathComponent } else { nil }
+                if let vanished, rule == .drop {
+                    lost.append(vanished)
                     continue
                 }
                 guard rule == .clipboard else { continue }
-                let vanished = if case .vanished = resolution { true } else { false }
                 if !offerable.isEmpty {
                     pending.append(.inline(item: index, types: offerable, fileLeftOut: vanished))
-                } else if vanished {
-                    lost += 1
+                } else if let vanished {
+                    lost.append(vanished)
                 }
             }
 
@@ -204,11 +206,8 @@ extension ClipboardPasteboardReader {
         var items: [OfferedItem] = []
         var origins: [[ClipboardOfferSource.Origin]] = []
         for entry in resolved {
-            guard let entry else {
-                lost += 1
-                continue
-            }
-            if entry.fileLeftOut { lost += 1 }
+            if let name = entry.fileLeftOut { lost.append(name) }
+            guard !entry.item.representations.isEmpty else { continue }
             items.append(entry.item)
             origins.append(entry.origins)
         }
@@ -251,18 +250,19 @@ extension ClipboardPasteboardReader {
         }
     }
 
-    /// One pending item, resolved: what it offers, and whether a file it named is left out.
+    /// One pending item, resolved: what it offers, nothing when its item has no representation, and the name of
+    /// a file it named that is left out.
     private struct Resolved: Sendable {
         var item: OfferedItem
         var origins: [ClipboardOfferSource.Origin]
-        var fileLeftOut = false
+        var fileLeftOut: String?
     }
 
-    /// What `pending` offers, or nil when nothing of it is offerable; a file bookmarked is looked at under a
-    /// grant `grants` starts for it and gives back at once.
+    /// What `pending` offers; a file bookmarked is looked at under a grant `grants` starts for it and gives back at
+    /// once.
     nonisolated private static func resolve(
         _ pending: PendingItem, grants: SandboxFileGrants, sizeOf: (@Sendable (URL) -> Int)?
-    ) -> Resolved? {
+    ) -> Resolved {
         switch pending {
         case .inline(let index, let types, let fileLeftOut):
             return inline(item: index, types: types, fileLeftOut: fileLeftOut)
@@ -280,8 +280,7 @@ extension ClipboardPasteboardReader {
                 // A file this process cannot open is never offered; the item's promise, called in, writes one it
                 // can, and with none the rest of the item crosses without it.
                 guard let promise else {
-                    return others.types.isEmpty
-                        ? nil : inline(item: others.item, types: others.types, fileLeftOut: true)
+                    return inline(item: others.item, types: others.types, fileLeftOut: url.lastPathComponent)
                 }
                 return promised(promise.index, promise.representation, others: others)
             }
@@ -300,7 +299,9 @@ extension ClipboardPasteboardReader {
                 let folder = Representation.make(type, .folder, size: sizeOf?(source) ?? 0, name: name)
                 resolved = Resolved(item: .with(folder), origins: [.folder(origin)])
             } else {
-                guard let contentType = values.contentType, let size = values.fileSize else { return nil }
+                guard let contentType = values.contentType, let size = values.fileSize else {
+                    return Resolved(item: OfferedItem(), origins: [], fileLeftOut: name)
+                }
                 let type = TypeDescriptor(appleUTI: contentType.identifier)
                 resolved = Resolved(item: .with(.make(type, .file, size: size, name: name)), origins: [.file(origin)])
                 if inliningImage, contentType.conforms(to: .image) {
@@ -310,7 +311,7 @@ extension ClipboardPasteboardReader {
                 }
             }
             // The image's own bytes serve its type; the item's copy of that type would only repeat them.
-            let rest = inline(item: others.item, types: others.types.filter { $0 != imageType }, fileLeftOut: false)
+            let rest = inline(item: others.item, types: others.types.filter { $0 != imageType }, fileLeftOut: nil)
             resolved.item.representations += rest.item.representations
             resolved.origins += rest.origins
             return resolved
@@ -322,14 +323,15 @@ extension ClipboardPasteboardReader {
     nonisolated private static func promised(
         _ index: Int, _ representation: Representation, others: (item: Int, types: [String])
     ) -> Resolved {
-        let rest = inline(item: others.item, types: others.types, fileLeftOut: false)
+        let rest = inline(item: others.item, types: others.types, fileLeftOut: nil)
         var item = OfferedItem.with(representation)
         item.representations += rest.item.representations
         return Resolved(item: item, origins: [.promise(index)] + rest.origins)
     }
 
-    /// Pasteboard item `index`'s `types`, offered INLINE, none of them read.
-    nonisolated private static func inline(item index: Int, types: [String], fileLeftOut: Bool) -> Resolved {
+    /// Pasteboard item `index`'s `types`, offered INLINE, none of them read, beside the file `fileLeftOut` names
+    /// that it leaves out.
+    nonisolated private static func inline(item index: Int, types: [String], fileLeftOut: String?) -> Resolved {
         var item = OfferedItem()
         item.representations = types.map { .make(TypeDescriptor(appleUTI: $0), .inline, size: 0) }
         return Resolved(

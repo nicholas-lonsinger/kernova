@@ -69,47 +69,10 @@ struct HubDropServiceTests {
 }
 
 extension HubDropServiceTests {
-    /// The peer's END body saying `count` items landed.
-    fileprivate static func landed(_ count: Int) -> Data { DropLanded(landed: count).endBody }
-
-    @Test("A release's count of what landed decides what the drop reports, worked by hand for every count")
-    func releaseCountDecidesTheReport() {
-        let unreadable = ClipboardTransferFailure.itemsUnreadable
-        let failed = ClipboardTransferFailure.peerReported(.dropFailed)
-        func skipped(_ count: Int) -> ClipboardTransferFailure { .itemsSkipped(count: count) }
-        // By landed count, 0 through one past the items.
-        let table: [(items: Int, lost: Int, reports: [ClipboardTransferFailure?])] = [
-            (0, 0, [unreadable, failed]),
-            (0, 1, [unreadable, failed]),
-            (0, 2, [unreadable, failed]),
-            (1, 0, [unreadable, nil, failed]),
-            (1, 1, [unreadable, skipped(1), failed]),
-            (1, 2, [unreadable, skipped(2), failed]),
-            (2, 0, [unreadable, skipped(1), nil, failed]),
-            (2, 1, [unreadable, skipped(2), skipped(1), failed]),
-            (2, 2, [unreadable, skipped(3), skipped(2), failed]),
-            (3, 0, [unreadable, skipped(2), skipped(1), nil, failed]),
-            (3, 1, [unreadable, skipped(3), skipped(2), skipped(1), failed]),
-            (3, 2, [unreadable, skipped(4), skipped(3), skipped(2), failed]),
-            (4, 0, [unreadable, skipped(3), skipped(2), skipped(1), nil, failed]),
-            (4, 1, [unreadable, skipped(4), skipped(3), skipped(2), skipped(1), failed]),
-            (4, 2, [unreadable, skipped(5), skipped(4), skipped(3), skipped(2), failed]),
-        ]
-        for row in table {
-            #expect(row.reports.count == row.items + 2)
-            for (landed, report) in row.reports.enumerated() {
-                #expect(
-                    HubDropService.failure(released: Self.landed(landed), items: row.items, lost: row.lost) == report,
-                    "\(row.items) item(s), \(row.lost) lost, \(landed) landed")
-            }
-        }
-        #expect(HubDropService.failure(released: Data([0xFF]), items: 1, lost: 0) == failed)
-    }
-
     @Test(
         "A drop holds each dropped file's grant until its offer ends, however it ends, then gives it back",
         arguments: [
-            StreamClosure.completed(remoteEndBody: DropLanded(landed: 1).endBody),
+            StreamClosure.completed(remoteEndBody: Data()),
             .resetByPeer(WireError(.writeFailed)), .resetLocally(WireError(.cancelled)), .connectionLost,
         ])
     func dropHoldsGrantsUntilItEnds(ending: StreamClosure) async throws {
@@ -143,8 +106,8 @@ extension HubDropServiceTests {
         #expect(board.sandbox.unheldGiveBacks.isEmpty)
     }
 
-    @Test("Every item the peer does not count as landed is reported skipped: one gone before the offer, too")
-    func unlandedItemsAreSkipped() async throws {
+    @Test("A released drop reports what landed of what was dropped, naming the file its read left out")
+    func releaseNamesTheFileLeftOut() async throws {
         let probe = AgentHubProbe()
         let instance = try await instance(probe)
         let unreadable = try file("secret.txt", "s")
@@ -156,12 +119,49 @@ extension HubDropServiceTests {
         #expect(offer.items.count == 1)
         probe.deliver(.itemReply(request, .offered(nil)), fromConnection: 0)
         probe.deliver(
-            .items(.offerEnded(.drop, .local, token: offer.token, .completed(remoteEndBody: Self.landed(1)))),
+            .items(.offerEnded(.drop, .local, token: offer.token, .completed(remoteEndBody: Data()))),
             fromConnection: 0)
 
         try await waitForChange { instance.clipboardTransferReport.failure != nil }
-        #expect(instance.clipboardTransferReport.failure == .itemsSkipped(count: 1))
+        var account = ItemAccount(items: 2)
+        account.landed = 1
+        account.unreadable = .one(entry: ItemEntry(["secret.txt"]))
+        #expect(instance.clipboardTransferReport.failure == .shortfall(account))
     }
+
+    @Test(
+        "A released drop counts an item whose serve this Mac ended unread as not landed, naming the entry it failed at"
+    )
+    func releaseNamesTheEntryNotServed() async throws {
+        let probe = AgentHubProbe()
+        let instance = try await instance(probe)
+        let folder = scratch.url.appendingPathComponent("photos")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        #expect(instance.dropOnGuest(pasteboard([try file("a.txt", "a"), folder]), promises: []))
+        let (request, offer) = try await sentOffer(probe)
+        #expect(offer.items.count == 2)
+        probe.deliver(.itemReply(request, .offered(nil)), fromConnection: 0)
+        var pull = PullRequest()
+        pull.token = offer.token
+        pull.item = 1
+        let unread = WireError(
+            .readFailed, item: ItemFailureValue(path: [Data("photos".utf8), Data("locked.bin".utf8)]))
+        probe.deliver(
+            .items(.serveEnded(.drop, Self.pullID, pull, .closed(.resetLocally(unread)))), fromConnection: 0)
+        probe.deliver(
+            .items(.offerEnded(.drop, .local, token: offer.token, .completed(remoteEndBody: Data()))),
+            fromConnection: 0)
+
+        try await waitForChange { instance.clipboardTransferReport.failure != nil }
+        var account = ItemAccount(items: 2)
+        account.landed = 1
+        account.unreadable = .one(entry: ItemEntry(["photos", "locked.bin"]))
+        #expect(instance.clipboardTransferReport.failure == .shortfall(account))
+    }
+
+    /// A pull of the probe's connection.
+    private static let pullID = ItemPullID(generation: ConnectionGeneration(rawValue: 1), stream: StreamID(rawValue: 2))
 }
 
 extension AgentHubProbe {

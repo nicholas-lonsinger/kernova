@@ -29,7 +29,7 @@ struct PasteboardFileAccessTests {
             drop
             ? await ClipboardPasteboardReader.readDropOffer(from: pasteboard, promises: [], sizeOf: nil)
             : await ClipboardPasteboardReader.readOffer(from: pasteboard, publisher: .elsewhere(), sizeOf: nil)
-        guard case .offer(let source, lost: 0) = outcome else {
+        guard case .offer(let source, let lost) = outcome, lost.isEmpty else {
             Issue.record("expected an offer leaving nothing out, got \(outcome)")
             return nil
         }
@@ -74,7 +74,7 @@ struct PasteboardFileAccessTests {
 
         let outcome = await ClipboardPasteboardReader.readDropOffer(from: pasteboard, promises: [], sizeOf: nil)
 
-        guard case .nothingOfferable(lost: 1) = outcome else {
+        guard case .nothingOfferable(let lost) = outcome, lost.count == 1 else {
             Issue.record("expected nothing offerable, one item left out, got \(outcome)")
             return
         }

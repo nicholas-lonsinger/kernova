@@ -86,10 +86,11 @@ public enum ClipboardPasteboardReader {
         /// A concrete `public.file-url` or a `promised-file-url` that already
         /// points at an on-disk file.
         case resolved(URL)
-        /// The item handed over a concrete `public.file-url` that resolves to
-        /// nothing today — a copy whose file was deleted, renamed, or unmounted
-        /// since. The bytes are gone, so the item is a loss the caller counts.
-        case vanished
+        /// The item handed over a concrete `public.file-url`, this one, that
+        /// resolves to nothing today — a copy whose file was deleted, renamed,
+        /// or unmounted since. The bytes are gone, so the item is a loss the
+        /// caller counts.
+        case vanished(URL)
         /// No concrete file URL: a plain snapshot, a promise whose file hasn't
         /// been written yet and which the caller receives asynchronously, or an
         /// item whose file-URL provider declined to vend one.
@@ -110,7 +111,7 @@ public enum ClipboardPasteboardReader {
             .fileURL,
             NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url"),
         ]
-        var missedConcreteURL = false
+        var missedConcreteURL: URL?
         // Only a declared type is read, so an item naming no file is never read at all.
         let declared = Set(item.types)
         for type in candidates where declared.contains(type) {
@@ -120,12 +121,12 @@ public enum ClipboardPasteboardReader {
             if FileManager.default.fileExists(atPath: url.path) { return .resolved(url) }
             // Only `public.file-url` asserts the file exists now; a promise's is
             // an address for a file still to be written.
-            if type == .fileURL { missedConcreteURL = true }
+            if type == .fileURL { missedConcreteURL = url }
         }
         // A promise can still deliver through `NSFilePromiseReceiver`, so a
         // missed URL is not a loss while one is advertised.
-        guard missedConcreteURL, !carriesPromiseReceiver(item) else { return .notAFile }
-        return .vanished
+        guard let missedConcreteURL, !carriesPromiseReceiver(item) else { return .notAFile }
+        return .vanished(missedConcreteURL)
     }
 
     /// `true` when `readObjects(forClasses: [NSFilePromiseReceiver.self])`

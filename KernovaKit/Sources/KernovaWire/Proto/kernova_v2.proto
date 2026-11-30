@@ -105,7 +105,7 @@ enum FeatureId {
 // | CLIPBOARD_OFFER_BY_HOST | CLIPBOARD | host | ItemSetHeader | Item msgs | nothing              | empty          | empty         |
 // | CLIPBOARD_OFFER_BY_PEER | CLIPBOARD | peer | ItemSetHeader | Item msgs | nothing              | empty          | empty         |
 // | CLIPBOARD_OFFER_REQUEST | CLIPBOARD | host | ItemSetHeader | nothing   | nothing              | empty, at once | empty         |
-// | DROP_OFFER    | DROP    | host   | ItemSetHeader | Item msgs         | nothing              | empty          | DropLanded    |
+// | DROP_OFFER    | DROP    | host   | ItemSetHeader | Item msgs         | nothing              | empty          | empty         |
 // | DRAG_OFFER    | DRAG    | peer   | ItemSetHeader | Item msgs         | nothing              | empty          | empty         |
 // | DRAG_TAKE     | DRAG    | host   | DragTake     | DragTakeControl msgs | DragTakeReport msgs | empty        | DragTakeOutcome |
 //
@@ -900,11 +900,17 @@ message EndRecord {
 // ITEM_OFFER_REPLACED;
 // DISABLED_BY_POLICY once the clipboard setting changes; and
 // CAPABILITY_WITHDRAWN once it may no longer offer.
-// DROP: the host offers what was dropped onto the VM. DRAG: the peer offers a
-// drag in progress in the guest as a DRAG_OFFER of no items, and the host
-// takes it with DRAG_TAKE, which lists the drag's items, one per MESSAGE,
-// before its first TARGETED: they become the offer's items, which the host
-// then pulls. A DRAG_OFFER whose count is not 0 is reset MALFORMED_MESSAGE.
+// DROP: the host offers what was dropped onto the VM, each item a FILE or
+// FOLDER representation. The peer ENDs the offer once every item has landed
+// but those whose pull the host RESET READ_FAILED or
+// ITEM_REPRESENTATION_UNAVAILABLE, which it skips; it RESETs the offer instead
+// with why the drop stopped: CANCELLED, that the peer's user stopped it. The
+// items it landed before stay.
+// DRAG: the peer offers a drag in progress in the guest as a DRAG_OFFER of no
+// items, and the host takes it with DRAG_TAKE, which lists the drag's items,
+// one per MESSAGE, before its first TARGETED: they become the offer's items,
+// which the host then pulls. A DRAG_OFFER whose count is not 0 is reset
+// MALFORMED_MESSAGE.
 
 // FeatureAdvert.params for CLIPBOARD, both sides.
 message ClipboardCapability {
@@ -932,17 +938,6 @@ message DropCapability {
 
 // FeaturePolicy.params for DROP. Dropping on or off is FeaturePolicy.enabled.
 message DropPolicy {
-}
-
-// The peer's END body on DROP_OFFER, sent once every item has landed or been
-// skipped. A RESET instead says why the drop stopped: CANCELLED, that the
-// peer's user stopped it; the items it landed before stay.
-message DropLanded {
-  reserved 1;
-  reserved "items";
-  // How many of the offer's items the peer landed; it skipped the rest. A
-  // count over the offer's items reads as a body that does not decode.
-  uint32 landed = 2;
 }
 
 // FeatureAdvert.params for DRAG, both sides.

@@ -411,7 +411,7 @@ package final class GuestDragTake: GuestDragTaking {
     /// How the writes ended early, once they did.
     @ObservationIgnored private var terminal: Terminal?
     /// What each item's ended write came to.
-    @ObservationIgnored private var tally = DragOutTally()
+    @ObservationIgnored private var tally = ItemTally()
     /// The items a Mac destination asked for: by name, which it asks before it
     /// writes, or by a write.
     nonisolated private let asked = Mutex<Set<Int>>([])
@@ -1107,7 +1107,7 @@ package final class GuestDragTake: GuestDragTaking {
             tally.record(.failed(own, folder: folder, promised: items[index].isPromised), at: index)
             error = .itemFailed(own)
         }
-        if tally.hasFailures { operation.recordShortfall(.dragOutShortfall(tally.account(items: items.count))) }
+        if tally.hasFailures { operation.recordShortfall(.shortfall(tally.account(items: items.count))) }
         if everyItemEnded {
             if tally.hasFailures { logShortfall() }
             operation.finish(.completed)

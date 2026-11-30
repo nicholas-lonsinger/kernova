@@ -169,11 +169,11 @@ struct GuestClipboardTests {
         let offer = try await offered(first)
         let ended = pull(2, of: offer)
         try await first.calledIn.wait { first.callIns == 1 }
-        end.handle(.serveEnded(.clipboard, id(2), .closed(.connectionLost)), on: link)
+        end.handle(.serveEnded(.clipboard, id(2), PullRequest(), .closed(.connectionLost)), on: link)
         #expect(failure(try await ended.returned()) == .cancelled)
 
         // A pull whose end came before its content was asked for is not served at all.
-        end.handle(.serveEnded(.clipboard, id(4), .closed(.connectionLost)), on: link)
+        end.handle(.serveEnded(.clipboard, id(4), PullRequest(), .closed(.connectionLost)), on: link)
         #expect(failure(try await pull(4, of: offer).returned()) == .cancelled)
 
         let second = HeardPromise("b.png")

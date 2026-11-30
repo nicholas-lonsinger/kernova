@@ -51,16 +51,13 @@ public enum ClipboardTransferGesture: Equatable, Sendable {
 /// One case per distinct sentence a surface must be able to write; the gesture it
 /// is paired with supplies the rest of the wording.
 public enum ClipboardTransferFailure: Equatable, Sendable {
-    /// This side's staging volume has no room. `needed` is the transfer size,
-    /// `nil` when the payload declared none; `available` is the free capacity
-    /// when it could be read.
+    /// The volume the transfer lands on has no room. `needed` is the transfer
+    /// size and `available` the free capacity, each `nil` when unknown.
     case diskFull(needed: UInt64?, available: Int64?)
     /// Over the transfer ceiling in force when the refusal was raised — the copy
     /// budget under `.copy`, this side's paste ceiling under `.paste`, the most a
     /// take lists of a drag's items under `.dragOut`.
     case tooLarge(limitBytes: Int)
-    /// The peer reported a failure of its own.
-    case peerReported(ClipboardErrorCode)
     /// The session ended mid-transfer. `fileCount` is how many files a drop was
     /// still carrying; `nil` for a paste, which speaks of the clipboard.
     case interrupted(fileCount: Int?)
@@ -71,12 +68,11 @@ public enum ClipboardTransferFailure: Equatable, Sendable {
     case transferFailed
     /// An item's pull failed for a reason of the item's own.
     case itemFailed(ItemPullFailure)
-    /// Some of a drag out's items did not land, each for a reason of its own, and the others did.
-    case dragOutShortfall(DragOutAccount)
+    /// Some of a drop's or a drag out's items did not land, each for a reason of its own, and the others did.
+    case shortfall(ItemAccount)
     /// Items the sending side did not send whole, and the rest crossed whole;
-    /// `count` is how many. A gesture that reads a pasteboard leaves out a file
-    /// it cannot read or that is gone, the rest of its item crossing. A drop's
-    /// items are its files.
+    /// `count` is how many. A read of a pasteboard leaves out a file it cannot
+    /// read or that is gone, the rest of its item crossing.
     case itemsSkipped(count: Int)
     /// None of the gesture's items could be read, so nothing was sent.
     case itemsUnreadable
@@ -90,20 +86,23 @@ public enum ClipboardTransferFailure: Equatable, Sendable {
     case filesLeftOut(count: Int, limitBytes: Int)
 }
 
-/// What a drag out of the VM came to once some of its items failed, all of it observed: how many items came to
-/// each outcome and, when the VM couldn't read only one item, the entry in it the VM named.
-public struct DragOutAccount: Equatable, Sendable {
-    /// The items the drag carried.
+/// What a drop's or a drag out's items came to once some of them failed, all of it observed: how many items came to
+/// each outcome and, when only one item failed for a reason that names an entry, the entry in it named.
+///
+/// A drag out's items land on this Mac. A drop's land in the VM, which ends the drop at the first one it can't
+/// land, so its account counts only the items this Mac couldn't read or supply.
+public struct ItemAccount: Equatable, Sendable {
+    /// The items the gesture carried.
     public var items: Int
     /// The items written where they were dropped.
     public var landed = 0
-    /// The items this side was not permitted (`EPERM`) to write where they were dropped.
+    /// The items the landing side was not permitted (`EPERM`, `EACCES`) to write where they were dropped.
     public var refused = 0
-    /// The items the VM could not read.
-    public var unreadable = DragOutUnreadable.none
-    /// The items whose bytes arrived but could not be written on this side.
-    public var unwritable = 0
-    /// The items an app in the VM never supplied.
+    /// The items the serving side could not read.
+    public var unreadable = FailedItems.none
+    /// The items whose bytes arrived but could not be written on the landing side.
+    public var unwritable = FailedItems.none
+    /// The items the serving side never supplied.
     public var unsupplied = 0
     /// The items that failed for a reason with no more specific count.
     public var failed = 0
@@ -114,24 +113,24 @@ public struct DragOutAccount: Equatable, Sendable {
     /// the VM holds it.
     public var refusedPromise = false
 
-    /// The account of a drag of `items` items, none of which has landed or failed yet.
+    /// The account of `items` items, none of which has landed or failed yet.
     public init(items: Int) {
         self.items = items
     }
 }
 
-/// The items of a drag out the VM could not read.
-public enum DragOutUnreadable: Equatable, Sendable {
+/// The items of a gesture that failed for one reason.
+public enum FailedItems: Equatable, Sendable {
     /// None.
     case none
-    /// One item, with the entry in it the VM couldn't read when the VM named that entry.
+    /// One item, with the entry in it the failure named, when it named one.
     case one(entry: ItemEntry?)
     /// `count` items, two or more.
     case several(count: Int)
 }
 
-/// An entry of an item the far side offered, by its path there from that item: the item's own name, then each
-/// folder down to the entry.
+/// An entry of an offered item, by its path from that item: the item's own name, then each folder down to the
+/// entry.
 ///
 /// Its description withholds the names, which are the user's: a value interpolated into a public log line names
 /// no file.
@@ -166,7 +165,7 @@ extension ClipboardTransferFailure {
     public var deliveredTheRest: Bool {
         switch self {
         case .itemsSkipped, .filesLeftOut: true
-        case .dragOutShortfall(let account): account.landed > 0
+        case .shortfall(let account): account.landed > 0
         default: false
         }
     }

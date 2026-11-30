@@ -169,9 +169,9 @@ public final class PeerAgentRuntime: Sendable {
     }
 
     /// Releases the host's offer of `token`: this side pulls nothing more of it — or the host's request of `token`,
-    /// answered. Once the offer is whole the release is END with `endBody`, its kind's acceptor END body.
-    public func releaseOffer(_ token: Data, endBody: Data = Data()) {
-        send(.release(token: token, endBody: endBody))
+    /// answered. Once the offer is whole the release is END.
+    public func releaseOffer(_ token: Data) {
+        send(.release(token: token))
     }
 
     /// Refuses the host's offer or request of `token` with `error`: this side pulls nothing of it, or offers

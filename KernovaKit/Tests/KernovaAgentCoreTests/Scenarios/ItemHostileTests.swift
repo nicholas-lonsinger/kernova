@@ -88,7 +88,7 @@ enum HostileItems {
     /// The codes of the serves that ended reset by this side, in order.
     static func servesResetLocally(_ run: HostileRun) -> [ErrorCode] {
         run.itemEnds.compactMap {
-            if case .serveEnded(_, _, .closed(.resetLocally(let error))) = $0 { error.code } else { nil }
+            if case .serveEnded(_, _, _, .closed(.resetLocally(let error))) = $0 { error.code } else { nil }
         }
     }
 

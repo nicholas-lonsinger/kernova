@@ -228,6 +228,14 @@ struct ClipboardOffers: Sendable {
     }
 }
 
+/// DROP's rule for an item the host cannot produce, which both ends read from here: the host RESETs the item's
+/// pull with one of ``resetCodes``, the peer skips the item and lands the rest, and the host counts it as not
+/// landed.
+public enum DropSkippedItem {
+    /// The codes of a pull's RESET that leave its item out of a drop and the drop going.
+    public static let resetCodes: Set<ErrorCode> = [.readFailed, .itemRepresentationUnavailable]
+}
+
 /// DROP on one connection: the host's offers of what was dropped onto the VM, any number at once. Only the
 /// host opens a drop offer; a peer's open is refused `UNSUPPORTED_KIND`.
 struct DropOffers: Sendable {
@@ -257,30 +265,6 @@ struct DropOffers: Sendable {
     /// Offers `offer` on DROP_OFFER; nil when opened, or why not.
     func offer(_ offer: ItemOffer, items: inout ItemTransfer, connection: inout Connection) -> WireError? {
         items.offer(offer, kind: .dropOffer, connection: &connection)
-    }
-}
-
-/// What a peer's END of a DROP offer says landed: how many of the offer's items it landed, skipping the rest.
-public struct DropLanded: Sendable, Equatable {
-    /// How many items landed.
-    public var landed: Int
-
-    /// Says `landed` items landed.
-    public init(landed: Int) {
-        self.landed = landed
-    }
-
-    /// What `endBody`, a peer's END body on DROP_OFFER, says landed; nil when it does not decode.
-    public init?(endBody: Data) {
-        guard let landed = try? Kernova_V2_DropLanded(serializedBytes: endBody) else { return nil }
-        self.landed = Int(landed.landed)
-    }
-
-    /// The END body saying so.
-    public var endBody: Data {
-        var body = Kernova_V2_DropLanded()
-        body.landed = UInt32(landed)
-        return body.encoded
     }
 }
 

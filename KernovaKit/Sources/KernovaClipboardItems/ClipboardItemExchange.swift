@@ -701,7 +701,7 @@ public final class ClipboardServeWaits: Sendable {
     /// its `.offerEnded`.
     public func end(by event: ItemTransferEvent) {
         switch event {
-        case .serveEnded(_, let id, _):
+        case .serveEnded(_, let id, _, _):
             // A served pull's grant goes with its entry, once out of the lock.
             let (wait, ended) = entries.withLock { entries -> (Wait?, Entry?) in
                 let entry = entries.removeValue(forKey: id)

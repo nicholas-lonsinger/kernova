@@ -66,7 +66,7 @@ struct ClipboardPasteboardReaderTests {
             case .offer(let source, let lost) = await ClipboardPasteboardReader.readOffer(
                 from: pasteboard, publisher: .elsewhere(), sizeOf: nil)
         else { throw TestFailure("no offer") }
-        #expect(lost == 1)
+        #expect(lost.count == 1)
         let item = try #require(source.items.first)
         #expect(source.items.count == 1)
         #expect(item.representations.compactMap(\.type.appleUTI) == Self.photosCrossing)

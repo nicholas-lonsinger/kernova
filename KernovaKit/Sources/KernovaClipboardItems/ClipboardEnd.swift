@@ -298,11 +298,11 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         switch outcome {
         case .offer(let source, let lost):
             let offered = exchange.offer(source, answering: request)
-            emit(.readEnded(trigger, offered ? .offered(skipped: lost) : .superseded))
+            emit(.readEnded(trigger, offered ? .offered(skipped: lost.count) : .superseded))
         case .empty, .suppressed:
             if let request { exchange.refuseRequest(request, WireError(.clipboardNothingToCopy)) }
             emit(.readEnded(trigger, .nothingToCopy))
-        case .nothingOfferable(lost: 0):
+        case .nothingOfferable(let lost) where lost.isEmpty:
             if let request { exchange.refuseRequest(request, WireError(.clipboardNothingToCopy)) }
             emit(.readEnded(trigger, .nothingCarriable))
         case .nothingOfferable:
