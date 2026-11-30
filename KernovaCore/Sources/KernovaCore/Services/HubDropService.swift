@@ -139,11 +139,15 @@ package final class HubDropService: Sendable {
     @MainActor
     private func handle(_ event: ItemTransferEvent) {
         switch event {
-        case .serveEnded(_, _, let request, .closed(.resetLocally(let error))):
-            // This side could not serve the item, so the peer skips it.
-            guard case .itemFailed(let failure) = ClipboardTransferFailure(pullEndedWith: error, fileCount: nil) else {
-                return
-            }
+        case .serveEnded(_, _, let request, .closed(.resetLocally(let error)))
+        where DropSkippedItem.resetCodes.contains(error.code):
+            // The peer skips the item; the shared reading of the error is how the notice words it.
+            let failure: ItemPullFailure =
+                if case .itemFailed(let own) = ClipboardTransferFailure(pullEndedWith: error, fileCount: nil) {
+                    own
+                } else {
+                    .failed
+                }
             offers.withLock {
                 $0[request.token]?.tally.record(.failed(failure, folder: nil, promised: false), at: Int(request.item))
             }

@@ -228,6 +228,14 @@ struct ClipboardOffers: Sendable {
     }
 }
 
+/// DROP's rule for an item the host cannot produce, which both ends read from here: the host RESETs the item's
+/// pull with one of ``resetCodes``, the peer skips the item and lands the rest, and the host counts it as not
+/// landed.
+public enum DropSkippedItem {
+    /// The codes of a pull's RESET that leave its item out of a drop and the drop going.
+    public static let resetCodes: Set<ErrorCode> = [.readFailed, .itemRepresentationUnavailable]
+}
+
 /// DROP on one connection: the host's offers of what was dropped onto the VM, any number at once. Only the
 /// host opens a drop offer; a peer's open is refused `UNSUPPORTED_KIND`.
 struct DropOffers: Sendable {

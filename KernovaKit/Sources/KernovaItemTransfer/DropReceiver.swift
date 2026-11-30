@@ -254,7 +254,7 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
         case .landed(.named(let name)):
             jobs.withLock { $0[token]?.landed.append(name) }
             next(token)
-        case .closed(.resetByPeer(let error)) where Self.unservable.contains(error.code):
+        case .closed(.resetByPeer(let error)) where DropSkippedItem.resetCodes.contains(error.code):
             logger.log(
                 .warning,
                 "The host could not serve a dropped item, \(error.code, privacy: .public) errno \(error.posixErrno, privacy: .public): it is skipped"
@@ -268,10 +268,6 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
             finish(token, refusing: WireError(.internal, debugDetail: "\(result)"))
         }
     }
-
-    /// The codes a host resets a pull with when it cannot produce the item, which leaves the drop's other
-    /// items to land.
-    private static var unservable: Set<ErrorCode> { [.readFailed, .itemRepresentationUnavailable] }
 
     private func next(_ token: Data) {
         jobs.withLock { $0[token]?.next += 1 }
