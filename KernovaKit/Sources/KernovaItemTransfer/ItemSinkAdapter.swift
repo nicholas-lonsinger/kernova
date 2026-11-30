@@ -204,14 +204,15 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
                 }
             }
         case .abort(let id):
-            // Dropping a receiver removes everything it staged, and gives back what it charged.
-            pulls.close(PullKey(connection: reporter.connection, id: id))
+            // Dropping a receiver removes everything it created, and gives back what it charged.
+            pulls.close(PullKey(connection: reporter.connection, id: id), dropped: { reporter.report(.aborted(id)) })
         }
     }
 
     /// Drops every pull's landing now, removing what each created, and returns once all are removed — one
     /// already aborted included: for a process about to exit, which would never run the aborts its core emits.
-    /// Each pull's work already queued runs first; the core's later effects do nothing, a pull's begin included.
+    /// Each pull's work already queued runs first; the core's later effects land nothing, a pull's begin included,
+    /// and a later commit or abort is answered as one of a pull that holds nothing.
     public func discardForTermination() {
         pulls.closeAll()
     }

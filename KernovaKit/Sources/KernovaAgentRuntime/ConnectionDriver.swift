@@ -31,8 +31,8 @@ public enum InTurnEffect<Input: Sendable>: Sendable {
 /// transport the far side shut is. The transport ends on the read side's `.ended`, or after the final
 /// transmit, written or dropped — so bytes the far side sent before it shut, a RESET(0) above all, are read.
 /// The turn that finds the connection finished shuts the stream down and then calls `Handlers.ended`. Inputs
-/// still run after it while the endpoint has landings in flight, since a sink's publish report brings an event
-/// the owner is owed; the turn that finds none is the driver's last.
+/// still run after it while the endpoint has landings in flight, since a sink's answer to a pull's commit or
+/// abort brings an event the owner is owed; the turn that finds none is the driver's last.
 public final class ConnectionDriver<Endpoint: DrivenEndpoint>: Sendable {
     /// What the driver hands its owner, all on the driver queue.
     public struct Handlers: Sendable {
@@ -43,8 +43,8 @@ public final class ConnectionDriver<Endpoint: DrivenEndpoint>: Sendable {
         public var effect: @Sendable (Endpoint.Effect, ConnectionDriver) -> Void
         /// Receives each event except diagnostics, which the driver logs; it hops to its owner's queue.
         public var event: @Sendable (Endpoint.Event, ConnectionDriver) -> Void
-        /// Runs once, when the stream is shut down: after it, only the events of committed pulls' publish
-        /// reports are delivered.
+        /// Runs once, when the stream is shut down: after it, only the pull ends a sink's answers bring are
+        /// delivered.
         public var ended: @Sendable (ConnectionClosure, ConnectionDriver) -> Void
 
         /// Creates the handlers.

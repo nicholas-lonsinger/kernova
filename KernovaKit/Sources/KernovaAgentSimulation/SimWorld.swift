@@ -78,7 +78,7 @@ package final class SimLink {
         }
     }
 
-    /// Whether `side`'s endpoint owes a committed pull's end.
+    /// Whether `side`'s endpoint owes a pull's end that its sink's answer brings.
     package func hasLandingsInFlight(_ side: SimSide) -> Bool {
         switch side {
         case .host: host?.hasLandingsInFlight ?? false

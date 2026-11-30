@@ -146,8 +146,8 @@ package struct Endpoint<Role: RoleMachines>: Sendable {
     /// The connection's phase.
     package var state: ConnectionState { connection.state }
 
-    /// Whether a committed pull's `.pullEnded` is still owed, which its sink's publish report brings, though
-    /// the connection may have finished.
+    /// Whether a pull's `.pullEnded` is still owed, which its sink's answer to its commit or abort brings,
+    /// though the connection may have finished.
     package var hasLandingsInFlight: Bool { items.hasLandingsInFlight }
 
     /// When the driver must next call `handleTimeout`: the soonest of the connection's deadline and its machines',
