@@ -99,6 +99,59 @@ struct AgentHubAuthorityTests {
         scripted.hub.close()
     }
 
+    /// Opens a pull of the drag offer `tag` connection `number` forwards as `handle`, answered as pull stream
+    /// `stream`.
+    private static func pull(
+        _ tag: UInt8, on number: Int, _ handle: PeerHandle, stream: UInt32, _ scripted: ScriptedHub,
+        _ commands: inout Recorder<(connection: Int, command: HostCommand)>.Waiter
+    ) async throws -> ItemPullID {
+        scripted.connector.deliver(.items(.offerReceived(Self.header(tag, .drag))), number)
+        try await flush(scripted.hub.queue)
+        var request = PullRequest()
+        request.token = SimItems.token(tag)
+        scripted.hub.pullItem(ItemPullOrder(request, landing: .memory), from: handle) { _ in }
+        let sent = try await commands.next { if case .items(.pull) = $0.command { true } else { false } }
+        let asked: ItemRequestID? = if case .items(.pull(let id, _)) = sent.command { id } else { nil }
+        let pull = ItemPullID(
+            generation: ConnectionGeneration(rawValue: UInt64(number + 1)), stream: StreamID(rawValue: stream))
+        scripted.connector.deliver(.itemReply(try #require(asked), .pulled(.success(pull))), number)
+        return pull
+    }
+
+    @Test("A pull's end reaches the owner once, as its connection's core ends it, after a displacement or a .closed")
+    func pullEndsAsItsConnectionEndsIt() async throws {
+        let scripted = try await ScriptedHub()
+        let connector = scripted.connector
+        var commands = connector.commands.waiter()
+        _ = scripted.transport.connect()
+        connector.deliver(.role(.helloReceived(Fixture.peerClaim, Fixture.peerState)), 0)
+        connector.deliver(.role(.featuresChanged(Self.features)), 0)
+        let (first, second) = (PeerHandle(rawValue: 1), PeerHandle(rawValue: 2))
+        let displaced = try await Self.pull(1, on: 0, first, stream: 3, scripted, &commands)
+
+        // The same claim displaces the first connection, which the hub closes; its pull ends when its core says.
+        _ = scripted.transport.connect()
+        connector.deliver(.role(.helloReceived(Fixture.peerClaim, Fixture.peerState)), 1)
+        connector.deliver(.role(.featuresChanged(Self.features)), 1)
+        try await flush(scripted.hub.queue)
+        let isPullEnd: (HubItemEvent) -> Bool = { if case .items(_, .pullEnded) = $0 { true } else { false } }
+        #expect(!scripted.items.elements.contains(where: isPullEnd))
+        let displacedEnd = ItemTransferEvent.pullEnded(.drag, displaced, .closed(.connectionLost))
+        connector.deliver(.items(displacedEnd), 0)
+        connector.deliver(.closed(.transportLost), 0)
+
+        // A pull's end that follows its connection's .closed reaches the owner too, once.
+        let closed = try await Self.pull(2, on: 1, second, stream: 3, scripted, &commands)
+        let closedEnd = ItemTransferEvent.pullEnded(.drag, closed, .closed(.connectionLost))
+        connector.deliver(.closed(.transportLost), 1)
+        connector.deliver(.items(closedEnd), 1)
+        connector.deliver(.items(closedEnd), 1)
+        try await flush(scripted.hub.queue)
+
+        #expect(scripted.items.elements.filter(isPullEnd) == [.items(first, displacedEnd), .items(second, closedEnd)])
+        scripted.hub.close()
+    }
+
     @Test("A pending call ends SHUTTING_DOWN on its connection's .closed, exactly once; a late answer is dropped")
     func pendingCallEndsOnClose() async throws {
         let scripted = try await ScriptedHub()

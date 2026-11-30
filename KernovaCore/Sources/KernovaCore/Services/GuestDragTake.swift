@@ -106,8 +106,9 @@ package protocol GuestDragTransport: AnyObject {
 
     /// Pulls `item`, item `index` of the taken offer, to exactly
     /// `destination`, calling `progressed` from any thread each time its
-    /// landing advances and `ended` once with how the pull ended, and returns
-    /// what cancels it.
+    /// landing advances and `ended` once with how the pull ended — for a
+    /// failure, once nothing it created at `destination` remains — and
+    /// returns what cancels it.
     func pull(
         _ item: DraggedOutItem, at index: Int, to destination: URL,
         progressed: @escaping @Sendable (ItemLandingProgress) -> Void,
@@ -223,9 +224,9 @@ package protocol GuestDragTaking: AnyObject, Sendable {
     func nameItemsForInAppDestination() -> Bool
 
     /// Writes item `index` to exactly `destination`, calling `completion` once,
-    /// from any thread, when it lands or fails: with `CocoaError(.userCancelled)`
-    /// when the user called the drag's transfers off, and otherwise with a
-    /// ``GuestDragWriteError``.
+    /// from any thread, when it lands or fails, leaving nothing it created
+    /// there: with `CocoaError(.userCancelled)` when the user called the drag's
+    /// transfers off, and otherwise with a ``GuestDragWriteError``.
     nonisolated func writeItem(
         at index: Int, to destination: URL, completion: @escaping @Sendable ((any Error)?) -> Void)
 

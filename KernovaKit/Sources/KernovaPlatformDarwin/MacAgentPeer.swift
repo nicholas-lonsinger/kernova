@@ -35,6 +35,8 @@ public final class MacAgentPeer: Sendable {
     /// What it claims.
     public let claim: PeerClaim
     private let runtime: PeerAgentRuntime
+    /// Where every pull of the host's items lands.
+    private let sink: ItemSinkAdapter<POSIXTreeFileSystem>
     private let power: MacPowerAdapter
     private let watcher: Locked<SlotLinkWatcher?> = Locked(nil)
     private let exiting = Locked(false)
@@ -98,6 +100,7 @@ public final class MacAgentPeer: Sendable {
         self.queue = queue
         let (adapter, installer) = Self.updateInstaller(for: claim, running: running, queue: queue, peer: peer)
         let sink = ItemSinkAdapter(fileSystem: POSIXTreeFileSystem())
+        self.sink = sink
         let calls = PeerItemCalls(sink: sink)
         let power = session == nil ? MacPowerAdapter.systemPeer() : MacPowerAdapter.sessionPeer()
         if let state { power.consoleChanged(state.console) }
@@ -128,7 +131,7 @@ public final class MacAgentPeer: Sendable {
                 hostConnectionChanged: hostConnectionChanged,
                 stop: { reason in
                     Self.logger.log(.notice, "The peer stops for good: \(String(describing: reason), privacy: .public)")
-                    Darwin.exit(0)
+                    Self.exitProcess(0, removingLandingsOf: sink)
                 }))
         calls.bind(runtime)
         peer.withLock { $0 = self }
@@ -173,7 +176,8 @@ public final class MacAgentPeer: Sendable {
         runtime.setPeerState(state)
     }
 
-    /// Closes the connection with `SHUTTING_DOWN`, then exits with `status`; once, whoever asks first.
+    /// Closes the connection with `SHUTTING_DOWN`, then exits with `status` once what its pulls landed is
+    /// removed; once, whoever asks first.
     public func exit(status: Int32) {
         guard
             !exiting.withLock({ exiting in
@@ -181,7 +185,16 @@ public final class MacAgentPeer: Sendable {
             })
         else { return }
         watcher.withLock { $0 }?.cancel()
-        runtime.close { Darwin.exit(status) }
+        runtime.close { [sink] in Self.exitProcess(status, removingLandingsOf: sink) }
+    }
+
+    /// Exits the process with `status` once every landing of `sink` is removed: an exit runs none of the aborts
+    /// the connection's end emits.
+    private static func exitProcess(
+        _ status: Int32, removingLandingsOf sink: ItemSinkAdapter<POSIXTreeFileSystem>
+    ) -> Never {
+        sink.discardForTermination()
+        Darwin.exit(status)
     }
 
     /// DROP's receiver: it lands each drop in the user's Downloads folder, which the agent, unsandboxed, reads

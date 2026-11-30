@@ -215,7 +215,7 @@ public enum ItemSourceInput: Sendable, Equatable {
 
 /// What the pulling side asks of its item sink, which feeds a container decoder and stages what it
 /// decodes. Each pull's sink hears `.begin`, then `.bytes` and at most one `.finish`, and last exactly one
-/// of `.commit` and `.abort`: only the core decides that a pull is published.
+/// of `.commit` and `.abort`, each of which it answers: only the core decides that a pull is published.
 public enum ItemSinkEffect: Sendable, Equatable {
     /// A container of `representation`, held to the order's request's limits, is coming, to land as its
     /// landing says.
@@ -228,7 +228,7 @@ public enum ItemSinkEffect: Sendable, Equatable {
     /// Publish what the pull staged, then report `.published` or `.publishFailed`; a failed publish leaves
     /// nothing. The pull's last effect: nothing withdraws it.
     case commit(ItemPullID)
-    /// Drop whatever the pull staged. The pull's last effect.
+    /// Remove whatever the pull landed, then report `.aborted`. The pull's last effect.
     case abort(ItemPullID)
 }
 
@@ -263,6 +263,8 @@ public enum ItemSinkInput: Sendable, Equatable {
     case published(ItemPullID, LandedItem)
     /// After `.commit`, it could not publish the pull, and holds nothing of it.
     case publishFailed(ItemPullID, WireError)
+    /// After `.abort`, it holds nothing of the pull: what it landed is removed.
+    case aborted(ItemPullID)
 }
 
 /// What the item-transfer machine tells its owner.
@@ -283,8 +285,9 @@ public enum ItemTransferEvent: Sendable, Equatable {
     /// A pull this side opened, of an offer of `FeatureID`'s, landed further: its sink's latest report, at each
     /// change, before its `.pullEnded`.
     case pullAdvanced(FeatureID, ItemPullID, ItemLandingProgress)
-    /// A pull this side opened, of an offer of `FeatureID`'s, ended. Once per pull `pull` returned; a committed
-    /// pull's follows its sink's publish report, and may follow the connection's `.closed`.
+    /// A pull this side opened, of an offer of `FeatureID`'s, ended. Once per pull `pull` returned, following
+    /// its sink's answer to its `.commit` or `.abort`, so the sink holds nothing of it but what it published;
+    /// it may follow the connection's `.closed`.
     case pullEnded(FeatureID, ItemPullID, ItemPullResult)
     /// A pull this side served, of an offer of `FeatureID`'s, ended. Once per `.serve`.
     case serveEnded(FeatureID, ItemPullID, ItemServeResult)
@@ -441,8 +444,8 @@ struct ItemTransfer: Sendable {
             request, order, offers: offers, generation: generation, connection: &connection, outbox: &outbox)
     }
 
-    /// Whether a pull this side committed has not had its sink's publish report: its `.pullEnded` is still
-    /// owed, though its connection may have finished.
+    /// Whether a pull this side opened awaits its sink's answer to its `.commit` or `.abort`: its `.pullEnded`
+    /// is still owed, though its connection may have finished.
     var hasLandingsInFlight: Bool { client.hasLandingsInFlight }
 
     /// Cancels a pull this side opened.

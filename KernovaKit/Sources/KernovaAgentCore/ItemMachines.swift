@@ -192,7 +192,7 @@ struct ItemMachines: Sendable {
         transfer.pull(request, order, connection: &connection)
     }
 
-    /// Whether a committed pull's publish report is still owed.
+    /// Whether a pull's sink still owes its answer to a commit or an abort.
     var hasLandingsInFlight: Bool { transfer.hasLandingsInFlight }
 
     /// Cancels a pull this side opened.

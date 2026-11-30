@@ -251,7 +251,7 @@ package struct DecodingItemSink {
             terminate(id)
             pulls[id] = nil
             staged[id] = nil
-            return nil
+            return .aborted(id)
         }
     }
 

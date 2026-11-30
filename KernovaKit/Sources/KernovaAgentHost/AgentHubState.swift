@@ -85,6 +85,9 @@ struct AgentHubState: Sendable {
     var isClosed = false
     var power = HubPowerRouting()
     var items = ItemRequests<PeerHandle>()
+    /// The pulls the owner of the hub's item events opened on each connection, each held until its one end,
+    /// which can come after its connection's `.closed`.
+    var pulls: [PeerHandle: [(id: ItemPullID, feature: FeatureID)]] = [:]
     /// The console peer of each feature that offers items, as the owner last heard it.
     var itemConsole: [FeatureID: PeerHandle] = [:]
     var lastPublished = AgentHubSnapshot.empty

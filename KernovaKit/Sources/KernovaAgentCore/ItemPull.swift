@@ -136,10 +136,10 @@ struct ItemPullServer: Sendable {
 /// once, and the pull ENDs with the sink's publish report as a `PullOutcome`; a container the sink refused
 /// ENDs FAILED with its code. A sink refusal before the END RESETs the pull with the sink's code, and so does
 /// the end of the offer it names, with `ITEM_OFFER_STALE`, until the pull is committed: nothing withdraws a
-/// commit. A pull exists from its `.pulled` success to its stream's close, or its sink's publish report when
-/// that comes later. It emits a `.pullAdvanced` for each change in how far the sink reports landing it, and
-/// one `.pullEnded`: a committed pull's on its sink's report, any other's at its close, after the sink's
-/// `.abort`.
+/// commit. A pull's stream closing before its commit has its sink `.abort` it. A pull exists from its `.pulled`
+/// success until its stream has closed and its sink has answered its `.commit` or `.abort`. It emits a
+/// `.pullAdvanced` for each change in how far the sink reports landing it before that answer, and one
+/// `.pullEnded`, on the answer.
 ///
 /// A pull asked for while every one of the connection's 64 stream slots is held waits, in the order asked,
 /// for a slot to free; its `.pulled` answer comes when it opens, or refuses it when its offer ends first or
@@ -157,6 +157,9 @@ struct ItemPullClient: Sendable {
         case reported
         /// The sink refused it.
         case refused(WireError)
+        /// The stream closed uncommitted, and the sink was told to abort it; the pull ends `result` on its
+        /// report.
+        case aborting(result: ItemPullResult)
     }
 
     private struct Pull: Sendable {
@@ -171,6 +174,14 @@ struct ItemPullClient: Sendable {
 
         /// Whether the sink was told to commit it: nothing withdraws that.
         var isCommitted: Bool { sink == .publishing || sink == .reported }
+
+        /// Whether the sink was told to commit or abort it and has not answered.
+        var awaitsSink: Bool {
+            switch sink {
+            case .publishing, .aborting: true
+            case .receiving, .finishing, .reported, .refused: false
+            }
+        }
     }
 
     /// A pull asked for while no stream slot was free, waiting for one.
@@ -183,8 +194,8 @@ struct ItemPullClient: Sendable {
     /// The pulls waiting for a stream slot, in the order asked.
     private var waiting: [Waiting] = []
 
-    /// Whether a committed pull's publish report is still owed.
-    var hasLandingsInFlight: Bool { pulls.contains { $0.sink == .publishing } }
+    /// Whether a pull's sink still owes its answer to a `.commit` or an `.abort`.
+    var hasLandingsInFlight: Bool { pulls.contains(where: \.awaitsSink) }
 
     /// Opens a pull as `order` says, answering `request` now — or, while every stream slot is held, once a
     /// slot frees for it (`admitWaiting`).
@@ -293,20 +304,20 @@ struct ItemPullClient: Sendable {
     ) {
         switch input {
         case .consumed(let id, let count, let landing):
-            guard let index = index(id, generation) else { return }
+            guard let index = unaborted(id, generation) else { return }
             connection.consumed(count, on: id.stream)
             guard landing != pulls[index].landing else { return }
             pulls[index].landing = landing
             outbox.append(.event(.pullAdvanced(pulls[index].feature, id, landing)))
         case .verified(let id):
-            guard let index = index(id, generation) else { return }
+            guard let index = unaborted(id, generation) else { return }
             guard pulls[index].sink == .finishing else {
                 return diagnostics.append(.localFault("the item sink verified a pull it was not asked to finish"))
             }
             pulls[index].sink = .publishing
             outbox.append(.sink(.commit(id)))
         case .refused(let id, let error):
-            guard let index = index(id, generation) else { return }
+            guard let index = unaborted(id, generation) else { return }
             switch pulls[index].sink {
             case .receiving:
                 pulls[index].sink = .refused(error)
@@ -314,13 +325,20 @@ struct ItemPullClient: Sendable {
             case .finishing:
                 pulls[index].sink = .refused(error)
                 end(id.stream, Self.outcome(error), &connection)
-            case .publishing, .reported, .refused:
+            case .publishing, .reported, .refused, .aborting:
                 diagnostics.append(.localFault("the item sink refused a pull it already settled"))
             }
         case .published(let id, let item):
             reported(id, .landed(item), generation, &connection, &outbox, &diagnostics)
         case .publishFailed(let id, let error):
             reported(id, .failed(error), generation, &connection, &outbox, &diagnostics)
+        case .aborted(let id):
+            guard let index = index(id, generation) else { return }
+            guard case .aborting(let result) = pulls[index].sink else {
+                return diagnostics.append(.localFault("the item sink reported an abort it was not asked for"))
+            }
+            let pull = pulls.remove(at: index)
+            outbox.append(.event(.pullEnded(pull.feature, pull.id, result)))
         }
     }
 
@@ -359,15 +377,25 @@ struct ItemPullClient: Sendable {
             result = .failed(error)
         case .receiving, .finishing:
             result = .closed(closure)
+        case .aborting:
+            // A stream closes once.
+            return
         }
-        let pull = pulls.remove(at: index)
-        outbox.append(.sink(.abort(pull.id)))
-        outbox.append(.event(.pullEnded(pull.feature, pull.id, result)))
+        pulls[index].sink = .aborting(result: result)
+        outbox.append(.sink(.abort(pulls[index].id)))
     }
 
     private func index(_ id: ItemPullID, _ generation: ConnectionGeneration) -> Int? {
         guard id.generation == generation else { return nil }
         return pulls.firstIndex { $0.id == id }
+    }
+
+    /// The pull `id` names unless its sink was told to abort it: a report the sink made of work queued before
+    /// the abort says nothing about it.
+    private func unaborted(_ id: ItemPullID, _ generation: ConnectionGeneration) -> Int? {
+        guard let index = index(id, generation) else { return nil }
+        if case .aborting = pulls[index].sink { return nil }
+        return index
     }
 
     private func end(_ stream: StreamID, _ outcome: Data, _ connection: inout Connection) {

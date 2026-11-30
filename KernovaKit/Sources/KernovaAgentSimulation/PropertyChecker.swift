@@ -203,9 +203,9 @@ package struct TraceChecker: Sendable {
 /// 9. No identity key is displaced twice within 20 s, and the hub holds one connection per key.
 /// 10. A seed replays to the same transcript (checked by the scenario runner).
 /// 11. Every item pull ends exactly once on each side that began it. The pulling side's sink hears exactly
-///     one `.commit` or `.abort` first and holds nothing after. A committed pull's end follows its sink's
-///     publish report and carries it, landed exactly when the sink published, whenever the connection closed;
-///     any other pull ends by its connection's `.closed` at the latest, not landed. The serving side's source
+///     one `.commit` or `.abort` first and holds nothing after, and the pull's end follows the sink's answer to
+///     it, whenever the connection closed: a committed pull's carries its publish report, landed exactly when
+///     the sink published, and an aborted one's is not landed. The serving side's source
 ///     hears exactly one `.release` first, and its end is landed only when the puller's sink published. No
 ///     pull has effects after its end, and a sink's decoder holds at most one record and one feed.
 /// 12. Each side holds at most one clipboard offer of its own open at any time.
@@ -402,6 +402,8 @@ package final class PropertyChecker {
         var committed = false
         /// The sink's publish report, once fed.
         var report: ItemPullResult?
+        /// Whether the sink's abort report was fed.
+        var aborted = false
         var ended = false
         /// The feature its end named.
         var feature: FeatureID?
@@ -466,6 +468,9 @@ package final class PropertyChecker {
                 if !record.committed, case .landed = result {
                     fail("\(where_) pull \(pull.stream) landed uncommitted")
                 }
+                if !record.committed, !record.aborted {
+                    fail("\(where_) aborted pull \(pull.stream) ended before its sink reported the abort")
+                }
                 if link.items(side).sink.holds(id) {
                     fail("\(where_) the sink holds pull \(pull.stream) after its end")
                 }
@@ -496,13 +501,14 @@ package final class PropertyChecker {
         if buffered > Self.sinkBufferBound { fail("\(where_) a sink decoder held \(buffered) bytes") }
     }
 
-    /// The pulling side's sink reports its publish of `input`'s pull to the endpoint.
+    /// The pulling side's sink reports its publish or abort of `input`'s pull to the endpoint.
     func sinkReport(_ input: ItemSinkInput, link: SimLink, side: SimSide) {
         let id: ItemPullID
         let report: ItemPullResult
         switch input {
         case .published(let pull, let item): (id, report) = (pull, .landed(item))
         case .publishFailed(let pull, let error): (id, report) = (pull, .failed(error))
+        case .aborted(let pull): return aborted(pull, link: link, side: side)
         case .consumed, .verified, .refused: return
         }
         let pull = PullKey(link: link.id, side: side, stream: id.stream.rawValue, serving: false)
@@ -511,6 +517,18 @@ package final class PropertyChecker {
                 "property 11: link \(link.id) \(side) a publish report for pull \(pull.stream) outside its commit")
         }
         record.report = report
+        itemPulls[pull] = record
+    }
+
+    /// The pulling side's sink reports its abort of `id`.
+    private func aborted(_ id: ItemPullID, link: SimLink, side: SimSide) {
+        let pull = PullKey(link: link.id, side: side, stream: id.stream.rawValue, serving: false)
+        guard var record = itemPulls[pull], record.terminals == 1, !record.committed, !record.ended, !record.aborted
+        else {
+            return fail(
+                "property 11: link \(link.id) \(side) an abort report for pull \(pull.stream) outside its abort")
+        }
+        record.aborted = true
         itemPulls[pull] = record
     }
 

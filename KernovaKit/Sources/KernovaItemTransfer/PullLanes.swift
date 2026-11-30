@@ -29,11 +29,11 @@ final class PullLanes<State>: Sendable {
         }
     }
 
-    /// The lanes, each from its open until its state has dropped, and whether ``closeAll()`` closed the set.
+    /// The lanes, each from its open until its close has run, and whether ``closeAll()`` closed the set.
     private struct Lanes {
         /// The lanes open to effects, by pull.
         var open: [PullKey: Lane] = [:]
-        /// The lanes closed to effects whose state has not yet dropped.
+        /// The lanes closed to effects whose close has not yet run.
         var closing: [ObjectIdentifier: Lane] = [:]
         var isClosed = false
     }
@@ -70,32 +70,38 @@ final class PullLanes<State>: Sendable {
     }
 
     /// Closes every lane, and every later one before it opens, dropping each one's state on its queue once what
-    /// was queued before has run, and returns once every state is dropped — a lane already closing included.
+    /// was queued before has run, and returns once every state is dropped — a lane already closing included. A
+    /// lane's later ``close(_:_:dropped:)`` still runs on its queue, after the drop.
     func closeAll() {
         let closed = lanes.withLock { lanes in
             lanes.isClosed = true
-            defer {
-                lanes.open.removeAll()
-                lanes.closing.removeAll()
-            }
             return Array(lanes.open.values) + Array(lanes.closing.values)
         }
         for lane in closed { lane.queue.sync { lane.state = nil } }
     }
 
-    /// Closes `key`'s lane: `body` runs last on it with its state, which is then dropped.
-    func close(_ key: PullKey, _ body: @escaping @Sendable (inout State?) -> Void = { _ in }) {
+    /// Closes `key`'s lane: `body` runs last on it with its state, which is then dropped, and `dropped` runs after
+    /// that. For a lane ``closeAll()`` kept from opening, both run at once, `body` with no state.
+    func close(
+        _ key: PullKey, _ body: @escaping @Sendable (inout State?) -> Void = { _ in },
+        dropped: @escaping @Sendable () -> Void = {}
+    ) {
         let lane = lanes.withLock { lanes -> Lane? in
             guard let lane = lanes.open.removeValue(forKey: key) else { return nil }
             lanes.closing[ObjectIdentifier(lane)] = lane
             return lane
         }
-        guard let lane else { return }
+        guard let lane else {
+            var none: State?
+            body(&none)
+            return dropped()
+        }
         let identity = ObjectIdentifier(lane)
         lane.queue.async { [lanes] in
             body(&lane.state)
             lane.state = nil
             lanes.withLock { _ = $0.closing.removeValue(forKey: identity) }
+            dropped()
         }
     }
 }

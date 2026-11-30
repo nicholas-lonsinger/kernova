@@ -262,7 +262,7 @@ extension SimWorld {
     }
 
     /// Feeds an item source's or sink's answer to `side`'s endpoint after `delay`, if the link still runs
-    /// there or has a landing in flight, as a driver feeds a finished endpoint until its committed pulls end.
+    /// there or has a landing in flight, as a driver feeds a finished endpoint until its pulls end.
     package func itemInput(_ input: ItemTransferInput, link: SimLink, side: SimSide, after delay: SimTime) {
         let process = process(of: link, side)
         at(now + delay) { world in

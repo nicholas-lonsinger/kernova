@@ -11,6 +11,7 @@ import FoundationEssentials
 #else
 import Foundation
 #endif
+import Dispatch
 import KernovaAgentCore
 import KernovaAgentRuntime
 import KernovaContainerPipeline
@@ -29,54 +30,51 @@ struct ItemAdapterTests {
     @Test("a termination discard after the pull's own abort still removes the landing before it returns")
     func discardAfterAbortRemoves() async throws {
         let bench = try Bench()
-        // Incompressible, so the source sends every byte and the lane has them all to write.
-        var generator = SplitMix64(seed: 1)
-        try bench.write(generator.bytes(40_000_000), to: "source/big.bin")
-        try bench.makeDirectory("landed")
-        let fileSystem = POSIXTreeFileSystem()
-        let source = ItemSourceAdapter(fileSystem: fileSystem, sendingCores: 8, logger: Bench.logger) { _, _, _, _ in
-            .success(.tree(path: bench.path("source/big.bin")))
-        }
-        let sink = ItemSinkAdapter(fileSystem: fileSystem, decodingWorkers: 2)
-        let order = try sink.order(
-            token: Data(count: 16), item: 0, representation: 0, byteCeiling: 1 << 30,
-            landing: .exactPath(bench.path("landed/big.bin")))
-        var representation = Representation()
-        representation.storage = .file
-        let (sources, sourceReporter) = Inbox<ItemSourceInput>.make {
-            ItemSourceReporter(ItemConnection(role: .sessionPeer), $0)
-        }
         let (sinks, sinkReporter) = Inbox<ItemSinkInput>.make { ItemSinkReporter(ItemConnection(role: .host), $0) }
-        source.handle(.serve(Bench.id, .clipboard, order.request, representation), reporter: sourceReporter)
-        defer { source.handle(.release(Bench.id), reporter: sourceReporter) }
-        sink.handle(.begin(Bench.id, order, representation), reporter: sinkReporter)
-        // Land the first bytes, so the root exists under its final name.
-        while (try? bench.names("landed"))?.isEmpty ?? true {
-            source.handle(.read(Bench.id, maxBytes: WireConstants.maxRawDataPayload), reporter: sourceReporter)
-            guard case .bytes(_, let bytes)? = try await sources.next() else {
-                Issue.record("the source finished before the landing began")
-                return
-            }
-            sink.handle(.bytes(Bench.id, bytes), reporter: sinkReporter)
-            let report = try await sinks.next()
-            guard case .consumed(Bench.id, bytes.count, _)? = report else {
-                Issue.record("the sink reported \(String(describing: report)) for the pull's bytes")
-                return
-            }
-        }
+        let (sink, more) = try await bench.pullMidCopy(reporter: sinkReporter, reports: sinks, more: 24)
         // Queue more writes on the pull's lane, unawaited, as a pull mid-copy has.
-        var queued: [Data] = []
-        for _ in 0..<24 {
-            source.handle(.read(Bench.id, maxBytes: WireConstants.maxRawDataPayload), reporter: sourceReporter)
-            guard case .bytes(_, let bytes)? = try await sources.next() else { break }
-            queued.append(bytes)
-        }
-        for bytes in queued { sink.handle(.bytes(Bench.id, bytes), reporter: sinkReporter) }
+        for bytes in more { sink.handle(.bytes(Bench.id, bytes), reporter: sinkReporter) }
         // The hub queue's abort for the termination's own cancel lands first.
         sink.handle(.abort(Bench.id), reporter: sinkReporter)
         sink.discardForTermination()
 
         #expect(try bench.names("landed").isEmpty, "discardForTermination returned with a landing still on disk")
+    }
+
+    @Test("a pull's abort is answered only once what it landed at its exact path is gone")
+    func abortAnsweredAfterRemoval() async throws {
+        let bench = try Bench()
+        let landing = bench.path("landed/big.bin")
+        let gate = DispatchSemaphore(value: 0)
+        let holds = Locked(false)
+        let landedAtAnswer = Locked<Bool?>(nil)
+        let (sinks, sinkReporter) = Inbox<ItemSinkInput>.make { deliver in
+            ItemSinkReporter(ItemConnection(role: .host)) { input in
+                if case .aborted = input {
+                    landedAtAnswer.withLock { $0 = FileManager.default.fileExists(atPath: landing) }
+                }
+                deliver(input)
+                // Holds the pull's lane where it reports bytes consumed, until the gate opens.
+                if case .consumed = input, holds.withLock({ $0 }) { gate.wait() }
+            }
+        }
+        let (sink, more) = try await bench.pullMidCopy(reporter: sinkReporter, reports: sinks, more: 1)
+        holds.withLock { $0 = true }
+        sink.handle(.bytes(Bench.id, try #require(more.first)), reporter: sinkReporter)
+        // The lane reported them and waits at the gate, the landing still in place.
+        let consumed = try await sinks.next()
+        guard case .consumed? = consumed else {
+            Issue.record("the sink reported \(String(describing: consumed)) for the pull's bytes")
+            return
+        }
+
+        sink.handle(.abort(Bench.id), reporter: sinkReporter)
+        holds.withLock { $0 = false }
+        gate.signal()
+
+        let answer = try await sinks.next()
+        #expect(answer == .aborted(Bench.id))
+        #expect(landedAtAnswer.withLock { $0 } == false, "the abort was answered with its landing still on disk")
     }
 
     @Test("a pull begun after a termination discard opens nothing")
@@ -197,6 +195,60 @@ final class Bench: Sendable {
 
     func names(_ relative: String) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: path(relative)).sorted()
+    }
+
+    /// Pulls a 40 MB incompressible file to exactly `landed/big.bin` through a sink reporting to `reporter`, whose
+    /// reports `reports` hears: returns the sink once the landing exists under that name, and the next `more`
+    /// raw payloads of the pull's container, unsent.
+    func pullMidCopy(
+        reporter: ItemSinkReporter, reports: Inbox<ItemSinkInput>, more: Int
+    ) async throws -> (sink: ItemSinkAdapter<POSIXTreeFileSystem>, more: [Data]) {
+        // Incompressible, so the source sends every byte and the lane has them all to write.
+        var generator = SplitMix64(seed: 1)
+        try write(generator.bytes(40_000_000), to: "source/big.bin")
+        try makeDirectory("landed")
+        let fileSystem = POSIXTreeFileSystem()
+        let content = path("source/big.bin")
+        let source = ItemSourceAdapter(fileSystem: fileSystem, sendingCores: 8, logger: Self.logger) { _, _, _, _ in
+            .success(.tree(path: content))
+        }
+        let sink = ItemSinkAdapter(fileSystem: fileSystem, decodingWorkers: 2)
+        let order = try sink.order(
+            token: Data(count: 16), item: 0, representation: 0, byteCeiling: 1 << 30,
+            landing: .exactPath(path("landed/big.bin")))
+        var representation = Representation()
+        representation.storage = .file
+        let (sources, sourceReporter) = Inbox<ItemSourceInput>.make {
+            ItemSourceReporter(ItemConnection(role: .sessionPeer), $0)
+        }
+        source.handle(.serve(Self.id, .clipboard, order.request, representation), reporter: sourceReporter)
+        defer { source.handle(.release(Self.id), reporter: sourceReporter) }
+        func read() async throws -> Data {
+            source.handle(.read(Self.id, maxBytes: WireConstants.maxRawDataPayload), reporter: sourceReporter)
+            let read = try await sources.next()
+            guard case .bytes(_, let bytes)? = read else { throw SourceEnded(read: read) }
+            return bytes
+        }
+        sink.handle(.begin(Self.id, order, representation), reporter: reporter)
+        while (try? names("landed"))?.isEmpty ?? true {
+            let bytes = try await read()
+            sink.handle(.bytes(Self.id, bytes), reporter: reporter)
+            let report = try await reports.next()
+            guard case .consumed(Self.id, bytes.count, _)? = report else { throw UnexpectedReport(report: report) }
+        }
+        var unsent: [Data] = []
+        for _ in 0..<more { unsent.append(try await read()) }
+        return (sink, unsent)
+    }
+
+    /// The source answered a read with no bytes.
+    struct SourceEnded: Error {
+        let read: ItemSourceInput?
+    }
+
+    /// The sink answered a pull's bytes with something other than their consumption.
+    struct UnexpectedReport: Error {
+        let report: ItemSinkInput?
     }
 
     /// The error a serve of `content` as a representation of `storage` fails with, or nil when it does not.

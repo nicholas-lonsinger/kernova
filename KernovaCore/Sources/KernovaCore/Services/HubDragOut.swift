@@ -155,9 +155,12 @@ package final class HubDragOut {
         return take
     }
 
-    /// The app is terminating: every take still running retires now, its
-    /// promises withdrawn.
+    /// The app is terminating: every landing of the sink the takes' pulls land
+    /// through is removed, and then every take still running retires, its
+    /// promises withdrawn, so none gives up a destination while something it
+    /// wrote there remains.
     package func endForTermination() {
+        sink.discardForTermination()
         for take in liveTakes { take.endForTermination() }
     }
 

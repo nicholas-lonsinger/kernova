@@ -68,7 +68,8 @@ final class MemoryItems: ItemSource, ItemSink {
         case .bytes(let id, let bytes): return .consumed(id, bytes.count, .none)
         case .finish(let id): return .verified(id)
         case .commit(let id): return .published(id, .named(Data()))
-        case .begin, .abort: return nil
+        case .abort(let id): return .aborted(id)
+        case .begin: return nil
         }
     }
 }

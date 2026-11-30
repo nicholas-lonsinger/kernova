@@ -34,9 +34,9 @@ extension ItemFeatureRouter where Peer == PeerHandle {
 }
 
 /// What the owner of the hub's item events holds open on one connection, each in the order it opened: the host's
-/// offers and its clipboard offer requests, the peer's offers the hub forwarded, and the pulls and takes the owner
-/// opened. The hub hands on an event about one of these only while it is held, so each ends toward the owner
-/// exactly once and nothing about it follows its end.
+/// offers and its clipboard offer requests, the peer's offers the hub forwarded, and the takes the owner opened.
+/// The hub hands on an event about one of these only while it is held, so each ends toward the owner exactly once
+/// and nothing about it follows its end.
 struct HubOpenItems: Sendable {
     struct Offer: Sendable, Equatable {
         var token: Data
@@ -47,7 +47,6 @@ struct HubOpenItems: Sendable {
     /// The tokens of the host's requests that the peer offer its clipboard.
     var hostRequests: [Data] = []
     var forwardedOffers: [Offer] = []
-    var pulls: [(id: ItemPullID, feature: FeatureID)] = []
     var takes: [DragTakeID] = []
 }
 
@@ -55,15 +54,23 @@ struct HubOpenItems: Sendable {
 /// console peer, as `consolePeer(for:)` reads it now: a peer's offer from any other connection is released
 /// unforwarded, and once a feature's console peer changes, the host's offers of it on the peer that lost it
 /// are withdrawn and the offers the hub forwarded from that peer released. A connection that leaves the peer
-/// set hands on nothing more, so everything the owner held on it ends there. Each such end reaches the owner as
-/// the event it stands for, closed as ``HubItemEvent`` says.
+/// set hands on nothing more but the ends of the pulls the owner opened there, so everything else the owner held
+/// on it ends there. Each such end reaches the owner as the event it stands for, closed as ``HubItemEvent`` says.
+///
+/// A pull ends toward the owner only as its connection's core ends it, once the pull's sink holds nothing of it
+/// but what it published, so no landing outlives the end its owner hears; that end can follow the connection's
+/// `.closed`. The hub closes the connection it displaces from the peer set, which ends every pull there.
 extension AgentHubState {
     /// What console authority does with item event `event` of `handle`'s connection: whether the owner hears
     /// it, and the command the connection is sent instead.
     mutating func admit(
         _ event: ItemTransferEvent, from handle: PeerHandle
     ) -> (forward: Bool, command: ItemCommand?) {
-        guard var entry = connections[handle] else { return (false, nil) }
+        guard var entry = connections[handle] else {
+            // A pull's end can follow its connection's `.closed`.
+            guard case .pullEnded(_, let id, _) = event else { return (false, nil) }
+            return (endPull(id, on: handle), nil)
+        }
         defer { connections[handle] = entry }
         switch event {
         case .offerReceived(let header):
@@ -82,12 +89,20 @@ extension AgentHubState {
             // A peer's request: the connection refuses a peer opening one before it reaches here.
             return (false, nil)
         case .pullAdvanced(_, let id, _):
-            return (entry.items.pulls.contains { $0.id == id }, nil)
+            return (entry.peer != nil && pulls[handle]?.contains { $0.id == id } == true, nil)
         case .pullEnded(_, let id, _):
-            return (entry.items.pulls.removeFirst(where: { $0.id == id }), nil)
+            return (endPull(id, on: handle), nil)
         case .serveEnded:
             return (entry.peer != nil, nil)
         }
+    }
+
+    /// Whether the owner hears the end of pull `id` of `handle`'s connection: one it holds, which it then no
+    /// longer does.
+    private mutating func endPull(_ id: ItemPullID, on handle: PeerHandle) -> Bool {
+        guard var held = pulls[handle], held.removeFirst(where: { $0.id == id }) else { return false }
+        pulls[handle] = held.isEmpty ? nil : held
+        return true
     }
 
     /// Whether the owner hears `event` of `handle`'s connection's drag takes.
@@ -122,7 +137,7 @@ extension AgentHubState {
             connections[handle]?.items.hostRequests.append(token)
         case (.pull, .pulled(.success(let id))):
             guard let feature = pending.feature else { break }
-            connections[handle]?.items.pulls.append((id, feature))
+            pulls[handle, default: []].append((id, feature))
         case (_, .took(.success(let id))):
             connections[handle]?.items.takes.append(id)
         default:
@@ -131,7 +146,7 @@ extension AgentHubState {
     }
 
     /// Ends everything the owner holds where console authority no longer allows it: each offer on a connection
-    /// that is not its feature's console peer, and, on a connection that is no peer, its pulls and takes too.
+    /// that is not its feature's console peer, and, on a connection that is no peer, its takes too.
     /// Returns, in order, each command to send and each event to hand on. An offer of the host's is withdrawn as
     /// the feature becoming unusable on that connection — `DISABLED_BY_POLICY` when the policy turned it off,
     /// `CAPABILITY_WITHDRAWN` otherwise, as ``Connection`` resets a stream of an unusable feature — never as the
@@ -171,14 +186,9 @@ extension AgentHubState {
             if !held(.clipboard) { items.hostRequests = [] }
             items.forwardedOffers.removeAll { !held($0.feature) }
             if !isPeer {
-                for pull in items.pulls {
-                    let end = ItemTransferEvent.pullEnded(pull.feature, pull.id, .closed(Self.endedByHub))
-                    ended.append((handle, .cancel(pull.id), .items(handle, end)))
-                }
                 for id in items.takes {
                     ended.append((handle, nil, .dragTake(handle, .ended(id, .closed(Self.endedByHub)))))
                 }
-                items.pulls = []
                 items.takes = []
             }
             connections[handle]?.items = items
