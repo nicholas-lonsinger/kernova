@@ -43,8 +43,8 @@ public final class ConnectionDriver<Endpoint: DrivenEndpoint>: Sendable {
         public var effect: @Sendable (Endpoint.Effect, ConnectionDriver) -> Void
         /// Receives each event except diagnostics, which the driver logs; it hops to its owner's queue.
         public var event: @Sendable (Endpoint.Event, ConnectionDriver) -> Void
-        /// Runs once, when the stream is shut down: after it, only the pull ends a sink's answers bring are
-        /// delivered.
+        /// Runs once, when the stream is shut down; what the inputs that still run after it emit is delivered
+        /// after it.
         public var ended: @Sendable (ConnectionClosure, ConnectionDriver) -> Void
 
         /// Creates the handlers.

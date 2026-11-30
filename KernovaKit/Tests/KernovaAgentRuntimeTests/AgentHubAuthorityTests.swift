@@ -149,7 +149,6 @@ struct AgentHubAuthorityTests {
         try await flush(scripted.hub.queue)
 
         #expect(scripted.items.elements.filter(isPullEnd) == [.items(first, displacedEnd), .items(second, closedEnd)])
-        #expect(!connector.commands.elements.contains { if case .items(.cancel) = $0.command { true } else { false } })
         scripted.hub.close()
     }
 

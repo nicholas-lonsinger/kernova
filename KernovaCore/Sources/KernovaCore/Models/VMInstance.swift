@@ -390,11 +390,9 @@ package final class VMInstance {
     /// library, or the one its bundle stores while no library lists it.
     package var name: String { assignedName ?? bundle.configuration.name }
 
-    /// The app is terminating: every pull's landing is removed, and then every
-    /// drag out of the guest retires, its promises withdrawn, so no take gives
-    /// up a destination while something it wrote there remains — all before
-    /// this returns, since the process exits before the pulls' own aborts
-    /// would run.
+    /// The app is terminating: every pull's landing is removed and every drag
+    /// out of the guest retires, its promises withdrawn, before this returns,
+    /// since the process exits before the pulls' own aborts would run.
     func abandonTransfersForTermination() {
         itemSink.discardForTermination()
         dragOut.endForTermination()
