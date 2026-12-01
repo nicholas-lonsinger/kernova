@@ -67,8 +67,8 @@ extension VMCommandCore {
             StartPolicy(presence: .attended, identity: identity)
         }
 
-        /// A start nobody asked of this VM in particular — a group action, or
-        /// the launch's start of a VM marked to start automatically
+        /// A start of a whole set of VMs asked for it — a group action, or the
+        /// launch pass over the VMs marked to start automatically
         /// (``VMHostState/startsAutomaticallyOnLaunch``): whoever asked is told
         /// what a VM's start would ask, but nobody watches each VM come up.
         static let group = StartPolicy(presence: .unattended, identity: .askable)
@@ -80,9 +80,8 @@ extension VMCommandCore {
 
     /// Decides the start `instance`'s state names and launches it, resolving
     /// `outcome` when its bring-up ends — the one start path, whoever asked:
-    /// the user's Start, the boot a guest setup chains, a create's start, the
-    /// launch's start of a VM marked to start automatically, and Restart's
-    /// boot.
+    /// the user's Start, the boot a guest setup chains, a create's and the
+    /// launch pass's auto-start, and Restart's boot.
     ///
     /// Synchronous from the decision to the launch, so what admission decided
     /// is what launches, and one a follow-up drains holds the VM before the

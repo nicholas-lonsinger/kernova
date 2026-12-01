@@ -18,15 +18,6 @@ package struct VMLibrarySelection {
 
     /// The manual order: the first folder's own, else the library's.
     var manualOrder: [UUID]? { groups.lazy.compactMap(\.order).first }
-
-    /// What a request for the entries this selection admits is about: the
-    /// members of every folder it names, which each entry it admits is one
-    /// of, else every VM.
-    var subject: VMRequestSubject {
-        let folders = groups.compactMap(\.members)
-        guard let first = folders.first else { return .everyVM }
-        return .members(folders.dropFirst().reduce(first) { $0.intersection($1) })
-    }
 }
 
 /// Which entries one group holds, and the order it holds them in when it has
@@ -37,8 +28,6 @@ struct VMGroupMembership {
     let contains: (_ entry: LibraryEntry, _ subject: VMLibraryFilter.Subject) -> Bool
     /// The group's own order of its members, `nil` for a group with none.
     let order: [UUID]?
-    /// The group's members, `nil` for a group whose filter admits any VM.
-    let members: Set<UUID>?
 }
 
 /// One group of the library's, resolved from what a caller named it by.
@@ -74,8 +63,7 @@ extension VMResolvedGroup {
     init(_ group: VMSmartGroup) {
         self.init(
             kind: .smartGroup, id: group.id, name: group.name,
-            membership: VMGroupMembership(
-                contains: { _, subject in group.filter.admits(subject) }, order: nil, members: nil))
+            membership: VMGroupMembership(contains: { _, subject in group.filter.admits(subject) }, order: nil))
     }
 
     /// The folder `folder`: the entries put in it, in its order.
@@ -83,8 +71,7 @@ extension VMResolvedGroup {
         let members = Set(folder.members)
         self.init(
             kind: .folder, id: folder.id, name: folder.name,
-            membership: VMGroupMembership(
-                contains: { entry, _ in members.contains(entry.id) }, order: folder.members, members: members))
+            membership: VMGroupMembership(contains: { entry, _ in members.contains(entry.id) }, order: folder.members))
     }
 }
 
@@ -95,39 +82,32 @@ extension VMCommandCore {
     // MARK: - Reads
 
     /// The VMs `selection` admits, in its order — each one the sidebar would
-    /// list under the same filter, an arrival included — once no bundle read
-    /// under way can add one (``awaitReads(changing:)``) and every VM is
-    /// caught up with another copy of Kernova
-    /// (``VMLibrary/catchUpWithOtherCopies()``). ``VMLibrarySelection/all`` is
-    /// every VM in library order.
-    ///
-    /// A bundle Kernova can't read is listed by none.
+    /// list under the same filter, an arrival included — once every VM is
+    /// caught up with another copy of Kernova (``catchUpEveryVM()``).
+    /// ``VMLibrarySelection/all`` is every VM in library order.
     package func list(_ selection: VMLibrarySelection) async -> [VMSummary] {
-        await awaitReads(changing: selection.subject)
-        await library.catchUpWithOtherCopies()
+        await catchUpEveryVM()
         return listing(selection)
     }
 
     /// Catches every VM up with another copy of Kernova
-    /// (``VMLibrary/catchUpWithOtherCopies()``), once no bundle read under way
-    /// can add one, for a read of every VM that pairs ``listing(_:)`` with
-    /// what it reads of each.
+    /// (``VMLibrary/catchUpWithOtherCopies()``), for a read of every VM that
+    /// pairs ``listing(_:)`` with what it reads of each.
     package func catchUpEveryVM() async {
-        await awaitReads(changing: .everyVM)
         await library.catchUpWithOtherCopies()
     }
 
     /// ``list(_:)``'s answer as this copy holds the library now, reading no
-    /// bundle: without first waiting on the reads under way or catching up
-    /// with another copy of Kernova.
+    /// bundle: the same VMs in the same order, without first catching up with
+    /// another copy of Kernova.
     package func listing(_ selection: VMLibrarySelection) -> [VMSummary] {
         entries(in: selection).map(summary)
     }
 
     /// The library's smart groups, then its folders, each in the order the
     /// sidebar lists them, with their members — in library order, a folder's
-    /// in its own — once every VM is read and caught up with another copy of
-    /// Kernova (``catchUpEveryVM()``).
+    /// in its own — once every VM is caught up with another copy of Kernova
+    /// (``catchUpEveryVM()``).
     package func groups() async throws -> [GroupSummary] {
         await catchUpEveryVM()
         return try heldGroups()

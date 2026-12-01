@@ -533,17 +533,11 @@ extension VMCommandCore {
     /// the arrival already importing it when one is, and refusing, copying
     /// nothing, when it is a bundle in the library Kernova can't read.
     ///
-    /// A source the library is reading — a bundle in the VMs directory — is
-    /// imported once that read has landed (``VMLibrary/awaitReads(ofBundlesAt:)``),
-    /// so it is answered with the VM it is.
-    ///
     /// `waitForOutcome` is ``clone(_:outcome:waitForOutcome:)``'s. A copy
     /// that is in the library as a bundle Kernova can't read is no VM, so a
     /// waited import throws ``VMArrival/unreadableFailure(_:kind:name:)``.
     @discardableResult
     func importVM(from sourceURL: URL, waitForOutcome: Bool) async throws -> VMSummary {
-        await library.awaitReads(ofBundlesAt: [sourceURL])
-        try Task.checkCancellation()
         let start = try registerImports(
             from: [sourceURL], intoFolder: nil, awaited: waitForOutcome
         ).starts[0].get()

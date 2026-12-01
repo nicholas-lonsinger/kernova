@@ -11,24 +11,36 @@ import KernovaLogging
 /// VM up with another copy of Kernova goes through one path: a read of its own
 /// off the main actor (``requestRead(of:purpose:)``), settled on the main
 /// actor as it lands. A read waits as long as another process's write claim
-/// on its bundle lasts, and holds back nothing but that bundle's row and the
-/// requests that await it.
+/// on its bundle lasts, and holds back nothing but that bundle's row and what
+/// awaits the read: the launch, for a read it asked for (``startLibrary()``),
+/// and a catch-up.
 extension VMLibrary {
     /// Lists the VMs directory, gives every bundle a row and asks for its
-    /// read, then keeps the library in step with the directory as
-    /// ``VMDirectoryWatcher`` triggers — returning once the listing is taken,
-    /// whatever the reads are waiting on.
+    /// read, keeps the library in step with the directory as
+    /// ``VMDirectoryWatcher`` triggers, and returns once every read the
+    /// listing asked for has landed — answering the VMs those reads adopted
+    /// whose host state, as read, marks them to start automatically
+    /// (``VMHostState/startsAutomaticallyOnLaunch``).
+    ///
+    /// The window shows each bundle's row from the listing on, and each
+    /// readable bundle as its VM once its own read lands. What awaits this
+    /// call — every automation front door (``LibraryReadiness``) and the
+    /// launch's start of the marked VMs — meets the library only once every
+    /// bundle listed at launch has been read, however long another process's
+    /// write claim on one of them holds its read back.
     ///
     /// Called once, from `applicationWillFinishLaunching`. Not part of `init`:
     /// everything the initializer does runs before `NSApplication.run()`, so a
     /// library read there sits between process start and the first window. The
     /// watcher starts once every listed bundle's read is asked for, so a
     /// reconcile it triggers joins those reads rather than waiting on them.
-    func startLibrary() async {
+    @discardableResult
+    func startLibrary() async -> Set<UUID> {
         storageService.reclaimStagedBundles()
         await reclaimInterruptedWork()
-        _ = await beginLoad()
+        let load = await beginLoad()
         startDirectoryWatcher()
+        return await load?.value ?? []
     }
 
     /// Catches the named networks, the smart groups, and every VM at rest up
@@ -185,8 +197,8 @@ extension VMLibrary {
     /// does beyond membership.
     enum ReadPurpose {
         /// The launch's read of every bundle (``startLibrary()``): a VM it
-        /// adopts has its unsettled session settled, and is started when it
-        /// is marked to start automatically.
+        /// adopts has its unsettled session settled, and is answered to the
+        /// launch when it is marked to start automatically.
         case launch
         /// Any read after it — a reconcile's, or a catch-up's.
         case refresh
@@ -207,41 +219,36 @@ extension VMLibrary {
         /// against (``VMActivity/catchUpTicket()``); `nil` when there is none
         /// to catch up.
         let ticket: VMBundle.ReadTicket?
-        /// What the bundle's directory says of it without a read of its
-        /// files, taken when first asked.
-        private(set) lazy var listed: ListedBundle = takeListing()
-        private let takeListing: () -> ListedBundle
+        /// The number of the bundle's directory on its volume
+        /// (``VMBundleIdentity/fileNumber``), taken when first asked, with no
+        /// read of the bundle's files.
+        private(set) lazy var fileNumber: UInt64? = takeFileNumber()
+        private let takeFileNumber: () -> UInt64?
         fileprivate var owesAnotherRead = false
         /// Whether the scan has come back, so all that is left is its landing.
         fileprivate(set) var hasScanned = false
+        /// The VM this launch read adopted, when the host state it read marks
+        /// the VM to start automatically — what ``startLibrary()`` answers.
+        fileprivate(set) var adoptedMarkedToStart: UUID?
         /// Ends once this read, and every read it came to owe, has landed or
         /// been dropped — a read stays dropped once a pass no longer lists its
         /// bundle, or its VM leaves the library.
         fileprivate(set) var landed: Task<Void, Never>?
 
         fileprivate init(
-            url: URL, purpose: ReadPurpose, ticket: VMBundle.ReadTicket?, listing: @escaping () -> ListedBundle
+            url: URL, purpose: ReadPurpose, ticket: VMBundle.ReadTicket?,
+            fileNumber: @escaping () -> UInt64?
         ) {
             self.url = url
             self.purpose = purpose
             self.ticket = ticket
-            takeListing = listing
+            takeFileNumber = fileNumber
         }
 
         /// Waits for ``landed``.
         func land() async {
             await landed?.value
         }
-    }
-
-    /// What a bundle's directory says of it without a read of its files.
-    struct ListedBundle {
-        /// When the bundle was put in the VMs directory
-        /// (``VMBundleFileAccessing/dateAdded(ofBundleAt:)``), the one naming
-        /// input known before the read lands (``VMNameOrder``).
-        let dateAdded: Date?
-        /// ``VMBundleIdentity/fileNumber``.
-        let fileNumber: UInt64?
     }
 
     /// Asks for the bundle at `url` to be read for `purpose`, answering the
@@ -258,8 +265,7 @@ extension VMLibrary {
         let reader = bundleReader
         let storage = storageService
         let read = BundleRead(url: url, purpose: purpose, ticket: ticket) {
-            ListedBundle(
-                dateAdded: reader.files(at: url).dateAdded(), fileNumber: storage.bundleIdentity(at: url)?.fileNumber)
+            storage.bundleIdentity(at: url)?.fileNumber
         }
         bundleReads[key] = read
         read.landed = Task { [weak self] in
@@ -287,21 +293,13 @@ extension VMLibrary {
         guard case .scanned(let scanned) = scan.outcome else { return }
         let id = scanned.read.configuration.id
         guard !instances.contains(where: { $0.id == id }), let fileNumber = preferences.vmBundleFileNumbers[id],
-            read.listed.fileNumber != fileNumber
+            read.fileNumber != fileNumber
         else { return }
         while !Task.isCancelled, !instances.contains(where: { $0.id == id }),
-            bundleReads.values.contains(where: { $0.listed.fileNumber == fileNumber && !$0.hasScanned })
+            bundleReads.values.contains(where: { $0.fileNumber == fileNumber && !$0.hasScanned })
         {
             await nextReadEnds()
         }
-    }
-
-    /// The reads under way of bundles no VM is built from: those whose
-    /// landing can add a VM to the library, under an identifier and a name
-    /// nothing knows until it lands.
-    var membershipReads: [BundleRead] {
-        let built = Set(instances.map { VMBundleIdentity.nameKey($0.bundleURL) })
-        return bundleReads.filter { !built.contains($0.key) }.map(\.value)
     }
 
     /// Drops the read under way of the bundle at `url`, if any: it says
@@ -312,14 +310,11 @@ extension VMLibrary {
         bundleReads[key] = nil
     }
 
-    /// Whether any bundle's read is under way — one that may yet make a
-    /// bundle a VM, or catch a VM up.
-    var hasReadsUnderWay: Bool { !bundleReads.isEmpty }
-
-    /// Returns once the next read under way lands or is dropped, or at once
-    /// with none under way — or once the calling task is cancelled.
-    func nextReadEnds() async {
-        guard hasReadsUnderWay else { return }
+    /// Returns once the next read under way is scanned, lands or is dropped,
+    /// or at once with none under way — or once the calling task is
+    /// cancelled.
+    private func nextReadEnds() async {
+        guard !bundleReads.isEmpty else { return }
         let id = UUID()
         await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -334,18 +329,8 @@ extension VMLibrary {
         }
     }
 
-    /// Returns once no read is under way of any bundle at `urls` — at once for
-    /// a URL no read is under way at — or once the calling task is cancelled:
-    /// what a request naming a bundle by where it is waits on, so it meets
-    /// the bundle as the library has read it.
-    func awaitReads(ofBundlesAt urls: [URL]) async {
-        let keys = Set(urls.map { VMBundleIdentity.nameKey($0.resolvingSymlinksInPath()) })
-        while keys.contains(where: { bundleReads[$0] != nil }), !Task.isCancelled {
-            await nextReadEnds()
-        }
-    }
-
-    /// Resumes every ``nextReadEnds()``, as a read has landed or been dropped.
+    /// Resumes every ``nextReadEnds()``, as a read has been scanned, landed or
+    /// been dropped.
     func resumeReadWaiters() {
         let waiters = readWaiters
         readWaiters = [:]
@@ -392,7 +377,7 @@ extension VMLibrary {
                 catchUp(known, with: scan, of: read)
                 return
             }
-            adopt(scanned, identity: identity, heldElsewhere: scan.heldElsewhere, purpose: read.purpose)
+            adopt(scanned, identity: identity, heldElsewhere: scan.heldElsewhere, for: read)
         case .unreadable(let bundle):
             // A bundle an arrival is publishing is that arrival's to list,
             // as ``Adoption/publishing(_:)`` leaves a readable one to it.
@@ -428,11 +413,16 @@ extension VMLibrary {
         recordUnreadable(unreadable, under: instance.bundleURL)
     }
 
-    /// Adopts `scanned` in place of whatever row its bundle had while it was
-    /// no VM — or with no row, when another bundle already holds its
-    /// identifier or an arrival is publishing it.
+    /// Adopts `scanned`, which `read` found, in place of whatever row its
+    /// bundle had while it was no VM — or with no row, when another bundle
+    /// already holds its identifier or an arrival is publishing it.
+    ///
+    /// A VM a launch read adopts has the session a copy of Kernova died under
+    /// settled in the step that adopts it, before anything can act on the VM
+    /// (``VMActivity/settleUnsettledSessionAtLaunch()``), and is answered to
+    /// the launch when the host state read marks it to start automatically.
     private func adopt(
-        _ scanned: ScannedBundle, identity: VMBundleIdentity, heldElsewhere: Bool, purpose: ReadPurpose
+        _ scanned: ScannedBundle, identity: VMBundleIdentity, heldElsewhere: Bool, for read: BundleRead
     ) {
         let (adoption, left) = changeEntries { entries in
             let adoption = adopt(scanned, identity: identity, into: &entries)
@@ -444,25 +434,15 @@ extension VMLibrary {
         guard case .adopted(let instance) = adoption else { return }
         instance.activity.recordOtherCopyHold(heldElsewhere: heldElsewhere)
         macAddresses.logDuplicateMACAddressHolders()
-        switch purpose {
+        switch read.purpose {
         case .launch:
-            adoptedAtLaunch(instance)
+            // A session a copy of Kernova died under was never settled, and
+            // taking the lock is what shows no copy runs it now.
+            if scanned.read.hostState.hasUnsettledSession { instance.activity.settleUnsettledSessionAtLaunch() }
+            if scanned.read.hostState.startsAutomaticallyOnLaunch { read.adoptedMarkedToStart = instance.id }
         case .refresh:
             logger.log(.info, "Discovered VM '\(instance.name, privacy: .public)' on disk — added to library")
         }
-    }
-
-    /// What the launch does with each VM its reads adopt, in the step that
-    /// adopts it — before any request can act on the VM: settles the session
-    /// a copy of Kernova died under (``VMActivity/settleUnsettledSessionAtLaunch()``),
-    /// then hands a VM marked to start automatically to
-    /// ``onMarkedToStartAtLaunch``.
-    private func adoptedAtLaunch(_ instance: VMInstance) {
-        let marked = instance.hostState.startsAutomaticallyOnLaunch
-        // A session a copy of Kernova died under was never settled, and taking
-        // the lock is what shows no copy runs it now.
-        if instance.hostState.hasUnsettledSession { instance.activity.settleUnsettledSessionAtLaunch() }
-        if marked { onMarkedToStartAtLaunch?(instance) }
     }
 
     /// Logs to `logger` what kept the bundle at `url` out, coding path and all.
@@ -478,22 +458,23 @@ extension VMLibrary {
     // MARK: - Load
 
     #if DEBUG
-    /// ``startLibrary()``'s load without the watcher, returning once every
-    /// read it asked for has landed — what a test reads the library after.
-    func loadVMs() async {
-        await beginLoad()?.value
+    /// ``startLibrary()``'s load without the watcher, answering as it does.
+    @discardableResult
+    func loadVMs() async -> Set<UUID> {
+        await beginLoad()?.value ?? []
     }
     #endif
 
     /// Lists the VMs directory off the main actor, gives each bundle nothing
     /// lists yet a ``PendingBundle`` row, and asks for every bundle's read —
     /// answering the task that ends once every one of those reads has landed,
-    /// or `nil` when the listing failed, which is reported.
+    /// with what ``startLibrary()`` answers, or `nil` when the listing failed,
+    /// which is reported.
     ///
     /// The library counts as loaded (``hasLoadedLibrary``) once the rows are
     /// in place, whatever the reads wait on. The named networks' and
     /// organization's files are reported as the library last read them.
-    private func beginLoad() async -> Task<Void, Never>? {
+    private func beginLoad() async -> Task<Set<UUID>, Never>? {
         unreadableReports = UnreadableFileReports()
         reportedDuplicateBundles.removeAll()
         if let savedOrder = preferences.vmOrder {
@@ -526,6 +507,7 @@ extension VMLibrary {
         return Task { [weak self] in
             for read in reads { await read.land() }
             self?.finishLoad()
+            return Set(reads.compactMap(\.adoptedMarkedToStart))
         }
     }
 
@@ -740,8 +722,7 @@ extension VMLibrary {
     /// Evicts each of `vanished`, VMs whose bundle the listing lacks, that is
     /// at rest. One not at rest keeps its row until it rests, when the pass
     /// its run lock's release asks for evicts it; nothing writes into a
-    /// bundle at its path meanwhile (``VMBundle/isAtItsPath``), which the
-    /// user is told once.
+    /// bundle at its path meanwhile (``VMBundle/isAtItsPath``).
     private func evict(_ vanished: [VMInstance]) {
         let evicted = vanished.filter { instance in
             guard (try? instance.activity.remove()) != nil else {
@@ -760,21 +741,29 @@ extension VMLibrary {
         macAddresses.logDuplicateMACAddressHolders()
     }
 
-    /// Tells the user, once per VM, that the bundle `instance` was read from
-    /// left the VMs folder while the VM was not at rest, and what that leaves
-    /// it able to do.
+    /// Tells the user, once per VM, that the directory `instance` — a VM with
+    /// a live guest, which the listing lacks — was read from is no longer at
+    /// its bundle path, and what that leaves the VM able to do.
+    ///
+    /// Says nothing of a VM whose directory is still at its path, which a
+    /// listing leaves out while its `config.json` is missing, nor of one with
+    /// no live guest, which an operation holds and which leaves the library
+    /// once the operation ends.
     private func reportBundleLeft(_ instance: VMInstance) {
-        guard reportedBundlesLeft.insert(instance.id).inserted else { return }
+        guard instance.activity.hasLiveVirtualMachine, !instance.bundle.isAtItsPath,
+            reportedBundlesLeft.insert(instance.id).inserted
+        else { return }
         logger.log(
             .error,
-            "The bundle of '\(instance.name, privacy: .public)', \(instance.bundleURL.lastPathComponent, privacy: .public), left the VMs folder while the VM was not at rest — writing nothing more to it"
+            "The bundle '\(instance.name, privacy: .public)' was read from is no longer at \(instance.bundleURL.lastPathComponent, privacy: .public) while its guest is live — writing nothing more there"
         )
         surfaceError(
-            "The bundle Kernova read \u{201C}\(instance.name)\u{201D} from has left the VMs folder, and Kernova writes "
-                + "nothing to whatever is at \u{201C}\(instance.bundleURL.lastPathComponent)\u{201D} now, so "
-                + "\u{201C}\(instance.name)\u{201D} can\u{2019}t be suspended, changed or snapshotted. Stop it or Force "
-                + "Stop it; quitting Kernova force-stops it. Once it stops, it leaves the library.",
-            title: "\u{201C}\(instance.name)\u{201D}\u{2019}s Bundle Left the VMs Folder", about: .vm(instance))
+            "The bundle Kernova read \u{201C}\(instance.name)\u{201D} from is no longer at "
+                + "\u{201C}\(instance.bundleURL.lastPathComponent)\u{201D} in the VMs folder. "
+                + "\u{201C}\(instance.name)\u{201D} stays as it is, but Kernova writes nothing to whatever is at "
+                + "that path now, so it can\u{2019}t be suspended, changed or snapshotted. Once it stops, it "
+                + "leaves the library.",
+            title: "\u{201C}\(instance.name)\u{201D}\u{2019}s Bundle Is No Longer Where It Was", about: .vm(instance))
     }
 
     // MARK: - Arrivals

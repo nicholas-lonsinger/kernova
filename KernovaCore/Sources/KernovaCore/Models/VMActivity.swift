@@ -1632,6 +1632,13 @@ package final class VMActivity {
 
     // MARK: - Session Lifecycle
 
+    /// Whether a bring-up has opened a session on this VM since the library
+    /// built it (``beginSessionContext(_:_:)``), however that session ended —
+    /// what the launch pass passes a VM over by
+    /// (``VMCommandCore/startVMsMarkedToStartAutomatically(_:)``), so it never
+    /// starts one somebody has already started here.
+    @ObservationIgnored private(set) var hasBegunSession = false
+
     // periphery:ignore:parameters bringUp - an access token: its type admits the caller
     /// Installs the context `make` opens as the session context of the
     /// bring-up holding the VM, ending whatever attempt that bring-up had open
@@ -1644,6 +1651,7 @@ package final class VMActivity {
         endOperationSessionItself()
         let context = make()
         sessionContext = context
+        hasBegunSession = true
         return context
     }
 

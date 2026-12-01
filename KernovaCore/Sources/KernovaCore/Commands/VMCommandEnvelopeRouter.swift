@@ -83,14 +83,8 @@ package struct VMCommandEnvelopeRouter {
     }
 
     /// What `request`'s verb answers, its refusal included.
-    ///
-    /// A verb first waits on the bundle reads under way that can change its
-    /// answer (``VMCommandCore/awaitReads(changing:)``), for as long as its
-    /// caller stays connected.
     private func result(of request: VMCommandRequest) async -> VMCommandResponse.Result {
         do {
-            if let subject = request.verb.subject { await commands.awaitReads(changing: subject) }
-            try Task.checkCancellation()
             return try await dispatch(request.verb)
         } catch let error as CommandError {
             return .failure(error.dto)
@@ -179,7 +173,7 @@ package struct VMCommandEnvelopeRouter {
                 selector, disposition: disposition, timeout: timeout, consent: consent)
             return .ok
         case .groupAction(let action, let group):
-            return .groupAction(try await commands.groupAction(action, on: group))
+            return .groupAction(try await commands.groupAction(action, on: group, catchingUp: true))
         case .open(let selector):
             try commands.open(selector)
             return .ok
@@ -323,40 +317,6 @@ package struct VMCommandEnvelopeRouter {
 }
 
 extension VMCommandRequest.Verb {
-    /// What the verb asks about, for the reads it waits on
-    /// (``VMCommandCore/readsCanChange(_:)``): `nil` for one whose answer no
-    /// bundle read can change, and for `list`, `groups` and a group action,
-    /// whose core verbs wait themselves.
-    ///
-    /// A network's delete is refused while any VM is set to join it, so it is
-    /// about every VM, as the listing of networks with their members is.
-    fileprivate var subject: VMRequestSubject? {
-        switch self {
-        case .info(let selector), .ipAddress(let selector), .snapshots(let selector),
-            .snapshotSizes(let selector), .sharedDirectories(let selector), .storageDisks(let selector),
-            .usbAccessories(let selector), .forgetUSBPairing(let selector, _),
-            .wait(let selector, _, _), .start(let selector, _, _), .cancelGuestSetup(let selector, _),
-            .stop(let selector, _, _, _), .pause(let selector), .resume(let selector, _),
-            .suspend(let selector), .restart(let selector, _, _, _), .open(let selector),
-            .reveal(let selector), .showInFinder(let selector), .takeSnapshot(let selector, _, _),
-            .revertToSnapshot(let selector, _, _), .deleteSnapshot(let selector, _, _),
-            .renameSnapshot(let selector, _, _), .setSnapshotNotes(let selector, _, _),
-            .clone(let selector, _, _), .rename(let selector, _), .delete(let selector, _, _, _),
-            .cancelPreparing(let selector, _), .editStorageDisk(let selector, _),
-            .editRemovableMedia(let selector, _), .editSharedDirectory(let selector, _),
-            .editUSBAccessory(let selector, _), .guestAgentDisk(let selector, _),
-            .configuration(let selector, _), .setConfiguration(let selector, _, _):
-            .vm(selector)
-        case .usbPairings(let selector):
-            selector.map(VMRequestSubject.vm)
-        case .networks, .deleteNetwork:
-            .everyVM
-        case .list, .groups, .groupAction, .availableUSBAccessories, .createNetwork, .renameNetwork,
-            .importVM, .configurationKeys, .quit:
-            nil
-        }
-    }
-
     /// Whether this verb is an edit of settings — the verbs whose answer
     /// carries an Ephemeral revert notice. Running, snapshotting and copying a
     /// VM are not, nor is mounting the agent installer, an item that ejects

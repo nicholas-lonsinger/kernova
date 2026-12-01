@@ -26,13 +26,16 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
     /// The one owner of where every alert the view model raises is shown,
     /// attached to the view model before the library's first read.
     private let alerts: AppAlertPresenter
-    /// The library's first listing of the VMs directory, started in
-    /// `applicationWillFinishLaunching`, which ends once every listed bundle
-    /// has a row and its read is asked for.
+    /// The library's first read from disk, started in
+    /// `applicationWillFinishLaunching`, answering the VMs it found marked to
+    /// start automatically.
     ///
     /// Retained so `application(_:open:)` can wait for it: a Finder open that
-    /// launched the app is delivered while the listing is still in flight.
-    private var libraryLoad: Task<Void, Never>?
+    /// launched the app is delivered while the read is still in flight.
+    private var libraryLoad: Task<Set<UUID>, Never>?
+    /// Latched once ``armAutoStartPass()`` has armed the pass, so no later call
+    /// runs it a second time.
+    private var hasArmedAutoStartPass = false
     /// This process's claim on its copy of Kernova, held for the life of the
     /// process and handed to the command socket when the automation front
     /// doors open.
@@ -108,7 +111,7 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
 
     // MARK: - NSApplicationDelegate
 
-    /// Starts the library's launch: its listing, and each bundle's read.
+    /// Starts the library read.
     ///
     /// Here and not in `applicationDidFinishLaunching`: AppKit delivers a launch
     /// document's `application(_:open:)` *between* the two, and that path waits
@@ -168,10 +171,18 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
             origin: isLoginItem ? .loginItem : .user, isHidden: isHiddenLaunch)
     }
 
-    /// Arms the launch's starts of the VMs marked to start automatically,
-    /// once per process (``VMLibraryViewModel/armLaunchStarts()``).
+    /// Arms the launch pass that brings up the VMs marked to start
+    /// automatically, once per process.
+    ///
+    /// Every posture arms the same pass; the latch is what keeps a later
+    /// arming from running it a second time.
     func armAutoStartPass() {
-        viewModel.armLaunchStarts()
+        guard !hasArmedAutoStartPass else { return }
+        hasArmedAutoStartPass = true
+        Task { @MainActor in
+            let marked = await self.libraryLoad?.value ?? []
+            await self.viewModel.startAutomaticVMsForLaunch(marked)
+        }
     }
 
     /// Never. The `willClose` reconcile decides between the Dock icon, a
@@ -257,17 +268,18 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
     }
 
     /// Filters to `.kernova` bundles and imports the batch, once the library is
-    /// listed and any of them it is reading has landed.
+    /// readable.
     ///
     /// The wait is what makes a Finder open of a bundle *already in the library*
     /// still resolve to "select the existing VM": a launch document arrives
-    /// while the first listing is in flight, and the import dedups by UUID
-    /// against the library's rows — against an empty library it would copy the
-    /// bundle a second time instead.
+    /// while the first read is in flight, and `importVMs(fromDroppedURLs:)`
+    /// dedups by UUID against the library's rows — against an empty library it would
+    /// copy the bundle a second time instead. Awaiting a finished load resumes
+    /// on the next tick, so an open arriving later is unaffected.
     private func importVMs(from urls: [URL]) {
         Task { @MainActor in
             _ = await self.libraryLoad?.value
-            await self.viewModel.importVMs(openedFrom: urls)
+            self.viewModel.importVMs(fromDroppedURLs: urls)
         }
     }
 
@@ -505,8 +517,8 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
 // MARK: - AppLaunchHosting
 
 extension AppDelegate: AppLaunchHosting {
-    /// Awaits the app's first listing of the library, so a request that arrives
-    /// while it is still in flight finds every listed bundle's row.
+    /// Awaits the app's first library read, so an intent that arrives while it is
+    /// still in flight resolves against a landed library.
     func awaitLibraryReady() async { _ = await libraryLoad?.value }
 
     func requestFullQuit() { termination.requestFullQuit() }

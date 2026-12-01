@@ -13,11 +13,10 @@ import KernovaLogging
 ///
 /// **Passes:** a specifier is evaluated only inside Cocoa's own dispatch of
 /// the script's event. A command whose dispatch reads what is not in hand yet
-/// — the library before the app's first listing of it, VMs whose answer a
-/// bundle read under way can change (``VMCommandCore/readsCanChange(_:)``), a
-/// VM's storage disks or a snapshot's size, which are measured from their files
-/// off the main thread — is suspended, and answered from a later dispatch of the
-/// same event to this process, once what it read is in hand (``answer(_:)``). A
+/// — the library before the app's first read of it lands, a VM's storage
+/// disks or a snapshot's size, which are measured from their files off the
+/// main thread — is suspended, and answered from a later dispatch of the same
+/// event to this process, once what it read is in hand (``answer(_:)``). A
 /// Kernova command, and a Standard Suite `make`, `delete` or `duplicate` the
 /// gateway answers itself, runs its verb on what such a dispatch addressed,
 /// once it returns; its own dispatch only suspends it.
@@ -38,7 +37,7 @@ final class VMScriptingGateway {
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "VMScriptingGateway")
 
     private let commands: VMCommandCore
-    /// The app's first library listing, shared with every other front door.
+    /// The app's first library read, shared with every other front door.
     private let readiness: LibraryReadiness
     /// Readies the app to put up a surface something outside the process asked
     /// for, without activating it: a script that wants Kernova in front says
@@ -82,52 +81,27 @@ final class VMScriptingGateway {
     // MARK: - Reads
 
     /// Every VM in the library, in library order, as this copy holds it — or
-    /// nothing, with the command asking deferred, until the library is
-    /// listed and no bundle read under way can add a VM (``awaitsReads(for:)``).
+    /// nothing, with the command asking deferred, until the library has landed.
     func virtualMachines() -> [VMScriptObject] {
-        guard !deferUntilLanded(), !awaitsReads(for: .everyVM) else { return [] }
+        guard !deferUntilLanded() else { return [] }
         return commands.listing(.all).compactMap { object(for: $0.id) }
     }
 
     /// The first of the VMs ``virtualMachines()`` lists that `name` names
     /// (``NameRule/sibling(named:in:name:)``) — the one Cocoa's own lookup
     /// finds there — or nothing, with the command asking deferred, until the
-    /// library is listed and no bundle read under way can change which VM the
-    /// name names (``awaitsReads(for:)``).
+    /// library has landed.
     ///
     /// A name no VM goes by is refused in the core's words, recorded on the
     /// command being answered, so the script reads the refusal every other
     /// door shows rather than a bare "can't get".
     func virtualMachine(named name: String) -> VMScriptObject? {
-        guard !deferUntilLanded(), !awaitsReads(for: .vm(.name(name))) else { return nil }
+        guard !deferUntilLanded() else { return nil }
         guard let found = NameRule.sibling(named: name, in: commands.listing(.all), name: \.name) else {
             answering?.refuse(CommandError.notFound(.name(name)))
             return nil
         }
         return object(for: found.id)
-    }
-
-    /// The VM whose `id` property is `text`, as ``virtualMachine(named:)``
-    /// finds a VM by name — what Cocoa resolves `virtual machine id "…"`
-    /// through. Text no VM's `id` could be is nothing, refused in Cocoa's
-    /// words.
-    func virtualMachine(identifiedBy text: String) -> VMScriptObject? {
-        guard !deferUntilLanded() else { return nil }
-        guard let id = UUID(uuidString: text), id.uuidString == text else { return nil }
-        guard !awaitsReads(for: .vm(.id(id))) else { return nil }
-        guard commands.listing(.all).contains(where: { $0.id == id }) else {
-            answering?.refuse(CommandError.notFound(.id(id)))
-            return nil
-        }
-        return object(for: id)
-    }
-
-    /// Whether the command being answered waits, before it is answered, on
-    /// the bundle reads under way that can change what `subject` reads
-    /// (``VMCommandCore/readsCanChange(_:)``) — once per evaluation.
-    private func awaitsReads(for subject: VMRequestSubject) -> Bool {
-        guard commands.readsCanChange(subject), evaluating != nil || answering != nil else { return false }
-        return measured(.addressing(subject)) { $0.addressed.contains(subject) ? () : nil } == nil
     }
 
     /// The first of `members` — a network's or a group's `virtual machine`
@@ -246,18 +220,12 @@ final class VMScriptingGateway {
     enum Measurement: Hashable, CustomStringConvertible {
         case storageDisks(of: UUID)
         case snapshotSize(VMSnapshotAddress)
-        /// What a request about the subject reads once no bundle read under
-        /// way can change it.
-        case addressing(VMRequestSubject)
 
         var description: String {
             switch self {
             case .storageDisks(let vm): "the storage disks of \(vm.uuidString)"
             case .snapshotSize(let address):
                 "the size of snapshot \(address.snapshot.uuidString) of \(address.vm.uuidString)"
-            case .addressing(.everyVM): "every virtual machine, while bundles are being read"
-            case .addressing(.members): "a folder's virtual machines, while bundles are being read"
-            case .addressing(.vm(let selector)): "\(selector.displayText), while bundles are being read"
             }
         }
     }
@@ -284,9 +252,6 @@ final class VMScriptingGateway {
         /// Each reached snapshot's size, as measured for this command: `nil`
         /// when its files can't be read.
         fileprivate(set) var snapshotSizes: [VMSnapshotAddress: SnapshotSize?] = [:]
-        /// What the evaluation reads that a bundle read under way could
-        /// change, each once no such read was under way any more.
-        fileprivate(set) var addressed: Set<VMRequestSubject> = []
         /// What a dispatch reached unmeasured, in the order it reached it.
         fileprivate(set) var unmeasured: [Measurement] = []
         /// The verbs the last dispatch reached, in the order it reached them;
@@ -380,9 +345,6 @@ final class VMScriptingGateway {
                     evaluation.storageDisks[vm] = await measureStorageDisks(of: vm)
                 case .snapshotSize(let address):
                     evaluation.snapshotSizes.updateValue(await measureSnapshotSize(address), forKey: address)
-                case .addressing(let subject):
-                    await commands.awaitReads(changing: subject)
-                    evaluation.addressed.insert(subject)
                 }
             }
             evaluation.work = []
@@ -487,14 +449,13 @@ final class VMScriptingGateway {
     // MARK: - Suspended commands
 
     /// Suspends the command Cocoa is evaluating a specifier for, when the
-    /// library it evaluates against is not listed yet, and answers it once it
-    /// is.
+    /// library it evaluates against has not landed, and answers it once it has.
     ///
     /// - Returns: Whether the read was deferred, which is the caller's cue to
     ///   answer nothing now.
     private func deferUntilLanded() -> Bool {
         guard !readiness.hasLanded, let command = answering else { return false }
-        suspend(command, because: "arrived before the library was listed")
+        suspend(command, because: "arrived before the library read landed")
         return true
     }
 
@@ -525,7 +486,7 @@ final class VMScriptingGateway {
     }
 
     /// Answers a suspended command, once its own dispatch has returned and the
-    /// library is listed: with the reply of the first dispatch of its event
+    /// library has landed: with the reply of the first dispatch of its event
     /// that reaches everything measured — or, where that dispatch reached a
     /// verb and refused nothing, with what the verb answers once run.
     ///
@@ -1158,7 +1119,7 @@ final class VMScriptingGateway {
 
     /// The core's listing of the accessories the guest of the VM `vm`
     /// identifies holds, or of the ones no guest holds for `nil` — or `nil`,
-    /// deferred until the library is listed, or with the refusal recorded on
+    /// deferred until the library has landed, or with the refusal recorded on
     /// the command being answered.
     private func listedUSBAccessories(attachedTo vm: UUID?) -> [VMUSBAccessoryScriptObject]? {
         guard let vm else {
@@ -1260,17 +1221,16 @@ final class VMScriptingGateway {
     nonisolated static let cannotMakeRememberedUSBAccessory =
         "A script can\u{2019}t make a remembered USB accessory; attaching a USB accessory remembers it."
 
-    /// Every named network, ordered by name, with the VMs on it — or nothing,
-    /// with the command asking deferred, until the library is listed and no
-    /// bundle read under way can add a VM, and with the command refused while
-    /// the library's list of networks cannot be read.
+    /// Every named network, ordered by name — or nothing, with the command
+    /// asking deferred, until the library has landed, and with the command
+    /// refused while the library's list of networks cannot be read.
     ///
     /// The deferral is what holds a `delete` or a `set` back too: each
     /// evaluates its network specifier through here before it acts, and a
     /// delete run against a library that has not landed would move no VM off
     /// the network.
     func networks() -> [VMNetworkScriptObject] {
-        guard !deferUntilLanded(), !awaitsReads(for: .everyVM) else { return [] }
+        guard !deferUntilLanded() else { return [] }
         return run(.networks, on: nil) { try commands.networks() }?.map(object(for:)) ?? []
     }
 
@@ -1388,7 +1348,7 @@ final class VMScriptingGateway {
 
     /// The library's smart groups or folders, as `kind` says, in the order
     /// the sidebar lists them — or nothing, with the command asking deferred,
-    /// until the library is listed, and with the command refused while the
+    /// until the library has landed, and with the command refused while the
     /// library's groups cannot be read.
     func groups(of kind: VMGroupKind) -> [VMGroupScriptObject] {
         listedGroups(of: kind)?.map(object(for:)) ?? []
@@ -1396,7 +1356,7 @@ final class VMScriptingGateway {
 
     /// The first of ``groups(of:)`` that `name` names — by its identifier,
     /// else by name (``NameRule/sibling(identifiedOrNamedBy:in:id:name:)``)
-    /// — or `nil`, deferred until the library is listed, or with the core's
+    /// — or `nil`, deferred until the library has landed, or with the core's
     /// refusal recorded on the command being answered.
     func group(_ kind: VMGroupKind, named name: String) -> VMGroupScriptObject? {
         guard let listed = listedGroups(of: kind) else { return nil }
@@ -1408,12 +1368,11 @@ final class VMScriptingGateway {
     }
 
     /// The library's groups of `kind`, in the order the sidebar lists them,
-    /// with their members, as ``groups(of:)`` lists them and
-    /// ``group(_:named:)`` looks among them — `nil`, deferred until the
-    /// library is listed and no bundle read under way can add a VM, or with
-    /// the core's refusal recorded on the command being answered.
+    /// as ``groups(of:)`` lists them and ``group(_:named:)`` looks among them
+    /// — `nil`, deferred until the library has landed, or with the core's
+    /// refusal recorded on the command being answered.
     private func listedGroups(of kind: VMGroupKind) -> [GroupSummary]? {
-        guard !deferUntilLanded(), !awaitsReads(for: .everyVM) else { return nil }
+        guard !deferUntilLanded() else { return nil }
         return run(.groups, on: nil) { try commands.heldGroups() }?.filter { $0.kind == kind }
     }
 
@@ -1440,7 +1399,7 @@ final class VMScriptingGateway {
     ///   has come, when the action left one it concerned undone.
     func groupAction(_ action: VMGroupAction, on group: VMGroupReference) async throws -> [NSScriptObjectSpecifier] {
         try await perform(action.verb, on: [group], naming: \.name) { group in
-            let report = try await self.commands.groupAction(action, on: group)
+            let report = try await self.commands.groupAction(action, on: group, catchingUp: true)
             if let failure = report.undoneFailure(in: .appleScript) { throw failure }
             return report.done.compactMap { VMScriptObject.specifier(for: $0.vm.id) }
         }.first ?? []
@@ -1449,20 +1408,16 @@ final class VMScriptingGateway {
     // MARK: - Dispatch
 
     /// Runs `verb` on each VM, as ``perform(_:on:naming:_:)`` runs it on each
-    /// subject, once no bundle read under way can change which VM its
-    /// selector names (``VMCommandCore/awaitReads(changing:)``).
+    /// subject.
     @discardableResult
     private func perform<Answer>(
         _ verb: VMVerb, on selectors: [VMSelector],
         _ body: (VMSelector) async throws -> Answer
     ) async throws -> [Answer] {
-        try await perform(verb, on: selectors, naming: \.displayText) { selector in
-            await self.commands.awaitReads(changing: .vm(selector))
-            return try await body(selector)
-        }
+        try await perform(verb, on: selectors, naming: \.displayText, body)
     }
 
-    /// Runs `verb` on each subject once the library is listed, logging
+    /// Runs `verb` on each subject once the library read has landed, logging
     /// the first refusal under the subject's `name` and rethrowing it, and
     /// answers what it answered for each, in order.
     ///

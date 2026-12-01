@@ -62,14 +62,6 @@ package class VMScriptingRoot: NSObject, NSApplicationDelegate {
         scriptingGateway?.virtualMachine(named: name)
     }
 
-    /// The unique-ID accessor Cocoa resolves `virtual machine id "…"` through
-    /// — see ``VMScriptingGateway/virtualMachine(identifiedBy:)``.
-    @objc(valueInVirtualMachinesWithUniqueID:)
-    func valueInVirtualMachines(withUniqueID uniqueID: Any) -> VMScriptObject? {
-        guard let text = uniqueID as? String else { return nil }
-        return scriptingGateway?.virtualMachine(identifiedBy: text)
-    }
-
     /// Every named network, as the dictionary's `network` elements, read as
     /// ``virtualMachines`` is.
     @objc var networks: [VMNetworkScriptObject] {

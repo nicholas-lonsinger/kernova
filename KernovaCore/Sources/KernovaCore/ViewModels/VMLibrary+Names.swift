@@ -52,7 +52,13 @@ extension VMLibrary {
     /// A VM this copy may not write keeps its name in memory, with a notice in
     /// the log and nothing on screen; the next pass that runs for another
     /// reason tries again.
+    ///
+    /// Nothing is stored while a listed bundle has not been read yet
+    /// (``PendingBundle``): it can land ahead of a VM in ``VMNameOrder``,
+    /// storing that VM's name, so a name given until then is shown and not
+    /// stored. The landing of the last such read stores them.
     func persistAssignedNames() {
+        guard !entries.contains(where: { $0.pending != nil }) else { return }
         for instance in instances {
             let stored = instance.bundle.configuration.name
             let assigned = instance.name
@@ -135,12 +141,12 @@ struct VMNameOrder: Comparable, Sendable {
     /// `id` spelled out once, for the comparisons a sort makes.
     private let idText: String
 
-    private init(standing: Standing, dateAdded: Date?, createdAt: Date, id: UUID, idText: String? = nil) {
+    private init(standing: Standing, dateAdded: Date?, createdAt: Date, id: UUID) {
         self.standing = standing
         self.dateAdded = dateAdded
         self.createdAt = createdAt
         self.id = id
-        self.idText = idText ?? id.uuidString
+        idText = id.uuidString
     }
 
     /// A published bundle's place: `dateAdded` is when it joined the VMs
@@ -149,15 +155,6 @@ struct VMNameOrder: Comparable, Sendable {
         Self(
             standing: dateAdded == nil ? .published : .publishedOnRecord, dateAdded: dateAdded,
             createdAt: createdAt, id: id)
-    }
-
-    /// The earliest place a published bundle that joined the VMs folder at
-    /// `dateAdded` can take, whatever its files hold — where a bundle whose
-    /// read has not landed may stand.
-    static func earliest(publishedAt dateAdded: Date?) -> Self {
-        Self(
-            standing: dateAdded == nil ? .published : .publishedOnRecord, dateAdded: dateAdded,
-            createdAt: .distantPast, id: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)), idText: "")
     }
 
     /// An arrival's place.

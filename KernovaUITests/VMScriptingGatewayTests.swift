@@ -25,7 +25,7 @@ import Testing
 @MainActor
 struct VMScriptingGatewayTests {
     /// A readiness await the test holds open, so a verb's wait for the first
-    /// library listing is observable rather than instantaneous.
+    /// library read is observable rather than instantaneous.
     @MainActor
     private final class ReadinessGate {
         /// Fires when the gateway starts waiting, and again when it is let go.
@@ -37,7 +37,7 @@ struct VMScriptingGatewayTests {
         /// Whether the gateway is parked on the readiness await.
         private(set) var isWaiting = false
 
-        /// Suspends until ``open()``, as the app's first library listing does.
+        /// Suspends until ``open()``, as the app's first library read does.
         ///
         /// A gate no test opens is a test defect, recorded as one — and then
         /// parked for good rather than returned from: a readiness that "lands"
@@ -49,7 +49,7 @@ struct VMScriptingGatewayTests {
             if await !waits.run({ try await gate.wait { self.isOpen } }) { await parkForever() }
         }
 
-        /// Lands the library listing.
+        /// Lands the library read.
         func open() {
             isOpen = true
             gate.notify()
@@ -72,7 +72,7 @@ struct VMScriptingGatewayTests {
             prepareToSurface: prepareToSurface, runtime: runtime)
     }
 
-    /// A gateway whose library is already listed, so a command it
+    /// A gateway whose library read has already landed, so a command it
     /// answers is suspended for nothing but what that command reads.
     private func makeLandedGateway(
         _ wired: WiredCommandCore, runtime: VMScriptCommandRuntime
@@ -291,32 +291,6 @@ struct VMScriptingGatewayTests {
         #expect(virtualization.stopCallCount == 1)
         #expect(virtualization.startCallCount == (restarts ? 2 : 0))
         #expect(forced.status == (restarts ? .running : .stopped))
-    }
-
-    // MARK: - A command while a bundle is being read
-
-    @Test("Every virtual machine read while a bundle's read waits is answered with every VM once it lands")
-    func everyVirtualMachineWaitsOnTheReadsUnderWay() async throws {
-        let wired = WiredCommandCore()
-        let vmsDir = try wired.storage.vmsDirectory
-        let written = try makeDiskBundle(named: "A Being Written", in: vmsDir)
-        let ready = try makeDiskBundle(named: "B Ready", in: vmsDir)
-        let claim = try await HeldWriteClaim.taken(on: written.url)
-        defer { claim.release() }
-        let load = Task { await wired.library.loadVMs() }
-        try await waitForChange { wired.library.instances.contains { $0.id == ready.id } }
-        let host = ScriptHost()
-        let gateway = await makeLandedGateway(wired, runtime: host.runtime)
-
-        let names = ScriptEvent.get(ScriptEvent.property("pnam", of: ScriptEvent.every("KvVM")))
-        let answered = try host.dispatch(names, to: gateway)
-        claim.release()
-        let reply: ScriptReply
-        if let answered { reply = answered } else { reply = try await host.answer() }
-        _ = try await load.joined()
-
-        #expect(reply.errorNumber == 0)
-        #expect(Set(reply.items.compactMap(\.stringValue)) == ["A Being Written", "B Ready"])
     }
 
     // MARK: - A command before the library has landed

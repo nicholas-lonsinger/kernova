@@ -5,12 +5,10 @@ import KernovaLogging
 /// The `kernova:` link front door: everything a clicked link asks of Kernova
 /// passes through here and reaches ``VMCommandCore``.
 ///
-/// **Readiness:** a link can be delivered while the app's first library
-/// listing is still in flight — a cold launch from a link is the ordinary case
-/// — and a verb run against a library not listed yet refuses with "no virtual
-/// machine named…", so every route awaits ``LibraryReadiness`` first, and then
-/// the bundle reads under way that can change which VM it names
-/// (``VMCommandCore/awaitReads(changing:)``).
+/// **Readiness:** a link can be delivered while the app's first library read is
+/// still in flight — a cold launch from a link is the ordinary case — and a
+/// verb run against a library that has not landed yet refuses with "no virtual
+/// machine named…", so every route awaits ``LibraryReadiness`` first.
 /// **Addressing:** a
 /// link carries text a person wrote, so it addresses VMs by
 /// ``VMSelector/idOrName(_:)``.
@@ -24,7 +22,7 @@ package final class VMURLGateway {
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "VMURLGateway")
 
     private let commands: VMCommandCore
-    /// The app's first library listing, shared with every other front door.
+    /// The app's first library read, shared with every other front door.
     private let readiness: LibraryReadiness
     /// Readies the app to put up a surface something outside the process asked
     /// for. It does not activate the app: the opener's Launch Services request
@@ -50,16 +48,15 @@ package final class VMURLGateway {
         self.present = present
     }
 
-    /// Answers one `kernova:` link: waits for the first library listing, and
-    /// for the reads that can change which VM it names, runs the verb, and
-    /// shows whatever it refused.
+    /// Answers one `kernova:` link: waits for the first library read, runs the
+    /// verb, and shows whatever it refused.
     ///
     /// The verb runs under an ``ActivationRequester`` that only readies the
     /// app, so a verb readies it at the moment it surfaces and a refused one
     /// leaves it as it was.
     ///
-    /// Only a route waits for the library — what a link *says* is decided by
-    /// the URL alone, so a link naming no route Kernova offers is refused
+    /// Only a route waits for the library read — what a link *says* is decided
+    /// by the URL alone, so a link naming no route Kernova offers is refused
     /// straight away.
     package func handle(_ url: URL) async {
         switch VMURLRoute.delivery(of: url) {
@@ -75,7 +72,6 @@ package final class VMURLGateway {
                 "Kernova link asks \(route.verb.rawValue, privacy: .public) of '\(route.selector.displayText, privacy: .private)'"
             )
             await readiness.ready()
-            await commands.awaitReads(changing: .vm(route.selector))
             ActivationRequester.$current.withValue(ActivationRequester(prepareToSurface)) {
                 run(route)
             }

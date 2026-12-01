@@ -138,7 +138,7 @@ struct VMLibraryConfigCheckTests {
                     filter: VMLibraryFilter(), networks: [], tags: [], groups: [reference], sort: .manual),
                 verb: .list)
             #expect(await harness.core.list(selection).map(\.id) == [readable], "\(reference)")
-            let report = try await harness.core.groupAction(.stop, on: reference)
+            let report = try await harness.core.groupAction(.stop, on: reference, catchingUp: true)
             #expect(report.results.map(\.vm.id) == [readable], "\(reference)")
             #expect(try harness.core.concernedCounts(in: reference).values.allSatisfy { $0 <= 1 }, "\(reference)")
         }

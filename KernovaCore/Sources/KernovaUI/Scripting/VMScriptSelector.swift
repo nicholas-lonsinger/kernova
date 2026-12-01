@@ -57,7 +57,7 @@ enum VMScriptSelector {
     /// Empty when a specifier evaluated to nothing — `every virtual machine`
     /// of an empty library, a `whose` test nothing satisfies — which is a verb
     /// with nothing to do rather than a refusal. Called only once the library
-    /// is listed: an evaluation before that reads an empty library as if it
+    /// has landed: an evaluation before that reads an empty library as if it
     /// were the whole one.
     ///
     /// - Throws: As ``selectors(addressing:in:)`` does.

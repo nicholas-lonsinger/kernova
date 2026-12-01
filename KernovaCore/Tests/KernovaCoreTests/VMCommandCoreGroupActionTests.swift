@@ -73,7 +73,7 @@ struct VMCommandCoreGroupActionTests {
         let harness = makeHarness()
         let library = try makeLibrary(in: harness)
 
-        let stopped = try await harness.core.groupAction(.stop, on: library.folder)
+        let stopped = try await harness.core.groupAction(.stop, on: library.folder, catchingUp: true)
         #expect(outcomes(stopped)["Running"] == .done(verb: .stop))
         #expect(stopped.results.filter { $0.outcome == .done(verb: .stop) }.count == 1)
         #expect(harness.virtualization.stopCallCount == 1)
@@ -83,7 +83,7 @@ struct VMCommandCoreGroupActionTests {
 
         let harness2 = makeHarness()
         let library2 = try makeLibrary(in: harness2)
-        let suspended = try await harness2.core.groupAction(.suspend, on: library2.folder)
+        let suspended = try await harness2.core.groupAction(.suspend, on: library2.folder, catchingUp: true)
         #expect(
             outcomes(suspended) == [
                 "Stopped": .passedOver(reason: .state), "Running": .done(verb: .suspend),
@@ -109,7 +109,8 @@ struct VMCommandCoreGroupActionTests {
 
         // Counted: the question is the start's, asked only when it commits.
         #expect(try harness.core.concernedCounts(in: VMGroupReference(.folder, named: "Pair"))[.start] == 2)
-        let report = try await harness.core.groupAction(.start, on: VMGroupReference(.folder, named: "Pair"))
+        let report = try await harness.core.groupAction(
+            .start, on: VMGroupReference(.folder, named: "Pair"), catchingUp: true)
 
         guard case .needsAnswer(.start, let question) = report.results[0].outcome,
             case .confirmationRequired(let prompt) = question

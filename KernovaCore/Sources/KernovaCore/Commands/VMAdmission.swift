@@ -205,12 +205,20 @@ package enum VMAdmission {
 
     /// Whether admitting `request` in `phase` can write into the VM's bundle:
     /// everything but asking a live guest to stop, pausing it, resuming it
-    /// from a pause, force-stopping it, cancelling an operation, and dropping
-    /// the VM from the library.
+    /// from a pause, force-stopping it, cancelling an operation, dropping the
+    /// VM from the library, and every affordance but the guest-agent
+    /// installer disk, whose mount writes the configuration and a copy of the
+    /// disk into the bundle. An affordance that records a preference, as a pop
+    /// out does, records it through an edit of its own, decided apart.
     static func writesBundle(_ request: Request, phase: VMLifecyclePhase) -> Bool {
         switch request {
-        case .start, .edit, .affordance:
+        case .start, .edit:
             return true
+        case .affordance(let affordance):
+            switch affordance {
+            case .guestAgentDisk: return true
+            case .inspect, .display, .externalDisplay, .clipboard, .guestAgentStatus: return false
+            }
         case .resume:
             return phase.sessionID == nil
         case .operation(let kind):

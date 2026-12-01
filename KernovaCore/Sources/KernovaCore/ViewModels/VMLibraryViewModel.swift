@@ -121,8 +121,10 @@ package final class VMLibraryViewModel {
 
     package func beginTermination() { library.beginTermination() }
 
-    /// ``VMLibrary/startLibrary()``.
-    package func startLibrary() async { await library.startLibrary() }
+    /// ``VMLibrary/startLibrary()``, answering the VMs its read found marked
+    /// to start automatically.
+    @discardableResult
+    package func startLibrary() async -> Set<UUID> { await library.startLibrary() }
 
     /// Abandons what a quit cannot wait out: the arrivals still writing
     /// (``VMLibrary/abandonArrivalsForTermination()``) and every VM's
@@ -614,7 +616,7 @@ package final class VMLibraryViewModel {
     /// guest display — attached by that window's detail pane.
     ///
     /// A config check or an inline focus asked for before one is attached — the
-    /// library's launch starts in `applicationWillFinishLaunching`, ahead of any
+    /// library read starts in `applicationWillFinishLaunching`, ahead of any
     /// window — is held and delivered when one is.
     @ObservationIgnored package weak var libraryWindowPresenter: (any LibraryWindowPresenting)? {
         didSet {
@@ -893,9 +895,6 @@ package final class VMLibraryViewModel {
         // reaches the sheet or the recovery alert its type asks for.
         commands.onFailure = { [weak self] failure, instance in
             self?.present(failure, about: instance.map(AlertSubject.vm) ?? .library)
-        }
-        commands.onLaunchStartsUndone = { [weak self] undone in
-            self?.presenter?.presentStartSummary(title: Self.autoStartUndoneTitle, undone: undone)
         }
         commands.surfaceDisplay = { [weak self] instance in
             self?.surfaceDisplay(for: instance)
@@ -1556,15 +1555,6 @@ package final class VMLibraryViewModel {
         return true
     }
 
-    /// ``importVMs(fromDroppedURLs:intoFolder:holding:)`` for bundles the
-    /// Finder opened in Kernova, once any of them the library is reading has
-    /// landed (``VMLibrary/awaitReads(ofBundlesAt:)``) — so opening a bundle
-    /// in the VMs folder answers with the VM it is, not a copy of it.
-    package func importVMs(openedFrom urls: [URL]) async {
-        await library.awaitReads(ofBundlesAt: urls)
-        importVMs(fromDroppedURLs: urls)
-    }
-
     // MARK: - Show in Finder
 
     /// Selects the VM's bundle in the Finder.
@@ -1846,7 +1836,8 @@ package final class VMLibraryViewModel {
 
     // MARK: - Launch Auto-Start
 
-    /// Names of the macOS VMs marked to start automatically, in library order.
+    /// Names of the macOS VMs marked to start automatically, in library order —
+    /// which is the order ``startAutomaticVMsForLaunch(_:)`` reaches them in.
     ///
     /// Feeds the Startup section's capacity warning: macOS caps how many macOS
     /// guests run at once, so a longer list than that cap cannot come up whole.
@@ -1859,20 +1850,21 @@ package final class VMLibraryViewModel {
             .map(\.name)
     }
 
-    /// Lets the launch start each VM its reads adopt marked to start
-    /// automatically (``VMCommandCore/armLaunchStarts()``).
+    /// Starts the VMs the launch's library read found marked to start
+    /// automatically, `marked` (``VMCommandCore/startVMsMarkedToStartAutomatically(_:)``),
+    /// then puts one account of every VM it left undone on screen — held until
+    /// a window can show it, on a launch that opens none.
     ///
     /// Nobody is at the machine for this, so it selects and focuses nothing: it
     /// goes through the core rather than the in-app door, and the library is
-    /// left showing whatever the user left it on. Each account of the VMs the
-    /// starts left undone is held until a window can show it, on a launch that
-    /// opens none.
-    package func armLaunchStarts() {
-        commandsLeavingEditsOpen.armLaunchStarts()
+    /// left showing whatever the user left it on.
+    package func startAutomaticVMsForLaunch(_ marked: Set<UUID>) async {
+        let results = await commandsLeavingEditsOpen.startVMsMarkedToStartAutomatically(marked)
+        guard !results.undone.isEmpty else { return }
+        presenter?.presentStartSummary(title: Self.autoStartUndoneTitle, undone: results.undone)
     }
 
-    /// What the launch's starts head their account of the VMs they left
-    /// undone with.
+    /// What the launch pass heads its account of the VMs it left undone with.
     static let autoStartUndoneTitle = "Couldn\u{2019}t Start Every VM Set to Start When Kernova Opens"
 
     // MARK: - Error Handling

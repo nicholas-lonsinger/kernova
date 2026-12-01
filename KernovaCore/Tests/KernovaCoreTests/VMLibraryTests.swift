@@ -276,41 +276,6 @@ struct VMLibraryTests {
         #expect(library.entries.filter { $0.name == "A Being Written" }.count == 1)
     }
 
-    @Test("The launch is ready once every bundle has a row, and a request's wait on a write is its own to abandon")
-    func launchIsReadyWhileABundleIsBeingWritten() async throws {
-        let storage = MockVMStorageService()
-        let (library, _, _, _) = makeLibrary(storageService: storage)
-        let core = VMCommandCore(
-            library: library, lifecycle: library.lifecycle, storageService: storage,
-            diskImageService: MockDiskImageService(), fileSystem: fileSystem, preferences: preferences)
-        let vmsDir = try storage.vmsDirectory
-        let written = try makeDiskBundle(named: "A Being Written", in: vmsDir)
-        let ready = try makeDiskBundle(named: "B Ready", in: vmsDir)
-        let claim = try await HeldWriteClaim.taken(on: written.url)
-        defer { claim.release() }
-
-        _ = try await Task { await library.startLibrary() }.joined()
-
-        #expect(claim.isHeld, "The launch was ready only once the claim had ended")
-        #expect(library.hasLoadedLibrary)
-        #expect(library.entries.compactMap(\.pending).map(\.name).contains("A Being Written"))
-        try await waitForChange { library.instances.contains { $0.id == ready.id } }
-        // A VM the library holds by identifier answers at once; a name no VM
-        // goes by waits on the reads under way, as its caller's own wait.
-        await core.awaitReads(changing: .vm(.id(ready.id)))
-        let abandoned = Task { await core.awaitReads(changing: .vm(.name("A Being Written"))) }
-        try await Backstop("the request's wait on the reads under way").run { @MainActor in
-            while library.readWaiters.isEmpty { await Task.yield() }
-        }
-        abandoned.cancel()
-        _ = try await abandoned.joined()
-        #expect(claim.isHeld)
-        let named = Task { await core.awaitReads(changing: .vm(.name("A Being Written"))) }
-        claim.release()
-        _ = try await named.joined()
-        #expect(try core.resolve(.name("A Being Written")).id == written.id)
-    }
-
     @Test("The config check answers while another process writes a bundle, naming that bundle as not read yet")
     func configCheckAnswersAroundABundleBeingWritten() async throws {
         let storage = MockVMStorageService()
@@ -320,7 +285,7 @@ struct VMLibraryTests {
         let ready = try makeDiskBundle(named: "B Ready", in: vmsDir)
         let claim = try await HeldWriteClaim.taken(on: written.url)
         defer { claim.release() }
-        _ = try await Task { await library.startLibrary() }.joined()
+        let load = Task { await library.loadVMs() }
         try await waitForChange { library.instances.contains { $0.id == ready.id } }
 
         let check = try await Task { try await library.checkConfigFiles() }.joined()
@@ -328,6 +293,8 @@ struct VMLibraryTests {
         #expect(claim.isHeld, "The check answered only once the claim had ended")
         #expect(check.unreadable.isEmpty)
         #expect(check.beingRead.map(\.lastPathComponent) == ["A Being Written.kernova"])
+        claim.release()
+        _ = try await load.joined()
     }
 
     @Test("A VM whose bundle leaves the VMs folder leaves the library at once, whatever another bundle's read waits on")

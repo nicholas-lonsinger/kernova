@@ -113,12 +113,6 @@ package final class VMLibrary: VMAdmissionPeers {
     /// front of the user.
     @ObservationIgnored var onUnreadableFilesFound: (() -> Void)?
 
-    /// Fires in the step a launch read adopts a VM its host state marks to
-    /// start automatically (``VMHostState/startsAutomaticallyOnLaunch``),
-    /// once its unsettled session, if any, is settled — the one moment that
-    /// VM is decided for the launch, before anything else can act on it.
-    @ObservationIgnored var onMarkedToStartAtLaunch: ((VMInstance) -> Void)?
-
     // MARK: - Capabilities
 
     /// Every per-VM capability predicate, derived from this library — what a
@@ -535,8 +529,9 @@ package final class VMLibrary: VMAdmissionPeers {
     /// ``reportNewlyUnreadable()`` has not yet reported.
     var owesUnreadableReport = false
 
-    /// The VMs already reported as having their bundle leave the VMs folder
-    /// while not at rest (``reconcileWithDisk()``).
+    /// The VMs already reported as having a live guest while the directory
+    /// they were read from is no longer at their bundle path
+    /// (``reconcileWithDisk()``).
     var reportedBundlesLeft: Set<UUID> = []
 
     /// Bundle names already reported as holding an identifier the library
@@ -551,7 +546,7 @@ package final class VMLibrary: VMAdmissionPeers {
         didSet { if bundleReads.count < oldValue.count { resumeReadWaiters() } }
     }
 
-    /// Whoever waits for the next read to land or be dropped
+    /// Whoever waits for the next read to be scanned, land or be dropped
     /// (``nextReadEnds()``), each resumed once.
     @ObservationIgnored var readWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
@@ -965,8 +960,8 @@ package final class VMLibrary: VMAdmissionPeers {
             return self.onUnsettledSession?(instance) ?? []
         }
         // The bundle a hold kept from every read is read again as it ends —
-        // unless it left the VMs folder meanwhile, when the VM, at rest now,
-        // leaves the library on the next pass.
+        // unless the directory the VM was read from is no longer at its path,
+        // when the VM, at rest now, leaves the library on the next pass.
         instance.activity.onRunLockReleased = { [weak self, weak instance] in
             guard let self, let instance else { return }
             guard instance.bundle.isAtItsPath else {

@@ -6,10 +6,10 @@ import Testing
 @testable import KernovaCore
 @testable import KernovaCoreTestSupport
 
-/// What a request waits on while a bundle's read is under way, which bundle
-/// is a VM when two hold one identifier, and what a VM writes once its
-/// bundle's directory is replaced — each driven with a real coordinated write
-/// claim on a bundle in the VMs directory.
+/// What automation waits on while a launch read is under way, which bundle is
+/// a VM when two hold one identifier, and what a VM writes once its bundle's
+/// directory is replaced — each driven with real bundles in the VMs
+/// directory, and a real coordinated write claim where one is held.
 @Suite("VMLibrary read waits", .serialized, .caseScoped)
 @MainActor
 struct VMLibraryReadWaitTests {
@@ -52,29 +52,11 @@ struct VMLibraryReadWaitTests {
         }
     }
 
-    // MARK: - Every VM
-
-    /// A front door's request about every VM.
-    enum EveryVMRequest: String, CaseIterable, Sendable {
-        /// `kernova list`.
-        case socketList
-        /// A Shortcuts query for every VM.
-        case shortcutsQuery
-        /// The Spotlight index's write of the whole library at launch.
-        case spotlightSync
-    }
-
-    /// Where a request issued through a front door stands.
-    @MainActor
-    private final class Answer {
-        /// The VMs it answered with, once it has.
-        var ids: Set<UUID>?
-    }
+    // MARK: - Automation at Launch
 
     @Test(
-        "A request about every VM made at readiness, while a bundle's read waits, answers with every VM once it lands",
-        arguments: EveryVMRequest.allCases)
-    func everyVMRequestAnswersWithEveryVM(_ request: EveryVMRequest) async throws {
+        "A request made at launch while another process writes a bundle waits for its read, then answers with every VM")
+    func aRequestAtLaunchWaitsForEveryLaunchRead() async throws {
         let storage = MockVMStorageService()
         let library = makeLibrary(storage: storage)
         let core = makeCore(over: library, storage: storage)
@@ -83,93 +65,17 @@ struct VMLibraryReadWaitTests {
         let ready = try makeDiskBundle(named: "B Ready", in: vmsDir)
         let claim = try await HeldWriteClaim.taken(on: written.url)
         defer { claim.release() }
-        _ = try await Task { await library.startLibrary() }.joined()
+        // Every front door waits on the one launch, as the app wires them.
+        let readiness = LibraryReadiness(awaitReady: { _ = await library.startLibrary() })
+        let shortcuts = VMIntentGateway(
+            commands: core, readiness: readiness, index: MockVMEntityIndex(), record: makeTestIndexRecord())
         try await waitForChange { library.instances.contains { $0.id == ready.id } }
 
-        let answer = Answer()
-        let index = RecordingVMEntityIndex()
-        var gateway: VMIntentGateway?
-        switch request {
-        case .socketList:
-            let router = VMCommandEnvelopeRouter(commands: core)
-            let query = VMListQuery(filter: VMLibraryFilter(), networks: [], tags: [], groups: [], sort: .manual)
-            Task {
-                let response = await router.respond(to: VMCommandRequest(verb: .list(query)))
-                guard case .summaries(let vms) = response.result else { return }
-                answer.ids = Set(vms.map(\.id))
-            }
-        case .shortcutsQuery:
-            let shortcuts = VMIntentGateway(
-                commands: core, readiness: LibraryReadiness(awaitReady: {}), index: index,
-                record: makeTestIndexRecord())
-            gateway = shortcuts
-            Task { answer.ids = Set(await shortcuts.vms().map(\.id)) }
-        case .spotlightSync:
-            // Both were indexed by the run before this one.
-            gateway = VMIntentGateway(
-                commands: core, readiness: LibraryReadiness(awaitReady: {}), index: index,
-                record: makeTestIndexRecord([written.id, ready.id]))
-            index.onWrite = { answer.ids = answer.ids ?? Set($0) }
-        }
-        // Answered, or waiting on the read the claim holds back.
-        try await yield { answer.ids != nil || !library.readWaiters.isEmpty }
+        let answer = Task { Set(await shortcuts.vms().map(\.id)) }
+        #expect(!readiness.hasLanded, "The launch was ready while a bundle it listed was still being read")
         claim.release()
-        try await yield { answer.ids != nil }
 
-        #expect(answer.ids == [written.id, ready.id])
-        #expect(!index.removed.contains(written.id))
-        withExtendedLifetime(gateway) {}
-    }
-
-    // MARK: - By Name
-
-    @Test("A request by name waits on the bundles that could take the name, and on no bundle added after its VM's")
-    func aNameRequestWaitsOnTheBundlesThatCouldTakeTheName() async throws {
-        let storage = MockVMStorageService()
-        let library = makeLibrary(storage: storage)
-        let core = makeCore(over: library, storage: storage)
-        let router = VMCommandEnvelopeRouter(commands: core)
-        let vmsDir = try storage.vmsDirectory
-        let original = try makeDiskBundle(
-            named: "Build", in: vmsDir,
-            configuration: configuration(named: "Build", createdAt: Date(timeIntervalSince1970: 1_000_000)))
-        // Dropped in while Kernova was quit, storing the same name.
-        let dropped = try makeDiskBundle(
-            named: "Build From Elsewhere", in: vmsDir,
-            configuration: configuration(named: "Build", createdAt: Date(timeIntervalSince1970: 2_000_000)))
-        let claim = try await HeldWriteClaim.taken(on: original.url)
-        defer { claim.release() }
-        _ = try await Task { await library.startLibrary() }.joined()
-        try await waitForChange { library.instances.contains { $0.id == dropped.id } }
-
-        let answer = Answer()
-        Task {
-            let response = await router.respond(to: VMCommandRequest(verb: .info(.name("Build"))))
-            guard case .info(let info) = response.result else { return }
-            answer.ids = [info.id]
-        }
-        try await yield { answer.ids != nil || !library.readWaiters.isEmpty }
-        claim.release()
-        try await yield { answer.ids != nil }
-        #expect(answer.ids == [original.id])
-
-        // A bundle added after the VM that goes by the name can't take it, so
-        // its read holds back nothing that names the VM.
-        let later = try makeDiskBundle(
-            named: "Build Later", in: vmsDir,
-            configuration: configuration(named: "Build", createdAt: Date(timeIntervalSince1970: 500_000)))
-        let laterClaim = try await HeldWriteClaim.taken(on: later.url)
-        defer { laterClaim.release() }
-        library.reconcileWithDisk()
-        #expect(library.entries.contains { $0.pending != nil })
-        let response = try await Task { await router.respond(to: VMCommandRequest(verb: .info(.name("Build")))) }
-            .joined()
-        guard case .info(let info) = response.result else {
-            Issue.record("the request by name was refused: \(response.result)")
-            return
-        }
-        #expect(info.id == original.id)
-        #expect(laterClaim.isHeld)
+        #expect(try await answer.joined() == [written.id, ready.id])
     }
 
     // MARK: - Duplicates
@@ -212,7 +118,9 @@ struct VMLibraryReadWaitTests {
 
     // MARK: - A Replaced Directory
 
-    @Test("A running VM whose bundle directory is replaced writes nothing into the bundle now there, and keeps running")
+    @Test(
+        "A running VM whose bundle directory is replaced writes nothing into the bundle now there, keeps running, and still opens its display"
+    )
     func aRunningVMWritesNothingIntoABundleReplacingItsOwn() async throws {
         let storage = MockVMStorageService()
         let library = makeLibrary(storage: storage)
@@ -234,21 +142,8 @@ struct VMLibraryReadWaitTests {
         #expect(try Data(contentsOf: layout.configURL) == configuration)
         #expect(!FileManager.default.fileExists(atPath: layout.saveFileURL.path(percentEncoded: false)))
         #expect(instance.status == .running)
-    }
-}
-
-/// A ``VMEntityIndexing`` that records what it was told to hold.
-@MainActor
-private final class RecordingVMEntityIndex: VMEntityIndexing {
-    /// Called with every write's identifiers.
-    var onWrite: (([UUID]) -> Void)?
-    private(set) var removed: Set<UUID> = []
-
-    func index(_ vms: [VMEntity]) async throws {
-        onWrite?(vms.map(\.id))
-    }
-
-    func remove(_ ids: [UUID]) async throws {
-        removed.formUnion(ids)
+        // What reads the VM or shows its guest writes nothing into the bundle.
+        #expect(instance.activity.decide(.affordance(.display), posture: .commit) == .admit)
+        #expect(instance.activity.decide(.affordance(.inspect), posture: .commit) == .admit)
     }
 }

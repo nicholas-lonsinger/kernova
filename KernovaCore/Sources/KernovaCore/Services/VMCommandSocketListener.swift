@@ -48,10 +48,10 @@ package final class VMCommandSocketListener {
     /// A `copyClaim` this build could not make, or a `nil` `authorizer`, is the
     /// degraded build: `start()` binds nothing and says why once.
     ///
-    /// `awaitReady` is the app's first library listing. The socket is bound
-    /// before that listing is taken, so a client that just launched the app
-    /// finds something to connect to, which means a verb answered eagerly would
-    /// report an empty library as the truth. Every request waits on it.
+    /// `awaitReady` is the app's first library read. The socket is bound before
+    /// that read lands, so a client that just launched the app finds something
+    /// to connect to, which means a verb answered eagerly would report an empty
+    /// library as the truth. Every request waits on it.
     ///
     /// `prepareToSurface` readies the app to put a window on screen without
     /// activating it; the client that asked is the one that activates it.
@@ -417,8 +417,8 @@ actor VMCommandConnection {
             let awaitReady = self.awaitReady
             let requester = activationRequester()
             track { [self] in
-                // The library has to be listed: a verb run against a library
-                // that is not is not refused, it is answered wrong.
+                // The library read has to have landed: a verb run against a
+                // library that has not is not refused, it is answered wrong.
                 await awaitReady()
                 let response = await ActivationRequester.$current.withValue(requester) {
                     await router.respond(to: request)
