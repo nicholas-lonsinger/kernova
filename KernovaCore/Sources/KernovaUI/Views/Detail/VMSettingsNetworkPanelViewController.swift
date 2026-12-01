@@ -31,12 +31,17 @@ final class VMSettingsNetworkPanelViewController: NSViewController, VMSettingsPa
     private var ipAddressRow: GroupedFormCollapsibleRow?
     private var ipAddressValueLabel: NSTextField?
     private var ipAddressCopyButton: CopyValueButton?
-    /// Holds the banner naming the other VMs sharing this one's MAC address.
+    /// Holds the network banner (``refreshNetworkWarning()``).
     private var networkWarningContainer = NSStackView()
 
-    /// The network banner's rendered message, `nil` when no banner is shown,
-    /// so a pass that changed nothing about it skips the rebuild.
-    private var renderedNetworkWarning: String?
+    /// The network banner as rendered, `nil` when no banner is shown, so a
+    /// pass that changed nothing about it skips the rebuild.
+    private var renderedNetworkWarning: RenderedNetworkWarning?
+
+    private struct RenderedNetworkWarning: Equatable {
+        let message: String
+        let offersReconnect: Bool
+    }
     /// What the Mode menu was last built from, so a `refresh()` pass that
     /// changed nothing about networking skips a rebuild.
     private var renderedNetworkMenu: NetworkMenuBasis?
@@ -537,21 +542,32 @@ final class VMSettingsNetworkPanelViewController: NSViewController, VMSettingsPa
         refreshIPAddressRow()
     }
 
-    /// Discloses a live device off the network the user chose, and another VM
-    /// in the library carrying this one's MAC address.
+    /// Discloses a live device off the network the user chose, with Reconnect
+    /// while recovery has nothing scheduled, and another VM in the library
+    /// carrying this one's MAC address.
     ///
     /// Import, load and reconcile admit a bundle whatever address it arrives
     /// with, so the shared address is visible here rather than refused at the
     /// door, with the address still editable.
     private func refreshNetworkWarning() {
-        let message = resolved.warnings[.network]
-        guard message != renderedNetworkWarning else { return }
-        renderedNetworkWarning = message
+        let warning = resolved.warnings[.network].map {
+            RenderedNetworkWarning(message: $0, offersReconnect: resolved.offersNetworkReconnect)
+        }
+        guard warning != renderedNetworkWarning else { return }
+        renderedNetworkWarning = warning
         networkWarningContainer.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        guard let message else { return }
+        guard let warning else { return }
+        let reconnect: [GroupedFormBannerAccessory] =
+            warning.offersReconnect
+            ? [.button(NSButton(title: "Reconnect", target: self, action: #selector(reconnectTapped)))] : []
         let banner = makeGroupedFormBanner(
-            symbolName: "exclamationmark.triangle.fill", tint: Caution.color, message: message)
+            symbolName: "exclamationmark.triangle.fill", tint: Caution.color, message: warning.message,
+            trailing: reconnect)
         addGroupedFormFullWidth(banner, to: networkWarningContainer)
+    }
+
+    @objc private func reconnectTapped() {
+        instance.reconnectNetwork()
     }
 
     @objc private func generateMACAddressTapped() {

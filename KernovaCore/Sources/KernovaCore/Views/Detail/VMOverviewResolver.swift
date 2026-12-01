@@ -177,8 +177,10 @@ package final class VMOverviewResolver {
         let duplicateMAC = Self.duplicateMACWarning(
             sharingWith: config.networkEnabled && config.macAddress != nil
                 ? viewModel.vmNamesSharingMACAddress(with: instance) : [])
-        let network = [instance.networkAttachmentNotice, duplicateMAC].compactMap(\.self)
+        let attachmentNotice = instance.networkAttachmentNotice
+        let network = [attachmentNotice?.message, duplicateMAC].compactMap(\.self)
         values.warnings[.network] = network.isEmpty ? nil : network.joined(separator: "\n")
+        values.offersNetworkReconnect = attachmentNotice?.offersReconnect ?? false
         values.sharedMachineIDNote = Self.sharedMachineIDNote(
             holders: viewModel.vmNamesSharingMachineIdentity(with: instance))
         values.micWarning = micPermissionPresentation(

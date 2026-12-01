@@ -450,12 +450,10 @@ package actor VMSession: VMSessionOperating {
     /// asynchronously, through a later disconnect callback, so there is
     /// nothing to await. `make` returning `nil` detaches the device — the
     /// honest state when what the caller's feasibility check saw vanished
-    /// before this write ran — and `onBuildFailure` runs on the queue so the
-    /// caller can follow the device into detached.
-    nonisolated func applyNetworkAttachment(
-        _ make: @escaping @Sendable () -> VZNetworkDeviceAttachment?,
-        onBuildFailure: @escaping @Sendable () -> Void
-    ) {
+    /// before this write ran — and is delivered as the
+    /// ``VMSessionEvent/networkAttachmentDisconnected(_:)`` a failed install
+    /// raises.
+    nonisolated func applyNetworkAttachment(_ make: @escaping @Sendable () -> VZNetworkDeviceAttachment?) {
         queue.async {
             self.assumeIsolated { session in
                 guard let device = session.vm.networkDevices.first else {
@@ -466,18 +464,15 @@ package actor VMSession: VMSessionOperating {
                 let attachment = make()
                 device.attachment = attachment
                 if attachment == nil {
-                    Self.logger.log(
-                        .warning,
-                        "Network attachment could not be built at install time — leaving the device detached"
-                    )
-                    onBuildFailure()
+                    session.events.handle(
+                        session.id, .networkAttachmentDisconnected(NetworkAttachmentBuildFoundNothing()))
                 }
             }
         }
     }
 
     /// Detaches the VM's network device. Same ordered fire-and-forget contract
-    /// as ``applyNetworkAttachment(_:onBuildFailure:)``.
+    /// as ``applyNetworkAttachment(_:)``.
     nonisolated func detachNetworkAttachment() {
         queue.async {
             self.assumeIsolated { session in
@@ -493,8 +488,8 @@ package actor VMSession: VMSessionOperating {
     /// it did before.
     ///
     /// The ordered fire-and-forget contract of
-    /// ``applyNetworkAttachment(_:onBuildFailure:)``: the set is a property
-    /// write that reports nothing.
+    /// ``applyNetworkAttachment(_:)``: the set is a property write that
+    /// reports nothing.
     package nonisolated func applyDirectoryShare(
         _ share: MacOSDirectoryShare, installed: @escaping @Sendable () -> Void
     ) {
@@ -514,6 +509,12 @@ package actor VMSession: VMSessionOperating {
             }
         }
     }
+}
+
+/// The disconnect ``VMSession/applyNetworkAttachment(_:)`` reports when its
+/// build found nothing to install.
+private struct NetworkAttachmentBuildFoundNothing: LocalizedError {
+    var errorDescription: String? { "nothing could be built to install" }
 }
 
 extension VZVirtualMachine.State {

@@ -7,12 +7,10 @@ import Virtualization
 /// The queue-side half of a live VM's network device, as the main-actor
 /// handle drives it.
 protocol NetworkAttachmentInstalling: Sendable {
-    /// Builds an attachment on the VM's queue via `make` and installs it,
-    /// calling `onBuildFailure` there when `make` finds nothing to build and
-    /// the device is left detached.
-    func applyNetworkAttachment(
-        _ make: @escaping @Sendable () -> VZNetworkDeviceAttachment?,
-        onBuildFailure: @escaping @Sendable () -> Void)
+    /// Builds an attachment on the VM's queue via `make` and installs it. A
+    /// `make` that finds nothing leaves the device detached, reported as the
+    /// device's attachment disconnecting.
+    func applyNetworkAttachment(_ make: @escaping @Sendable () -> VZNetworkDeviceAttachment?)
     func detachNetworkAttachment()
 }
 
@@ -21,12 +19,11 @@ extension VMSession: NetworkAttachmentInstalling {}
 /// Drives a session's network device from the main actor: feasibility is
 /// answered here, synchronously, from host state and a mirror of the plan
 /// last applied, while the VZ writes are forwarded to the session's queue in
-/// program order and never awaited — a live attachment install reports
-/// failure only asynchronously, through a later disconnect callback, so there
-/// is nothing to wait for. The one queue-side outcome that reaches back is a
-/// build finding nothing to install, which clears the mirror. The queue-side
-/// factories re-fetch the concrete `VZBridgedNetworkInterface` by identifier
-/// at each attach — a VZ interface object held across a link change is stale.
+/// program order and never awaited — an install that fails, VZ's own or a
+/// build finding nothing, comes back only as the disconnect the coordinator
+/// handles, so there is nothing to wait for. The queue-side factories
+/// re-fetch the concrete `VZBridgedNetworkInterface` by identifier at each
+/// attach — a VZ interface object held across a link change is stale.
 @MainActor
 final class VZNetworkDeviceHandle: NetworkDeviceControlling {
     private let session: any NetworkAttachmentInstalling
@@ -34,12 +31,8 @@ final class VZNetworkDeviceHandle: NetworkDeviceControlling {
     private let vmnetAttachments: VmnetAttachmentMaker
 
     /// The plan the device is on: what `apply`/`detach` last installed,
-    /// cleared when the framework reports the attachment disconnected.
+    /// cleared when the device's attachment disconnects.
     private var appliedPlan: NetworkAttachmentPlan?
-
-    /// Counts the applies made, so a build failure reported after a later
-    /// apply has landed cannot pull the mirror backwards.
-    private var appliedGeneration = 0
 
     init(
         session: any NetworkAttachmentInstalling,
@@ -96,20 +89,8 @@ final class VZNetworkDeviceHandle: NetworkDeviceControlling {
             make = { [vmnetAttachments] in vmnetAttachments.attachment(joining: network) }
         }
         appliedPlan = plan
-        appliedGeneration += 1
-        let generation = appliedGeneration
-        session.applyNetworkAttachment(make) { [weak self] in
-            Task { @MainActor in self?.buildFoundNothing(generation: generation) }
-        }
+        session.applyNetworkAttachment(make)
         return true
-    }
-
-    /// The queue-side build of generation `generation` found nothing, so the
-    /// device is detached — unless a later apply has already moved the mirror
-    /// on, in which case that apply's own outcome governs.
-    private func buildFoundNothing(generation: Int) {
-        guard generation == appliedGeneration else { return }
-        appliedPlan = nil
     }
 
     private nonisolated static func bridgedInterface(_ identifier: String) -> VZBridgedNetworkInterface? {

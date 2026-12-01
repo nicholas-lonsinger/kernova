@@ -8,46 +8,26 @@ import Virtualization
 /// Scripted stand-in for `NetworkAttachmentInstalling`, so handle tests drive
 /// the queue-side install outcome without the live VM a `VMSession` needs.
 final class MockNetworkAttachmentInstall: NetworkAttachmentInstalling {
-    private let state = Mutex(State())
+    /// Each apply's build, in call order; `nil` once it has run.
+    private let builds = Mutex<[(@Sendable () -> VZNetworkDeviceAttachment?)?]>([])
 
-    private struct Apply {
-        var make: (@Sendable () -> VZNetworkDeviceAttachment?)?
-        let onBuildFailure: @Sendable () -> Void
-    }
-
-    private struct State {
-        var applies: [Apply] = []
-    }
-
-    func applyNetworkAttachment(
-        _ make: @escaping @Sendable () -> VZNetworkDeviceAttachment?,
-        onBuildFailure: @escaping @Sendable () -> Void
-    ) {
-        state.withLock { $0.applies.append(Apply(make: make, onBuildFailure: onBuildFailure)) }
+    func applyNetworkAttachment(_ make: @escaping @Sendable () -> VZNetworkDeviceAttachment?) {
+        builds.withLock { $0.append(make) }
     }
 
     func detachNetworkAttachment() {}
 
     /// Runs the build of the apply at `index` once, as the session's queue
-    /// does — reporting a build failure when it finds nothing — then drops
-    /// that build. `nil` when it found nothing.
+    /// does, then drops that build. `nil` when it found nothing.
     func runBuild(ofApplyAt index: Int) -> VZNetworkDeviceAttachment? {
-        let (make, onBuildFailure) = state.withLock { state in
-            defer { state.applies[index].make = nil }
-            return (state.applies[index].make, state.applies[index].onBuildFailure)
+        let make = builds.withLock { builds in
+            defer { builds[index] = nil }
+            return builds[index]
         }
         guard let make else {
             Issue.record("The build of apply \(index) already ran")
             return nil
         }
-        let attachment = make()
-        if attachment == nil { onBuildFailure() }
-        return attachment
-    }
-
-    /// Reports the install of the apply at `index` as having found nothing to
-    /// build, the outcome VZ leaves detached.
-    func reportBuildFoundNothing(ofApplyAt index: Int) {
-        state.withLock { $0.applies[index].onBuildFailure }()
+        return make()
     }
 }

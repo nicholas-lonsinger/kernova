@@ -79,6 +79,9 @@ package struct VMOverviewResolved: Sendable {
     package var micWarning: MicWarningState = .none
     /// The banner message a category's panel shows, by category.
     package var warnings: [VMSettingsCategory: String] = [:]
+    /// Whether the Network banner offers Reconnect
+    /// (``NetworkAttachmentNotice/offersReconnect``).
+    package var offersNetworkReconnect = false
     /// The note naming the other VMs holding this one's machine ID: the
     /// Machine ID row's note, and the General card's closing line.
     package var sharedMachineIDNote: String?
