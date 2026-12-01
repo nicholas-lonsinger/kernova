@@ -23,7 +23,8 @@ extension CommandError {
             .unsupportedByMacOS, .conflict,
             .confirmationRequired, .guestAccountPasswordRequired, .busy,
             .heldByAnotherCopy,
-            .terminating, .waitEnded(_, _, .noAddressToWaitFor), .operationFailed, .filesKept,
+            .terminating, .waitEnded(_, _, .noAddressToWaitFor), .waitEnded(_, _, .notRunning),
+            .operationFailed, .filesKept,
             .shutdownNotCarriedOut, .restartCancelledByStop:
             Int(errAEEventFailed)
         }

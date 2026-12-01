@@ -18,9 +18,12 @@ extension VMCommandCore {
     ///   included. A failure recorded before the wait began does not end it: a
     ///   VM in the error status can be started from there.
     /// - when the VM leaves the library otherwise, with ``WaitEnding/removed``.
-    /// - for ``WaitCondition/address``, when Kernova answers an address no
-    ///   wait can see become an observed one — at the start included — with
-    ///   ``WaitEnding/noAddressToWaitFor(_:)``.
+    /// - for ``WaitCondition/address``, at once — at the start included —
+    ///   when Kernova can see no address for the guest as the VM is
+    ///   configured, with ``WaitEnding/noAddressToWaitFor(_:)``, and when the
+    ///   VM is at rest, with ``WaitEnding/notRunning``. It reads only where the
+    ///   VM is now: one an operation holds is waited through until it rests,
+    ///   whatever follows the operation.
     /// - when `timeout` seconds pass first, with ``WaitEnding/timedOut(seconds:)``;
     ///   a `nil` `timeout` leaves the wait unbounded.
     /// - when the caller is cancelled, with `CancellationError`.
@@ -108,31 +111,44 @@ extension VMCommandCore {
     }
 
     /// How the library row `entry` stands against `condition` now. A row still
-    /// being written runs nothing, and has the address of a VM at rest.
+    /// being written runs nothing and is not at rest, so an address wait
+    /// outlives it: the step that adopts its VM admits a create's start before
+    /// the VM can be read at rest.
     private func standing(of entry: AddressableEntry, against condition: WaitCondition) -> WaitStanding {
+        let addresses = library.guestAddresses
         switch (condition, entry) {
         case (.running, .vm(let instance)):
-            instance.status == .running ? .met : .unmet
+            return instance.status == .running ? .met : .unmet
         case (.stopped, .vm(let instance)):
-            instance.status == .stopped ? .met : .unmet
+            return instance.status == .stopped ? .met : .unmet
         case (.agent, .vm(let instance)):
-            instance.agentPresentation?.status.endsAWaitForTheAgent == true ? .met : .unmet
-        case (.address, _):
-            Self.standing(of: summary(entry).ipAddress)
+            return instance.agentPresentation?.status.endsAWaitForTheAgent == true ? .met : .unmet
+        case (.address, .vm(let instance)):
+            return Self.standing(
+                of: addresses.address(for: instance), observable: addresses.canObserveAddress(of: instance),
+                atRest: instance.isAtRest)
+        case (.address, .arriving(let arrival)):
+            let config = arrival.configuration
+            return Self.standing(
+                of: GuestAddressObserver.address(withNoGuestLiveOrComing: config),
+                observable: addresses.canObserveAddress(configuredAs: config), atRest: false)
         case (.running, .arriving), (.stopped, .arriving), (.agent, .arriving):
-            .unmet
+            return .unmet
         }
     }
 
     /// How a guest whose address reads `address` stands against
-    /// ``WaitCondition/address``: only an address not yet seen is one a wait
-    /// can see arrive.
-    private static func standing(of address: GuestIPAddress) -> WaitStanding {
-        switch address.absence {
-        case nil: .met
-        case .notObserved: .unmet
-        case let absence?: .unreachable(.noAddressToWaitFor(absence))
-        }
+    /// ``WaitCondition/address``, on a VM `atRest` or not, where `observable`
+    /// says whether Kernova can see an address for it at all.
+    ///
+    /// Reads no prediction of what comes next: a VM an operation holds is
+    /// unmet whether or not a start follows, because the step that ends an
+    /// operation admits the start owed after it before the VM can be read at
+    /// rest.
+    private static func standing(of address: GuestIPAddress, observable: Bool, atRest: Bool) -> WaitStanding {
+        guard let absence = address.absence else { return .met }
+        guard observable else { return .unreachable(.noAddressToWaitFor(absence)) }
+        return atRest ? .unreachable(.notRunning) : .unmet
     }
 }
 

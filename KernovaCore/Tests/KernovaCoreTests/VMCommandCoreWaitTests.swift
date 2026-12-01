@@ -190,29 +190,132 @@ struct VMCommandCoreWaitTests {
         #expect(met.status == .runtime(.running))
     }
 
+    /// Why Kernova can see no address for a guest, whatever the VM is doing.
+    enum UnseenAddress: CaseIterable, Sendable {
+        /// The network the guest joins assigns it.
+        case bridged
+        /// The guest has no network.
+        case noNetwork
+        /// This build cannot read the host's ARP table.
+        case noTableAccess
+        /// This build realizes NAT as the system's NAT, not an app-managed
+        /// network.
+        case systemNAT
+    }
+
     @Test(
-        "Waiting for an address refuses at once where Kernova can see none, naming why",
-        arguments: [
-            (mode: VMNetworkMode.bridged, absence: GuestAddressAbsence.externallyAssigned),
-            (mode: VMNetworkMode.nat, absence: GuestAddressAbsence.unavailable),
-        ])
-    func anAddressNoWaitCanSeeRefusesAtOnce(_ c: (mode: VMNetworkMode, absence: GuestAddressAbsence)) async throws {
+        "Waiting for an address refuses at once, naming why, where Kernova can see none for a running guest",
+        arguments: UnseenAddress.allCases)
+    func anAddressNoWaitCanSeeRefusesAtOnce(_ unseen: UnseenAddress) async throws {
         let clock = GatedEngineClock()
-        let harness = makeHarness(clock: clock)
-        let vm = harness.wired.register(name: "Unseen") {
-            $0.networkEnabled = true
-            $0.networkMode = c.mode
+        let entitlements: EntitlementService =
+            switch unseen {
+            case .bridged, .noNetwork: .entitled
+            case .noTableAccess:
+                EntitlementService(hasVMNetworking: true, hasAccessoryAccess: true, hasTopologyObservation: false)
+            case .systemNAT:
+                EntitlementService(hasVMNetworking: false, hasAccessoryAccess: true, hasTopologyObservation: true)
+            }
+        let harness = Harness(
+            WiredCommandCore(
+                virtualization: MockVirtualizationService(), entitlements: entitlements, preferences: preferences,
+                clock: clock))
+        harness.vmnet.join(.common(.nat), on: "192.168.64.0")
+        let vm = harness.wired.register(name: "Unseen", phase: .running(sessionID: UUID())) {
+            $0.networkEnabled = unseen != .noNetwork
+            $0.networkMode = unseen == .bridged ? .bridged : .nat
+            $0.macAddress = "aa:bb:cc:dd:ee:ff"
         }
 
-        let wait = Task { try await harness.core.wait(.id(vm.id), until: .address, timeout: 60) }
+        // Run to its first suspension in this turn: a wait that outlived its
+        // first read has armed its deadline by then.
+        let wait = Task.immediate { try await harness.core.wait(.id(vm.id), until: .address, timeout: 60) }
+        guard clock.parked.isEmpty else {
+            wait.cancel()
+            Issue.record("The wait outlived its first read")
+            return
+        }
         let ended = try await #require(throws: CommandError.self) { try await wait.joined() }
         guard case .waitEnded(_, .address, .noAddressToWaitFor(let absence)) = ended else {
             Issue.record("Expected a refusal, got \(ended)")
             return
         }
-        #expect(absence == c.absence)
-        // At once: no deadline was ever armed.
-        #expect(clock.parked.isEmpty)
+        #expect(absence == (unseen == .bridged ? .externallyAssigned : .unavailable))
+    }
+
+    @Test("Waiting for an address ends as not running on a VM at rest, at once or once it rests, whatever held it")
+    func anAddressWaitEndsWhenTheVMRests() async throws {
+        for phase in VMLifecyclePhaseFixtures.all where phase != .removed {
+            let clock = GatedEngineClock()
+            let harness = makeHarness(clock: clock)
+            harness.vmnet.join(.common(.nat), on: "192.168.64.0")
+            let vm = harness.wired.register(name: "Resting") {
+                $0.networkEnabled = true
+                $0.networkMode = .nat
+                $0.macAddress = "aa:bb:cc:dd:ee:ff"
+            }
+            if phase == .suspended { try VMInstanceFixture.writeSaveFile(for: vm) }
+            vm.activity.placeForTesting(phase)
+
+            // Run to its first suspension in this turn: a wait that outlived
+            // its first read has armed its deadline by then. One live, or held
+            // by an operation with nothing queued behind it, is waited
+            // through until the VM rests.
+            let wait = Task.immediate { try await harness.core.wait(.id(vm.id), until: .address, timeout: 60) }
+            guard clock.parked.isEmpty == phase.isAtRest else {
+                wait.cancel()
+                Issue.record("\(phase): the wait \(phase.isAtRest ? "outlived" : "ended at") its first read")
+                continue
+            }
+            if !phase.isAtRest { vm.activity.placeForTesting(.stopped) }
+
+            let ended = try await #require(throws: CommandError.self, "\(phase)") { try await wait.joined() }
+            guard case .waitEnded(_, .address, .notRunning) = ended else {
+                Issue.record("\(phase): expected not running, got \(ended)")
+                continue
+            }
+        }
+    }
+
+    @Test("Waiting for an address through a start queued behind the Ephemeral revert ends on its guest")
+    func anAddressWaitWaitsThroughAStartQueuedBehindARevert() async throws {
+        let clock = GatedEngineClock()
+        let virtualization = SuspendingMockVirtualizationService()
+        virtualization.shouldSuspendOnStart = false
+        virtualization.shouldSuspendOnRevert = true
+        let harness = WiredCommandCore.Scripted<SuspendingMockVirtualizationService>(
+            WiredCommandCore(virtualization: virtualization, preferences: preferences, clock: clock))
+        harness.vmnet.join(.common(.nat), on: "192.168.64.0")
+        let session = UUID()
+        let (vm, _, _) = try harness.wired.registerWithBaseline(phase: .running(sessionID: session)) {
+            $0.networkEnabled = true
+            $0.networkMode = .nat
+            $0.macAddress = "aa:bb:cc:dd:ee:ff"
+        }
+        // The guest powers off, and its return to the baseline holds the VM.
+        vm.activity.deliverSessionEvent(.guestDidStop, from: session)
+        try await harness.virtualization.waitUntilSuspended()
+        try #require(vm.isHeldByRevert)
+        // Run to its first suspension in this turn, so it is queued behind
+        // the revert before anything else runs.
+        let start = Task.immediate { @MainActor in
+            try await harness.core.start(.id(vm.id), recovery: false, consent: .none)
+        }
+        try #require(vm.activity.queuedFollowUpCountForTesting == 1)
+
+        harness.arpTable.setTable([
+            .scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff", expiry: ARPEntry.freshExpiry)
+        ])
+        // The wait below reads and arms before the main actor is given up, so
+        // the revert lands, the start runs and the guest is seen only after it
+        // has started waiting.
+        Task { @MainActor in
+            harness.virtualization.resumeSuspended()
+            _ = try? await start.joined()
+            await harness.library.guestAddresses.readForTesting()
+        }
+        let met = try await harness.core.wait(.id(vm.id), until: .address, timeout: 60)
+        #expect(met.ipAddress == .observed("192.168.64.3"))
     }
 
     @Test("Waiting for an address on a VM still starting waits until its guest is seen")
