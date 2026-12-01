@@ -215,6 +215,36 @@ struct VMCommandCoreWaitTests {
         #expect(clock.parked.isEmpty)
     }
 
+    @Test("Waiting for an address on a VM still starting waits until its guest is seen")
+    func anAddressWaitWaitsThroughAStart() async throws {
+        let clock = GatedEngineClock()
+        let harness = WiredCommandCore.Scripted<SuspendingMockVirtualizationService>(
+            WiredCommandCore(
+                virtualization: SuspendingMockVirtualizationService(), preferences: preferences, clock: clock))
+        harness.vmnet.join(.common(.nat), on: "192.168.64.0")
+        let vm = harness.wired.register(name: "Booting") {
+            $0.networkEnabled = true
+            $0.networkMode = .nat
+            $0.macAddress = "aa:bb:cc:dd:ee:ff"
+        }
+        let start = Task { try await harness.core.start(.id(vm.id), recovery: false, consent: .none) }
+        try await harness.virtualization.waitUntilSuspended()
+        try #require(vm.status == .starting)
+
+        harness.arpTable.setTable([
+            .scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff", expiry: ARPEntry.freshExpiry)
+        ])
+        // The wait below reads and arms before the main actor is given up, so
+        // the guest comes up and is seen only after it has started waiting.
+        Task { @MainActor in
+            harness.virtualization.resumeSuspended()
+            _ = try? await start.joined()
+            await harness.library.guestAddresses.readForTesting()
+        }
+        let met = try await harness.core.wait(.id(vm.id), until: .address, timeout: 60)
+        #expect(met.ipAddress == .observed("192.168.64.3"))
+    }
+
     // MARK: - The Agent
 
     @Test("Only an agent connected and current ends a wait for the agent")

@@ -84,6 +84,16 @@ package enum VMLifecyclePhase: Sendable, Equatable {
         }
     }
 
+    /// Whether this phase has a guest live or on its way: a live session, or
+    /// a bring-up holding the VM that ends with the guest running — from its
+    /// admission, before it binds a session, and between a revert's teardown
+    /// and its resume.
+    var hasGuestLiveOrComing: Bool {
+        if sessionID != nil { return true }
+        guard case .bringUp(let bringUp)? = operation?.kind else { return false }
+        return bringUp.runsGuest
+    }
+
     // MARK: Presentation
 
     /// The settled phase surfaces present: this phase, except for an operation

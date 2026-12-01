@@ -61,17 +61,19 @@ final class GuestAddressObserver {
     }
 
     /// What `instance`'s guest is seen using for an address on the network it
-    /// joins.
+    /// joins: not yet seen, rather than none, while a guest of it is live or
+    /// being brought up (``VMLifecyclePhase/hasGuestLiveOrComing``).
     func address(for instance: VMInstance) -> GuestIPAddress {
-        guard instance.hasLiveVirtualMachine, let key = key(for: instance) else {
-            return Self.address(withNoLiveGuest: instance.configuration)
+        guard instance.phase.hasGuestLiveOrComing, let key = key(for: instance) else {
+            return Self.address(withNoGuestLiveOrComing: instance.configuration)
         }
         return observedAddresses[key].map(GuestIPAddress.observed) ?? .notObserved
     }
 
-    /// What a guest configured as `config` answers for an address while
-    /// nothing of it is live — a VM at rest, or one still being written.
-    static func address(withNoLiveGuest config: VMConfiguration) -> GuestIPAddress {
+    /// What a guest configured as `config` answers for an address while none
+    /// of it is live or being brought up — a VM at rest, or one still being
+    /// written.
+    static func address(withNoGuestLiveOrComing config: VMConfiguration) -> GuestIPAddress {
         // Answered before the capability: external DHCP owns a bridged guest's
         // address whether or not this process can read the table.
         config.joinedNetwork == .bridged ? .externallyAssigned : .unavailable

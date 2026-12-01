@@ -16,8 +16,8 @@ public enum GuestIPAddress: Codable, Sendable, Hashable {
     case unavailable
     /// Bridged: the guest asks the network, so there is nothing deterministic.
     case externallyAssigned
-    /// The guest is running on an app-managed network, and the host has not
-    /// seen it use an address there.
+    /// The guest is running, or being brought up, on an app-managed network,
+    /// and the host has not seen it use an address there.
     case notObserved
     /// The address the host last saw the guest use on its network.
     case observed(String)
