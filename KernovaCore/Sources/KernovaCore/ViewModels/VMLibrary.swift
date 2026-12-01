@@ -171,12 +171,12 @@ package final class VMLibrary: VMAdmissionPeers {
     }
     #endif
 
-    /// Whether the library's first read from disk has finished.
+    /// Whether the library's first read from disk has finished: every bundle
+    /// it listed has landed.
     ///
-    /// `false` until then, so UI can tell "no VMs" from "not read yet" — an empty
-    /// `entries` means nothing before the first `loadVMs()` applies. Stays
-    /// `true` across later reloads, and is set even when the read fails: the
-    /// answer is then known to be empty.
+    /// `false` until then, so UI can tell "no VMs" from "not read yet". Stays
+    /// `true` across later reloads, and is set even when the listing fails:
+    /// the answer is then known to be empty.
     var hasLoadedLibrary = false
 
     /// The selected sidebar row, whose entry is ``selectedID``.
@@ -442,14 +442,14 @@ package final class VMLibrary: VMAdmissionPeers {
 
     /// Selects what a library read lands on when nothing listed is selected:
     /// the last-selected row as ``SidebarLayout/resolve(_:)`` finds it, else
-    /// the first row. Restoring is no reveal, so it opens no collapsed
-    /// section.
-    func restoreSelection() {
+    /// — once `fallingBackToFirstRow` — the first row. Restoring is no reveal,
+    /// so it opens no collapsed section.
+    func restoreSelection(fallingBackToFirstRow: Bool) {
         guard selectedID == nil || !entries.contains(where: { $0.id == selectedID }) else { return }
         if let saved = preferences.sidebarSelection, let row = sidebarLayout.resolve(saved) {
             selection = row
             logger.log(.debug, "Restored the last-selected sidebar row for \(row.entryID.uuidString)")
-        } else {
+        } else if fallingBackToFirstRow {
             selection = firstShownRow
         }
     }
@@ -529,8 +529,17 @@ package final class VMLibrary: VMAdmissionPeers {
 
     /// Bundle names already reported as holding an identifier the library
     /// knows at another bundle, so a bundle that stays a duplicate is not
-    /// reported at every `reconcileWithDisk()`.
+    /// reported at every `reconcileWithDisk()`, nor listed as pending while
+    /// it is read again.
     var reportedDuplicateBundles: Set<String> = []
+
+    /// The read under way for each bundle in the VMs directory, by
+    /// ``VMBundleIdentity/nameKey(_:)`` (``BundleRead``).
+    @ObservationIgnored var bundleReads: [String: BundleRead] = [:]
+
+    /// The VMs the launch's reads have adopted, gathered as each lands for
+    /// what the launch does with them once every read has (``loadVMs()``).
+    @ObservationIgnored var launchAdopted: Set<UUID> = []
 
     // MARK: - Directory Watcher
 
@@ -658,10 +667,18 @@ package final class VMLibrary: VMAdmissionPeers {
     /// pointed at it; and a second bundle holding a known identifier is
     /// reported once, not adopted.
     ///
+    /// Of two bundles holding one identifier, the VM is built from the one
+    /// first in ``bundleNameOrder(_:_:)`` when `byNameOrder` — the launch's
+    /// rule, so the same bundle wins at every launch, whichever read lands
+    /// first: a VM at rest built from the other is pointed at this one, and
+    /// the other is reported. A VM an operation has held since keeps its
+    /// bundle.
+    ///
     /// Changes `entries`, a copy ``changeEntries(_:)`` hands a batch: a VM it
     /// points at another bundle is a change of its entry too.
     func adopt(
-        _ scanned: ScannedBundle, publishing arrival: VMArrival? = nil, into entries: inout [LibraryEntry]
+        _ scanned: ScannedBundle, publishing arrival: VMArrival? = nil, byNameOrder: Bool = false,
+        into entries: inout [LibraryEntry]
     ) -> Adoption {
         let url = scanned.url
         guard let index = entries.firstIndex(where: { $0.id == scanned.read.configuration.id })
@@ -679,8 +696,8 @@ package final class VMLibrary: VMAdmissionPeers {
             let instance = makeInstance(scanned)
             entries[index] = .vm(instance)
             return .adopted(instance)
-        case .unreadable(let holder):
-            return reportDuplicate(at: url, holderName: holder.name, existing: nil)
+        case .unreadable, .pending:
+            return reportDuplicate(at: url, holderName: entries[index].name, existing: nil)
         case .vm(let instance):
             if FileIdentity.spelling(instance.bundleURL) == FileIdentity.spelling(url) {
                 return .alreadyAdopted(instance)
@@ -688,7 +705,14 @@ package final class VMLibrary: VMAdmissionPeers {
             if let holder = storageService.bundleIdentity(at: instance.bundleURL),
                 holder != storageService.bundleIdentity(at: url)
             {
-                return reportDuplicate(at: url, holderName: instance.name, existing: instance)
+                guard byNameOrder, Self.bundleNameOrder(url, instance.bundleURL), instance.phase.isAtRest,
+                    !instance.activity.holdsRunLock
+                else { return reportDuplicate(at: url, holderName: instance.name, existing: instance) }
+                let displaced = instance.bundleURL
+                instance.rebind(to: bundleFactory.make(scanned.read))
+                recordUnreadable(of: scanned.read)
+                _ = reportDuplicate(at: displaced, holderName: instance.name, existing: instance)
+                return .rebound(instance)
             }
             logger.log(
                 .notice,
@@ -700,43 +724,13 @@ package final class VMLibrary: VMAdmissionPeers {
         }
     }
 
-    /// Makes `bundles` the unreadable rows of `entries`, answering whether any
-    /// row changed and the rows that left.
-    ///
-    /// Each bundle joins, or replaces its own row when what the read found
-    /// changed; a row whose bundle is not among `bundles` leaves — read and
-    /// adopted as its VM since, or gone from disk. Once the change is made,
-    /// ``handOffSelection(from:)`` gives a row that left the selection it held.
-    func admitUnreadable(
-        _ bundles: [UnreadableBundle], into entries: inout [LibraryEntry]
-    ) -> (changed: Bool, left: [UnreadableVM]) {
-        var changed = false
-        for bundle in bundles {
-            let id = UnreadableVM.id(for: bundle.url)
-            guard let index = entries.firstIndex(where: { $0.id == id }) else {
-                entries.append(.unreadable(UnreadableVM(bundle)))
-                changed = true
-                continue
-            }
-            guard let row = entries[index].unreadable,
-                row.file != bundle.file || row.bundleURL != bundle.url || row.vmID != bundle.vmID
-            else { continue }
-            entries[index] = .unreadable(UnreadableVM(bundle))
-            changed = true
-        }
-        let kept = Set(bundles.map { UnreadableVM.id(for: $0.url) })
-        let left = entries.compactMap(\.unreadable).filter { !kept.contains($0.id) }
-        let leaving = Set(left.map(\.id))
-        entries.removeAll { leaving.contains($0.id) }
-        return (changed || !left.isEmpty, left)
-    }
-
-    /// Hands the selection a row of `left` held to the VM its bundle became,
-    /// or to the first entry — once the rows have left ``entries``.
-    func handOffSelection(from left: [UnreadableVM]) {
+    /// Hands the selection a row of `left` — a bundle that was no VM — held
+    /// to the VM its bundle became, or to the first entry, once the rows have
+    /// left ``entries``.
+    func handOffSelection(from left: [LibraryEntry]) {
         for row in left where selectedID == row.id {
-            selectedID =
-                instances.first { isSameBundle($0.bundleURL, row.bundleURL) }?.id ?? entries.first?.id
+            guard let bundleURL = row.bundleRowURL else { continue }
+            selectedID = instances.first { isSameBundle($0.bundleURL, bundleURL) }?.id ?? entries.first?.id
         }
     }
 

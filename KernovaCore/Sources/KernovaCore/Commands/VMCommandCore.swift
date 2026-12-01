@@ -864,12 +864,12 @@ enum AddressableEntry {
 }
 
 extension LibraryEntry {
-    /// The row as a verb can name it, `nil` for a bundle Kernova can't read.
+    /// The row as a verb can name it, `nil` for a bundle that is no VM.
     var addressable: AddressableEntry? {
         switch self {
         case .vm(let instance): .vm(instance)
         case .arriving(let arrival): .arriving(arrival)
-        case .unreadable: nil
+        case .unreadable, .pending: nil
         }
     }
 }

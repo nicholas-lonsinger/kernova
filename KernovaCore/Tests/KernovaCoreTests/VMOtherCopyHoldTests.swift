@@ -47,6 +47,12 @@ struct VMOtherCopyHoldTests {
             try store.reading(bundleURL, body)
         }
 
+        func readingWhenGranted<T: Sendable>(
+            _ bundleURL: URL, _ body: @escaping @Sendable (any VMBundleFileReading) throws -> T
+        ) async throws -> T {
+            try await store.readingWhenGranted(bundleURL, body)
+        }
+
         func writing<T>(
             _ bundleURL: URL, _ key: borrowing VMBundleFileWriteKey,
             _ body: (any VMBundleFileWriting) throws -> T

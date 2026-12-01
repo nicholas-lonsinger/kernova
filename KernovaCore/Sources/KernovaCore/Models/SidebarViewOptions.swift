@@ -58,8 +58,8 @@ extension LibraryEntry {
         VMLibrarySort.Keys(name: name, createdAt: configuration?.createdAt, lastRun: lastRun)
     }
 
-    /// When this entry last ran. An arrival, or a bundle Kernova can't read,
-    /// has no run recorded.
+    /// When this entry last ran. An arrival, or a bundle that is no VM, has
+    /// no run recorded.
     var lastRun: VMLibrarySort.LastRun {
         guard case .vm(let instance) = self else { return .unrecorded }
         return VMLibrarySort.LastRun(state: instance.stateBucket, lastRunAt: instance.hostState.lastRunAt)
@@ -74,6 +74,8 @@ extension LibraryEntry {
             arrival.displayLabel
         case .unreadable:
             UnreadableVM.statusText
+        case .pending:
+            PendingBundle.statusText
         }
     }
 }

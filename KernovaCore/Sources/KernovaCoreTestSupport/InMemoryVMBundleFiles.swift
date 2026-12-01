@@ -385,6 +385,14 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
         return try access.withLock { try body(Handle(store: self, bundle: Self.key(bundleURL))) }
     }
 
+    func readingWhenGranted<T: Sendable>(
+        _ bundleURL: URL, _ body: @escaping @Sendable (any VMBundleFileReading) throws -> T
+    ) async throws -> T {
+        if let target { return try await target.readingWhenGranted(bundleURL, body) }
+        guard holds(bundleURL) else { return try await disk.readingWhenGranted(bundleURL, body) }
+        return try access.withLock { try body(Handle(store: self, bundle: Self.key(bundleURL))) }
+    }
+
     func writing<T>(
         _ bundleURL: URL, _ key: borrowing VMBundleFileWriteKey,
         _ body: (any VMBundleFileWriting) throws -> T

@@ -1,6 +1,7 @@
 import Foundation
 import KernovaCommandModel
 import KernovaTestSupport
+import Synchronization
 import Testing
 
 @testable import KernovaCore
@@ -76,7 +77,7 @@ struct VMLibraryTests {
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         try Data("half-cloned".utf8).write(to: staging.appendingPathComponent("Disk.asif"))
 
-        _ = try library.bundleReader.read(at: bundleURL)
+        _ = await library.bundleReader.scan(at: bundleURL)
         #expect(FileManager.default.fileExists(atPath: staging.path(percentEncoded: false)))
 
         await library.startLibrary()
@@ -175,6 +176,141 @@ struct VMLibraryTests {
         #expect(row.file.location == .bundle(badURL, .hostState))
         #expect(failures.checkRequests == 1)
         #expect(storage.saveHostStateCallCount == 0)
+    }
+
+    // MARK: - A Bundle Another Process Is Writing
+
+    /// A coordinated write another process holds on a bundle — as Universal
+    /// Control held one on a drop it never finished — taken on a thread of its
+    /// own and held until ``release()``.
+    private final class HeldWriteClaim: Sendable {
+        private let held = Mutex(false)
+        private let changed = AsyncGate()
+        private let released = DispatchSemaphore(value: 0)
+
+        var isHeld: Bool { held.withLock { $0 } }
+
+        /// The claim on the bundle at `url`, once coordination has granted it.
+        static func taken(on url: URL) async throws -> HeldWriteClaim {
+            let claim = HeldWriteClaim()
+            let waits = OffTaskWaits()
+            Thread.detachNewThread {
+                var error: NSError?
+                NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: [], error: &error) { _ in
+                    claim.held.withLock { $0 = true }
+                    claim.changed.notify()
+                    waits.run { try Backstop("the test's release of the write claim").wait(for: claim.released) }
+                    claim.held.withLock { $0 = false }
+                }
+            }
+            try await claim.changed.wait(named: "the write claim's grant") { claim.isHeld }
+            return claim
+        }
+
+        func release() {
+            released.signal()
+        }
+    }
+
+    /// A `<name>.kernova` bundle on disk in `directory`, read through file
+    /// coordination as any bundle another process puts there is.
+    private func diskBundle(named name: String, in directory: URL) throws -> (url: URL, id: UUID) {
+        let config = VMConfiguration(
+            name: name, guestOS: .linux, bootMode: .efi, cpuCount: VMGuestOS.linux.hostCPUCount,
+            memorySizeInGB: VMGuestOS.linux.hostMemorySize)
+        let url = directory.appendingPathComponent("\(name).kernova", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try VMStagedBundle.fixtureForTesting(at: url, access: CoordinatedBundleFileAccess()).writeInitial(config)
+        return (url, config.id)
+    }
+
+    @Test("A reconcile returns while another process writes a bundle, which waits in a row of its own as the rest join")
+    func reconcileWaitsOnNoBundleBeingWritten() async throws {
+        let storage = MockVMStorageService()
+        let (library, _, _, _) = makeLibrary(storageService: storage)
+        await library.loadVMs()
+        let vmsDir = try storage.vmsDirectory
+        // First by name, so a pass reading bundles in turn meets it first.
+        let written = try diskBundle(named: "A Being Written", in: vmsDir)
+        let dropped = try diskBundle(named: "B Dropped", in: vmsDir)
+        let claim = try await HeldWriteClaim.taken(on: written.url)
+        defer { claim.release() }
+
+        library.reconcileWithDisk()
+
+        #expect(claim.isHeld, "The pass returned only once the claim had ended")
+        try await waitForChange { library.instances.contains { $0.id == dropped.id } }
+        #expect(claim.isHeld)
+        let row = try #require(library.entries.first { $0.name == "A Being Written" })
+        #expect(row.vm == nil && row.arrival == nil)
+
+        claim.release()
+        try await waitForChange { library.instances.contains { $0.id == written.id } }
+        #expect(library.entries.filter { $0.name == "A Being Written" }.count == 1)
+    }
+
+    @Test("A VM whose bundle is renamed on disk is re-bound to it, not evicted and adopted anew")
+    func renamedBundleKeepsItsVM() async throws {
+        let storage = MockVMStorageService()
+        let (library, _, _, _) = makeLibrary(storageService: storage)
+        let vmsDir = try storage.vmsDirectory
+        let bundle = try diskBundle(named: "Before", in: vmsDir)
+        await library.loadVMs()
+        let instance = try #require(library.instances.first { $0.id == bundle.id })
+        let renamed = vmsDir.appendingPathComponent("After.kernova", isDirectory: true)
+        try FileManager.default.moveItem(at: bundle.url, to: renamed)
+
+        await library.reconcileWithDisk().settled()
+
+        #expect(library.instances.count == 1)
+        #expect(library.instances.first === instance)
+        #expect(instance.bundleURL.lastPathComponent == "After.kernova")
+    }
+
+    @Test("Of two bundles with one identifier, the launch builds the VM from the first by name, whichever lands first")
+    func launchBuildsTheVMFromTheFirstNamedDuplicate() async throws {
+        let storage = MockVMStorageService()
+        let (library, _, _, _) = makeLibrary(storageService: storage)
+        let vmsDir = try storage.vmsDirectory
+        let original = try diskBundle(named: "A Original", in: vmsDir)
+        try FileManager.default.copyItem(
+            at: original.url, to: vmsDir.appendingPathComponent("B Copy.kernova", isDirectory: true))
+        // Held so the copy's read lands first.
+        let claim = try await HeldWriteClaim.taken(on: original.url)
+        defer { claim.release() }
+
+        let load = Task { await library.loadVMs() }
+        try await waitForChange { library.instances.contains { $0.id == original.id } }
+        #expect(library.instances.first?.bundleURL.lastPathComponent == "B Copy.kernova")
+        claim.release()
+        _ = try await load.joined()
+
+        #expect(library.instances.map(\.bundleURL.lastPathComponent) == ["A Original.kernova"])
+        #expect(failures.errorTitles == ["Duplicate Virtual Machine"])
+        #expect(failures.errorMessage?.hasPrefix("\u{201C}B Copy\u{201D}") == true)
+    }
+
+    @Test("The launch read loads every bundle but one another process writes, which waits in a row of its own")
+    func launchLoadsAroundABundleBeingWritten() async throws {
+        let storage = MockVMStorageService()
+        let (library, _, _, _) = makeLibrary(storageService: storage)
+        let vmsDir = try storage.vmsDirectory
+        let written = try diskBundle(named: "A Being Written", in: vmsDir)
+        let ready = try diskBundle(named: "B Ready", in: vmsDir)
+        let claim = try await HeldWriteClaim.taken(on: written.url)
+        defer { claim.release() }
+
+        let load = Task { await library.loadVMs() }
+        try await waitForChange { library.instances.contains { $0.id == ready.id } }
+
+        #expect(claim.isHeld)
+        let row = try #require(library.entries.first { $0.name == "A Being Written" })
+        #expect(row.vm == nil && row.arrival == nil)
+
+        claim.release()
+        _ = try await load.joined()
+        #expect(library.instances.contains { $0.id == written.id })
+        #expect(library.entries.filter { $0.name == "A Being Written" }.count == 1)
     }
 
     // MARK: - USB Accessory Pairings

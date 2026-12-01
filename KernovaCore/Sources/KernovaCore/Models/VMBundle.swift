@@ -57,9 +57,9 @@ package final class VMBundle {
     private(set) var snapshotManifest: VMSnapshotManifest
     private(set) var usbPairings: USBAccessoryPairingSet
     /// Every file of the bundle the last read of it refused, in the order it
-    /// met them — published by each read, ``refresh()`` and
-    /// ``rereadUnreadableFiles()``, so a file repaired or edited on disk
-    /// leaves the list at the next one.
+    /// met them — published by each read, ``refresh()``,
+    /// ``publish(_:takenAt:)`` and ``rereadUnreadableFiles()``, so a file
+    /// repaired or edited on disk leaves the list at the next one.
     private(set) var unreadableFiles: [UnreadableConfigFile]
 
     fileprivate init(
@@ -179,18 +179,7 @@ package final class VMBundle {
             rereadUnreadableFiles()
             throw error
         }
-        for unreadable in read.unreadableFiles {
-            Self.logger.log(
-                .warning,
-                "Re-read '\(read.configuration.name, privacy: .public)' leaving \(unreadable.fileName, privacy: .public) in place: \(unreadable.summary, privacy: .public)"
-            )
-        }
-        publish(read.configuration, to: \.configuration)
-        publish(read.dateAdded, to: \.dateAdded)
-        publish(read.hostState, to: \.hostState)
-        publish(read.snapshotManifest, to: \.snapshotManifest)
-        publish(read.usbPairings, to: \.usbPairings)
-        publish(read.unreadableFiles, to: \.unreadableFiles)
+        publish(read)
         return read.unreadableFiles
     }
 
@@ -199,8 +188,60 @@ package final class VMBundle {
     /// ``unreadableFiles`` and no state file's value.
     @discardableResult
     func rereadUnreadableFiles() -> [UnreadableConfigFile] {
-        publish(files.unreadableFiles(), to: \.unreadableFiles)
+        publishUnreadable(files.unreadableFiles())
         return unreadableFiles
+    }
+
+    /// How many reads and commits this bundle has published.
+    @ObservationIgnored private var publications = 0
+
+    /// Where this bundle's published state stood when a read of its files
+    /// began off the main actor (``publish(_:takenAt:)``).
+    struct ReadTicket {
+        fileprivate let bundle: ObjectIdentifier
+        fileprivate let publications: Int
+    }
+
+    /// A ticket for a read of this bundle's files that begins now.
+    func readTicket() -> ReadTicket {
+        ReadTicket(bundle: ObjectIdentifier(self), publications: publications)
+    }
+
+    /// Publishes what `survey` found — a read of this bundle's files begun
+    /// at `ticket` — as ``refresh()`` publishes its read, answering whether it
+    /// did.
+    ///
+    /// Publishes nothing once this bundle has published a read or a commit
+    /// since `ticket`: that one may have seen the files after this read did,
+    /// and memory never goes back to a value this copy has moved past.
+    func publish(_ survey: VMBundleFiles.Survey, takenAt ticket: ReadTicket) -> Bool {
+        guard ticket.bundle == ObjectIdentifier(self), ticket.publications == publications else { return false }
+        switch survey {
+        case .read(let read): publish(read)
+        case .refused(_, let unreadable, _): publishUnreadable(unreadable)
+        }
+        return true
+    }
+
+    private func publish(_ read: VMBundleRead) {
+        for unreadable in read.unreadableFiles {
+            Self.logger.log(
+                .warning,
+                "Re-read '\(read.configuration.name, privacy: .public)' leaving \(unreadable.fileName, privacy: .public) in place: \(unreadable.summary, privacy: .public)"
+            )
+        }
+        publications += 1
+        publish(read.configuration, to: \.configuration)
+        publish(read.dateAdded, to: \.dateAdded)
+        publish(read.hostState, to: \.hostState)
+        publish(read.snapshotManifest, to: \.snapshotManifest)
+        publish(read.usbPairings, to: \.usbPairings)
+        publish(read.unreadableFiles, to: \.unreadableFiles)
+    }
+
+    private func publishUnreadable(_ unreadable: [UnreadableConfigFile]) {
+        publications += 1
+        publish(unreadable, to: \.unreadableFiles)
     }
 
     /// Sets a committed value only when it moved, so a no-op write wakes no
@@ -228,9 +269,9 @@ package final class VMBundle {
         _ file: VMBundleStateFile<Value>, to keyPath: ReferenceWritableKeyPath<VMBundle, Value>,
         holdingRunLock: Bool, _ change: (inout Value) throws -> Void
     ) throws {
-        publish(
-            try files.update(file, CommitKey(), holdingRunLock: holdingRunLock, change),
-            to: keyPath)
+        let committed = try files.update(file, CommitKey(), holdingRunLock: holdingRunLock, change)
+        publications += 1
+        publish(committed, to: keyPath)
     }
 
     // MARK: - Machine files

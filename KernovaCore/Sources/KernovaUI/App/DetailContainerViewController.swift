@@ -36,12 +36,14 @@ final class DetailContainerViewController: NSViewController {
     private lazy var unreadableStateView = DetailEmptyStateView.unreadable { [weak self] in
         self?.viewModel.showConfigCheck()
     }
-    /// Shown until the library's first read lands — a bare pane, because at that
-    /// point the app knows of no VM to show and cannot yet say there is none.
+    /// Shown while nothing is selected until the library's first read lands —
+    /// a bare pane, because until then the app cannot say there is no VM to
+    /// show.
     private let unloadedLibraryView = NSView()
     private var routerVC: VMDetailRouterViewController?
-    /// What a selected arrival shows: its label under a spinner, until it
-    /// becomes the VM the router takes over.
+    /// What a selected arrival, or a selected bundle whose read has not
+    /// landed, shows: a label under a spinner, until it becomes the VM the
+    /// router takes over.
     private var arrivalPlaceholderVC: DetailStatusPlaceholderViewController?
     private var currentContentView: NSView?
     private var displayedInstanceID: UUID?
@@ -110,24 +112,18 @@ final class DetailContainerViewController: NSViewController {
     private func updateContent() {
         // "No Virtual Machine Selected", with its New Virtual Machine button, is
         // a claim about the library — wrong, and actionable, while the library is
-        // still being read.
-        guard viewModel.hasLoadedLibrary else {
+        // still being read and nothing in it is selected yet.
+        guard viewModel.hasLoadedLibrary || viewModel.selectedEntry != nil else {
             displayedInstanceID = nil
             showContentView(unloadedLibraryView)
             return
         }
         if case .arriving(let arrival)? = viewModel.selectedEntry {
-            displayedInstanceID = nil
-            let placeholder: DetailStatusPlaceholderViewController
-            if let existing = arrivalPlaceholderVC {
-                placeholder = existing
-            } else {
-                placeholder = DetailStatusPlaceholderViewController()
-                addChild(placeholder)
-                arrivalPlaceholderVC = placeholder
-            }
-            placeholder.configure(label: arrival.displayLabel)
-            showContentView(placeholder.view)
+            showStatusPlaceholder(label: arrival.displayLabel)
+            return
+        }
+        if case .pending? = viewModel.selectedEntry {
+            showStatusPlaceholder(label: PendingBundle.statusText)
             return
         }
         if case .unreadable(let bundle)? = viewModel.selectedEntry {
@@ -154,6 +150,22 @@ final class DetailContainerViewController: NSViewController {
             displayedInstanceID = nil
             showContentView(emptyStateView)
         }
+    }
+
+    /// Shows `label` under a spinner, for a selected row on its way to
+    /// becoming a VM: an arrival, or a bundle whose read has not landed.
+    private func showStatusPlaceholder(label: String) {
+        displayedInstanceID = nil
+        let placeholder: DetailStatusPlaceholderViewController
+        if let existing = arrivalPlaceholderVC {
+            placeholder = existing
+        } else {
+            placeholder = DetailStatusPlaceholderViewController()
+            addChild(placeholder)
+            arrivalPlaceholderVC = placeholder
+        }
+        placeholder.configure(label: label)
+        showContentView(placeholder.view)
     }
 
     private func showContentView(_ newView: NSView) {

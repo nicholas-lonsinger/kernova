@@ -89,7 +89,8 @@ extension VMLibrary {
 
     /// Puts the defaults in place in every repairable file of `files`,
     /// through each file's own write path, then reads the network list and
-    /// the VMs directory again — answering the files it left as they were.
+    /// the VMs directory again — answering the files it left as they were,
+    /// once each bundle holding one of `files` has been read again.
     ///
     /// What each file holds is decided again as it is written, so a file
     /// another process changed since the check is never written from the
@@ -127,7 +128,14 @@ extension VMLibrary {
             .notice,
             "Use Defaults rewrote \(repairable.count - failures.count, privacy: .public) of \(repairable.count, privacy: .public) repairable config file(s)"
         )
-        reconcileWithDisk()
+        let rewritten = Set(
+            repairable.compactMap { file -> String? in
+                guard case .bundle(let bundleURL, _) = file.location else { return nil }
+                return VMBundleIdentity.nameKey(bundleURL)
+            })
+        for read in reconcileWithDisk().reads where rewritten.contains(VMBundleIdentity.nameKey(read.url)) {
+            await read.land()
+        }
         return failures
     }
 

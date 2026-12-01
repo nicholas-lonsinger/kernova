@@ -997,11 +997,51 @@ package final class VMActivity {
         do throws(UnreadableConfigFile) {
             try bundle.refresh()
         } catch {
-            logger.log(
-                .warning,
-                "Could not re-read the bundle of '\(self.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
-            )
+            logRereadRefusal(error)
         }
+        restAsRead()
+        return bundle.unreadableFiles
+    }
+
+    /// What a catch-up read of this VM's bundle that begins now off the main
+    /// actor is published against (``catchUp(with:heldElsewhere:takenAt:)``):
+    /// `nil` for a VM a catch-up does not re-read — one not at rest, or
+    /// holding its run lock.
+    func catchUpTicket() -> VMBundle.ReadTicket? {
+        guard phase.isAtRest, !hold.isThisCopy, let owner else { return nil }
+        return owner.bundle.readTicket()
+    }
+
+    /// Catches a VM at rest up with `survey`, a read of its bundle begun off
+    /// the main actor at `ticket`, as ``refreshFromBundle()`` catches it up
+    /// with a read of its own: whether another copy held the bundle when the
+    /// read asked (`heldElsewhere`), the four state files, and where the VM
+    /// rests.
+    ///
+    /// Answers the files the read could not read; `nil`, changing nothing,
+    /// when the VM has left rest or taken its run lock, or its bundle has
+    /// published a read or a commit, since `ticket`.
+    @discardableResult
+    func catchUp(
+        with survey: VMBundleFiles.Survey, heldElsewhere: Bool, takenAt ticket: VMBundle.ReadTicket
+    ) -> [UnreadableConfigFile]? {
+        guard phase.isAtRest, !hold.isThisCopy, let owner, owner.bundle.publish(survey, takenAt: ticket)
+        else { return nil }
+        recordOtherCopyHold(heldElsewhere: heldElsewhere)
+        if case .refused(let refusal, _, _) = survey { logRereadRefusal(refusal) }
+        restAsRead()
+        return owner.bundle.unreadableFiles
+    }
+
+    private func logRereadRefusal(_ refusal: UnreadableConfigFile) {
+        logger.log(
+            .warning,
+            "Could not re-read the bundle of '\(self.name, privacy: .public)': \(refusal.localizedDescription, privacy: .public)"
+        )
+    }
+
+    /// Moves a VM at rest to where its bundle, just re-read, says it rests.
+    private func restAsRead() {
         let before = phase
         reconcileRest()
         if phase != before {
@@ -1010,7 +1050,6 @@ package final class VMActivity {
                 "Re-read '\(self.name, privacy: .public)' from its bundle: it now rests \(String(describing: self.phase), privacy: .public)"
             )
         }
-        return bundle.unreadableFiles
     }
 
     /// The one write of ``hold``, noticed by observers of
