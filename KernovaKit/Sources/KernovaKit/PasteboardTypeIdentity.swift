@@ -64,6 +64,7 @@ struct PasteboardTypeIdentity {
     private static let rtfdOSTypes: Set<String> = ["rtfd"]
 
     private static let markerPrefix = "org.nspasteboard."
+    private static let stagingRootMarker = ClipboardSnapshotPolicy.stagingRootMarkerUTI.lowercased()
 
     /// Every name the type answers to, lowercased.
     private let names: [String]
@@ -98,10 +99,12 @@ struct PasteboardTypeIdentity {
         isOpaqueDynamic = isDynamic && tags.isEmpty
     }
 
-    /// An `org.nspasteboard.*` marker: metadata about the content, not
-    /// content.
+    /// A marker — an `org.nspasteboard.*` type, or Kernova's staging marker
+    /// (``ClipboardSnapshotPolicy/stagingRootMarkerUTI``): metadata about the
+    /// content, not content.
     var isMarker: Bool {
-        names.contains { $0.hasPrefix(Self.markerPrefix) } || encoded.contains(where: \.isMarker)
+        names.contains { $0.hasPrefix(Self.markerPrefix) || $0 == Self.stagingRootMarker }
+            || encoded.contains(where: \.isMarker)
     }
 
     /// A file on this machine, a promise of one, data the system resolves to

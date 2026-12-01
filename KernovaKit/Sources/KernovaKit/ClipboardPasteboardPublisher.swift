@@ -278,12 +278,6 @@ public final class ClipboardPasteboardPublisher {
         return ClipboardSnapshotPolicy.admits(data, servedAs: type) ? data : nil
     }
 
-    /// `true` while the pasteboard still holds this publisher's most recent
-    /// successful write — nothing (the user included) has replaced it since.
-    public var holdsLastWrite: Bool {
-        heldChangeCount == pasteboard.changeCount
-    }
-
     /// Withdraws `withdrawal`'s promises of this publisher's most recent write when the pasteboard still holds
     /// it and it serves the offer `token`, as ``ClipboardWithdrawal`` lays out: what is left is written again
     /// alone, as data, and the pasteboard is cleared when nothing is. Nil when the write no longer stands there.
@@ -302,29 +296,23 @@ public final class ClipboardPasteboardPublisher {
         return writeAgain(held.remains(after: withdrawal, on: pasteboard))
     }
 
-    /// Withdraws, whole, every item of this publisher's most recent write that names a file under `directories`
-    /// as its `public.file-url`, when the pasteboard still holds that write: those files are going, and an item
-    /// never outlives the file it names. Every other item keeps what it holds as data, its unread promises
-    /// withdrawn as at a link's end (``ClipboardWithdrawal/unread``). Nil when the pasteboard holds no such item
-    /// of this publisher's, which changes nothing.
+    /// Withdraws, whole, every item of this publisher's most recent write whose staging marker names `root`
+    /// (``ClipboardStagingRetirement``), when the pasteboard still holds that write: the root is being given up, and
+    /// an item never outlives the file it promises, provided or not. Every other item keeps what it holds as data,
+    /// its unread promises withdrawn as at a link's end (``ClipboardWithdrawal/unread``). Nil when the write marks no
+    /// item with `root`, which changes nothing.
     @discardableResult
-    public func withdrawItems(namingFilesUnder directories: [URL]) -> ClipboardRetraction? {
-        guard let held = standing, heldChangeCount == pasteboard.changeCount,
-            held.held(on: pasteboard).contains(where: { Self.names($0, aFileUnder: directories) })
-        else { return nil }
-        return writeAgain(
-            held.remains(after: .unread, on: pasteboard) { Self.names($0, aFileUnder: directories) })
+    func withdrawItems(landingUnder root: URL) -> ClipboardRetraction? {
+        guard let held = standing, heldChangeCount == pasteboard.changeCount else { return nil }
+        let landing = held.items(landingUnder: root, on: pasteboard)
+        guard !landing.isEmpty else { return nil }
+        return writeAgain(held.remains(after: .unread, on: pasteboard, goingWhole: landing))
     }
 
-    /// Whether an item holding `data` names a file under one of `directories` as its `public.file-url`.
-    nonisolated static func names(
-        _ data: [(type: NSPasteboard.PasteboardType, bytes: Data)], aFileUnder directories: [URL]
-    ) -> Bool {
-        data.contains { type, bytes in
-            guard type == .fileURL, let url = URL(string: String(decoding: bytes, as: UTF8.self)), url.isFileURL
-            else { return false }
-            return directories.contains { ClipboardFileStaging.isURL(url, inside: $0) }
-        }
+    /// Whether an item holding `data` holds anything but markers (``PasteboardTypeIdentity/isMarker``): one holding
+    /// nothing else pastes nothing, so a rewrite leaves it out.
+    nonisolated static func holdsContent(_ data: [(type: NSPasteboard.PasteboardType, bytes: Data)]) -> Bool {
+        data.contains { !PasteboardTypeIdentity($0.type.rawValue).isMarker }
     }
 
     /// Writes `remains` of the standing write again, alone, as data — the pasteboard cleared when nothing is

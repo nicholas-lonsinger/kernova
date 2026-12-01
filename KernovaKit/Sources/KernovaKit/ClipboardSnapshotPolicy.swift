@@ -38,6 +38,10 @@ public enum ClipboardSnapshotPolicy {
     /// managers), synced so it can still be pasted, and held in memory only.
     public static let concealedMarkerUTI = "org.nspasteboard.ConcealedType"
 
+    /// Kernova's own marker on an item whose file lands in a process's clipboard staging
+    /// (``ClipboardStagingRetirement/marker(landingUnder:)``).
+    static let stagingRootMarkerUTI = "app.kernova.staging-root"
+
     /// The [nspasteboard.org](http://nspasteboard.org) markers among a
     /// pasteboard's types.
     public struct Markers: Equatable, Sendable {
@@ -67,9 +71,9 @@ public enum ClipboardSnapshotPolicy {
     /// reads them as (``PasteboardTypeIdentity``), so no spelling of an excluded
     /// type passes:
     ///
-    /// - An `org.nspasteboard.*` marker is a metadata flag, not content, so its
-    ///   bytes never cross while the content alongside it still does — unless a
-    ///   marker drops the whole snapshot (``SkipReason``).
+    /// - A marker (``PasteboardTypeIdentity/isMarker``) is a metadata flag, not
+    ///   content, so its bytes never cross while the content alongside it still
+    ///   does — unless a marker drops the whole snapshot (``SkipReason``).
     /// - File URLs, file promises, legacy filename lists, and resolvable
     ///   references (aliases, bookmarks, Finder nodes) name filesystem locations
     ///   on this machine that are meaningless — or misleading — on the peer, and

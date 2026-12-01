@@ -15,6 +15,9 @@ import KernovaWire
 /// returns. The puller ends every pull it starts: a pull that stalls still
 /// ends with its offer.
 public protocol ClipboardItemPulling: Sendable {
+    /// The process staging root every file or folder ``pullFile(item:representation:completion:)`` lands under.
+    var stagingRoot: ProcessStagingRoot { get }
+
     /// Starts pulling the INLINE representation `representation` of item
     /// `item`; `completion` gets its bytes, or nil when the pull failed.
     func pullBytes(item: Int, representation: Int, completion: @escaping @Sendable (Data?) -> Void)
@@ -101,7 +104,9 @@ extension ClipboardPasteboardPublisher {
     /// writes them.
     ///
     /// An item none of whose representations is kept is left out, so a paste
-    /// finds no flavor rather than one serving nothing.
+    /// finds no flavor rather than one serving nothing. An item promising a file
+    /// URL is marked with the staging root `puller` lands its file under
+    /// (``ClipboardStagingRetirement/marker(landingUnder:)``).
     nonisolated public static func itemSpecs(
         for items: [OfferedItem], concealed: Bool, servingFileURLs: Bool = true, puller: any ClipboardItemPulling
     ) -> [ItemSpec] {
@@ -116,13 +121,15 @@ extension ClipboardPasteboardPublisher {
         for items: [OfferedItem], concealed: Bool, servingFileURLs: Bool = true, puller: any ClipboardItemPulling,
         eventLoopWait: @escaping @Sendable () -> NestedEventLoopWait?
     ) -> [ItemSpec] {
-        // The marker is written as data, so it stays with whatever of the item a retraction keeps.
-        let markers: [(type: String, bytes: Data)] =
+        // The markers are written as data, so they stay with whatever of the item a retraction keeps.
+        let concealment: [(type: String, bytes: Data)] =
             concealed ? [(ClipboardSnapshotPolicy.concealedMarkerUTI, Data())] : []
+        let staging = ClipboardStagingRetirement.marker(landingUnder: puller.stagingRoot)
         return items.enumerated().compactMap { index, item -> ItemSpec? in
             let promised = ClipboardPromisePolicy.promisedTypes(for: item, servingFileURLs: servingFileURLs)
             guard !promised.isEmpty else { return nil }
             let routes = Dictionary(uniqueKeysWithValues: promised.map { ($0.pasteboardType, $0) })
+            let markers = concealment + (promised.contains(where: \.isFileURL) ? [staging] : [])
             return ItemSpec(data: markers, types: promised.map(\.pasteboardType)) { type in
                 guard let route = routes[type] else { return nil }
                 guard route.isFileURL else {
