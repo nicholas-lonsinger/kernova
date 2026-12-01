@@ -69,8 +69,7 @@ final class GuestAddressObserver {
 
     /// What `instance`'s guest is seen using for an address on the network it
     /// joins: what a read begun during its live session found, and not yet
-    /// seen, rather than none, while a guest of it is live or being brought up
-    /// (``VMLifecyclePhase/hasGuestLiveOrComing``).
+    /// seen, rather than none, while that session is live and watched.
     ///
     /// The entry a read finds is the host's, which no session owns: a guest
     /// leaving the bridge flushes only the bridge's forwarding table (XNU
@@ -79,34 +78,40 @@ final class GuestAddressObserver {
     /// the previous session's guest refreshed is still there, and nothing the
     /// table reports tells the two guests apart.
     func address(for instance: VMInstance) -> GuestIPAddress {
-        let phase = instance.phase
-        guard phase.hasGuestLiveOrComing, let key = key(for: instance) else {
-            return Self.address(withNoGuestLiveOrComing: instance.configuration)
+        guard let watch = watch(of: instance) else { return Self.unwatchedAddress(of: instance.configuration) }
+        return sightings[watch].map(GuestIPAddress.observed) ?? .notObserved
+    }
+
+    /// How `instance`'s guest address stands: the address ``address(for:)``
+    /// observed, else why there is none — Kernova can see none as the VM is
+    /// configured and attached, the VM is at rest, or not seen yet.
+    func reading(for instance: VMInstance) -> GuestAddressReading {
+        guard key(for: instance) != nil else { return .unobservable(Self.unobservability(of: instance.configuration)) }
+        if let watch = watch(of: instance), let seen = sightings[watch] { return .observed(seen) }
+        return instance.isAtRest ? .notRunning : .notSeen
+    }
+
+    /// ``reading(for:)`` for a VM configured as `config` that is still being
+    /// written, which runs nothing and is not at rest.
+    func reading(arrivingAs config: VMConfiguration) -> GuestAddressReading {
+        key(for: config, attachedTo: nil) == nil ? .unobservable(Self.unobservability(of: config)) : .notSeen
+    }
+
+    /// What a guest configured as `config` answers for an address while no
+    /// session of it is watched — a VM with none live, one still being
+    /// written, or one whose address nothing here can see.
+    static func unwatchedAddress(of config: VMConfiguration) -> GuestIPAddress {
+        switch unobservability(of: config) {
+        case .bridged: .externallyAssigned
+        case .notObservable: .unavailable
         }
-        guard let session = phase.sessionID else { return .notObserved }
-        return sightings[Watch(session: session, key: key)].map(GuestIPAddress.observed) ?? .notObserved
     }
 
-    /// Whether this observer can see an address for `instance`'s guest at all,
-    /// configured and attached as it is now — what tells an address absent
-    /// for now from one absent until the VM's configuration changes.
-    func canObserveAddress(of instance: VMInstance) -> Bool {
-        key(for: instance) != nil
-    }
-
-    /// ``canObserveAddress(of:)`` for a VM configured as `config` with no
-    /// session — a row still being written.
-    func canObserveAddress(configuredAs config: VMConfiguration) -> Bool {
-        key(for: config, attachedTo: nil) != nil
-    }
-
-    /// What a guest configured as `config` answers for an address while none
-    /// of it is live or being brought up — a VM at rest, or one still being
-    /// written.
-    static func address(withNoGuestLiveOrComing config: VMConfiguration) -> GuestIPAddress {
-        // Answered before the capability: external DHCP owns a bridged guest's
-        // address whether or not this process can read the table.
-        config.joinedNetwork == .bridged ? .externallyAssigned : .unavailable
+    /// Why nothing here states an address for a guest configured as `config`
+    /// that is not watched. Bridged comes first: external DHCP owns a bridged
+    /// guest's address whether or not this process can read the table.
+    private static func unobservability(of config: VMConfiguration) -> UnobservableGuestAddress {
+        config.joinedNetwork == .bridged ? .bridged : .notObservable
     }
 
     /// Starts reading the table if a VM is running on an app-managed network
@@ -192,11 +197,14 @@ final class GuestAddressObserver {
     /// Every live session this observer answers for.
     private func watches() -> Set<Watch> {
         guard let roster else { return [] }
-        return Set(
-            roster.instances.compactMap { instance in
-                guard let session = instance.phase.sessionID, let key = key(for: instance) else { return nil }
-                return Watch(session: session, key: key)
-            })
+        return Set(roster.instances.compactMap(watch(of:)))
+    }
+
+    /// What `instance`'s live session is watched under, `nil` with no session
+    /// live or nothing here that can see its address.
+    private func watch(of instance: VMInstance) -> Watch? {
+        guard let session = instance.phase.sessionID, let key = key(for: instance) else { return nil }
+        return Watch(session: session, key: key)
     }
 
     /// What a live `instance` is watched under, `nil` where nothing here can

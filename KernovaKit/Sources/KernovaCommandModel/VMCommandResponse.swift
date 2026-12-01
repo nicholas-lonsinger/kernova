@@ -38,8 +38,8 @@ public struct VMCommandResponse: Codable, Sendable, Hashable {
         case summary(VMSummary)
         /// One VM's full description.
         case info(VMInfo)
-        /// What a VM's address resolves to on the network its mode joins.
-        case ipAddress(GuestIPAddress)
+        /// How a VM's guest address stands.
+        case ipAddress(GuestAddressReading)
         /// A VM's restore points.
         case snapshots([SnapshotSummary])
         /// One restore point a capture produced.

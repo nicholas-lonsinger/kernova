@@ -32,9 +32,9 @@ public enum WaitEnding: Codable, Sendable, Hashable {
     /// The VM left the library.
     case removed
     /// Kernova can see no address for the guest as the VM is configured, as
-    /// `absence` says, so only a change to that configuration could meet a
+    /// the reason says, so only a change to that configuration could meet a
     /// wait for ``WaitCondition/address``.
-    case noAddressToWaitFor(GuestAddressAbsence)
+    case noAddressToWaitFor(UnobservableGuestAddress)
     /// The VM is not running and no operation holds it — stopped, suspended,
     /// or in the error status — so it has no guest to see an address for.
     /// Only a wait for ``WaitCondition/address`` ends this way.
@@ -46,7 +46,7 @@ public enum WaitEnding: Codable, Sendable, Hashable {
         switch self {
         case .timedOut(let seconds): condition.unmetSentence(vm: vm, seconds: seconds)
         case .removed: "\u{201C}\(vm)\u{201D} left the library."
-        case .noAddressToWaitFor(let absence): absence.sentence(vm: vm)
+        case .noAddressToWaitFor(let reason): reason.sentence(vm: vm)
         case .notRunning: "\u{201C}\(vm)\u{201D} is not running."
         }
     }

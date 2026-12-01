@@ -236,11 +236,11 @@ struct VMCommandCoreWaitTests {
             return
         }
         let ended = try await #require(throws: CommandError.self) { try await wait.joined() }
-        guard case .waitEnded(_, .address, .noAddressToWaitFor(let absence)) = ended else {
+        guard case .waitEnded(_, .address, .noAddressToWaitFor(let reason)) = ended else {
             Issue.record("Expected a refusal, got \(ended)")
             return
         }
-        #expect(absence == (unseen == .bridged ? .externallyAssigned : .unavailable))
+        #expect(reason == (unseen == .bridged ? .bridged : .notObservable))
     }
 
     @Test("Waiting for an address ends as not running on a VM at rest, at once or once it rests, whatever held it")

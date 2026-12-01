@@ -124,31 +124,28 @@ extension VMCommandCore {
         case (.agent, .vm(let instance)):
             return instance.agentPresentation?.status.endsAWaitForTheAgent == true ? .met : .unmet
         case (.address, .vm(let instance)):
-            return Self.standing(
-                of: addresses.address(for: instance), observable: addresses.canObserveAddress(of: instance),
-                atRest: instance.isAtRest)
+            return Self.standing(of: addresses.reading(for: instance))
         case (.address, .arriving(let arrival)):
-            let config = arrival.configuration
-            return Self.standing(
-                of: GuestAddressObserver.address(withNoGuestLiveOrComing: config),
-                observable: addresses.canObserveAddress(configuredAs: config), atRest: false)
+            return Self.standing(of: addresses.reading(arrivingAs: arrival.configuration))
         case (.running, .arriving), (.stopped, .arriving), (.agent, .arriving):
             return .unmet
         }
     }
 
-    /// How a guest whose address reads `address` stands against
-    /// ``WaitCondition/address``, on a VM `atRest` or not, where `observable`
-    /// says whether Kernova can see an address for it at all.
+    /// How a guest address reading `reading` stands against
+    /// ``WaitCondition/address``.
     ///
     /// Reads no prediction of what comes next: a VM an operation holds is
     /// unmet whether or not a start follows, because the step that ends an
     /// operation admits the start owed after it before the VM can be read at
     /// rest.
-    private static func standing(of address: GuestIPAddress, observable: Bool, atRest: Bool) -> WaitStanding {
-        guard let absence = address.absence else { return .met }
-        guard observable else { return .unreachable(.noAddressToWaitFor(absence)) }
-        return atRest ? .unreachable(.notRunning) : .unmet
+    private static func standing(of reading: GuestAddressReading) -> WaitStanding {
+        switch reading {
+        case .observed: .met
+        case .notSeen: .unmet
+        case .notRunning: .unreachable(.notRunning)
+        case .unobservable(let reason): .unreachable(.noAddressToWaitFor(reason))
+        }
     }
 }
 

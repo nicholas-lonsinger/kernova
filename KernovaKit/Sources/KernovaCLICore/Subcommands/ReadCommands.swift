@@ -162,29 +162,26 @@ extension KernovaCommand {
         /// way.
         func run() throws {
             try answer { answered in
-                let address: GuestIPAddress
+                let address: String
                 switch answered {
-                case .ipAddress(let read) where !wait: address = read
-                case .info(let info) where wait: address = info.ipAddress
+                case .ipAddress(let reading) where !wait: address = try Self.line(for: reading, vm: vm)
+                case .info(let info) where wait:
+                    guard let seen = info.ipAddress.address else { throw answered.unexpectedAnswer }
+                    address = seen
                 default: throw answered.unexpectedAnswer
                 }
-                // Classified before either renderer runs, so both formats exit
-                // the same way: an answer that is not an address refuses
+                // Both formats print only an address: one that is not refuses
                 // whether or not JSON could have described it.
-                let line = try Self.line(for: address, vm: vm)
-                Console.out(options.format == .json ? try JSONRenderer.render(address) : line)
+                Console.out(
+                    options.format == .json ? try JSONRenderer.render(GuestIPAddress.observed(address)) : address)
             }
         }
 
-        /// The one line an address prints, or the refusal it stands for.
-        ///
-        /// Only `.observed` is an address. The other three are answers to a
-        /// different question — Kernova can see none, somebody else assigns
-        /// it, not seen yet — so each refuses rather than printing prose a
-        /// script would parse as an address.
-        static func line(for address: GuestIPAddress, vm: String) throws -> String {
-            if let absence = address.absence { throw CLIFailure(.refusedByState, absence.sentence(vm: vm)) }
-            return address.address ?? ""
+        /// The one line a reading prints, or the refusal it stands for: only
+        /// an observed address prints, so a script never parses prose as one.
+        static func line(for reading: GuestAddressReading, vm: String) throws -> String {
+            if let refusal = reading.refusal(vm: vm) { throw CLIFailure(.refusedByState, refusal) }
+            return reading.address ?? ""
         }
     }
 

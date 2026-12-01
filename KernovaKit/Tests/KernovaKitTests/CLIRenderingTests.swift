@@ -367,10 +367,13 @@ struct CLIRenderingTests {
 
     // MARK: - Addresses
 
-    @Test("Only an observed address prints; the other three refuse rather than print prose")
+    @Test("Only an observed address prints; every other reading refuses rather than print prose")
     func onlyAnObservedAddressPrints() throws {
         #expect(try KernovaCommand.IP.line(for: .observed("10.0.0.2"), vm: "Alpha") == "10.0.0.2")
-        for absent: GuestIPAddress in [.notObserved, .externallyAssigned, .unavailable] {
+        let refusing: [GuestAddressReading] = [
+            .notSeen, .notRunning, .unobservable(.bridged), .unobservable(.notObservable),
+        ]
+        for absent in refusing {
             do {
                 _ = try KernovaCommand.IP.line(for: absent, vm: "Alpha")
                 Issue.record("expected a refusal for \(absent)")

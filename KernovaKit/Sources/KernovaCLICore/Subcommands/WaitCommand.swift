@@ -18,6 +18,9 @@ extension KernovaCommand {
                 + "carrying what Kernova reported. One already in the error status when the "
                 + "wait starts does not: it can be started from there, so a wait for any "
                 + "condition but address goes on."
+                + "\n\n--until stopped is not met by a restart, which never reads stopped: the "
+                + "step that powers the guest off starts it again. `kernova restart` returns once "
+                + "the virtual machine is running again."
                 + "\n\n--until address " + addressWait
                 + " `kernova ip --wait` prints the address it waited for.")
 
