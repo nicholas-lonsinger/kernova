@@ -421,21 +421,34 @@ package final class VMLibrary: VMAdmissionPeers {
         return row
     }
 
-    /// Selects and reveals the row of `id` — an arrival, or an import whose
-    /// read has not landed — from ``preferredRow(of:in:)`` unless another
-    /// such row holds the selection, so one starting mid-operation can't take
-    /// the sidebar's focus from the one the user is already watching. A
-    /// filter hiding it everywhere relaxes nothing: the selection stays where
-    /// the user can see it.
+    /// Selects and reveals the arrival `id`'s row from
+    /// ``preferredRow(of:in:)`` unless ``isWatchingArrival``, so one starting
+    /// mid-operation can't take the sidebar's focus from the one the user is
+    /// already watching. A filter hiding it everywhere relaxes nothing: the
+    /// selection stays where the user can see it.
     func selectArrival(_ id: UUID, in section: SidebarSectionID? = nil) {
         guard !isWatchingArrival, let row = sidebarLayout.revealTarget(preferredRow(of: id, in: section))
         else { return }
         select(row)
     }
 
+    /// Selects the row an import was decided as, `start` — in `section` when
+    /// its folder took it — unless ``isWatchingArrival``: an arrival just
+    /// started on an arrival's terms (``selectArrival(_:in:)``), anything else
+    /// revealed — a bundle in the library Kernova can't read or has not read
+    /// yet, which no folder takes, in the library.
+    func selectImport(_ start: VMImportStart, in section: SidebarSectionID?) {
+        guard !isWatchingArrival else { return }
+        switch start {
+        case .started(let arrival): selectArrival(arrival.id, in: section)
+        case .existing, .joined: selectRevealing(start.id, in: section)
+        case .unreadable, .pending: selectRevealing(start.id)
+        }
+    }
+
     /// Whether the selection is an arrival or an import whose read has not
-    /// landed, which a selection made for anything starting leaves where it
-    /// is.
+    /// landed, which a selection made for anything starting, or for an
+    /// import landing, leaves where it is.
     var isWatchingArrival: Bool {
         switch selectedEntry {
         case .arriving?, .pendingImport?: true
@@ -850,8 +863,8 @@ package final class VMLibrary: VMAdmissionPeers {
 
     // MARK: - Pending Import Rows
 
-    /// Adds `pending`'s row. Selecting it is the caller's
-    /// (``selectArrival(_:in:)``).
+    /// Adds `pending`'s row, which nothing but the user selects: its import is
+    /// selected once it lands as a row (``remove(_:landedAs:in:)``).
     func register(_ pending: PendingImport) {
         changeEntries { entries in
             entries.append(.pendingImport(pending))
@@ -859,13 +872,18 @@ package final class VMLibrary: VMAdmissionPeers {
         }
     }
 
-    /// Removes `pending`'s row, answering whether it was selected — leaving
-    /// the selection on it, for the caller to move onto what the import
-    /// became (``reconcileSelection(with:)`` when nothing).
-    func remove(_ pending: PendingImport) -> Bool {
-        let wasSelected = selectedID == pending.id
+    /// Removes `pending`'s row as its import lands as `start` — the row it was
+    /// decided as, in `section` when its folder took it — or as nothing.
+    ///
+    /// `start` is selected as any import is (``selectImport(_:in:)``), so a
+    /// selection on the removed row passes to it; one nothing took moves as
+    /// off any removed row (``reconcileSelection(with:)``).
+    func remove(
+        _ pending: PendingImport, landedAs start: VMImportStart? = nil, in section: SidebarSectionID? = nil
+    ) {
         entries.removeAll { $0.pendingImport === pending }
-        return wasSelected
+        if let start { selectImport(start, in: section) }
+        reconcileSelection()
     }
 
     /// Drops `instance` from the library, moving the selection off it onto

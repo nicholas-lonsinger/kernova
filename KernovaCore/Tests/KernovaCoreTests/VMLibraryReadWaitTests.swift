@@ -172,7 +172,6 @@ struct VMLibraryReadWaitTests {
         #expect(claim.isHeld, "An import waited out another process's write claim on its source")
         let rows = library.entries.compactMap(\.pendingImport)
         #expect(rows.map(\.name) == ["Dev", "Dev"])
-        #expect(library.selectedEntry?.pendingImport === rows.first)
         #expect(library.arrivals.isEmpty)
         #expect(storage.stagedBundleURLs.isEmpty)
         claim.release()

@@ -71,10 +71,13 @@ package final class PendingBundle {
     package static let statusText = "Reading\u{2026}"
 
     /// What the row is waiting on, as far as Kernova can know it: it asked
-    /// macOS to read the bundle and has not been let read it yet. The second
-    /// sentence is `NSFileCoordinator.h`'s "In general a coordinated reader
-    /// waits for a coordinated writer of the same item", at its strength.
+    /// macOS to read the bundle and has not been let read it yet
+    /// (``readWaitReason``).
     package static let toolTip =
-        "Kernova has asked macOS to read this bundle and is waiting to be let read it. "
-        + "In general, macOS holds a read back while another app is writing to the same item."
+        "Kernova has asked macOS to read this bundle and is waiting to be let read it. " + readWaitReason
+
+    /// Why a read can wait: `NSFileCoordinator.h`'s "In general a coordinated
+    /// reader waits for a coordinated writer of the same item", at its
+    /// strength.
+    static let readWaitReason = "In general, macOS holds a read back while another app is writing to the same item."
 }

@@ -787,9 +787,10 @@ package final class VMCommandCore {
     /// A stream of the library's row and name changes, for a reader that
     /// keeps its own record of the library.
     ///
-    /// Each element is every change one pass over the library found, in the
-    /// order found, so a launch or a batch import lands as one element. Each
-    /// call returns its own stream; ending iteration drops it.
+    /// Each element holds what one pass over the library found changed since
+    /// the pass before — each VM or arrival added, removed or renamed — in
+    /// the order found. Each call returns its own stream; ending iteration
+    /// drops it.
     func events() -> AsyncStream<[VMLibraryEvent]> {
         broadcaster.stream()
     }

@@ -638,9 +638,10 @@ extension VMCommandCore {
     /// started under a row of its own (``PendingImport``), whose landing
     /// decides it (``land(_:read:for:holding:)``).
     ///
-    /// Those decided at once go in the caller's folder in one write. Then the
-    /// first import is selected — in that folder when it took it — unless an
-    /// arrival or an import being read holds the selection.
+    /// Those decided at once go in the caller's folder in one write, and the
+    /// first of them is selected, in that folder when it took it
+    /// (``VMLibrary/selectImport(_:in:)``); every other import is selected as
+    /// it lands.
     private func requestImports(
         of urls: [URL], for caller: ImportCaller, holding access: PasteboardFileAccess? = nil
     ) -> [Result<ImportRequest, CommandError>] {
@@ -657,12 +658,7 @@ extension VMCommandCore {
             if case .success(.decided(let start)) = request { start } else { nil }
         }
         let section = put(decided, inFolder: caller.folder)
-        if !library.isWatchingArrival, let first = requests.lazy.compactMap({ try? $0.get() }).first {
-            switch first {
-            case .decided(let start): select(start, in: section)
-            case .reading(let pending): library.selectArrival(pending.id)
-            }
-        }
+        if let first = decided.first { library.selectImport(first, in: section) }
         return requests
     }
 
@@ -688,17 +684,17 @@ extension VMCommandCore {
     }
 
     /// Lands `pending`'s read, which found `read`, in one main-actor step:
-    /// removes its row and, unless the import was cancelled, decides it
-    /// (``decideImport(of:admitted:awaited:holding:)``), puts what it became
-    /// in the caller's folder, and hands it the row's selection. A failure
-    /// the app's own door met is reported here, a script's thrown to it.
+    /// unless the import was cancelled, decides it
+    /// (``decideImport(of:admitted:awaited:holding:)``) and puts what it
+    /// became in the caller's folder; then removes its row, selecting what it
+    /// became (``VMLibrary/remove(_:landedAs:in:)``). A failure the app's own
+    /// door met is reported here, a script's thrown to it.
     private func land(
         _ pending: PendingImport, read: Result<VMBundleAdmission, any Error>, for caller: ImportCaller,
         holding access: PasteboardFileAccess?
     ) throws -> VMImportStart {
-        let wasSelected = library.remove(pending)
         guard !Task.isCancelled else {
-            if wasSelected { library.reconcileSelection() }
+            library.remove(pending)
             throw CancellationError()
         }
         let start: VMImportStart
@@ -706,12 +702,11 @@ extension VMCommandCore {
             start = try decideImport(
                 of: pending.sourceURL, admitted: read, awaited: caller.awaitsOutcome, holding: access)
         } catch {
-            if wasSelected { library.reconcileSelection() }
+            library.remove(pending)
             if case .app = caller { report(error, on: nil) }
             throw error
         }
-        let section = put([start], inFolder: caller.folder)
-        if wasSelected { select(start, in: section) }
+        library.remove(pending, landedAs: start, in: put([start], inFolder: caller.folder))
         if case .app = caller { reportRefusal(of: start) }
         return start
     }
@@ -740,19 +735,6 @@ extension VMCommandCore {
             library.surfaceError(
                 error.localizedDescription, title: "Couldn\u{2019}t Add to the Folder", about: .library)
             return nil
-        }
-    }
-
-    /// Selects the row `start` answers, in `section` when its folder took
-    /// it: an arrival just started on an arrival's terms
-    /// (``VMLibrary/selectArrival(_:in:)``), anything else revealed — a bundle
-    /// in the library Kernova can't read or has not read yet, which no folder
-    /// takes, in the library.
-    private func select(_ start: VMImportStart, in section: SidebarSectionID?) {
-        switch start {
-        case .started(let arrival): library.selectArrival(arrival.id, in: section)
-        case .existing, .joined: library.selectRevealing(start.id, in: section)
-        case .unreadable, .pending: library.selectRevealing(start.id)
         }
     }
 

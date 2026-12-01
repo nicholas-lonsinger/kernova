@@ -63,5 +63,5 @@ package final class PendingImport {
     /// ``PendingBundle/toolTip`` states it for a bundle in the VMs folder.
     package static let toolTip =
         "Kernova has asked macOS to read this bundle to import it and is waiting to be let read it. "
-        + "In general, macOS holds a read back while another app is writing to the same item."
+        + PendingBundle.readWaitReason
 }
