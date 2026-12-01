@@ -768,7 +768,8 @@ package final class VMInstance {
             accessoryHolder: nil,
             terminating: peers?.isTerminating ?? false,
             heldByAnotherCopy: heldByAnotherCopy,
-            stopRequestInFlight: activity.isRequestingStop)
+            stopRequestInFlight: activity.isRequestingStop,
+            restartPending: activity.restartPending)
     }
 
     /// The VM claiming the identity (``claimsIdentity``) that bringing this

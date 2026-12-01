@@ -360,9 +360,10 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
         Task { await viewModel.stop(instance) }
     }
 
+    /// The restart slot: Restart, or Cancel Restart while one is owed.
     @objc func restartVM(_ sender: Any?) {
         guard let instance = activeInstance else { return }
-        Task { await viewModel.restart(instance) }
+        Task { await viewModel.performRestartAction(instance) }
     }
 
     @objc func forceStopVM(_ sender: Any?) {

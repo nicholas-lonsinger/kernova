@@ -1267,18 +1267,34 @@ package final class VMLibraryViewModel {
         await restart(instance, disposition: .force)
     }
 
-    /// A restart a later stop cancelled ends quietly: the user asked for that
-    /// stop after this restart, so the VM is where they last asked it to be,
-    /// and the cancellation is in the log (``VMActivity``'s withdrawal).
+    /// A restart something later withdrew ends quietly: someone asked for
+    /// that after this restart — another end of the session, or Cancel
+    /// Restart — so the VM is where they last asked it to be, and the
+    /// withdrawal is in the log (``VMActivity``'s withdrawal).
     private func restart(_ instance: VMInstance, disposition: StopDisposition) async {
         await runAsking(on: instance, then: .restart) { consent in
             do {
                 try await self.verbs().restart(
                     .id(instance.id), disposition: disposition, timeout: nil, consent: consent)
-            } catch CommandError.restartCancelledByStop {
+            } catch CommandError.restartWithdrawn {
                 return
             }
         }
+    }
+
+    /// What the restart slot performs for `instance`
+    /// (``VMCapabilityCatalog/restartAction(for:)``), read as it is chosen.
+    package func performRestartAction(_ instance: VMInstance) async {
+        switch capabilities.restartAction(for: instance) {
+        case .restart: await restart(instance)
+        case .cancelRestart: cancelRestart(instance)
+        }
+    }
+
+    /// Withdraws the restart `instance` owes to its session's end, sending its
+    /// guest nothing.
+    package func cancelRestart(_ instance: VMInstance) {
+        runSync(on: instance) { try self.verbs().cancelRestart(.id(instance.id)) }
     }
 
     package func forceStop(_ instance: VMInstance) async {

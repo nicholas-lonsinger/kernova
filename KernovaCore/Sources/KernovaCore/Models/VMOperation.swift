@@ -533,6 +533,21 @@ package enum VMOperationKind: Sendable, Equatable {
         }
     }
 
+    /// The end of the live session it is admitted on that this operation is
+    /// someone's request for, and `nil` for one that keeps that session or
+    /// begins from rest.
+    var sessionEndRequest: VMSessionEndRequest? {
+        switch self {
+        case .saving: .suspend
+        case .bringUp(.reverting): .revert
+        case .forceStopping: .stop
+        case .bringUp(.guestStart), .bringUp(.settingUp), .pausing, .resuming, .capturingSnapshot,
+            .deletingSnapshot, .attachingUSB, .detachingUSB, .reconcilingMedia, .discardingSavedState,
+            .deleting, .creatingStorageDisk, .removingStorageDisk, .creatingRemovableMedia, .copyingOut:
+            nil
+        }
+    }
+
     /// Whether this operation, admitted at rest, carries the guest's files
     /// forward as the bundle holds them — boots them, captures them, or copies
     /// them out — rather than replacing them, discarding them, or leaving them
@@ -655,6 +670,15 @@ package enum VMGuestStartKind: Sendable, Equatable {
 package enum GuestSetupKind: Sendable, Equatable {
     case macOSInstall
     case linuxImageDownload
+}
+
+/// An end of a live session someone asks for, other than its guest's own.
+package enum VMSessionEndRequest: Sendable, Equatable {
+    /// Stop, Stop Anyway or Force Stop.
+    case stop
+    case suspend
+    /// A revert to a snapshot, which replaces the session it ends.
+    case revert
 }
 
 /// An action on a live session that takes no admission of its own.

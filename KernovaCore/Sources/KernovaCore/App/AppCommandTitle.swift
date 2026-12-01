@@ -13,6 +13,7 @@ package enum AppCommandTitle {
     package static let resume = "Resume"
     package static let stop = "Stop"
     package static let restart = "Restart"
+    package static let cancelRestart = "Cancel Restart"
     package static let suspend = "Suspend"
     package static let takeSnapshot = "Take Snapshot"
     package static let revertToSnapshot = "Revert to Snapshot"

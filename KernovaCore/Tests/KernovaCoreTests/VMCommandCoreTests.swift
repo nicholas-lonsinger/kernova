@@ -737,17 +737,7 @@ struct VMCommandCoreTests {
         #expect(harness.virtualization.startCallCount == 0)
     }
 
-    @available(macOS 27.0, *)
-    @available(macOS 27.0, *)
-    // MARK: - What a start does about it
-
-    @available(macOS 27.0, *)
-
     // MARK: - Restart
-
-    @available(macOS 27.0, *)
-
-    // MARK: - Create
 
     @Test("Two restarts owed to one shutdown bring the guest up once, and both succeed")
     func twoRestartsShareOneBoot() async throws {
@@ -780,6 +770,67 @@ struct VMCommandCoreTests {
         // first brought up.
         #expect(virtualization.startCallCount == 1)
         #expect(instance.status == .running)
+    }
+
+    /// A running VM whose guest ignores the shutdown request, with a restart
+    /// waiting on it that no deadline bounds.
+    private func makeRestartTheGuestIgnores() async throws -> (
+        harness: Harness, instance: VMInstance, session: UUID, restart: Task<UUID, any Error>
+    ) {
+        let virtualization = MockVirtualizationService()
+        virtualization.guestIgnoresShutdownRequest = true
+        let harness = makeHarness(virtualization: virtualization)
+        let session = UUID()
+        let instance = makeInstance(in: harness, name: "Ignored", phase: .running(sessionID: session))
+        let restart = Task { @MainActor in
+            try await harness.core.restart(.id(instance.id), disposition: .graceful, timeout: nil, consent: .none)
+        }
+        try await virtualization.stopRequested.wait { virtualization.stopCallCount == 1 }
+        return (harness, instance, session, restart)
+    }
+
+    @Test(
+        "A restart the guest never takes stays owed until Cancel Restart, and the guest's later power-off boots nothing"
+    )
+    func cancelRestartWithdrawsTheOwedBoot() async throws {
+        let (harness, instance, session, restart) = try await makeRestartTheGuestIgnores()
+        #expect(instance.activity.restartPending)
+
+        try harness.core.cancelRestart(.id(instance.id))
+
+        // The waiting restart ends at once, and the guest runs on, sent nothing
+        // more.
+        let ending = try await restart.joinedResult()
+        guard case .failure(let error) = ending,
+            case .restartWithdrawn(_, .cancelled)? = error as? CommandError
+        else {
+            Issue.record("Expected the restart to end withdrawn by Cancel Restart, got \(ending)")
+            return
+        }
+        #expect(!instance.activity.restartPending)
+        #expect(instance.status == .running)
+        #expect(harness.virtualization.stopCallCount == 1)
+
+        instance.activity.deliverSessionEvent(.guestDidStop, from: session)
+        #expect(instance.status == .stopped)
+        #expect(harness.virtualization.startCallCount == 0)
+    }
+
+    @Test("A suspend of a VM owing a restart rests it suspended, withdrawing the restart")
+    func suspendWithdrawsAnOwedRestart() async throws {
+        let (harness, instance, _, restart) = try await makeRestartTheGuestIgnores()
+
+        try await harness.core.suspend(.id(instance.id))
+
+        let ending = try await restart.joinedResult()
+        guard case .failure(let error) = ending,
+            case .restartWithdrawn(_, .superseded(by: .suspend))? = error as? CommandError
+        else {
+            Issue.record("Expected the restart to end withdrawn by the suspend, got \(ending)")
+            return
+        }
+        #expect(instance.status == .suspended)
+        #expect(harness.virtualization.startCallCount == 0)
     }
 
     // MARK: - Deadlines on the power-off

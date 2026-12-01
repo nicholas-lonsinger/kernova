@@ -1017,8 +1017,9 @@ extension SidebarViewController {
                 force: ("Force Stop…", #selector(menuForceStop(_:))), for: instance, to: menu)
         }
         if capabilities.isApplicable(.restart, to: instance) {
-            let restart = item(AppCommandTitle.restart, #selector(menuRestart(_:)), instance)
-            restart.isEnabled = capabilities.isAvailable(.restart, on: instance)
+            let restartAction = capabilities.restartAction(for: instance)
+            let restart = item(restartAction.title, #selector(menuRestart(_:)), instance)
+            restart.isEnabled = capabilities.isAvailable(restartAction.capability, on: instance)
             addPowerRow(
                 restart, anyway: ("Restart Anyway…", #selector(menuRestartAnyway(_:))),
                 force: ("Force Restart…", #selector(menuForceRestart(_:))), for: instance, to: menu)
@@ -1227,7 +1228,7 @@ extension SidebarViewController {
 
     @objc private func menuRestart(_ sender: NSMenuItem) {
         guard let instance = sender.representedObject as? VMInstance else { return }
-        Task { await viewModel.restart(instance) }
+        Task { await viewModel.performRestartAction(instance) }
     }
 
     @objc private func menuForceStop(_ sender: NSMenuItem) {

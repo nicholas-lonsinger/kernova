@@ -109,7 +109,6 @@ final class VMToolbarManager: NSObject {
     private static let downloadToolTip = "Download the installer image and start the virtual machine"
     private static let resumeDownloadToolTip = "Resume the interrupted installer image download"
     private static let pauseToolTip = "Pause the virtual machine"
-    private static let restartToolTip = "Restart the virtual machine"
     private static let stopAnywayToolTip = "Shut macOS down without waiting for apps"
     private static let restartAnywayToolTip = "Restart macOS without waiting for apps"
     private static let saveStateToolTip = "Suspend the virtual machine"
@@ -171,7 +170,7 @@ final class VMToolbarManager: NSObject {
                     .systemSymbol("play.fill", accessibilityDescription: AppCommandTitle.start),
                     .systemSymbol("pause.fill", accessibilityDescription: AppCommandTitle.pause),
                     .systemSymbol("stop.fill", accessibilityDescription: AppCommandTitle.stop),
-                    .systemSymbol("arrow.clockwise", accessibilityDescription: AppCommandTitle.restart),
+                    .systemSymbol(Self.symbol(for: .restart), accessibilityDescription: AppCommandTitle.restart),
                 ],
                 selectionMode: .momentary,
                 labels: [
@@ -183,7 +182,7 @@ final class VMToolbarManager: NSObject {
             group.label = "State Controls"
             group.subitems[LifecycleSegment.play.rawValue].toolTip = Self.startToolTip
             group.subitems[LifecycleSegment.pause.rawValue].toolTip = Self.pauseToolTip
-            group.subitems[LifecycleSegment.restart.rawValue].toolTip = Self.restartToolTip
+            group.subitems[LifecycleSegment.restart.rawValue].toolTip = VMInstance.RestartAction.restart.toolTip
             // Replaced on the first update pass, which reads the VM's own slot.
             group.subitems[LifecycleSegment.stop.rawValue].toolTip =
                 VMInstance.StopAction.stop.toolTip
@@ -460,8 +459,25 @@ final class VMToolbarManager: NSObject {
         let isEnabled = capabilities.isStopActionAvailable(on: instance)
         stop.toolTip = isEnabled ? stopAction.toolTip : Self.disabledStopToolTip(for: instance)
         stop.isEnabled = isEnabled
-        group.subitems[LifecycleSegment.restart.rawValue].isEnabled = isAvailable(
-            .restart, on: instance)
+
+        // Cancel Restart while a restart is owed, under a symbol of its own:
+        // the toolbar shows icons only.
+        let restart = group.subitems[LifecycleSegment.restart.rawValue]
+        let restartAction = capabilities.restartAction(for: instance)
+        if restart.label != restartAction.title {
+            restart.label = restartAction.title
+            restart.image = .systemSymbol(
+                Self.symbol(for: restartAction), accessibilityDescription: restartAction.title)
+            restart.toolTip = restartAction.toolTip
+        }
+        restart.isEnabled = isAvailable(restartAction.capability, on: instance)
+    }
+
+    private static func symbol(for action: VMInstance.RestartAction) -> String {
+        switch action {
+        case .restart: "arrow.clockwise"
+        case .cancelRestart: "xmark"
+        }
     }
 
     /// Enables each clipboard command's button, its tooltip saying why one is unavailable where the VM's

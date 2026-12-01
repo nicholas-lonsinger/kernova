@@ -120,9 +120,17 @@ extension VMInstance {
         return dragOut.takeGuestDrag(display: display, while: { [weak self] in self?.status == .running })
     }
 
-    /// What a person reads for this VM's status.
+    /// What a person reads for this VM's status in the app: a running VM owed
+    /// a restart (``VMActivity/restartPending``) reads as that request, which
+    /// its guest has not taken.
     package var statusDisplayName: String {
-        status.displayName(heldByAnotherCopy: heldByAnotherCopy)
+        if isRunningWithRestartPending { return "Restart Requested" }
+        return status.displayName(heldByAnotherCopy: heldByAnotherCopy)
+    }
+
+    /// Whether this VM runs with a restart owed to its session's end.
+    package var isRunningWithRestartPending: Bool {
+        status == .running && activity.restartPending
     }
 
     /// The guest-reported OS version for display, or `nil` when no agent has
@@ -179,6 +187,7 @@ extension VMInstance {
         if heldByAnotherCopy { return statusDisplayName + "." }
         if status == .initialBoot { return "Click Start to install macOS" }
         if status == .error { return errorMessage }
+        if isRunningWithRestartPending { return "Kernova starts the VM again once its guest shuts down" }
         if status == .running, let networkAttachmentNotice { return networkAttachmentNotice.message }
         return switch status {
         case .paused: "VM is paused in memory"
@@ -229,6 +238,42 @@ extension VMInstance {
             case .stop: "Stop the virtual machine"
             case .discardSavedState: "Discard the virtual machine's saved state"
             case .revertToBaseline: "Return the virtual machine to its baseline snapshot"
+            }
+        }
+    }
+
+    /// What the restart slot — the toolbar segment and the menu items sharing
+    /// it — performs for a VM, and the words each surface renders it with.
+    ///
+    /// Resolved by ``VMCapabilityCatalog/restartAction(for:)``.
+    package enum RestartAction {
+        /// Ask the guest to shut down, then start it again.
+        case restart
+        /// Withdraw the restart owed to the live session's end, sending the
+        /// guest nothing.
+        case cancelRestart
+
+        /// The capability the slot is enabled by and performs.
+        package var capability: VMCapability {
+            switch self {
+            case .restart: .restart
+            case .cancelRestart: .cancelRestart
+            }
+        }
+
+        /// Menu title and toolbar label alike: neither variant asks anything.
+        package var title: String {
+            switch self {
+            case .restart: AppCommandTitle.restart
+            case .cancelRestart: AppCommandTitle.cancelRestart
+            }
+        }
+
+        /// Toolbar tooltip for the slot.
+        package var toolTip: String {
+            switch self {
+            case .restart: "Restart the virtual machine"
+            case .cancelRestart: "Cancel the virtual machine\u{2019}s restart"
             }
         }
     }

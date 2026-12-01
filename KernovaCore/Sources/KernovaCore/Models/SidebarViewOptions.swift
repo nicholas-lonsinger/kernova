@@ -69,7 +69,7 @@ extension LibraryEntry {
     fileprivate var statusName: String {
         switch self {
         case .vm(let instance):
-            instance.status.displayName(heldByAnotherCopy: instance.heldByAnotherCopy)
+            instance.statusDisplayName
         case .arriving(let arrival):
             arrival.displayLabel
         case .unreadable:

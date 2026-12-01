@@ -18,6 +18,9 @@ package enum VMAdmission {
         case edit(VMEditClasses)
         case sessionAction(VMSessionAction)
         case cancel(VMOperationKind.Family)
+        /// Withdraw the restarts owed to the live session's end, ending
+        /// nothing (``VMActivity/cancelRestart()``).
+        case cancelRestart
         /// Drop the VM from the library.
         case evict
         case affordance(VMAffordance)
@@ -178,6 +181,9 @@ package enum VMAdmission {
         /// read from (``VMBundle/isAtItsPath``) — supplied only to a commit,
         /// so an offer reads no file system.
         var bundleNotAtItsPath = false
+        /// A restart is owed to the live session's end
+        /// (``VMActivity/restartPending``).
+        var restartPending = false
     }
 
     // MARK: - Decide
@@ -258,7 +264,7 @@ package enum VMAdmission {
                 && owesMediaReconcile(phase)
         case .affordance(.guestAgentDisk):
             return owesMediaReconcile(phase)
-        case .sessionAction, .cancel, .evict, .affordance:
+        case .sessionAction, .cancel, .cancelRestart, .evict, .affordance:
             return false
         }
     }
@@ -289,6 +295,12 @@ package enum VMAdmission {
         case .stopped, .initialBoot, .failed, .suspended, .running, .livePaused:
             return decideSettled(request, posture: posture, phase: phase, facts: facts)
         }
+    }
+
+    /// Cancel Restart is taken whenever a restart is owed, whatever holds the
+    /// VM: withdrawing one touches neither the session nor the operation.
+    private static func decideCancelRestart(facts: Facts) -> Decision {
+        facts.restartPending ? .admit : .refuse(.invalidState)
     }
 
     /// What a Start performs.
@@ -354,7 +366,7 @@ package enum VMAdmission {
             return resumeWork(phase: phase).operationKind
         case .operation(let kind):
             return kind
-        case .edit, .sessionAction, .cancel, .evict, .affordance:
+        case .edit, .sessionAction, .cancel, .cancelRestart, .evict, .affordance:
             return nil
         }
     }
@@ -470,6 +482,8 @@ package enum VMAdmission {
             return live ? .admit : .refuse(.invalidState)
         case .cancel:
             return .refuse(.invalidState)
+        case .cancelRestart:
+            return decideCancelRestart(facts: facts)
         case .evict:
             return atRest ? .admit : .refuse(.invalidState)
         case .affordance(let affordance):
@@ -596,6 +610,8 @@ package enum VMAdmission {
             if operation.session != nil, declaration.toleratedSessionActions.contains(action) {
                 return .admit
             }
+        case .cancelRestart:
+            return decideCancelRestart(facts: facts)
         case .start, .resume, .operation, .evict, .affordance:
             break
         }

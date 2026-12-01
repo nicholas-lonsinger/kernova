@@ -1171,10 +1171,12 @@ extension VMCommandCore {
     /// guest executes, leaves the VM at rest, and the session settles as any
     /// other end does.
     ///
-    /// A Stop or Force Stop of the session from any door cancels the restart:
-    /// its admission withdraws the boot (``VMActivity/requestStop(_:)``,
-    /// ``VMActivity/forceStop(_:)``), the session's end settles as a stop's
-    /// does, and this refuses with ``CommandError/restartCancelledByStop(vm:)``.
+    /// Another end of the session someone asks for from any door — a Stop,
+    /// Stop Anyway, Force Stop, Suspend or revert — cancels the restart, and
+    /// so does Cancel Restart (``cancelRestart(_:)``): its admission withdraws
+    /// the boot (``VMActivity/follow(_:continuing:)``), the session's end
+    /// settles as one no restart is owed does, and this refuses at once with
+    /// ``CommandError/restartWithdrawn(vm:_:)``.
     ///
     /// The power-off is the one wait, and what a `timeout` bounds; without
     /// one it is unbounded, matching what a graceful shutdown means. A guest
@@ -1242,7 +1244,7 @@ extension VMCommandCore {
         }
         do {
             try await endSession(instance, disposition: disposition, continuingWith: boot, within: timeout)
-            try await awaitPowerOff(instance, within: timeout, verb: .restart)
+            try await awaitPowerOff(instance, within: timeout, verb: .restart, owing: boot)
         } catch {
             // The session ending is what the boot is owed to, so once it has
             // ended the boot is under way whatever this wait reported.
@@ -1253,12 +1255,27 @@ extension VMCommandCore {
         }
         do {
             try await boot.outcome.value()
-        } catch is VMContinuationStopped {
-            throw CommandError.restartCancelledByStop(vm: summary(instance))
+        } catch let withdrawn as VMRestartWithdrawn {
+            throw CommandError.restartWithdrawn(vm: summary(instance), withdrawn)
         } catch {
             throw bringUpFailure(error, verb: .start, on: instance)
         }
         return instance.id
+    }
+
+    /// Cancel Restart: withdraws every restart owed to the end of the VM's
+    /// live session (``VMActivity/cancelRestart()``), each of which then
+    /// refuses with ``CommandError/restartWithdrawn(vm:_:)``. The guest is
+    /// sent nothing, so a shutdown request it already received still stands,
+    /// and the VM rests wherever that session's end leaves it.
+    package func cancelRestart(_ selector: VMSelector) throws {
+        let instance = try resolve(selector)
+        try require(.cancelRestart, on: instance)
+        do {
+            try instance.activity.cancelRestart()
+        } catch let refusal as VMAdmissionRefusal {
+            throw admissionRefusal(refusal.refusal, on: instance, verb: nil)
+        }
     }
 
     /// Refuses a restart `disposition` the VM does not take now, in the words
@@ -1316,7 +1333,8 @@ extension VMCommandCore {
     }
 
     /// Suspends until the guest is off — its `VZVirtualMachine` gone from
-    /// memory — bounded by `seconds` when the caller named one.
+    /// memory — or a restart's `boot` is no longer owed to its session's end,
+    /// bounded by `seconds` when the caller named one.
     ///
     /// The power-off is the whole of what a shutdown request achieves and the
     /// whole of what a guest can refuse, so it is all a deadline here measures.
@@ -1328,15 +1346,18 @@ extension VMCommandCore {
     ///   passes first. Nothing is undone and nothing is escalated: the VM is
     ///   exactly where the expiry found it.
     private func awaitPowerOff(
-        _ instance: VMInstance, within seconds: TimeInterval?, verb: VMVerb
+        _ instance: VMInstance, within seconds: TimeInterval?, verb: VMVerb,
+        owing boot: VMFollowUp? = nil
     ) async throws {
-        let isOff: @MainActor () -> Bool = { !instance.hasLiveVirtualMachine }
+        let ended: @MainActor () -> Bool = {
+            !instance.hasLiveVirtualMachine || boot.map { !instance.activity.owes($0) } == true
+        }
         guard let seconds else {
-            await waitForObservedChange(until: isOff)
+            await waitForObservedChange(until: ended)
             return
         }
         let settled = await waitForObservedChange(
-            until: isOff, before: ObservedChangeDeadline(seconds: seconds, clock: clock))
+            until: ended, before: ObservedChangeDeadline(seconds: seconds, clock: clock))
         guard settled else {
             logger.log(
                 .notice,

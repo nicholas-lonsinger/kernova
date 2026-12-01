@@ -132,7 +132,21 @@ package final class VMActivity {
     /// An admission resolving one of these outcomes for a session that has
     /// ended is that continuation's own, and the only one that carries the
     /// session's changes forward (``continuesEndedSession(_:)``).
-    @ObservationIgnored private var continuations: [(session: UUID, boot: VMFollowUp)] = []
+    private var continuations: [(session: UUID, boot: VMFollowUp)] = []
+
+    /// Whether a restart is owed to the live session's end: a Restart,
+    /// Restart Anyway or Force Restart admitted on it, which nothing has
+    /// withdrawn, while that session goes on.
+    var restartPending: Bool {
+        guard let live = liveSessionID else { return false }
+        return continuations.contains { $0.session == live }
+    }
+
+    /// Whether `boot` is still owed to the end of the session it continues —
+    /// neither admitted nor withdrawn.
+    func owes(_ boot: VMFollowUp) -> Bool {
+        continuations.contains { $0.boot.outcome === boot.outcome }
+    }
 
     /// Queues `followUp` and, on a settled VM, drains it at once.
     ///
@@ -150,9 +164,11 @@ package final class VMActivity {
     /// is gone admits it before anything else, and the session's changes pass
     /// to the session the boot brings up unsettled
     /// (``VMSessionChanges/carried``) — so that end owes an Ephemeral Mode VM
-    /// no baseline revert, however the session ends. A stop someone asks for,
-    /// admitted on the session, first withdraws it (``requestStop(_:)``,
-    /// ``forceStop(_:)``).
+    /// no baseline revert, however the session ends. Another end someone asks
+    /// for, admitted on the session — a stop (``requestStop(_:)``,
+    /// ``forceStop(_:)``), a suspend or a revert (``admit(_:origin:identity:outcome:)``)
+    /// — first withdraws it, and so does ``cancelRestart()``, which ends
+    /// nothing.
     ///
     /// Continuations owed to one end are tried in arrival order until one
     /// holds the VM, and the rest are queued behind it, where the boot they
@@ -186,17 +202,26 @@ package final class VMActivity {
     }
 
     /// Withdraws every continuation owed to the session `sessionID` names,
-    /// ending each with ``VMContinuationStopped`` — the admission of a stop
-    /// someone asked for, which cancels a Restart waiting on the session.
-    private func withdrawContinuations(of sessionID: UUID) {
+    /// ending each with `withdrawal`.
+    private func withdrawContinuations(of sessionID: UUID, _ withdrawal: VMRestartWithdrawn) {
         let withdrawn = continuations.filter { $0.session == sessionID }.map(\.boot)
         guard !withdrawn.isEmpty else { return }
         continuations.removeAll { $0.session == sessionID }
-        for boot in withdrawn { boot.outcome.resolve(.failure(VMContinuationStopped())) }
+        for boot in withdrawn { boot.outcome.resolve(.failure(withdrawal)) }
         logger.log(
             .notice,
-            "A stop of '\(self.name, privacy: .public)' cancelled the restart waiting on its session"
+            "The restart waiting on the session of '\(self.name, privacy: .public)' was withdrawn: \(String(describing: withdrawal), privacy: .public)"
         )
+    }
+
+    /// Cancel Restart: withdraws every restart owed to the live session's end
+    /// (``restartPending``), ending each with ``VMRestartWithdrawn/cancelled``.
+    /// Nothing reaches the guest and the session goes on, so its end — however
+    /// it comes — settles as an end no restart is owed does.
+    func cancelRestart() throws {
+        try requireAdmitted(.cancelRestart)
+        guard let live = liveSessionID else { throw VMAdmissionRefusal(refusal: .invalidState) }
+        withdrawContinuations(of: live, .cancelled)
     }
 
     /// Admits the continuations the sessions that are no longer live owe, in
@@ -700,8 +725,10 @@ package final class VMActivity {
     /// session found to have ended unsettled (``settlement(restoring:)``) —
     /// queueing the baseline revert it owes when `kind` carries the guest's
     /// files forward — decides against what that left, reserves what `kind`
-    /// claims beyond this VM, and commits — answering the context the
-    /// committed operation's body acts with.
+    /// claims beyond this VM, withdraws the restarts owed to the live session
+    /// when `kind` ends it (``VMOperationKind/sessionEndRequest``), and
+    /// commits — answering the context the committed operation's body acts
+    /// with.
     ///
     /// The committed operation resolves `outcome`.
     ///
@@ -732,6 +759,9 @@ package final class VMActivity {
         } catch {
             if tookLock, phase.isAtRest { setHold(.none) }
             throw error
+        }
+        if let request = kind.sessionEndRequest, let live = liveSessionID {
+            withdrawContinuations(of: live, .superseded(by: request))
         }
         commitOperation(kind, outcome: outcome, sessionChanges: carries ? .carried : .untouched)
         if carries { continuations.removeAll { $0.boot.outcome === outcome } }
@@ -1235,7 +1265,7 @@ package final class VMActivity {
     func requestStop(_ send: (_ session: UUID) async throws -> Void) async throws {
         try requireAdmitted(.sessionAction(.requestStop))
         guard let live = liveSessionID else { throw VMAdmissionRefusal(refusal: .invalidState) }
-        withdrawContinuations(of: live)
+        withdrawContinuations(of: live, .superseded(by: .stop))
         try await sending(on: live, send)
     }
 
@@ -1311,7 +1341,11 @@ package final class VMActivity {
             // would have: a Force Restart's boot is owed to that end, and a
             // Force Stop someone asks for cancels a Force Restart's.
             if let live = liveSessionID {
-                if let boot { follow(boot, continuing: live) } else { withdrawContinuations(of: live) }
+                if let boot {
+                    follow(boot, continuing: live)
+                } else {
+                    withdrawContinuations(of: live, .superseded(by: .stop))
+                }
             } else if let boot {
                 boot.outcome.resolve(.failure(followUpRefusal(.invalidState, for: boot)))
             }
@@ -1342,7 +1376,7 @@ package final class VMActivity {
             if let boot {
                 follow(boot, continuing: sessionID)
             } else {
-                withdrawContinuations(of: sessionID)
+                withdrawContinuations(of: sessionID, .superseded(by: .stop))
             }
         }
         do {
@@ -2250,7 +2284,11 @@ extension VMOperationKind {
     }
 }
 
-/// What ends a boot owed as a session's continuation when a stop someone
-/// asked for is admitted on that session (``VMActivity/requestStop(_:)``,
-/// ``VMActivity/forceStop(_:)``).
-struct VMContinuationStopped: Error {}
+/// What ends a boot owed as a session's continuation before that session
+/// ends (``VMActivity/follow(_:continuing:)``).
+package enum VMRestartWithdrawn: Error, Equatable, Sendable {
+    /// Another end of the session was asked for and admitted on it.
+    case superseded(by: VMSessionEndRequest)
+    /// Cancel Restart (``VMActivity/cancelRestart()``).
+    case cancelled
+}
