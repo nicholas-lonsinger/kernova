@@ -227,7 +227,7 @@ public struct ClipboardTransferFinish: Equatable, Sendable {
     var logLine: String? {
         guard let failure else { return nil }
         let ending = failure.deliveredTheRest ? "was partial" : "failed"
-        return "\(gesture) from '\(peerName)' \(ending): \(failure)"
+        return "\(gesture) with '\(peerName)' \(ending): \(failure)"
     }
 
     /// Whether two finishes describe the same news, ignoring when it happened.
