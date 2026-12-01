@@ -67,7 +67,7 @@ struct CLIExitCodeTests {
             (.waitEnded(vm: vm, condition: .running, ending: .timedOut(seconds: 300)), .timedOut),
             (.waitEnded(vm: vm, condition: .stopped, ending: .removed), .notFound),
             (
-                .waitEnded(vm: vm, condition: .address, ending: .noAddressToWaitFor(.externallyAssigned)),
+                .waitEnded(vm: vm, condition: .address, ending: .noAddressToWaitFor(.bridged)),
                 .refusedByState
             ),
             (.waitEnded(vm: vm, condition: .address, ending: .notRunning), .refusedByState),

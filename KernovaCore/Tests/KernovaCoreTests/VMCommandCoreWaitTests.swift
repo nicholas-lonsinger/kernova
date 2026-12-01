@@ -190,6 +190,72 @@ struct VMCommandCoreWaitTests {
         #expect(met.status == .runtime(.running))
     }
 
+    // MARK: - Stopped
+
+    /// Whether a task has returned, read without awaiting it.
+    @MainActor
+    private final class Finished {
+        var value = false
+    }
+
+    @Test("A power-off under an operation showing its base status meets a wait for stopped only at rest")
+    func aWaitForStoppedWaitsOutTheOperationAndTheRevert() async throws {
+        let kinds: [VMNonBringUpKind] = [
+            .pausing, .resuming, .saving, .capturingSnapshot(.live), .capturingSnapshot(.stopped),
+            .deletingSnapshot, .attachingUSB(registryID: 1), .detachingUSB(deviceID: UUID()),
+            .reconcilingMedia, .forceStopping, .discardingSavedState, .deleting, .creatingStorageDisk,
+            .removingStorageDisk, .creatingRemovableMedia, .copyingOut(.live), .copyingOut(.stopped),
+        ]
+        // The ones a guest can power off under that present the phase the
+        // session's end rests the VM at while they still hold it.
+        let presentingRest = kinds.filter {
+            let declaration = $0.operationKind.declaration
+            return declaration.status == .base && declaration.toleratedSessionActions.contains(.requestStop)
+        }
+        try #require(!presentingRest.isEmpty)
+        for kind in presentingRest {
+            let clock = GatedEngineClock()
+            let virtualization = SuspendingMockVirtualizationService()
+            virtualization.shouldSuspendOnStart = false
+            virtualization.shouldSuspendOnRevert = true
+            let harness = WiredCommandCore.Scripted<SuspendingMockVirtualizationService>(
+                WiredCommandCore(
+                    virtualization: virtualization, usbAccessoryPassthrough: .available(MockUSBAccessoryService()),
+                    preferences: preferences, clock: clock))
+            let session = UUID()
+            let live: VMLifecyclePhase =
+                kind == .resuming ? .livePaused(sessionID: session) : .running(sessionID: session)
+            // A cold baseline, which the revert brings back stopped.
+            let (vm, _, _) = try harness.wired.registerWithBaseline(baseline: .cold, phase: live)
+            let gate = GatedStep()
+            let operation = try vm.activity.launch(kind) { _ in
+                try await gate.pass()
+                return .rest(.asStarted, ())
+            }
+            try await gate.waitUntilEntered()
+
+            let finished = Finished()
+            let wait = Task {
+                defer { finished.value = true }
+                return try await harness.core.wait(.id(vm.id), until: .stopped, timeout: 60)
+            }
+            try await clock.sleepRequested.wait { !clock.parked.isEmpty }
+            // The guest powers off while the operation still holds the VM.
+            vm.activity.deliverSessionEvent(.guestDidStop, from: session)
+            #expect(vm.status == .stopped, "\(kind): the operation presents the rest")
+            gate.release()
+            try await operation.resolved()
+            try await harness.virtualization.waitUntilSuspended()
+            try #require(vm.isHeldByRevert, "\(kind)")
+            #expect(!finished.value, "\(kind): the wait was met before the VM came to rest")
+
+            harness.virtualization.resumeSuspended()
+            let met = try await wait.joined()
+            #expect(met.status == .runtime(.stopped), "\(kind)")
+            #expect(vm.phase == .stopped, "\(kind)")
+        }
+    }
+
     /// Why Kernova can see no address for a guest, whatever the VM is doing.
     enum UnseenAddress: CaseIterable, Sendable {
         /// The network the guest joins assigns it.
@@ -236,11 +302,11 @@ struct VMCommandCoreWaitTests {
             return
         }
         let ended = try await #require(throws: CommandError.self) { try await wait.joined() }
-        guard case .waitEnded(_, .address, .noAddressToWaitFor(let absence)) = ended else {
+        guard case .waitEnded(_, .address, .noAddressToWaitFor(let reason)) = ended else {
             Issue.record("Expected a refusal, got \(ended)")
             return
         }
-        #expect(absence == (unseen == .bridged ? .externallyAssigned : .unavailable))
+        #expect(reason == (unseen == .bridged ? .bridged : .notObservable))
     }
 
     @Test("Waiting for an address ends as not running on a VM at rest, at once or once it rests, whatever held it")

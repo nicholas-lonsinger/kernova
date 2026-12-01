@@ -258,7 +258,7 @@ package final class VMCommandCore {
     func summary(_ arrival: VMArrival) -> VMSummary {
         VMSummary(
             id: arrival.id, name: arrival.name, status: .preparing,
-            ipAddress: GuestAddressObserver.address(withNoGuestLiveOrComing: arrival.configuration),
+            ipAddress: GuestAddressObserver.unwatchedAddress(of: arrival.configuration),
             heldByAnotherCopy: false)
     }
 
@@ -704,7 +704,7 @@ package final class VMCommandCore {
             networkMembership: config.effectiveNetworkMembership?.rawValue,
             networkName: library.networks.networkName(of: config),
             macAddress: config.macAddress,
-            ipAddress: GuestAddressObserver.address(withNoGuestLiveOrComing: config),
+            ipAddress: GuestAddressObserver.unwatchedAddress(of: config),
             agentStatus: nil,
             hasSavedState: false,
             savedStateKernovaVersion: nil,
@@ -722,9 +722,10 @@ package final class VMCommandCore {
         )
     }
 
-    /// What the guest's address resolves to on the network its mode joins.
-    func ipAddress(of selector: VMSelector) throws -> GuestIPAddress {
-        library.guestAddresses.address(for: try resolve(selector))
+    /// How the guest's address stands: the one Kernova has seen it use, or why
+    /// there is none.
+    func ipAddress(of selector: VMSelector) throws -> GuestAddressReading {
+        library.guestAddresses.reading(for: try resolve(selector))
     }
 
     /// The VM's named restore points, newest first.
