@@ -1,4 +1,5 @@
 import Foundation
+import KernovaCommandModel
 import KernovaTestSupport
 
 @testable import KernovaCore
@@ -156,7 +157,7 @@ final class SuspendingMockVirtualizationService: VirtualizationProviding {
         try await context.bringUp.operation.bundle.installRestore(plan)
         // A warm snapshot's own saved state is what the VM comes back on, and
         // the machine-files mock copies no files, so the slot is written here.
-        try VMInstanceFixture.writeSaveFile(for: instance)
+        if snapshot.kind == .warm { try VMInstanceFixture.writeSaveFile(for: instance) }
         return .rest(.atRest(.stopped), ())
     }
 }

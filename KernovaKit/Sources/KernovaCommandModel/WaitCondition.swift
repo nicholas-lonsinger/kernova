@@ -4,7 +4,7 @@ import Foundation
 public enum WaitCondition: String, Codable, Sendable, Hashable, CaseIterable {
     /// The VM is running.
     case running
-    /// The VM is stopped.
+    /// The VM is at rest, stopped, with no operation holding it.
     case stopped
     /// The guest agent is connected and runs the payload the host bundles.
     case agent

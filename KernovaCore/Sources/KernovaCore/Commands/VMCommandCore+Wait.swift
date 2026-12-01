@@ -120,7 +120,10 @@ extension VMCommandCore {
         case (.running, .vm(let instance)):
             return instance.status == .running ? .met : .unmet
         case (.stopped, .vm(let instance)):
-            return instance.status == .stopped ? .met : .unmet
+            // Not `status`: an operation holding the VM presents Stopped once
+            // the guest powers off under it, before the revert or boot it
+            // owes is admitted.
+            return instance.phase == .stopped ? .met : .unmet
         case (.agent, .vm(let instance)):
             return instance.agentPresentation?.status.endsAWaitForTheAgent == true ? .met : .unmet
         case (.address, .vm(let instance)):
