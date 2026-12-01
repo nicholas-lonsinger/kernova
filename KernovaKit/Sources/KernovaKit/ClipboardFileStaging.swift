@@ -42,12 +42,12 @@ public final class ClipboardFileStaging: Sendable {
         /// first use and evicting the oldest past ``maxGenerations``.
         ///
         /// - Throws: a filesystem error if the directory can't be created.
-        mutating func directory(for generation: UInt64, root: URL, processRoot: ProcessStagingRoot) throws -> URL {
+        mutating func directory(for generation: UInt64, root: URL, stagingRoot: ProcessStagingRoot) throws -> URL {
             if let existing = generationDirs.first(where: { $0.generation == generation }) {
                 return existing.dir
             }
             let dir = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try processRoot.createDirectory(at: dir)
+            try stagingRoot.createDirectory(at: dir)
             generationDirs.append(GenerationDir(generation: generation, dir: dir))
             while generationDirs.count > ClipboardFileStaging.maxGenerations {
                 ProcessStagingRoot.discard(generationDirs.removeFirst().dir)
@@ -65,7 +65,7 @@ public final class ClipboardFileStaging: Sendable {
 
     /// This process's root for clipboard staging, the host's and the guest
     /// agent's alike, whose process end and next launch withdraw every item of
-    /// the general pasteboard naming a file in what they leave or remove
+    /// the general pasteboard whose file lands in what they leave or remove
     /// (``ClipboardStagingRetirement``).
     public static let processRoot = ProcessStagingRoot(
         parent: FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -88,16 +88,6 @@ public final class ClipboardFileStaging: Sendable {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
-    /// Whether `url` is `directory` itself or something under it.
-    ///
-    /// The prefix is component-bounded, so a sibling whose name extends
-    /// `directory`'s (`agent` vs `agent-send`) never matches.
-    public static func isURL(_ url: URL, inside directory: URL) -> Bool {
-        let directoryPath = directory.standardizedFileURL.path
-        let path = url.standardizedFileURL.path
-        return path == directoryPath || path.hasPrefix(directoryPath + "/")
-    }
-
     /// Reserves a fresh empty directory under the generation directory for a
     /// caller that materializes files it does not name — a window drop whose
     /// promised files arrive with the source app's own names.
@@ -105,7 +95,7 @@ public final class ClipboardFileStaging: Sendable {
     /// - Throws: a filesystem error if the directory can't be created.
     public func reserveScratchDirectory(generation: UInt64) throws -> URL {
         try state.withLock { state in
-            let directory = try state.directory(for: generation, root: root, processRoot: stagingRoot)
+            let directory = try state.directory(for: generation, root: root, stagingRoot: stagingRoot)
             let url = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try stagingRoot.createDirectory(at: url)
             return url

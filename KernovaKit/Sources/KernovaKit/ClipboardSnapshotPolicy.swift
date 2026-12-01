@@ -38,8 +38,8 @@ public enum ClipboardSnapshotPolicy {
     /// managers), synced so it can still be pasted, and held in memory only.
     public static let concealedMarkerUTI = "org.nspasteboard.ConcealedType"
 
-    /// Kernova's own marker on an item whose file lands in a process's clipboard staging, its bytes the name of that
-    /// process's ``ProcessStagingRoot`` (``ClipboardStagingRetirement/marker(landingUnder:)``).
+    /// Kernova's own marker on an item whose file lands in a process's clipboard staging
+    /// (``ClipboardStagingRetirement/marker(landingUnder:)``).
     static let stagingRootMarkerUTI = "app.kernova.staging-root"
 
     /// The [nspasteboard.org](http://nspasteboard.org) markers among a

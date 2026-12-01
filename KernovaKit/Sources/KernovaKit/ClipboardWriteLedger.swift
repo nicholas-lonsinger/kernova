@@ -95,39 +95,38 @@ final class ClipboardStandingWrite {
         }
     }
 
-    /// What each item holds as data on `pasteboard`, which holds the write: its written types, then each promised
-    /// type a reader had, in the order read.
-    func held(on pasteboard: any ClipboardWritePasteboard) -> [[(type: NSPasteboard.PasteboardType, bytes: Data)]] {
-        let read = read.data(on: pasteboard, items: written.count)
-        return written.indices.map { item in Self.data(of: written[item], item: item, on: pasteboard) + read[item] }
+    /// The items of the write whose staging marker, as `pasteboard`, which holds the write, holds it, names `root`:
+    /// each item whose file lands under it (``ClipboardStagingRetirement``).
+    func items(landingUnder root: URL, on pasteboard: any ClipboardWritePasteboard) -> Set<Int> {
+        let marker = NSPasteboard.PasteboardType(ClipboardSnapshotPolicy.stagingRootMarkerUTI)
+        return Set(
+            written.indices.filter { item in
+                written[item].contains(marker)
+                    && ClipboardStagingRetirement.lands(
+                        pasteboard.data(forType: marker, itemAt: item), underOneOf: [root])
+            })
     }
 
     /// What of the write stays on `pasteboard`, which holds it, once `withdrawal` withdraws its promises
-    /// (``ClipboardWithdrawal``) and every item `goesWhole` picks out by what it holds goes whole: each item's types
-    /// to write again as data; and whether that is all of it, nothing withdrawn.
+    /// (``ClipboardWithdrawal``) and each item of `goingWhole` goes whole: each item's types to write again as data;
+    /// and whether that is all of it, nothing withdrawn. An item that goes is read for nothing.
     func remains(
-        after withdrawal: ClipboardWithdrawal, on pasteboard: any ClipboardWritePasteboard,
-        goesWhole: ([(type: NSPasteboard.PasteboardType, bytes: Data)]) -> Bool = { _ in false }
+        after withdrawal: ClipboardWithdrawal, on pasteboard: any ClipboardWritePasteboard, goingWhole: Set<Int> = []
     ) -> (items: [[(type: NSPasteboard.PasteboardType, bytes: Data)]], whole: Bool) {
-        let marker = NSPasteboard.PasteboardType(ClipboardSnapshotPolicy.concealedMarkerUTI)
-        let read = read.data(on: pasteboard, items: written.count)
+        let concealed = NSPasteboard.PasteboardType(ClipboardSnapshotPolicy.concealedMarkerUTI)
         var whole = true
         let items = written.indices.compactMap { item -> [(type: NSPasteboard.PasteboardType, bytes: Data)]? in
-            guard !written[item].contains(marker) else {
+            guard !goingWhole.contains(item), !written[item].contains(concealed) else {
                 whole = false
                 return nil
             }
-            let kept = withdrawal == .unread ? read[item] : []
+            let kept = withdrawal == .unread ? read.data(on: pasteboard, item: item) : []
             let withdrawn = promised[item].filter { type in !kept.contains { $0.type == type } }
             whole = whole && withdrawn.isEmpty
             guard !withdrawn.contains(where: { PasteboardTypeIdentity($0.rawValue).isFileReference }) else {
                 return nil
             }
             let data = Self.data(of: written[item], item: item, on: pasteboard) + kept
-            guard !goesWhole(data) else {
-                whole = false
-                return nil
-            }
             return ClipboardPasteboardPublisher.holdsContent(data) ? data : nil
         }
         return (items, whole)
@@ -165,23 +164,19 @@ final class ClipboardReadPromises: Sendable {
         }
     }
 
-    /// What `pasteboard` holds of each read type, item by item for `count` items, in the order they were read.
+    /// What `pasteboard` holds of each type of item `item` a reader had, in the order they were read.
     func data(
-        on pasteboard: any ClipboardWritePasteboard, items count: Int
-    ) -> [[(type: NSPasteboard.PasteboardType, bytes: Data)]] {
-        let read = types.withLock { $0 }
-        return (0..<count).map { item in
-            (read[item] ?? []).compactMap { type in
-                pasteboard.data(forType: type, itemAt: item).map { (type, $0) }
-            }
-        }
+        on pasteboard: any ClipboardWritePasteboard, item: Int
+    ) -> [(type: NSPasteboard.PasteboardType, bytes: Data)] {
+        let read = types.withLock { $0[item] ?? [] }
+        return read.compactMap { type in pasteboard.data(forType: type, itemAt: item).map { (type, $0) } }
     }
 }
 
 /// The latest write this process made to each pasteboard, whichever publisher made it, and — while it stands, for
 /// one that promised something — what it was made from: every publisher of one process records here, so a read
-/// of one VM's write never fires that VM's promise in another's offer, and a staged file's removal reaches
-/// whichever write names it.
+/// of one VM's write never fires that VM's promise in another's offer, and a staging root's end reaches whichever
+/// write's files land in it.
 @MainActor
 public final class ClipboardWriteLedger {
     /// The process's ledger, matching the one `NSPasteboard.general` every write targets.
@@ -224,15 +219,15 @@ public final class ClipboardWriteLedger {
         return (source, publisher)
     }
 
-    /// Withdraws, whole, every item of a write of this process that a pasteboard still holds and that names a file
-    /// under `directories`, each through the publisher that wrote it
-    /// (``ClipboardPasteboardPublisher/withdrawItems(namingFilesUnder:)``): those files are going.
-    public func withdrawItems(namingFilesUnder directories: [URL]) {
+    /// Withdraws, whole, every item of a write of this process that a pasteboard still holds and whose file lands
+    /// under `root`, each through the publisher that wrote it
+    /// (``ClipboardPasteboardPublisher/withdrawItems(landingUnder:)``): the root is being given up.
+    func withdrawItems(landingUnder root: URL) {
         for publisher in entries.values.compactMap(\.publisher) {
-            guard let retraction = publisher.withdrawItems(namingFilesUnder: directories) else { continue }
+            guard let retraction = publisher.withdrawItems(landingUnder: root) else { continue }
             Self.logger.log(
                 .notice,
-                "Withdrew the clipboard items naming staged files about to be removed\(retraction == .keptPart ? ", the rest kept" : "", privacy: .public)"
+                "Withdrew the clipboard items whose files are in the staging this process leaves\(retraction == .keptPart ? ", the rest kept" : "", privacy: .public)"
             )
         }
     }

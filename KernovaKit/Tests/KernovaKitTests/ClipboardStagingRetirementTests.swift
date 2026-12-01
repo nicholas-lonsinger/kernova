@@ -36,8 +36,8 @@ struct ClipboardStagingRetirementTests {
         await withCheckedContinuation { finished in root.reclaimAbandonedRoots { finished.resume() } }
     }
 
-    @Test("A launch's reclaim leaves a Finder copy on the clipboard as it stands, holding no grant of its files")
-    func finderCopyStaysUngranted() async throws {
+    @Test("A launch's reclaim leaves a Finder copy on the clipboard as it stands, reading none of its file URLs")
+    func finderCopyStaysUnread() async throws {
         let base = try base()
         let parent = base.appendingPathComponent("staging")
         _ = try file("landed.txt", in: parent.appendingPathComponent(UUID().uuidString))
@@ -52,28 +52,31 @@ struct ClipboardStagingRetirementTests {
         await reclaim(under: parent, clipboard: clipboard)
 
         #expect(clipboard.changeCount == copiedAt)
-        #expect(copied.map(clipboard.sandbox.grants(of:)) == [0, 0])
+        #expect(!clipboard.residentReads.contains(.fileURL))
     }
 
-    @Test("A launch's reclaim withdraws an exited process's item whose file landed in its staging, holding no grant")
-    func exitedProcessItemIsWithdrawnUngranted() async throws {
-        let parent = try base().appendingPathComponent("staging")
+    @Test(
+        "A launch's reclaim withdraws an exited process's marked items whole, pasted or not, and writes the rest again holding no grant"
+    )
+    func exitedProcessItemsAreWithdrawnUngranted() async throws {
+        let base = try base()
+        let parent = base.appendingPathComponent("staging")
         let abandoned = parent.appendingPathComponent(UUID().uuidString)
         let landed = try file("landed.txt", in: abandoned.appendingPathComponent("host"))
+        let copied = try file("copied.txt", in: base.appendingPathComponent("copied"))
         let marker = NSPasteboard.PasteboardType(ClipboardSnapshotPolicy.stagingRootMarkerUTI)
+        let root = Data(abandoned.lastPathComponent.utf8)
         let clipboard = FakePasteboard()
         clipboard.setItems([
-            [
-                (type: marker, data: Data(abandoned.lastPathComponent.utf8)),
-                (type: .fileURL, data: Data(landed.absoluteString.utf8)),
-            ],
-            [(type: .string, data: Data("note".utf8))],
+            [(type: marker, data: root), (type: .fileURL, data: Data(landed.absoluteString.utf8))],
+            [(type: marker, data: root), (type: .string, data: Data("unpasted.txt".utf8))],
+            [(type: .fileURL, data: Data(copied.absoluteString.utf8))],
         ])
 
         await reclaim(under: parent, clipboard: clipboard)
 
-        #expect(clipboard.dataByItem == [[.string: Data("note".utf8)]])
-        #expect(clipboard.sandbox.grants(of: landed) == 0)
+        #expect(clipboard.dataByItem == [[.fileURL: Data(copied.absoluteString.utf8)]])
+        #expect([landed, copied].map(clipboard.sandbox.grants(of:)) == [0, 0])
         #expect(clipboard.sandbox.unheldGiveBacks.isEmpty)
     }
 }

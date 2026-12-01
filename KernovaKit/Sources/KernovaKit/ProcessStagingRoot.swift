@@ -5,15 +5,15 @@ import KernovaSynchronization
 import System
 
 /// What a staging root's process end and the next launch's reclaim go through when something outside the staging
-/// may name a file in what is left or goes: a pasteboard item never outlives the file it names, so every one naming
-/// a file there is withdrawn.
+/// may name a file in what is left or goes: a pasteboard item never outlives the file it names, so every one whose
+/// file lands there is withdrawn.
 public protocol StagedContentRetirement: Sendable {
-    /// Exited processes' staging roots at `roots` are going: withdraws every item of the pasteboard that names a
-    /// file there, then runs `remove`, both off the caller's stack. Called from any thread.
+    /// Exited processes' staging roots at `roots` are going: withdraws every item of the pasteboard whose file
+    /// lands there, then runs `remove`, both off the caller's stack. Called from any thread.
     func retireAbandoned(_ roots: [URL], then remove: @escaping @Sendable () -> Void)
 
     /// This process is ending, leaving its staging at `root` for the next launch to reclaim: withdraws now every
-    /// pasteboard item it wrote that names a file there.
+    /// pasteboard item it wrote whose file lands there.
     @MainActor func processEnding(_ root: URL)
 }
 
@@ -50,8 +50,8 @@ public final class ProcessStagingRoot: Sendable {
         url = parent.appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
-    /// This process is ending: every pasteboard item it wrote that names a file under ``url`` is withdrawn now,
-    /// and the root is left for the next launch's ``reclaimAbandonedRoots(then:)``.
+    /// This process is ending: every pasteboard item it wrote whose file lands under ``url`` is withdrawn now, and
+    /// the root is left for the next launch's ``reclaimAbandonedRoots(then:)``.
     @MainActor public func processEnding() {
         retirement?.processEnding(url)
     }
@@ -157,7 +157,7 @@ public final class ProcessStagingRoot: Sendable {
     }
 
     /// Removes every visible entry under the parent whose lock no process holds — an exited process's root, and
-    /// anything else left there — once nothing on the pasteboard names a file in one
+    /// anything else left there — once every pasteboard item whose file lands in one is withdrawn
     /// (``StagedContentRetirement/retireAbandoned(_:then:)``), then runs `done`.
     ///
     /// A root some process holds is kept, this process's own included; a hidden entry is a root still being built

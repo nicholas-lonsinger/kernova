@@ -3,17 +3,18 @@ import Foundation
 import KernovaLogging
 
 /// How a process's clipboard staging is given up — the process ending, and the next launch removing what it left:
-/// every pasteboard item whose file is in it is withdrawn whole first, on the main actor, so no item a write of this
-/// side placed ever names a staged file that is gone.
+/// every pasteboard item whose file lands in it goes whole first, on the main actor, so no item a write placed ever
+/// names a staged file that is gone.
 ///
-/// - This process's own staging, as the process ends (``processEnding(_:)``): the withdrawal goes through the
-///   publisher whose write the pasteboard still holds, which knows which of its types are data, so none of its
-///   promises is fired.
+/// Every item a write promises a file in carries, as data, a marker naming the staging root its file lands under
+/// (``marker(landingUnder:)``), and that marker alone decides: an item whose marker names a root being given up goes,
+/// whether or not its file was ever provided, and no item's `public.file-url` is read to decide it.
+///
+/// - This process's own staging, as the process ends (``processEnding(_:)``): through the publisher whose write the
+///   pasteboard still holds, which knows which of its types are data, so none of its promises is fired.
 /// - An exited process's (``retireAbandoned(_:then:)``): nothing of that process's is left to ask, so the items of
-///   the pasteboard itself are read. Every item a write promises a file in carries, as data, a marker naming the
-///   staging root its file lands under (``marker(landingUnder:)``), so the markers alone decide which items go: the
-///   first read of an item's `public.file-url` in a pasteboard generation takes a sandbox grant from a budget the
-///   whole process shares (docs/research/2026-11-18-pasteboard-file-grants.md).
+///   the pasteboard itself are read — their types and markers, which take no sandbox grant of the files they name
+///   (docs/research/2026-11-30-pasteboard-grantless-reads-and-dead-promises.md).
 struct ClipboardStagingRetirement: StagedContentRetirement {
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "ClipboardStagingRetirement")
 
@@ -35,6 +36,14 @@ struct ClipboardStagingRetirement: StagedContentRetirement {
         (ClipboardSnapshotPolicy.stagingRootMarkerUTI, Data(root.url.lastPathComponent.utf8))
     }
 
+    /// Whether an item whose marker holds `bytes` has its file land under one of `roots`; false for an item with no
+    /// marker.
+    static func lands(_ bytes: Data?, underOneOf roots: [URL]) -> Bool {
+        guard let bytes else { return false }
+        let name = String(decoding: bytes, as: UTF8.self)
+        return roots.contains { $0.lastPathComponent == name }
+    }
+
     /// Withdraws every item of the pasteboard whose file lands under one of `roots`, on the main actor, then runs
     /// `remove` off it.
     func retireAbandoned(_ roots: [URL], then remove: @escaping @Sendable () -> Void) {
@@ -50,38 +59,32 @@ struct ClipboardStagingRetirement: StagedContentRetirement {
         }
     }
 
-    /// Withdraws every item a write of this process names under `root` with, now.
+    /// Withdraws every item a write of this process marks with `root`, now.
     @MainActor func processEnding(_ root: URL) {
-        ledger.withdrawItems(namingFilesUnder: [root])
+        ledger.withdrawItems(landingUnder: root)
     }
 
-    /// Withdraws, whole, every item of `pasteboard` whose marker names one of `roots` and that names its file,
-    /// writing every other item again as the data it holds, and leaving out one holding nothing but markers; nil when
-    /// none is withdrawn, which changes nothing. An item whose file promise was never provided names no file, and
-    /// stays.
+    /// Withdraws, whole, every item of `pasteboard` whose marker names one of `roots`, writing every other item again
+    /// as the data it holds and leaving out one holding nothing but markers; nil when no item's does, which changes
+    /// nothing and reads nothing but each item's types and marker.
     ///
-    /// It reads the `public.file-url` of a marked item, and of a kept item as it is written again, into the access
-    /// every read of the generation shares (``PasteboardFileAccess``), and only in a call that replaces the
-    /// generation: a marked item's read that names a file withdraws it. So each grant a read takes goes back once,
-    /// as that access is let go, and no read of a generation still standing finds it gone.
+    /// The only `public.file-url`s it reads are the kept items', as they are written again: into the access every
+    /// read of the generation shares (``PasteboardFileAccess``), held until the generation is replaced, so each grant
+    /// one of them takes goes back once, when no read can reach that generation any more.
     @MainActor static func withdrawItems(
         of pasteboard: any ClipboardPasteboard, landingUnder roots: [URL]
     ) -> ClipboardRetraction? {
-        let names = Set(roots.map(\.lastPathComponent))
         let marker = NSPasteboard.PasteboardType(ClipboardSnapshotPolicy.stagingRootMarkerUTI)
         let items = pasteboard.items
-        let marked = items.indices.filter { index in
-            items[index].types.contains(marker)
-                && items[index].data(forType: marker).map { names.contains(String(decoding: $0, as: UTF8.self)) }
-                    == true
-        }
-        guard !marked.isEmpty else { return nil }
+        let going = Set(
+            items.indices.filter { index in
+                items[index].types.contains(marker) && lands(items[index].data(forType: marker), underOneOf: roots)
+            })
+        guard !going.isEmpty else { return nil }
         let access = PasteboardFileAccess.reading(pasteboard, at: pasteboard.changeCount)
         return withExtendedLifetime(access) {
-            let withdrawn = Set(marked.filter { access.fileURL(ofItem: $0, items[$0]) != nil })
-            guard !withdrawn.isEmpty else { return nil }
             let kept = items.indices.compactMap { index -> [(type: NSPasteboard.PasteboardType, bytes: Data)]? in
-                guard !withdrawn.contains(index) else { return nil }
+                guard !going.contains(index) else { return nil }
                 let item = items[index]
                 let data = item.types.compactMap { type -> (type: NSPasteboard.PasteboardType, bytes: Data)? in
                     let bytes =
