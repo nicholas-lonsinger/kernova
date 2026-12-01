@@ -142,6 +142,39 @@ final class WiredCommandCore {
             name: name, phase: phase, guestOS: guestOS, snapshots: snapshots, library: library,
             preferences: preferences, hostState: hostState, agentConnector: agentConnector, mutate: mutate)
     }
+
+    /// Registers a VM with a `kind` baseline snapshot and a cold `other` one,
+    /// in Ephemeral Mode on the baseline when `ephemeral`, its last session
+    /// unsettled when `unsettled`, placed at `phase` — a live or suspended one
+    /// as a bring-up or a suspend leaves it.
+    func registerWithBaseline(
+        baseline kind: VMSnapshotKind = .warm, other otherKind: VMSnapshotKind = .cold,
+        ephemeral: Bool = true, unsettled: Bool = false, phase: VMLifecyclePhase = .stopped,
+        mutate: (inout VMConfiguration) -> Void = { _ in }
+    ) throws -> (instance: VMInstance, baseline: VMSnapshot, other: VMSnapshot) {
+        // The newer of the two, so it is the one an enable pins.
+        let baseline = VMSnapshot(
+            name: "Clean", createdAt: Date(timeIntervalSince1970: 1_700_001_000), kind: kind,
+            macAddress: nil)
+        let other = VMSnapshot(
+            name: "Other", createdAt: Date(timeIntervalSince1970: 1_700_000_000), kind: otherKind,
+            macAddress: nil)
+        var hostState = ephemeral ? VMHostState.ephemeral(baseline: baseline.id) : VMHostState()
+        hostState.hasUnsettledSession = unsettled
+        let instance = register(
+            name: "Throwaway", snapshots: [baseline, other], hostState: hostState, mutate: mutate)
+        // What each snapshot's own config.json holds, so a revert reads it back
+        // and a bring-up after it finds the baseline readable.
+        for snapshot in [baseline, other] {
+            machineFiles.setCapturedConfiguration(instance.configuration, for: snapshot.id)
+            storage.files.setSnapshotConfiguration(
+                instance.configuration, id: snapshot.id, at: instance.bundleURL)
+        }
+        instance.activity.refreshFromBundle()
+        if phase == .suspended { try VMInstanceFixture.writeSaveFile(for: instance) }
+        if phase != .stopped { instance.activity.placeForTesting(phase) }
+        return (instance, baseline, other)
+    }
 }
 
 extension WiredCommandCore {

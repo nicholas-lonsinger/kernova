@@ -1,5 +1,4 @@
 import Foundation
-import KernovaAgentHost
 import KernovaCommandModel
 import KernovaTestSupport
 import Testing
@@ -19,55 +18,19 @@ struct EphemeralSessionSettlementTests {
 
     private struct Probe: Error {}
 
-    /// A VM with a `kind` baseline snapshot and a cold `other` one, in
-    /// Ephemeral Mode on the baseline when `ephemeral`, its last session
-    /// unsettled when `unsettled`, placed at `phase` — a live or suspended one
-    /// as a bring-up or a suspend leaves it.
-    private func makeVM(
-        in harness: WiredCommandCore, baseline kind: VMSnapshotKind = .warm,
-        other otherKind: VMSnapshotKind = .cold, ephemeral: Bool = true, unsettled: Bool = false,
-        phase: VMLifecyclePhase = .stopped, agentConnector: (any HostConnectionMaking)? = nil,
-        mutate: (inout VMConfiguration) -> Void = { _ in }
-    ) throws -> (instance: VMInstance, baseline: VMSnapshot, other: VMSnapshot) {
-        // The newer of the two, so it is the one an enable pins.
-        let baseline = VMSnapshot(
-            name: "Clean", createdAt: Date(timeIntervalSince1970: 1_700_001_000), kind: kind,
-            macAddress: nil)
-        let other = VMSnapshot(
-            name: "Other", createdAt: Date(timeIntervalSince1970: 1_700_000_000), kind: otherKind,
-            macAddress: nil)
-        var hostState = ephemeral ? VMHostState.ephemeral(baseline: baseline.id) : VMHostState()
-        hostState.hasUnsettledSession = unsettled
-        let instance = RegisteredVMInstanceFixture.register(
-            name: "Throwaway", phase: .stopped, guestOS: .linux, snapshots: [baseline, other],
-            library: harness.library, preferences: preferences, hostState: hostState,
-            agentConnector: agentConnector, mutate: mutate)
-        // What each snapshot's own config.json holds, so a revert reads it back
-        // and a bring-up after it finds the baseline readable.
-        for snapshot in [baseline, other] {
-            harness.machineFiles.setCapturedConfiguration(instance.configuration, for: snapshot.id)
-            harness.storage.files.setSnapshotConfiguration(
-                instance.configuration, id: snapshot.id, at: instance.bundleURL)
-        }
-        instance.activity.refreshFromBundle()
-        if phase == .suspended { try VMInstanceFixture.writeSaveFile(for: instance) }
-        if phase != .stopped { instance.activity.placeForTesting(phase) }
-        return (instance, baseline, other)
-    }
-
     // MARK: - Setting
 
     @Test("A start marks the session unsettled before the guest starts, from the disks or the slot")
     func startMarksTheSessionFirst() async throws {
         let virtualization = MockVirtualizationService()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
-        let (cold, _, _) = try makeVM(in: harness, ephemeral: false)
+        let (cold, _, _) = try harness.registerWithBaseline(ephemeral: false)
         try await harness.core.start(.id(cold.id), recovery: false, consent: .none)
         #expect(virtualization.lastStartRoute == .coldBoot)
         #expect(virtualization.hostStateAtStart?.hasUnsettledSession == true)
 
         let other = WiredCommandCore(virtualization: virtualization, preferences: preferences)
-        let (suspended, _, _) = try makeVM(in: other, ephemeral: false, phase: .suspended)
+        let (suspended, _, _) = try other.registerWithBaseline(ephemeral: false, phase: .suspended)
         try await other.core.resume(.id(suspended.id), consent: .none)
         #expect(virtualization.lastStartRoute == .restoredSavedState)
         #expect(virtualization.hostStateAtStart?.hasUnsettledSession == true)
@@ -111,8 +74,8 @@ struct EphemeralSessionSettlementTests {
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences, clock: clock)
         let alerts = recordingAlerts(of: harness)
         let session = UUID()
-        let (instance, baseline, _) = try makeVM(
-            in: harness, baseline: vm == .warmBaseline ? .warm : .cold, ephemeral: vm != .notEphemeral,
+        let (instance, baseline, _) = try harness.registerWithBaseline(
+            baseline: vm == .warmBaseline ? .warm : .cold, ephemeral: vm != .notEphemeral,
             phase: .running(sessionID: session))
         // Waiting for the stop a cold baseline rests at, armed once its
         // deadline is parked.
@@ -163,7 +126,7 @@ struct EphemeralSessionSettlementTests {
         virtualization.guestIgnoresShutdownRequest = end != .shutdownAsked
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let session = UUID()
-        let (instance, _, _) = try makeVM(in: harness, phase: .running(sessionID: session))
+        let (instance, _, _) = try harness.registerWithBaseline(phase: .running(sessionID: session))
 
         let restart = Task { @MainActor in
             try await harness.core.restart(.id(instance.id), disposition: .graceful, timeout: nil, consent: .none)
@@ -192,7 +155,7 @@ struct EphemeralSessionSettlementTests {
     func forceRestartKeepsTheSession() async throws {
         let virtualization = MockVirtualizationService()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
-        let (instance, baseline, _) = try makeVM(in: harness, phase: .running(sessionID: UUID()))
+        let (instance, baseline, _) = try harness.registerWithBaseline(phase: .running(sessionID: UUID()))
         let message = VMCommandCore.forceRestartPrompt(instance).message
         #expect(
             message.hasSuffix(
@@ -216,7 +179,7 @@ struct EphemeralSessionSettlementTests {
     func startOnAnUnsettledVMRevertsFirst() async throws {
         let virtualization = MockVirtualizationService()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
-        let (instance, baseline, _) = try makeVM(in: harness, unsettled: true)
+        let (instance, baseline, _) = try harness.registerWithBaseline(unsettled: true)
 
         try await harness.core.start(.id(instance.id), recovery: false, consent: .none)
 
@@ -231,7 +194,7 @@ struct EphemeralSessionSettlementTests {
         let virtualization = MockVirtualizationService()
         virtualization.revertToSnapshotError = VMSnapshotError.snapshotMissingSavedState
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
-        let (instance, baseline, _) = try makeVM(in: harness, unsettled: true)
+        let (instance, baseline, _) = try harness.registerWithBaseline(unsettled: true)
 
         await #expect {
             try await harness.core.start(.id(instance.id), recovery: false, consent: .none)
@@ -251,7 +214,7 @@ struct EphemeralSessionSettlementTests {
     func linkedStartIsRefusedBeforeTheOwedRevert() async throws {
         let virtualization = MockVirtualizationService()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
-        let (instance, _, _) = try makeVM(in: harness, unsettled: true)
+        let (instance, _, _) = try harness.registerWithBaseline(unsettled: true)
         try VMInstanceFixture.linkDiskImage(of: instance)
 
         await #expect(throws: CommandError.self) {
@@ -269,8 +232,8 @@ struct EphemeralSessionSettlementTests {
     func linkedRevertAndResumeIsRefusedBeforeTheRevert() async throws {
         let virtualization = MockVirtualizationService()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
-        let (instance, _, other) = try makeVM(
-            in: harness, other: .warm, phase: .running(sessionID: UUID()))
+        let (instance, _, other) = try harness.registerWithBaseline(
+            other: .warm, phase: .running(sessionID: UUID()))
         try VMInstanceFixture.linkDiskImage(of: instance)
 
         await #expect(throws: CommandError.self) {
@@ -286,7 +249,7 @@ struct EphemeralSessionSettlementTests {
     @Test("A live Exact Copy arrives settled")
     func liveExactCopyArrivesSettled() async throws {
         let harness = WiredCommandCore(preferences: preferences)
-        let (instance, _, _) = try makeVM(in: harness, phase: .running(sessionID: UUID()))
+        let (instance, _, _) = try harness.registerWithBaseline(phase: .running(sessionID: UUID()))
         #expect(instance.hostState.hasUnsettledSession)
 
         let summary = try await harness.core.clone(
@@ -312,8 +275,7 @@ struct EphemeralSessionSettlementTests {
         virtualization.shouldSuspendOnRevert = true
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let session = UUID()
-        let (instance, _, _) = try makeVM(
-            in: harness,
+        let (instance, _, _) = try harness.registerWithBaseline(
             phase: started == .powerOff ? .running(sessionID: session) : .suspended)
 
         let stop: Task<Void, any Error>?
@@ -365,7 +327,7 @@ struct EphemeralSessionSettlementTests {
         arguments: [VMLifecyclePhase.stopped, .running(sessionID: UUID()), .suspended])
     func enablingAsks(phase: VMLifecyclePhase) throws {
         let harness = WiredCommandCore(preferences: preferences)
-        let (instance, baseline, _) = try makeVM(in: harness, ephemeral: false, phase: phase)
+        let (instance, baseline, _) = try harness.registerWithBaseline(ephemeral: false, phase: phase)
 
         #expect {
             try harness.core.setConfiguration(
@@ -384,7 +346,7 @@ struct EphemeralSessionSettlementTests {
     func baselineChangeAsks() throws {
         let virtualization = MockVirtualizationService()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
-        let (instance, baseline, other) = try makeVM(in: harness)
+        let (instance, baseline, other) = try harness.registerWithBaseline()
         let change = [VMConfigurationKeyRegistry.ephemeralBaseline.assigning(other.id.uuidString)]
 
         #expect {

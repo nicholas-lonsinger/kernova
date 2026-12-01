@@ -16,11 +16,23 @@ extension KernovaCommand {
                 + "missed."
                 + "\n\nA virtual machine that fails while the wait runs ends it at exit 1, "
                 + "carrying what Kernova reported. One already in the error status when the "
-                + "wait starts does not: it can be started from there, so the wait goes on."
-                + "\n\n--until address waits for Kernova to see the guest use an address on its "
-                + "network, and exits 5 when Kernova can see none for it, as for one that is "
-                + "bridged or not running; one starting, resuming or setting up is waited for. "
-                + "`kernova ip --wait` prints the address it waited for.")
+                + "wait starts does not: it can be started from there, so a wait for any "
+                + "condition but address goes on."
+                + "\n\n--until address " + addressWait
+                + " `kernova ip --wait` prints the address it waited for.")
+
+        /// What a wait for an address does, from its verb on — the contract
+        /// `kernova ip --help` states too.
+        static let addressWait =
+            "waits until the Mac has seen the guest use an address on its network since the "
+            + "virtual machine started. That can be before the guest answers on it; "
+            + "`kernova wait --until agent` waits for a guest that has booted. While another "
+            + "virtual machine keeps the network up, one restarted, or stopped and started, can "
+            + "report the address its guest used before it went down, before it is back."
+            + "\n\nIt exits 5 at once for a virtual machine that is not running — stopped, "
+            + "suspended or in the error status — or that Kernova can see no address for, as for "
+            + "one that is bridged, and when one it waited for comes to rest instead. One an "
+            + "operation holds, such as starting, restoring or setting up, is waited for."
 
         /// Which virtual machine, by name or identifier.
         @Argument(help: "The virtual machine's name or identifier.", completion: CompletionSource.vm)

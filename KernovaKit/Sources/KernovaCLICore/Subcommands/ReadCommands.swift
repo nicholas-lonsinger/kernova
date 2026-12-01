@@ -129,7 +129,7 @@ extension KernovaCommand {
         static let configuration = CommandConfiguration(
             commandName: "ip",
             abstract: "Print a guest's IP address.",
-            discussion: "--wait waits as `kernova wait --until address` does, then prints the address.")
+            discussion: "--wait " + Wait.addressWait + " Then it prints the address.")
 
         /// Which virtual machine, by name or identifier.
         @Argument(help: "The virtual machine's name or identifier.", completion: CompletionSource.vm)

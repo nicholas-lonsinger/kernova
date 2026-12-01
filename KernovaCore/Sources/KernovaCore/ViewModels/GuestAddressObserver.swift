@@ -87,6 +87,19 @@ final class GuestAddressObserver {
         return sightings[Watch(session: session, key: key)].map(GuestIPAddress.observed) ?? .notObserved
     }
 
+    /// Whether this observer can see an address for `instance`'s guest at all,
+    /// configured and attached as it is now — what tells an address absent
+    /// for now from one absent until the VM's configuration changes.
+    func canObserveAddress(of instance: VMInstance) -> Bool {
+        key(for: instance) != nil
+    }
+
+    /// ``canObserveAddress(of:)`` for a VM configured as `config` with no
+    /// session — a row still being written.
+    func canObserveAddress(configuredAs config: VMConfiguration) -> Bool {
+        key(for: config, attachedTo: nil) != nil
+    }
+
     /// What a guest configured as `config` answers for an address while none
     /// of it is live or being brought up — a VM at rest, or one still being
     /// written.
@@ -187,19 +200,25 @@ final class GuestAddressObserver {
     }
 
     /// What a live `instance` is watched under, `nil` where nothing here can
-    /// see its address: a process that cannot read the table, a network this
-    /// build realizes other than as an app-managed vmnet network (none,
-    /// Bridged, system NAT), or a MAC address that does not parse.
+    /// see its address.
+    private func key(for instance: VMInstance) -> Key? {
+        key(for: instance.configuration, attachedTo: instance.networkAttachment)
+    }
+
+    /// What a guest configured as `config`, its network device reporting
+    /// `attachment`, is watched under, `nil` where nothing here can see its
+    /// address: a process that cannot read the table, a network this build
+    /// realizes other than as an app-managed vmnet network (none, Bridged,
+    /// system NAT), or a MAC address that does not parse.
     ///
     /// The network is the app-managed one the live device is attached to —
     /// for a Bridged VM on its own NAT network, that one — and otherwise the
     /// one the configuration joins.
-    private func key(for instance: VMInstance) -> Key? {
-        let config = instance.configuration
+    private func key(for config: VMConfiguration, attachedTo attachment: NetworkAttachmentState?) -> Key? {
         guard entitlements.supportsGuestAddressObservation,
             let mac = config.macAddress, let hardwareAddress = EthernetAddress(mac)
         else { return nil }
-        if case .attached(.vmnet(let selection))? = instance.networkAttachment {
+        if case .attached(.vmnet(let selection))? = attachment {
             return Key(hardwareAddress: hardwareAddress, network: selection.network(of: config.id))
         }
         guard let joined = config.joinedNetwork, case .vmnet(let network) = joined,
