@@ -158,10 +158,6 @@ package final class VMInstance {
     /// ``clipboardTransfers`` for the same reason.
     package private(set) var clipboardRefusal: ClipboardTransferFinish?
 
-    /// `true` while the absence watchdog warns about some agent scope
-    /// (``warnedMissingAgents``).
-    var agentExpectedButMissing: Bool { !warnedMissingAgents.isEmpty }
-
     /// Routes a configuration write made under a permit for this VM through
     /// ``VMLibrary/updateConfiguration(_:mutate:)``, answering what that
     /// answers — ``VMEditPermit/updateConfiguration(_:)``.
@@ -212,9 +208,8 @@ package final class VMInstance {
     /// connected, the committed record otherwise.
     ///
     /// The committed records are the scopes the last run that saw any agent
-    /// saw, less any it ended warning about — each run that sees an agent
-    /// replaces them as it ends (``sessionDidEnd(_:)``) — so a scope the
-    /// guest stopped running warns in one run at most.
+    /// saw: each run that sees an agent replaces them as it ends
+    /// (``sessionDidEnd(_:)``).
     package func lastSeenAgent(_ scope: GuestAgentScope) -> GuestAgentSighting? {
         sessionContext?.observedAgents[scope] ?? configuration.lastSeenAgent(scope)
     }
@@ -222,19 +217,14 @@ package final class VMInstance {
     /// The version ``lastSeenAgent(_:)`` gives the session agent.
     package var lastSeenAgentVersion: String? { lastSeenAgent(.login)?.versionLabel }
 
-    /// The version ``lastSeenAgent(_:)`` gives the system agent.
-    package var lastSeenSystemAgentVersion: String? { lastSeenAgent(.system)?.versionLabel }
-
-    /// The guest OS version an agent last reported on this VM, as recorded —
-    /// and unknown once this session's watchdog has found no agent, since
-    /// nothing vouched for the recorded one.
-    var reportedGuestOSVersion: String? {
-        agentExpectedButMissing ? nil : configuration.lastSeenGuestOSVersion
+    /// The scopes ``lastSeenAgent(_:)`` gives a record for.
+    var seenAgentScopes: Set<GuestAgentScope> {
+        Set(GuestAgentScope.allCases.filter { lastSeenAgent($0) != nil })
     }
 
     /// The committed configuration with what this session re-derived laid over
-    /// it: the file references its boot healed, and what the guest agent
-    /// reported (``lastSeenAgentVersion``, ``reportedGuestOSVersion``).
+    /// it: the file references its boot healed, and what the guest's agents
+    /// reported (``lastSeenAgent(_:)``).
     ///
     /// What a configuration build and every guest-version floor read, so each
     /// acts on what the session knows whether or not the write recording it
@@ -246,7 +236,6 @@ package final class VMInstance {
             config.healExternalReference(heal.reference, movedTo: heal.path, bookmark: heal.bookmark)
         }
         for scope in GuestAgentScope.allCases { config.recordLastSeenAgent(lastSeenAgent(scope), scope) }
-        config.lastSeenGuestOSVersion = reportedGuestOSVersion
         return config
     }
 
@@ -255,11 +244,10 @@ package final class VMInstance {
     /// (``reachesGuestAgent``). The single read site for the UI and automation.
     package var agentPresentation: GuestAgentPresentation? {
         guard reachesGuestAgent else { return nil }
-        return GuestAgentPresentation(
-            hub: agentHubSnapshot, awaited: agentScopesWaitedFor, missing: warnedMissingAgents)
+        return GuestAgentPresentation(hub: agentHubSnapshot)
     }
 
-    /// Whether this VM's session shows its guest's agents and waits for them
+    /// Whether this VM's session shows its guest's agents
     /// (``VMSessionContext/reachesAgents``). Admission, and through
     /// ``agentPresentation`` every surface, decide the installer disk from it.
     var reachesGuestAgent: Bool { sessionContext?.reachesAgents ?? false }
@@ -270,66 +258,41 @@ package final class VMInstance {
     /// socket device attaches its transport, and the hub's peers outlive none.
     @ObservationIgnored package let agentHub: AgentHub
 
-    /// The hub's latest snapshot, as it publishes it to the main actor.
+    /// The hub's agents as every surface reads them: its latest snapshot, as
+    /// it publishes it to the main actor.
     ///
     /// Peers arriving whose payload is the one the host bundles for them fire
-    /// ``onCurrentAgentsArrived`` with their scopes.
-    private var publishedAgentHubSnapshot = AgentHubSnapshot.empty {
+    /// ``onCurrentAgentsArrived`` with their scopes, and each connected peer is
+    /// recorded by its scope (``recordHubPeers(_:)``).
+    package private(set) var agentHubSnapshot = AgentHubSnapshot.empty {
         didSet {
-            let arrived = Self.currentPeerScopes(arriving: oldValue, to: publishedAgentHubSnapshot)
+            let arrived = Self.currentPeerScopes(arriving: oldValue, to: agentHubSnapshot)
             if !arrived.isEmpty { onCurrentAgentsArrived?(arrived) }
-            agentHubSnapshotDidChange()
+            if let sessionContext { recordHubPeers(sessionContext) }
         }
-    }
-
-    /// The hub's agents as every surface reads them: its latest snapshot, with
-    /// each relaunch this session's absence watchdog stopped waiting for read
-    /// as a plain departure.
-    package var agentHubSnapshot: AgentHubSnapshot {
-        var snapshot = publishedAgentHubSnapshot
-        if let lapsed = sessionContext?.lapsedRelaunches, !lapsed.isEmpty {
-            for index in snapshot.away.indices where lapsed.contains(snapshot.away[index].order) {
-                snapshot.away[index].relaunching = false
-            }
-        }
-        return snapshot
-    }
-
-    /// The hub's agents changed: each connected one is recorded by its scope,
-    /// and the missing-agent rule reads them again.
-    private func agentHubSnapshotDidChange() {
-        guard let context = sessionContext else { return }
-        recordHubPeers(context)
-        agentPresenceChanged()
     }
 
     /// Records what each scope's newest connected peer reports, and the guest
     /// OS version the newest peer reports: in the session at once, and in the
-    /// configuration whenever it differs from the committed record. A session
-    /// that begins reaching its agents here — one booted without them — counts
-    /// their absences from now (``VMSessionContext/agentAbsenceFloor``).
+    /// configuration whenever it differs from the committed record.
     private func recordHubPeers(_ context: VMSessionContext) {
-        let reachedAgents = context.reachesAgents
-        for peer in publishedAgentHubSnapshot.peers.reversed() {
+        for peer in agentHubSnapshot.peers.reversed() {
             context.observedAgents[GuestAgentScope(of: peer)] = GuestAgentSighting(peer)
         }
-        if !reachedAgents, context.reachesAgents { context.agentAbsenceFloor = Self.agentAbsenceNow }
-        let osVersion = publishedAgentHubSnapshot.peers.first { !$0.osVersion.isEmpty }?.osVersion
+        let osVersion = agentHubSnapshot.peers.first { !$0.osVersion.isEmpty }?.osVersion
         commitAgentSightings(of: context, runEnded: false, osVersion: osVersion)
     }
 
     /// Brings the committed agent records up to what `context`'s run saw:
     /// each scope seen recorded as seen, and — once the run has ended, if it
-    /// saw any agent — the records replaced by the scopes it saw and did not
-    /// end warning about, so a scope that left the guest is expected for the
-    /// one run that finds it gone. A run that saw no agent, as a boot into
-    /// Recovery or a guest that never got far enough, leaves them be.
+    /// saw any agent — the records replaced by the scopes it saw. A run that
+    /// saw no agent, as a boot into Recovery or a guest that never got far
+    /// enough, leaves them be.
     private func commitAgentSightings(of context: VMSessionContext, runEnded: Bool, osVersion: String? = nil) {
         let replaces = runEnded && !context.observedAgents.isEmpty
         var records = configuration
         for scope in GuestAgentScope.allCases {
-            let gone = runEnded && context.warnedAgentScopes.contains(scope)
-            let seen = gone ? nil : context.observedAgents[scope]
+            let seen = context.observedAgents[scope]
             if seen != nil || replaces { records.recordLastSeenAgent(seen, scope) }
         }
         if let osVersion { records.lastSeenGuestOSVersion = osVersion }
@@ -357,7 +320,7 @@ package final class VMInstance {
     #if DEBUG
     /// Lands `snapshot` as the hub's publish does; tests only.
     func publishAgentHubSnapshotForTesting(_ snapshot: AgentHubSnapshot) {
-        publishedAgentHubSnapshot = snapshot
+        agentHubSnapshot = snapshot
     }
     #endif
 
@@ -514,7 +477,7 @@ package final class VMInstance {
             payloads: payloads, logger: hubLogger,
             itemEvents: { itemRouter.deliver($0) }, publishingOn: .main
         ) { snapshot in
-            MainActor.assumeIsolated { snapshots.instance?.publishedAgentHubSnapshot = snapshot }
+            MainActor.assumeIsolated { snapshots.instance?.agentHubSnapshot = snapshot }
         }
         dropService.attach(agentHub)
         dragOut.hub = agentHub
@@ -1000,8 +963,7 @@ package final class VMInstance {
     #endif
 
     private func makeSessionContext(bootedWithoutAgents: Bool) -> VMSessionContext {
-        let context = VMSessionContext(
-            bootedWithoutAgents: bootedWithoutAgents, agentHub: agentHub, now: Self.agentAbsenceNow)
+        let context = VMSessionContext(bootedWithoutAgents: bootedWithoutAgents, agentHub: agentHub)
         openRuntimeFileAccess(into: context)
         return context
     }
@@ -1146,7 +1108,6 @@ package final class VMInstance {
             transport, policy: agentHubPolicy(for: configuration),
             republisher: GuestLogRepublisher(vmLabel: name))
         context.hasAgentTransport = true
-        agentPresenceChanged()
     }
 
     // MARK: - Agent Policy
@@ -1166,223 +1127,7 @@ package final class VMInstance {
         agentHub.setPolicy(agentHubPolicy(for: configuration))
     }
 
-    // MARK: - Agent Absence Watchdog
-
-    /// The allowance an absence gets before the absence watchdog acts on it,
-    /// before any rollback window (``AgentAbsenceDeadlines``).
-    static let defaultAgentAbsenceGrace: Duration = .seconds(120)
-
-    /// The grace every evaluation of the absence watchdog reads.
-    @ObservationIgnored var agentAbsenceGrace: Duration = VMInstance.defaultAgentAbsenceGrace
-
-    /// The clock the agent hub stamps away peers on, which the absence
-    /// watchdog's floor and deadlines share.
-    private static var agentAbsenceNow: CoreInstant { SystemScheduler().now }
-
-    /// This VM's agent scopes as ``MissingAgentRule`` reads them: its session
-    /// and system peers.
-    var agentScopePresences: [AgentScopePresence] {
-        guard let context = sessionContext else { return [] }
-        let peers = publishedAgentHubSnapshot.peers
-        return [
-            AgentScopePresence(
-                scope: .login, lastSeenVersion: lastSeenAgentVersion,
-                seenThisSession: context.observedAgents[.login] != nil,
-                isConnected: peers.contains { $0.role == .sessionPeer }),
-            AgentScopePresence(
-                scope: .system, lastSeenVersion: lastSeenSystemAgentVersion,
-                seenThisSession: context.observedAgents[.system] != nil,
-                isConnected: peers.contains { $0.role == .systemPeer }),
-        ]
-    }
-
-    /// The scopes whose agent has ever reported on this VM.
-    var seenAgentScopes: Set<GuestAgentScope> {
-        Set(agentScopePresences.filter { $0.lastSeenVersion != nil }.map(\.scope))
-    }
-
-    /// The scopes the session warns about: ``MissingAgentRule``'s missing
-    /// ones the absence watchdog has warned about — what every surface names.
-    var warnedMissingAgents: [AgentScopePresence] {
-        guard let warned = sessionContext?.warnedAgentScopes, !warned.isEmpty else { return [] }
-        return MissingAgentRule.missing(agentScopePresences).filter { warned.contains($0.scope) }
-    }
-
-    /// The scopes the session waits for: ``MissingAgentRule``'s missing ones
-    /// it has not warned about yet, in a session that reaches its agents
-    /// (``VMSessionContext/reachesAgents``).
-    ///
-    /// Every surface's "connecting" and the absence watchdog's deadlines read
-    /// this one list, and each scope on it has a deadline
-    /// (``pendingAgentAbsences(_:)``), which the watchdog's timer waits for
-    /// whenever the guest runs.
-    var agentScopesWaitedFor: [AgentScopePresence] {
-        guard let context = sessionContext, context.reachesAgents else { return [] }
-        return MissingAgentRule.missing(agentScopePresences).filter { !context.warnedAgentScopes.contains($0.scope) }
-    }
-
-    /// Reads the agents again: a scope ``MissingAgentRule`` no longer finds
-    /// missing stops warning, the lapsed relaunches the hub no longer lists
-    /// are dropped, and the absence watchdog is evaluated again
-    /// (``evaluateAgentAbsenceWatch(_:)``).
-    func agentPresenceChanged() {
-        guard let context = sessionContext else { return }
-        let missing = Set(MissingAgentRule.missing(agentScopePresences).map(\.scope))
-        if !context.warnedAgentScopes.isSubset(of: missing) { context.warnedAgentScopes.formIntersection(missing) }
-        let awayOrders = Set(publishedAgentHubSnapshot.away.map(\.order))
-        if !context.lapsedRelaunches.isSubset(of: awayOrders) {
-            context.lapsedRelaunches.formIntersection(awayOrders)
-        }
-        evaluateAgentAbsenceWatch(context)
-    }
-
-    /// Called by ``activity`` when the VM's status changes, which the absence
-    /// watchdog waits on (``agentAbsenceWatchWaits(in:)``): leaving running
-    /// cancels it, before a timer already armed can fire, and entering it —
-    /// however the guest came to run — restarts every allowance from now
-    /// (``VMSessionContext/agentAbsenceFloor``).
-    func statusDidChange() {
-        guard let context = sessionContext else { return }
-        if status == .running { context.agentAbsenceFloor = Self.agentAbsenceNow }
-        evaluateAgentAbsenceWatch(context)
-    }
-
-    /// Whether the absence watchdog's allowances run in `context` now: only
-    /// while the VM is running (a paused or stopping guest isn't executing, so
-    /// its silence proves nothing) and no install is in progress.
-    private func agentAbsenceWatchWaits(in context: VMSessionContext) -> Bool {
-        status == .running && setupState == nil
-    }
-
-    /// Arms the absence watchdog's timer for the earliest deadline
-    /// ``AgentAbsenceDeadlines`` gives while it waits — re-armed when that
-    /// moves — and cancels it otherwise, or with nothing pending.
-    private func evaluateAgentAbsenceWatch(_ context: VMSessionContext) {
-        guard agentAbsenceWatchWaits(in: context),
-            let earliest = pendingAgentAbsences(context).map(\.deadline).min()
-        else {
-            context.cancelAgentAbsenceWatchdog()
-            return
-        }
-        guard earliest != context.agentAbsenceTimerDeadline else { return }
-        armAgentAbsenceTimer(context, until: earliest)
-    }
-
-    /// What the absence watchdog waits for in `context` now.
-    private func pendingAgentAbsences(_ context: VMSessionContext) -> [AgentAbsence] {
-        AgentAbsenceDeadlines.pending(
-            awaited: agentScopesWaitedFor.map(\.scope), away: publishedAgentHubSnapshot.away,
-            floor: context.agentAbsenceFloor, grace: agentAbsenceGrace, lapsed: context.lapsedRelaunches)
-    }
-
-    /// Arms the absence watchdog's one timer to fire at `deadline`, replacing
-    /// any armed one.
-    private func armAgentAbsenceTimer(_ context: VMSessionContext, until deadline: CoreInstant) {
-        context.cancelAgentAbsenceWatchdog()
-        let generation = context.agentAbsenceTimerGeneration
-        context.agentAbsenceTimerDeadline = deadline
-        let delay = Duration.nanoseconds(max(0, Self.agentAbsenceNow.duration(to: deadline).nanoseconds))
-        Self.logger.log(
-            .debug,
-            "Agent absence watchdog armed for '\(self.name, privacy: .public)' (in \(delay, privacy: .public))"
-        )
-        // The context is captured weakly: a strong hold would keep this
-        // session's `VZVirtualMachine`, pipes and services alive until the
-        // deadline after a teardown.
-        context.agentAbsenceTimer = Task { [weak self, weak context] in
-            do {
-                try await Task.sleep(for: delay)
-            } catch {
-                return
-            }
-            // Both halves of the disowning check: the context this was armed on
-            // must still be the live one, and its generation must still be the
-            // one armed here. Generation alone is an ABA test across sessions —
-            // each context counts from zero — and identity alone is one within a
-            // session, so either on its own lets a stale task fire
-            // `.expectedMissing` before a successor's deadline and clear that
-            // successor's slot on the way out.
-            guard let self, let armed = context, armed === self.sessionContext,
-                armed.agentAbsenceTimerGeneration == generation
-            else { return }
-            armed.agentAbsenceTimer = nil
-            armed.agentAbsenceTimerDeadline = nil
-            self.agentAbsenceDeadlinesPassed(armed)
-        }
-    }
-
-    #if DEBUG
-    /// Every missing-agent notice this instance logged, in order; tests only.
-    @ObservationIgnored var missingAgentNoticesForTesting: [String] = []
-    #endif
-
-    /// The timer reached a deadline: every relaunch past its deadline lapses,
-    /// so its peer reads as departed; every scope past its deadline warns, in
-    /// one notice; and the agents are read again for what remains.
-    private func agentAbsenceDeadlinesPassed(_ armed: VMSessionContext) {
-        let now = Self.agentAbsenceNow
-        var lapsed: Set<UInt64> = []
-        var warned: Set<GuestAgentScope> = []
-        for absence in pendingAgentAbsences(armed) where absence.deadline <= now {
-            switch absence.subject {
-            case .relaunch(let order): lapsed.insert(order)
-            case .scope(let scope): warned.insert(scope)
-            }
-        }
-        if !lapsed.isEmpty {
-            armed.lapsedRelaunches.formUnion(lapsed)
-            Self.logger.log(
-                .notice,
-                "\(lapsed.count) agent(s) of '\(self.name, privacy: .public)' didn't return from an update's relaunch")
-        }
-        if !warned.isEmpty {
-            warnAgentsMissing(
-                MissingAgentRule.missing(agentScopePresences).filter { warned.contains($0.scope) }, armed)
-        }
-        agentPresenceChanged()
-    }
-
-    /// Warns for `missing`, the newly warned scopes: the status reads "didn't
-    /// reconnect", and the log says so once, in the same words for every scope.
-    private func warnAgentsMissing(_ missing: [AgentScopePresence], _ armed: VMSessionContext) {
-        let named = missing.map { presence in
-            let scope = presence.scope == .system ? "system" : "login"
-            return "\(scope) agent, last seen \(presence.lastSeenVersion ?? "?")"
-        }
-        let notice =
-            "Guest agent of '\(name)' didn't reconnect within the grace: \(named.joined(separator: "; ")) — surfacing reinstall affordance"
-        Self.logger.log(.notice, "\(notice, privacy: .public)")
-        #if DEBUG
-        missingAgentNoticesForTesting.append(notice)
-        #endif
-        // Set first: it is also what ``reportedGuestOSVersion`` reads
-        // as unknown for the rest of the absence, whether or not the
-        // write below lands — and a write that fails is attempted
-        // again by the next absence's warning.
-        armed.warnedAgentScopes.formUnion(missing.map(\.scope))
-        // A login agent that never showed up this session outranks the nudge
-        // the user silenced — reset the dismissal so a future `.waiting`
-        // surfaces normally. The reported guest OS version goes with it:
-        // nothing vouched for it this session, and "Unknown" beats a stale
-        // value. A missing system agent says nothing of either.
-        if missing.contains(where: { $0.scope == .login }),
-            hostState.agentInstallNudgeDismissed || configuration.lastSeenGuestOSVersion != nil
-        {
-            recordObservation("the agent's absence") {
-                _ = $0.updateSettings(
-                    configuration: { $0.lastSeenGuestOSVersion = nil },
-                    hostState: { $0.agentInstallNudgeDismissed = false })
-            }
-        }
-    }
-
-    #if DEBUG
-    /// The absence watchdog's in-flight timer, or `nil` when none is armed.
-    ///
-    /// Test-only seam: tests await its completion rather than polling
-    /// `agentExpectedButMissing`.
-    var agentAbsenceTimerForTesting: Task<Void, Never>? { sessionContext?.agentAbsenceTimer }
-    #endif
+    // MARK: - Observations
 
     /// Records `date` as the last moment this VM was running
     /// (``VMHostState/lastRunAt``).

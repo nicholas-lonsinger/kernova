@@ -117,9 +117,9 @@ extension VMInstance {
     }
 
     /// The guest-reported OS version for display, or `nil` when no agent has
-    /// vouched for one and there is nothing to show.
+    /// reported one and there is nothing to show.
     package var guestOSVersionDisplay: String? {
-        guard let reported = reportedGuestOSVersion, !reported.isEmpty else {
+        guard let reported = configuration.lastSeenGuestOSVersion, !reported.isEmpty else {
             return nil
         }
         return reported

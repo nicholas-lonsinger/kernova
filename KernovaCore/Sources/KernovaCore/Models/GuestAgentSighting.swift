@@ -1,6 +1,14 @@
 import Foundation
+import KernovaAgentCore
 import KernovaAgentHost
 import KernovaCommandModel
+
+extension GuestAgentScope {
+    /// The scope `peer` is an agent of.
+    package init(of peer: PeerSummary) {
+        self = peer.role == .systemPeer ? .system : .login
+    }
+}
 
 /// What one scope's agent reported on a VM: the version it shows, and the payload it runs, by the SHA-256 the
 /// agent hub judges it current by.

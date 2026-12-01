@@ -13,9 +13,10 @@ public struct AgentHubSnapshot: Sendable, Equatable {
     public var peers: [PeerSummary]
     /// `FeatureStatus.merge` of the peers' tables, newest first; every feature `NO_AGENT` with none.
     public var features: FeatureStatusTable
-    /// The peers seen while this transport is attached that are disconnected now, the most recently gone
-    /// first; none shares an identity with a peer in `peers`, and all leave when the transport detaches.
-    public var away: [AwayPeer]
+    /// The peers seen while this transport is attached that are disconnected now, each as it was when it
+    /// closed, the most recently gone first; none shares an identity with a peer in `peers`, and all leave when
+    /// the transport detaches.
+    public var away: [PeerSummary]
     /// Which agent a shutdown would ask first. POWER's own merged entry: `features[.power]` says only
     /// whether some peer offers it, and routing asks only the peers serving the console session.
     public var power: PowerProvision
@@ -34,7 +35,7 @@ public struct AgentHubSnapshot: Sendable, Equatable {
 
     /// A snapshot of these peers and merged features.
     public init(
-        peers: [PeerSummary], features: FeatureStatusTable, away: [AwayPeer] = [],
+        peers: [PeerSummary], features: FeatureStatusTable, away: [PeerSummary] = [],
         power: PowerProvision = .absent(.noAgent), powerIgnoringApps: PowerProvision = .absent(.noAgent),
         routing: PowerRoutingProgress? = nil, consolePeers: [FeatureID: PeerHandle] = [:],
         inBandUpdatesWithheld: Bool = false
@@ -66,27 +67,6 @@ extension FeatureStatusTable {
         case .absent(let reason, _): reason
         case .available: .notOnConsole
         }
-    }
-}
-
-/// A peer that disconnected, as it was when it did.
-public struct AwayPeer: Sendable, Equatable {
-    /// The peer as the snapshot last showed it.
-    public var summary: PeerSummary
-    /// It closed after installing an update: it is relaunching into it, and returns once the new version
-    /// connects or the rollback check restores the old one.
-    public var relaunching: Bool
-    /// Higher went away later; unique across the hub's life.
-    public var order: UInt64
-    /// When its connection closed, on the platform's monotonic timeline (`SystemScheduler`).
-    public var since: CoreInstant
-
-    /// Creates an away peer.
-    public init(summary: PeerSummary, relaunching: Bool, order: UInt64, since: CoreInstant) {
-        self.summary = summary
-        self.relaunching = relaunching
-        self.order = order
-        self.since = since
     }
 }
 

@@ -240,7 +240,6 @@ final class SidebarVMRowCellView: NSTableCellView {
                 _ = instance.hasGuestAgentInstallerMounted
                 _ = instance.setupState
                 _ = instance.hostState.agentInstallNudgeDismissed
-                _ = instance.lastSeenAgentVersion
                 _ = instance.hostState.ephemeralModeEnabled
                 _ = instance.unreadableFiles
                 _ = self.installPromptDisabled?()
@@ -299,8 +298,8 @@ final class SidebarVMRowCellView: NSTableCellView {
             agentButton.configure(
                 presentation: presentation, diskControl: diskControl, hasDismissAction: dismissible)
         } else {
-            // Dismiss any popover/spinner left from a prior state so nothing
-            // lingers on the recycled view.
+            // Dismiss any popover left from a prior state so nothing lingers
+            // on the recycled view.
             agentButton.reset()
             agentButton.isHidden = true
         }
@@ -390,7 +389,7 @@ final class SidebarVMRowCellView: NSTableCellView {
         agentDiskControl = nil
         agentNudgeDismissible = nil
         spinner.stopAnimation(nil)
-        // Close any popover, stop the agent spinner, and drop the closures —
+        // Close any popover, and drop the closures —
         // they capture the bound VMInstance and would otherwise keep it alive.
         agentButton.reset()
         agentButton.onDiskControl = nil
@@ -525,8 +524,8 @@ final class SidebarVMRowCellView: NSTableCellView {
         guard let presentation = instance.agentPresentation else { return nil }
         switch presentation.status {
         case .agent(.current), .agent(.connected): return nil
-        case .waiting, .connecting, .agent(.outdated), .agent(.reinstallNeeded), .agent(.updating),
-            .agent(.unresponsive), .agent(.expectedMissing), .agent(.disconnected):
+        case .waiting, .agent(.outdated), .agent(.reinstallNeeded), .agent(.updating), .agent(.unresponsive),
+            .agent(.disconnected):
             break
         }
         if case .waiting = presentation.status,

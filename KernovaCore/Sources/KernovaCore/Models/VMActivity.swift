@@ -1456,17 +1456,15 @@ package final class VMActivity {
     #endif
 
     /// The one write of ``phase`` after construction, so the edge onto an
-    /// attachable session and a change of status are noticed wherever the
-    /// transition came from, and the follow-ups it owes queued for the step's
-    /// drain.
+    /// attachable session and a live pause's start and end are noticed
+    /// wherever the transition came from, and the follow-ups it owes queued
+    /// for the step's drain.
     private func setPhase(_ new: VMLifecyclePhase) {
         let wasAttachable = attachableSessionID != nil
         let wasLivePaused = isLivePaused
-        let previousStatus = status
         phase = new
         phaseCommits &+= 1
         if wasLivePaused != isLivePaused { owner?.livePauseDidChange(isLivePaused) }
-        if previousStatus != status { owner?.statusDidChange() }
         guard !wasAttachable, attachableSessionID != nil else { return }
         enqueue(onSessionBecameAttachable?() ?? [])
     }

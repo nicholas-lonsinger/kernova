@@ -10,14 +10,12 @@ import KernovaWire
 /// ``checkIntervalSeconds`` while a switch is unconfirmed, and its ``checksToRevert``th run reverts it. The
 /// first run comes anywhere up to one interval after the switch, so the reverting one comes 120–150 s after
 /// it: a new version gets at least 120 s to connect. Installer policy, so it can grow with no
-/// protocol change; the host waits out ``latestRevertSeconds`` before it stops expecting a relaunching peer.
+/// protocol change.
 public enum UpdateRollbackPolicy {
     /// The rollback timer's period.
     public static let checkIntervalSeconds = 30
     /// The run that reverts a switch still unconfirmed.
     public static let checksToRevert = 5
-    /// The latest a switch the new version never confirms is reverted.
-    public static var latestRevertSeconds: Int { checkIntervalSeconds * checksToRevert }
 }
 
 /// What a peer's installer adapter reports.

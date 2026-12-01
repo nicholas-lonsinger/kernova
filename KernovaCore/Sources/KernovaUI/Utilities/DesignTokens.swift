@@ -44,11 +44,11 @@ enum Alpha {
 
 /// Status → color mapping shared by VM-status and guest-agent-status indicators.
 enum StatusColor {
-    /// Inert / not-yet-connected (agent waiting/connecting; the clipboard
-    /// window's idle states).
+    /// Inert (agent waiting/disconnected/updating; the clipboard window's idle
+    /// states).
     static let inactive = NSColor.secondaryLabelColor
     /// Transitional or attention-needed (preparing/starting/saving/restoring/
-    /// installing/suspended; agent outdated/unresponsive/expected-missing).
+    /// installing/suspended; agent outdated/reinstall needed/unresponsive).
     static let warning = NSColor.systemOrange
     /// Healthy / running (running VM, agent current).
     static let running = NSColor.systemGreen
