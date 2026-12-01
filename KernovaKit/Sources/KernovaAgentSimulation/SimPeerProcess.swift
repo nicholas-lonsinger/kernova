@@ -133,7 +133,7 @@ package final class SimPeerProcess {
             link.items(.peer).dragTake(event, link: link, side: .peer, world: world)
         case .itemReply(let id, let reply):
             link.items(.peer).reply(id, reply, link: link, side: .peer, world: world)
-        case .role(.established), .role(.updateAvailable), .role(.itemFeatureUsable), .liveness, .diagnostic:
+        case .role(.established), .role(.updateAvailable), .role(.itemFeatureUsable), .diagnostic:
             break
         }
     }

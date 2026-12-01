@@ -204,10 +204,11 @@ struct VMScriptingGatewayTests {
         alpha.beginSessionContextForTesting().hasAgentTransport = true
         let session = PeerSummary(
             handle: PeerHandle(rawValue: 1), role: .sessionPeer, scope: .user, os: .linux, sessionID: "2",
-            userName: "pbear", console: .on, versionLabel: "1.0", standing: .current, isResponsive: true)
+            userName: "pbear", console: .on, versionLabel: "1.0", standing: .current)
         let system = PeerSummary(
             handle: PeerHandle(rawValue: 2), role: .systemPeer, scope: .system, os: .linux, sessionID: "2",
-            userName: "", console: .on, versionLabel: "0.9", standing: .current, isResponsive: false)
+            userName: "", console: .on, versionLabel: "0.9",
+            standing: .outdated(offeredVersionLabel: "1.0", update: .unavailable))
         alpha.publishAgentHubSnapshotForTesting(
             AgentHubSnapshot(peers: [session, system], features: FeatureStatus.merge([]), away: []))
         let host = ScriptHost()
@@ -226,7 +227,7 @@ struct VMScriptingGatewayTests {
             read.append(fields)
         }
 
-        #expect(read == [["session", "pbear", "current", "1.0"], ["system", nil, "unresponsive", "0.9"]])
+        #expect(read == [["session", "pbear", "current", "1.0"], ["system", nil, "outdated", "0.9"]])
     }
 
     // MARK: - Configuration

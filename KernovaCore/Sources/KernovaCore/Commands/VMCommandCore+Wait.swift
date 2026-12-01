@@ -165,7 +165,7 @@ extension AgentStatus {
         switch self {
         case .agent(.current): true
         case .waiting, .agent(.connected), .agent(.outdated), .agent(.reinstallNeeded), .agent(.updating),
-            .agent(.unresponsive), .agent(.disconnected):
+            .agent(.disconnected):
             false
         }
     }

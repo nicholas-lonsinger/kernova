@@ -486,14 +486,6 @@ public struct RejectedPayload: Sendable, Equatable {
     }
 }
 
-/// A liveness verdict about the far side, edge-triggered.
-public enum LivenessChange: Sendable, Equatable {
-    /// Silence crossed the unresponsive threshold.
-    case unresponsive(silentFor: CoreDuration)
-    /// A frame arrived after an unresponsive verdict.
-    case responsive
-}
-
 /// How a stream ended.
 public enum StreamClosure: Sendable, Equatable {
     /// Both sides sent END; the far side's END body.

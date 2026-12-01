@@ -65,13 +65,19 @@ final class LinkObserver {
         }
     }
 
-    /// Takes the bytes one read delivers to `side`; returns how many frames on
-    /// streams other than 0 the read completed.
-    func delivered(_ bytes: Data, to side: SimSide) -> Int {
+    /// Takes the bytes one read delivers to `side`; returns how many frames the
+    /// read completed on streams other than 0, and how many session messages
+    /// (DATA on stream 0).
+    func delivered(_ bytes: Data, to side: SimSide) -> (streamFrames: Int, sessionMessages: Int) {
         delivered[side]?.append(bytes)
         var streamFrames = 0
+        var sessionMessages = 0
         while let frame = try? delivered[side]?.nextFrame() {
-            if frame.streamID != .session { streamFrames += 1 }
+            if frame.streamID != .session {
+                streamFrames += 1
+            } else if frame.type == .data {
+                sessionMessages += 1
+            }
             guard frame.type == .window else { continue }
             let increment = frame.payload.reduce(0) { $0 << 8 | Int($1) }
             // A WINDOW delivered to `side` grants `side` credit.
@@ -81,7 +87,7 @@ final class LinkObserver {
                 granted[side, default: [:]][frame.streamID.rawValue, default: 0] += increment
             }
         }
-        return streamFrames
+        return (streamFrames, sessionMessages)
     }
 
     private func check(written frame: Frame, by side: SimSide, world: SimWorld) {
@@ -155,7 +161,7 @@ package struct TraceChecker: Sendable {
                 connectionClosed = true
                 return open.isEmpty ? [] : ["property 1: .closed with streams \(open.sorted()) open"]
             case .helloReceived, .remoteAdvertsChanged, .peerStateChanged, .policyChanged, .updateAvailable,
-                .liveness, .diagnostic, .slotFreed:
+                .diagnostic, .slotFreed:
                 return []
             }
         }
@@ -196,8 +202,8 @@ package struct TraceChecker: Sendable {
 /// 5. Memory stays bounded: held and queued raw bytes, the decoder, control frames, stream
 ///    records, the log ring, and the events one receive turn leaves for the driver.
 /// 6. A stream delivers exactly what its far side sent, in order.
-/// 7. A `.quiet` run has no liveness verdict, no LIVENESS_EXPIRED close and no HELLO_TIMEOUT close,
-///    whatever freeze, sleep or clock step it injects.
+/// 7. A `.quiet` run has no LIVENESS_EXPIRED close and no HELLO_TIMEOUT close, whatever freeze, sleep or clock
+///    step it injects.
 /// 8. Power routing asks candidates in the hub's order, asks no peer twice and none after one
 ///    accepted, and falls back to ACPI only after every asked peer refused.
 /// 9. No identity key is displaced twice within 20 s, and the hub holds one connection per key.
@@ -235,7 +241,6 @@ package final class PropertyChecker {
     private var sentChain: [SideKey: [StreamKey: [UInt64]]] = [:]
     private var deliveredCount: [SideKey: [StreamKey: Int]] = [:]
     package private(set) var closures: [(time: SimTime, link: Int, side: SimSide, closure: ConnectionClosure)] = []
-    package private(set) var livenessEvents: [(time: SimTime, link: Int, side: SimSide, change: LivenessChange)] = []
     /// When each side of each link read the far side's Hello.
     package private(set) var helloReceived: [(time: SimTime, link: Int, side: SimSide)] = []
 
@@ -291,11 +296,6 @@ package final class PropertyChecker {
             }
             if options.liveness == .quiet, error.code == .livenessExpired || error.code == .helloTimeout {
                 fail("property 7: link \(link.id) \(side) closed \(error.code)")
-            }
-        case .liveness(let change):
-            livenessEvents.append((world.now, link.id, side, change))
-            if options.liveness == .quiet {
-                fail("property 7: link \(link.id) \(side) liveness verdict \(change)")
             }
         case .opened, .remoteEnded, .writable, .streamClosed, .remoteAdvertsChanged, .peerStateChanged,
             .policyChanged, .updateAvailable, .diagnostic, .slotFreed:
@@ -359,17 +359,22 @@ package final class PropertyChecker {
     /// Property 5 for the driver's queue, sampled after one `receive` and before
     /// its drain: the snapshots coalesce to one event per slot, so what the read
     /// adds is bounded by the slots, the session events that never repeat (the
-    /// Hello, a liveness change, `.closed`), and at most two events for each
-    /// stream frame read and each stream the turn may close.
+    /// Hello's and `.closed`), at most two events for each stream frame read and
+    /// each stream the turn may close, and the item features' usability changes,
+    /// which do not coalesce. Within one read an item feature's usability moves
+    /// only with a session message (the Hello, the far side's adverts, the
+    /// policy) or the close, so each of those adds at most one change per item
+    /// feature.
     func pendingEvents(
-        _ link: SimLink, _ side: SimSide, before: Int, streamFrames: Int, streams: Int
+        _ link: SimLink, _ side: SimSide, before: Int, read: (streamFrames: Int, sessionMessages: Int), streams: Int
     ) {
         guard !options.hostile else { return }
         let pending = link.pendingEventCount(side)
-        let bound = before + Self.coalescingSlots + 3 + 2 * (streamFrames + streams)
+        let usabilityChanges = ItemFeatureAvailability.offering.count * (read.sessionMessages + 1)
+        let bound = before + Self.coalescingSlots + 2 + usabilityChanges + 2 * (read.streamFrames + streams)
         if pending > bound {
             fail(
-                "property 5: link \(link.id) \(side) left \(pending) events after one read of \(streamFrames) stream frames (bound \(bound))"
+                "property 5: link \(link.id) \(side) left \(pending) events after one read of \(read.streamFrames) stream frames and \(read.sessionMessages) session messages (bound \(bound))"
             )
         }
     }

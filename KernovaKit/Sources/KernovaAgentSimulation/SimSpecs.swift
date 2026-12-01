@@ -106,7 +106,7 @@ package struct PeerSpec: Sendable {
 
 /// What a run expects of liveness (property 7 of `PropertyChecker`).
 package enum LivenessExpectation: Sendable, Equatable {
-    /// No unresponsive verdict, no liveness close and no Hello timeout anywhere.
+    /// No liveness close and no Hello timeout anywhere.
     case quiet
     /// The scenario judges liveness itself.
     case scenarioChecked

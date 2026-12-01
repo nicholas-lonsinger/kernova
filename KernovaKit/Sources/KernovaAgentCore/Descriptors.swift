@@ -223,8 +223,6 @@ struct FeatureDescriptor: Sendable {
 /// The receiver policy a connection judges the far side by.
 /// Nothing here is frozen; tests shorten it.
 public struct ReceiverPolicy: Sendable, Equatable {
-    /// Silence after which the far side is unresponsive.
-    public var unresponsiveAfter: CoreDuration
     /// Silence after which the connection closes `LIVENESS_EXPIRED`.
     public var closeAfter: CoreDuration
     /// How long the far side's Hello may take.
@@ -255,8 +253,7 @@ public struct ReceiverPolicy: Sendable, Equatable {
 
     /// The values a shipping endpoint runs with.
     public static let production = ReceiverPolicy(
-        unresponsiveAfter: .seconds(15), closeAfter: .seconds(30), helloTimeout: .seconds(10),
-        pingInterval: .seconds(4),
+        closeAfter: .seconds(30), helloTimeout: .seconds(10), pingInterval: .seconds(4),
         expiryConfirmation: .seconds(1), suspendedStep: .seconds(10), bulkReceiveTarget: 8_388_608,
         connectionReplenishThreshold: 4_194_304, senderRawBudget: 2_097_152, openBucketCapacity: 64,
         openBucketRefillPerSecond: 32, closingDeadline: .seconds(1), diagnosticsPerMinute: 20,
@@ -264,13 +261,12 @@ public struct ReceiverPolicy: Sendable, Equatable {
 
     /// Creates a policy.
     public init(
-        unresponsiveAfter: CoreDuration, closeAfter: CoreDuration, helloTimeout: CoreDuration,
-        pingInterval: CoreDuration, expiryConfirmation: CoreDuration, suspendedStep: CoreDuration,
-        bulkReceiveTarget: Int, connectionReplenishThreshold: Int, senderRawBudget: Int, openBucketCapacity: Int,
+        closeAfter: CoreDuration, helloTimeout: CoreDuration, pingInterval: CoreDuration,
+        expiryConfirmation: CoreDuration, suspendedStep: CoreDuration, bulkReceiveTarget: Int,
+        connectionReplenishThreshold: Int, senderRawBudget: Int, openBucketCapacity: Int,
         openBucketRefillPerSecond: Int, closingDeadline: CoreDuration, diagnosticsPerMinute: Int,
         remoteItemByteLimit: Int
     ) {
-        self.unresponsiveAfter = unresponsiveAfter
         self.closeAfter = closeAfter
         self.helloTimeout = helloTimeout
         self.pingInterval = pingInterval

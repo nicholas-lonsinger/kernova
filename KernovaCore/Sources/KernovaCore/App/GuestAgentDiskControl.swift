@@ -117,7 +117,7 @@ package enum GuestAgentDiskControl {
             return Model(title: "Update Guest Agent…", isEnabled: true, action: .mount(.install))
         case .agent(.reinstallNeeded):
             return Model(title: "Reinstall Guest Agent…", isEnabled: true, action: .mount(.install))
-        case .agent(.current), .agent(.connected), .agent(.unresponsive):
+        case .agent(.current), .agent(.connected):
             return Model(title: "Manage Guest Agent…", isEnabled: true, action: .mount(.manage))
         case .agent(.updating):
             return Model(title: "Manage Guest Agent…", isEnabled: false, action: .mount(.manage))

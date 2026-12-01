@@ -464,8 +464,7 @@ struct VMCommandCoreWaitTests {
             .waiting, .agent(.connected(version: "2.0")),
             .agent(.outdated(installed: "1.0", bundled: "2.0")),
             .agent(.reinstallNeeded(installed: "1.0", bundled: "2.0", reason: .launchRefused)),
-            .agent(.updating(installed: "1.0", bundled: "2.0")), .agent(.unresponsive(version: "2.0")),
-            .agent(.disconnected(last: "2.0")),
+            .agent(.updating(installed: "1.0", bundled: "2.0")), .agent(.disconnected(last: "2.0")),
         ]
         for status in others {
             #expect(!status.endsAWaitForTheAgent, "\(status)")

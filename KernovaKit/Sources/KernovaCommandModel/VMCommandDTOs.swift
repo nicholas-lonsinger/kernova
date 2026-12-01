@@ -233,9 +233,8 @@ public struct VMAgentLine: Codable, Sendable, Hashable {
     public let role: VMAgentRole
     /// The user a session agent runs for, `nil` for the system agent or one that names none.
     public let user: String?
-    /// How it stands: `current`, `connected`, `outdated`, `reinstallNeeded`, `updating` or
-    /// `unresponsive` for a connected agent; `disconnected` for one that left this session, at the version it
-    /// last reported.
+    /// How it stands: `current`, `connected`, `outdated`, `reinstallNeeded` or `updating` for a connected
+    /// agent; `disconnected` for one that left this session, at the version it last reported.
     public let status: VMAgentLineStatus
     /// The version the agent reports, empty when it reports none.
     public let version: String

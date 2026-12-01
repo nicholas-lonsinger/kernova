@@ -91,8 +91,6 @@ package enum ConnectionEvent: Sendable, Equatable {
     case policyChanged(PolicySnapshot)
     /// Peer: an `UpdateAvailable` arrived.
     case updateAvailable(UpdateManifestValue?)
-    /// A liveness verdict.
-    case liveness(LivenessChange)
     /// The far side opened a stream this side accepted.
     case opened(StreamID, StreamKind, body: OpenBody)
     /// A message arrived on a stream.

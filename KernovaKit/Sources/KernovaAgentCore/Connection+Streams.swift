@@ -308,7 +308,6 @@ extension Connection {
         closeDrainsQueue = drainsQueue
         state = .closing
         closingDeadline = clock.raw.advanced(by: policy.closingDeadline)
-        unresponsiveDeadline = nil
         livenessCloseDeadline = nil
         helloDeadline = nil
         emit(.closed(.closedLocally(error)))
@@ -330,7 +329,6 @@ extension Connection {
     mutating func finish() {
         state = .finished
         closingDeadline = nil
-        unresponsiveDeadline = nil
         livenessCloseDeadline = nil
         helloDeadline = nil
         streams.removeAll()

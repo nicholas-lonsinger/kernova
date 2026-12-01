@@ -8,9 +8,10 @@ package enum GuestAgentInstallerPurpose: Equatable {
     /// update, or reinstall. The user runs `install.command`, and the disk
     /// waits for the agents being installed.
     case install
-    /// The agent is already installed (`.current`) or present-but-unresponsive
-    /// — the user re-mounted the disk to reinstall *or* run `uninstall.command`,
-    /// so the disk waits for no agent and stays until it is ejected.
+    /// The agent is already installed and connected (`.current` or
+    /// `.connected`) — the user re-mounted the disk to reinstall *or* run
+    /// `uninstall.command`, so the disk waits for no agent and stays until it
+    /// is ejected.
     case manage
 }
 

@@ -12,12 +12,12 @@ import Testing
 struct GuestAgentPresentationTests {
     private static func peer(
         _ handle: UInt64, role: PeerRole = .sessionPeer, userName: String = "pbear", version: String = "1.0",
-        standing: PeerSummary.Standing = .current, isResponsive: Bool = true
+        standing: PeerSummary.Standing = .current
     ) -> PeerSummary {
         PeerSummary(
             handle: PeerHandle(rawValue: handle), role: role, scope: role == .systemPeer ? .system : .user,
             os: .linux, sessionID: role == .systemPeer ? "" : "2", userName: role == .systemPeer ? "" : userName,
-            console: .on, versionLabel: version, standing: standing, isResponsive: isResponsive)
+            console: .on, versionLabel: version, standing: standing)
     }
 
     private static func snapshot(
@@ -53,19 +53,6 @@ struct GuestAgentPresentationTests {
                 .init(title: "Session agent — pbear", state: "Out of date; this agent can\u{2019}t update itself"),
                 .init(title: "System service", state: "Can\u{2019}t update in place"),
             ])
-    }
-
-    @Test("Any unresponsive agent makes the presentation unresponsive, and its line says so")
-    func hubResponsiveness() {
-        let unresponsive = GuestAgentPresentation(
-            hub: Self.snapshot([
-                Self.peer(2, version: "1.1", isResponsive: false), Self.peer(1, role: .systemPeer, isResponsive: false),
-            ]))
-        #expect(unresponsive.status == .agent(.unresponsive(version: "1.1")))
-        let mixed = GuestAgentPresentation(
-            hub: Self.snapshot([Self.peer(2, role: .systemPeer), Self.peer(1, version: "0.9", isResponsive: false)]))
-        #expect(mixed.status == .agent(.unresponsive(version: "0.9")))
-        #expect(mixed.agents.map(\.state) == ["Up to date", "Not responding"])
     }
 }
 

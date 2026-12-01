@@ -52,7 +52,7 @@ public enum VMAgentStatus: RawRepresentable, Codable, CaseIterable, Hashable, Se
 /// The raw value is the name every automation surface reads; ``title`` is
 /// what a person reads.
 public enum VMAgentLineStatus: String, Codable, CaseIterable, Sendable {
-    case current, connected, outdated, reinstallNeeded, updating, unresponsive, disconnected
+    case current, connected, outdated, reinstallNeeded, updating, disconnected
 
     /// What a person reads for it: the Guest Agent Status window's heading.
     public var title: String {
@@ -62,7 +62,6 @@ public enum VMAgentLineStatus: String, Codable, CaseIterable, Sendable {
         case .outdated: "Guest agent update available"
         case .reinstallNeeded: "Guest agent can\u{2019}t update in place"
         case .updating: "Guest agent updating"
-        case .unresponsive: "Guest agent not responding"
         case .disconnected: "Guest agent disconnected"
         }
     }

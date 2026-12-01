@@ -90,11 +90,7 @@ package struct Connection: Sendable {
     // MARK: Liveness
 
     var helloDeadline: JudgedDeadline?
-    var unresponsiveDeadline: JudgedDeadline?
     var livenessCloseDeadline: JudgedDeadline?
-    var lastHeard: CoreInstant
-    /// Whether the far side is currently judged unresponsive.
-    package internal(set) var isUnresponsive = false
 
     // MARK: Outputs
 
@@ -113,7 +109,6 @@ package struct Connection: Sendable {
         role = configuration.claim.role
         clock = JudgedClock(now: now, suspendedStep: configuration.policy.suspendedStep)
         nextPingAt = now.advanced(by: configuration.policy.pingInterval)
-        lastHeard = now
         nextLocalID = configuration.claim.role == .host ? 2 : 1
         #if DEBUG
         if let first = configuration.firstLocalStreamIDForTesting { nextLocalID = first }
@@ -308,7 +303,6 @@ package struct Connection: Sendable {
             }
             if !clock.isFrozen { consider(nextPingAt) }
             consider(helloDeadline?.wake(clock))
-            consider(unresponsiveDeadline?.wake(clock))
             consider(livenessCloseDeadline?.wake(clock))
             if diagnosticsSuppressed > 0 { consider(diagnosticWindowStart?.advanced(by: .seconds(60))) }
             for record in streams {

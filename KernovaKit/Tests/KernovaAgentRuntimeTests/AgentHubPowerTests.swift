@@ -25,7 +25,7 @@ struct AgentHubPowerTests {
     ) async throws -> PeerAgentRuntime {
         let runtime = harness.runtime(claim: claim, state: state, registry: PeerFeatureRegistry(power: power))
         runtime.start()
-        _ = try await harness.snapshot { $0.peers.count == peers && $0.peers.allSatisfy(\.isResponsive) }
+        _ = try await harness.snapshot { $0.peers.count == peers }
         return runtime
     }
 

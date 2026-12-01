@@ -30,14 +30,11 @@ public struct ConflictParty: Sendable, Equatable {
     public var claim: PeerClaim
     /// Its session state (the session id is part of a session peer's key).
     public var state: PeerSessionState
-    /// Whether the host judges it unresponsive.
-    public var isUnresponsive: Bool
 
     /// Creates a party.
-    public init(claim: PeerClaim, state: PeerSessionState, isUnresponsive: Bool = false) {
+    public init(claim: PeerClaim, state: PeerSessionState) {
         self.claim = claim
         self.state = state
-        self.isUnresponsive = isUnresponsive
     }
 }
 
@@ -55,7 +52,7 @@ public enum ConflictResolution: Sendable, Equatable {
 public enum PeerConflict {
     /// A lower-rank install stays quiet this long.
     public static let lowerRankRetry = CoreDuration.milliseconds(60_000)
-    /// An equal-rank duplicate retries after this; it exceeds the 15 s unresponsive threshold.
+    /// An equal-rank duplicate retries after this.
     public static let duplicateRetry = CoreDuration.milliseconds(20_000)
 
     /// Whether the two claim the same identity key: the role, plus the session id
@@ -77,7 +74,6 @@ public enum PeerConflict {
             if existingRank > incomingRank { return .closeIncoming(.duplicatePeer, retryAfter: lowerRankRetry) }
             if incomingRank > existingRank { return .closeExisting(.duplicatePeer, retryAfter: lowerRankRetry) }
         }
-        if existing.isUnresponsive { return .closeExisting(.superseded, retryAfter: nil) }
         return .closeIncoming(.duplicatePeer, retryAfter: duplicateRetry)
     }
 

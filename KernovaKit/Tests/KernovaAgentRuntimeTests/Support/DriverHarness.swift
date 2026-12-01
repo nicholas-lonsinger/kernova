@@ -227,7 +227,6 @@ final class PeerDriverHarness: Sendable {
         switch event {
         case .role(.established): "established"
         case .role(.policyReceived): "policyReceived"
-        case .liveness: "liveness"
         case .role(.updateAvailable): "updateAvailable"
         case .items: "items"
         case .dragTake: "dragTake"

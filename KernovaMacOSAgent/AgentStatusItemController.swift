@@ -82,7 +82,7 @@ final class AgentStatusItemController: NSObject, NSMenuDelegate {
         switch state {
         case .connected:
             return "antenna.radiowaves.left.and.right"
-        case .connecting, .unresponsive:
+        case .connecting:
             return "antenna.radiowaves.left.and.right.slash"
         }
     }

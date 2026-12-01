@@ -524,8 +524,7 @@ final class SidebarVMRowCellView: NSTableCellView {
         guard let presentation = instance.agentPresentation else { return nil }
         switch presentation.status {
         case .agent(.current), .agent(.connected): return nil
-        case .waiting, .agent(.outdated), .agent(.reinstallNeeded), .agent(.updating), .agent(.unresponsive),
-            .agent(.disconnected):
+        case .waiting, .agent(.outdated), .agent(.reinstallNeeded), .agent(.updating), .agent(.disconnected):
             break
         }
         if case .waiting = presentation.status,

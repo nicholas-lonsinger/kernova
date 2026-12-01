@@ -94,8 +94,6 @@ public struct PeerSummary: Sendable, Equatable {
     public var osVersion: String
     /// How it stands against the payload the host bundles for its install.
     public var standing: Standing
-    /// Whether the host judges it responsive.
-    public var isResponsive: Bool
 
     /// How a peer stands against the payload the host bundles for its install
     /// (`BundledPayload.installBundle(from:for:)`).
@@ -133,7 +131,7 @@ public struct PeerSummary: Sendable, Equatable {
     /// Creates a summary.
     public init(
         handle: PeerHandle, role: PeerRole, scope: InstallScope, os: OSFamily, sessionID: String, userName: String,
-        console: ConsoleState, versionLabel: String, standing: Standing, isResponsive: Bool, osVersion: String = "",
+        console: ConsoleState, versionLabel: String, standing: Standing, osVersion: String = "",
         payloadHash: Data = Data()
     ) {
         self.handle = handle
@@ -147,6 +145,5 @@ public struct PeerSummary: Sendable, Equatable {
         self.payloadHash = payloadHash
         self.osVersion = osVersion
         self.standing = standing
-        self.isResponsive = isResponsive
     }
 }

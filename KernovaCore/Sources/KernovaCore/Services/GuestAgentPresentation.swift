@@ -20,9 +20,8 @@ package struct GuestAgentPresentation: Equatable, Sendable {
     package struct AgentLine: Equatable, Sendable {
         /// Where the agent is, and how it stands while connected.
         package enum Standing: Equatable, Sendable {
-            /// Connected: how it compares with the agent Kernova bundles, and
-            /// whether it answers.
-            case connected(PeerSummary.Standing, isResponsive: Bool)
+            /// Connected: how it compares with the agent Kernova bundles.
+            case connected(PeerSummary.Standing)
             /// Left this session, and no agent of its identity has connected
             /// since.
             case disconnected
@@ -55,13 +54,12 @@ package struct GuestAgentPresentation: Equatable, Sendable {
         /// Which agent: ``VMAgentRole/title(user:)``.
         package var title: String { role.title(user: user) }
 
-        /// What the line shows of it: whether it answers, then whether it is
-        /// the agent Kernova bundles, or only its version where Kernova bundles
-        /// nothing to compare it against.
+        /// What the line shows of it: whether it is the agent Kernova bundles,
+        /// or only its version where Kernova bundles nothing to compare it
+        /// against.
         package var state: String {
             switch standing {
-            case .connected(let standing, let isResponsive):
-                guard isResponsive else { return "Not responding" }
+            case .connected(let standing):
                 switch standing {
                 case .current: return "Up to date"
                 case .outdated(_, .updating): return "Updating\u{2026}"
@@ -80,8 +78,8 @@ package struct GuestAgentPresentation: Equatable, Sendable {
         /// left, disconnected at the version it reported last.
         package var status: AgentLineStatus {
             switch standing {
-            case .connected(let standing, let isResponsive):
-                GuestAgentPresentation.status(of: (standing, isResponsive, version), beside: [])
+            case .connected(let standing):
+                GuestAgentPresentation.status(of: (standing, version), beside: [])
             case .disconnected:
                 .disconnected(last: version)
             }
@@ -110,7 +108,7 @@ package struct GuestAgentPresentation: Equatable, Sendable {
             status = .agent(.disconnected(last: departed.versionLabel))
         }
         agents =
-            snapshot.peers.map { AgentLine($0, standing: .connected($0.standing, isResponsive: $0.isResponsive)) }
+            snapshot.peers.map { AgentLine($0, standing: .connected($0.standing)) }
             + snapshot.away.map { AgentLine($0, standing: .disconnected) }
         capabilities = [
             snapshot.peers.isEmpty
@@ -189,18 +187,17 @@ package struct GuestAgentPresentation: Equatable, Sendable {
 
     /// The agents' state as one value: an agent that can't take the update in
     /// place first, then another outdated agent that is not updating
-    /// itself, then one that is, then an unresponsive one, else the newest —
-    /// current only when every agent is, and connected when the host bundles
-    /// nothing to judge any of them against.
+    /// itself, then one that is, else the newest — current only when every
+    /// agent is, and connected when the host bundles nothing to judge any of
+    /// them against.
     package static func status(of peers: [PeerSummary]) -> AgentStatus {
-        let agents: [Agent] = peers.map { ($0.standing, $0.isResponsive, $0.versionLabel) }
+        let agents: [Agent] = peers.map { ($0.standing, $0.versionLabel) }
         guard let newest = agents.first else { return .waiting }
         return .agent(status(of: newest, beside: Array(agents.dropFirst())))
     }
 
-    /// One agent, as the status reads it: how it stands, whether it answers,
-    /// and its version.
-    fileprivate typealias Agent = (standing: PeerSummary.Standing, isResponsive: Bool, version: String)
+    /// One agent, as the status reads it: how it stands, and its version.
+    fileprivate typealias Agent = (standing: PeerSummary.Standing, version: String)
 
     /// How `newest` and the agents `older` than it stand as one, by the
     /// precedence ``status(of:)`` states.
@@ -220,7 +217,6 @@ package struct GuestAgentPresentation: Equatable, Sendable {
             }
         }
         if let status = outdated ?? updating { return status }
-        if let silent = agents.first(where: { !$0.isResponsive }) { return .unresponsive(version: silent.version) }
         return agents.allSatisfy { $0.standing == .current }
             ? .current(version: newest.version) : .connected(version: newest.version)
     }

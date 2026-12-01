@@ -100,7 +100,6 @@ enum VMGuestAgentStatus: String, AppEnum {
     case outdated
     case reinstallNeeded
     case updating
-    case unresponsive
     case disconnected
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Guest Agent Status")
@@ -112,7 +111,6 @@ enum VMGuestAgentStatus: String, AppEnum {
         .outdated: "Update Available",
         .reinstallNeeded: "Can’t Update in Place",
         .updating: "Updating",
-        .unresponsive: "Not Responding",
         .disconnected: "Disconnected",
     ]
 
@@ -126,7 +124,6 @@ enum VMGuestAgentStatus: String, AppEnum {
             case .agent(.outdated): .outdated
             case .agent(.reinstallNeeded): .reinstallNeeded
             case .agent(.updating): .updating
-            case .agent(.unresponsive): .unresponsive
             case .agent(.disconnected): .disconnected
             }
     }
@@ -140,7 +137,6 @@ enum VMGuestAgentLineStatus: String, AppEnum {
     case outdated
     case reinstallNeeded
     case updating
-    case unresponsive
     case disconnected
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Agent Status")
@@ -151,7 +147,6 @@ enum VMGuestAgentLineStatus: String, AppEnum {
         .outdated: "Update Available",
         .reinstallNeeded: "Can’t Update in Place",
         .updating: "Updating",
-        .unresponsive: "Not Responding",
         .disconnected: "Disconnected",
     ]
 
@@ -163,7 +158,6 @@ enum VMGuestAgentLineStatus: String, AppEnum {
         case .outdated: .outdated
         case .reinstallNeeded: .reinstallNeeded
         case .updating: .updating
-        case .unresponsive: .unresponsive
         case .disconnected: .disconnected
         }
     }
@@ -177,7 +171,6 @@ enum VMGuestAgentLineStatus: String, AppEnum {
             case .outdated: .outdated
             case .reinstallNeeded: .reinstallNeeded
             case .updating: .updating
-            case .unresponsive: .unresponsive
             case .disconnected: .disconnected
             }
     }
