@@ -1158,7 +1158,7 @@ package final class VMInstance {
     // MARK: - Agent Policy
 
     /// The paste ceiling may have risen: the guest's clipboard a lower one cut
-    /// is written to the Mac again, whole, while it still stands there.
+    /// is written to the Mac again while it still stands there.
     func clipboardPasteCeilingChanged() {
         hubClipboard.pasteCeilingChanged()
     }

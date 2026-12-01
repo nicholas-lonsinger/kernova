@@ -82,7 +82,7 @@ public enum ClipboardTransferFailure: Equatable, Sendable {
     case dropStopped(ClipboardDropStop)
     /// The source's clipboard held nothing a copy could carry.
     case nothingToCopy
-    /// A copy was written without its `count` files, which together are over the transfer ceiling `limitBytes`.
+    /// A copy was written without its `count` files: with them, the copy is over the transfer ceiling `limitBytes`.
     case filesLeftOut(count: Int, limitBytes: Int)
 }
 

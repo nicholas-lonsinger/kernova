@@ -28,7 +28,6 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     /// generation of its own, so every promise one offer called in stays while that offer can serve it.
     private let promiseStaging: ClipboardFileStaging
     private var nextPromiseGeneration: UInt64 = 1
-    private let pasteCeiling: @Sendable () -> Int
     private let reports: ClipboardEndReports
     private let logger: KernovaLogger
     private var mayOffer = false
@@ -80,9 +79,10 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         let remote: ClipboardRemoteOffer
         /// Tells this publication's write from a later one of the same offer.
         let id: Int
-        /// The paste ceiling its write was cut under — files left out, or nothing written — and the change count
-        /// the pasteboard stood at then: what ``ClipboardEnd/pasteCeilingChanged()`` publishes it again over.
-        var cut: (ceiling: Int, changeCount: Int)?
+        /// The room its write was cut within (``ClipboardRemoteOffer/pasteRoom``) — files left out, or nothing
+        /// written — and the change count the pasteboard stood at then: what
+        /// ``ClipboardEnd/pasteCeilingChanged()`` publishes it again over.
+        var cut: (room: UInt64, changeCount: Int)?
     }
 
     /// An end over `pasteboard` offering as `gate` says, its writes' providers held by `providerRegistry` and
@@ -97,7 +97,6 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         ledger: ClipboardWriteLedger = .shared, logger: KernovaLogger
     ) {
         self.pasteboard = pasteboard
-        self.pasteCeiling = pasteCeiling
         self.reports = reports
         self.logger = logger
         publisher = ClipboardPasteboardPublisher(
@@ -155,10 +154,10 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         rearmPoll()
     }
 
-    /// The paste ceiling may have risen: the far side's offer a lower one cut is written again, whole, while it is
-    /// still this end's clipboard and nothing has written this pasteboard since.
+    /// The paste ceiling may have risen: the far side's offer a lower one cut is written again, within the room it
+    /// has now, while it is still this end's clipboard and nothing has written this pasteboard since.
     public func pasteCeilingChanged() {
-        guard let published, let cut = published.cut, pasteCeiling() > cut.ceiling,
+        guard let published, let cut = published.cut, published.remote.pasteRoom > cut.room,
             pasteboard.changeCount == cut.changeCount
         else { return }
         logger.log(.notice, "The paste ceiling rose: the far side's clipboard it cut is written again")
@@ -324,22 +323,24 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
 
     // MARK: The far side's offer
 
-    /// Writes the far side's offer to the pasteboard, promised, within the paste ceiling: files over it are left
-    /// out, and an offer of nothing else is not written but held, for a raised ceiling to write. The offer is
-    /// let go once its write no longer stands — a copy over it, or a later write — or at once when nothing of it
-    /// can be written.
+    /// Writes the far side's offer to the pasteboard, promised, within the room its pulls may still land: files
+    /// over it are left out, and an offer of nothing else is not written but held, for a raised ceiling to write.
+    /// The offer is let go once its write no longer stands — a copy over it, or a later write — or at once when
+    /// nothing of it can be written.
     private func publish(_ remote: ClipboardRemoteOffer) {
         let id = nextPublication
         nextPublication += 1
         published = Publication(remote: remote, id: id)
+        let room = remote.pasteRoom
         let outcome = publisher.publish(
-            remote.items, concealed: remote.concealed, pasteCeiling: pasteCeiling(), puller: remote,
-            serving: remote.token, onReleased: { [weak self] in self?.writeEnded(id) })
+            remote.items, concealed: remote.concealed, pasteRoom: Int(clamping: room),
+            pasteCeiling: Int(clamping: remote.pasteLimit), puller: remote, serving: remote.token,
+            onReleased: { [weak self] in self?.writeEnded(id) })
         switch outcome {
         case .written:
             break
-        case .writtenWithoutFiles(_, let limitBytes), .tooLarge(let limitBytes):
-            published?.cut = (limitBytes, pasteboard.changeCount)
+        case .writtenWithoutFiles, .tooLarge:
+            published?.cut = (room, pasteboard.changeCount)
         case .nothingToWrite, .writeFailed:
             published = nil
             exchange.release(remote)
