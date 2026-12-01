@@ -490,8 +490,8 @@ extension VMLibrary {
     ///
     /// `startOnceWritten` answers the start the VM the arrival becomes owes,
     /// which its adoption step follows — so the first request decided against
-    /// the new VM is that start, and the row has a guest on its way until then
-    /// (``VMArrival/hasGuestComing``). `awaited` is ``VMArrival/isAwaited``.
+    /// the new VM is that start, and the row is owed it until then
+    /// (``VMArrival/owedStart``). `awaited` is ``VMArrival/isAwaited``.
     func beginArrival(
         kind: VMArrival.Kind, configuration: VMConfiguration, destination: URL,
         staged: VMStagedBundle, source: VMArrival.Source?, starting: VMArrival.Starting = VMArrival.Starting(),
@@ -502,7 +502,7 @@ extension VMLibrary {
         let arrival = VMArrival(
             id: configuration.id, kind: kind, configuration: configuration,
             destinationURL: destination, staged: staged, source: source, starting: starting,
-            isAwaited: awaited, startsOnceWritten: startOnceWritten != nil
+            isAwaited: awaited, owedStart: owedStarts.claim(startOnceWritten == nil ? [] : [configuration.id])
         ) { [weak self] arrival in
             guard let self else { throw CancellationError() }
             return try await self.settle(arrival, writtenBy: write, startOnceWritten: startOnceWritten)
@@ -591,7 +591,9 @@ extension VMLibrary {
             switch changeEntries({ adopt(scanned, publishing: arrival, into: &$0) }) {
             case .adopted(let instance), .alreadyAdopted(let instance), .rebound(let instance):
                 macAddresses.logDuplicateMACAddressHolders()
-                if let start = startOnceWritten?(instance) { instance.activity.follow(start) }
+                arrival.owedStart.decide(arrival.id) {
+                    if let start = startOnceWritten?(instance) { instance.activity.follow(start) }
+                }
                 persistAssignedNames()
                 return instance
             case .publishing, .duplicate:

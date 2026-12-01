@@ -91,7 +91,7 @@ extension VMCommandCore {
         let landed = CapturedSnapshot()
         let outcome = VMOutcome()
         do {
-            try instance.activity.attemptWaitingOutRestorations(nil, resolving: outcome) {
+            try instance.activity.attemptWaitingOutRestorations(.other, resolving: outcome) {
                 [weak self, weak instance] outcome in
                 guard let self, let instance else { throw CancellationError() }
                 try self.launchCapture(
@@ -344,7 +344,7 @@ extension VMCommandCore {
     /// nobody waits on is reported.
     func ephemeralBaselineRevert(for instance: VMInstance) -> VMFollowUp? {
         guard let baseline = instance.ephemeralBaselineSnapshot else { return nil }
-        return VMFollowUp(scope: .vm, rank: .restoration) { [weak self, weak instance] outcome in
+        return VMFollowUp(scope: .vm, rank: .restoration, work: .other) { [weak self, weak instance] outcome in
             guard let self, let instance else { throw CancellationError() }
             logger.log(
                 .notice,

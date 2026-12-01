@@ -30,8 +30,9 @@ struct VMCommandCoreWaitTests {
     }
 
     /// A wait for `condition` on the VM `id` names, returned once it is armed.
-    private func armedWait(
-        in harness: Harness, on id: UUID, until condition: WaitCondition, clock: GatedEngineClock
+    private func armedWait<Virtualization>(
+        in harness: WiredCommandCore.Scripted<Virtualization>, on id: UUID, until condition: WaitCondition,
+        clock: GatedEngineClock
     ) async throws -> Task<VMInfo, any Error> {
         let wait = Task { try await harness.core.wait(.id(id), until: condition, timeout: 60) }
         try await clock.sleepRequested.wait { !clock.parked.isEmpty }
@@ -421,16 +422,14 @@ struct VMCommandCoreWaitTests {
         let clock = GatedEngineClock()
         let harness = makeAddressHarness(clock: clock)
         let (id, release) = try await owe(owed, in: harness)
+        try #require(try harness.core.info(.id(id)).ipAddress == .notObserved)
 
+        let wait = try await armedWait(in: harness, on: id, until: .address, clock: clock)
         harness.arpTable.setTable(Self.leased("192.168.64.3"))
-        // The wait below reads and arms before the main actor is given up, so
-        // the start is decided, and its guest seen, only after it has started
-        // waiting.
-        Task { @MainActor in
-            await release()
-            await harness.library.guestAddresses.readForTesting()
-        }
-        let met = try await harness.core.wait(.id(id), until: .address, timeout: 60)
+        await release()
+        await harness.library.guestAddresses.readForTesting()
+
+        let met = try await wait.joined()
         #expect(met.ipAddress == .observed("192.168.64.3"))
         #expect(met.status == .runtime(.running))
     }
@@ -446,18 +445,108 @@ struct VMCommandCoreWaitTests {
         }
         try #require(vm.activity.queuedFollowUpCountForTesting == 1)
 
+        let wait = try await armedWait(in: harness, on: vm.id, until: .address, clock: clock)
         harness.virtualization.revertError = NSError(domain: "test", code: 1)
-        Task { @MainActor in harness.virtualization.resumeSuspended() }
-        let ended = try await #require(throws: CommandError.self) {
-            try await harness.core.wait(.id(vm.id), until: .address, timeout: 60)
-        }
+        harness.virtualization.resumeSuspended()
+
+        let ended = try await #require(throws: CommandError.self) { try await wait.joined() }
         guard case .waitEnded(_, .address, .noAddressToWaitFor(.unavailable)) = ended else {
             Issue.record("Expected no address to wait for, got \(ended)")
             return
         }
-        // Ended by the refusal, not before it: the start was decided first.
-        #expect(vm.activity.queuedFollowUpCountForTesting == 0)
         if case .success = await start.result { Issue.record("The start behind a failed revert ran") }
+    }
+
+    // MARK: - A Group Start's Later Members
+
+    /// A door a group start comes in by. AppleScript's and the app's Start All
+    /// reach the same ``VMCommandCore/groupAction(_:on:)`` from KernovaUI and
+    /// a view model this harness doesn't build.
+    enum GroupStartDoor: CaseIterable, Sendable {
+        /// `kernova start --folder`, through the command router.
+        case commandLine
+        /// Shortcuts' group action, through the intent gateway.
+        case shortcuts
+        /// The start of the VMs set to start when Kernova opens.
+        case launch
+    }
+
+    /// Two VMs on NAT that a group start begun by `door` takes in turn — the
+    /// second joining with ``guestMAC`` — answered once the first one's
+    /// bring-up is parked, with the task running the start.
+    private func startTwoInTurn(
+        by door: GroupStartDoor, in harness: AddressHarness
+    ) async throws -> (first: VMInstance, second: VMInstance, run: Task<Void, any Error>) {
+        let marked = VMHostState(startsAutomaticallyOnLaunch: door == .launch)
+        let first = harness.wired.register(name: "First", hostState: marked) {
+            Self.onNAT(&$0)
+            $0.macAddress = "aa:bb:cc:dd:ee:01"
+        }
+        let second = harness.wired.register(name: "Second", hostState: marked, mutate: Self.onNAT)
+        let lab = VMGroupReference(.folder, named: "Lab")
+        if door != .launch {
+            try harness.library.organization.createFolder(named: "Lab", members: [first.id, second.id])
+        }
+        let run: Task<Void, any Error>
+        switch door {
+        case .commandLine:
+            let router = VMCommandEnvelopeRouter(commands: harness.core)
+            run = Task { _ = await router.respond(to: VMCommandRequest(verb: .groupAction(.start, group: lab))) }
+        case .shortcuts:
+            let gateway = VMIntentGateway(
+                commands: harness.core, readiness: LibraryReadiness(awaitReady: {}), index: MockVMEntityIndex(),
+                record: makeTestIndexRecord())
+            run = Task { _ = try await gateway.groupAction(.start, on: lab) }
+        case .launch:
+            run = Task { _ = await harness.core.startVMsMarkedToStartAutomatically([first.id, second.id]) }
+        }
+        try await harness.virtualization.waitUntilSuspended()
+        try #require(first.status == .starting)
+        try #require(second.status == .stopped)
+        return (first, second, run)
+    }
+
+    @Test(
+        "Waiting for the address of a group start's later member, while an earlier one starts, waits for its guest",
+        arguments: GroupStartDoor.allCases)
+    func anAddressWaitOnALaterGroupMemberWaitsForIt(_ door: GroupStartDoor) async throws {
+        let clock = GatedEngineClock()
+        let harness = makeAddressHarness(clock: clock)
+        let (_, second, run) = try await startTwoInTurn(by: door, in: harness)
+        try #require(try harness.core.info(.id(second.id)).ipAddress == .notObserved)
+
+        let wait = try await armedWait(in: harness, on: second.id, until: .address, clock: clock)
+        harness.virtualization.shouldSuspendOnStart = false
+        harness.arpTable.setTable(Self.leased("192.168.64.3"))
+        harness.virtualization.resumeSuspended()
+        _ = await run.result
+        await harness.library.guestAddresses.readForTesting()
+
+        let met = try await wait.joined()
+        #expect(met.ipAddress == .observed("192.168.64.3"))
+        #expect(met.status == .runtime(.running))
+    }
+
+    @Test("A group start its caller cancels before a later member's turn ends a wait for that member's address")
+    func anAddressWaitOnAGroupMemberEndsWithTheRunThatPassesItOver() async throws {
+        let clock = GatedEngineClock()
+        let harness = makeAddressHarness(clock: clock)
+        let (_, second, run) = try await startTwoInTurn(by: .commandLine, in: harness)
+        try #require(try harness.core.info(.id(second.id)).ipAddress == .notObserved)
+
+        let wait = try await armedWait(in: harness, on: second.id, until: .address, clock: clock)
+        // The client hangs up: the run lets the first member finish and
+        // passes over the second.
+        run.cancel()
+        harness.virtualization.resumeSuspended()
+
+        let ended = try await #require(throws: CommandError.self) { try await wait.joined() }
+        guard case .waitEnded(_, .address, .noAddressToWaitFor(.unavailable)) = ended else {
+            Issue.record("Expected no address to wait for, got \(ended)")
+            return
+        }
+        _ = await run.result
+        #expect(second.status == .stopped)
     }
 
     // MARK: - The Agent

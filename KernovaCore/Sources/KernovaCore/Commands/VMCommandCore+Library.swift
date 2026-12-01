@@ -287,7 +287,7 @@ extension VMCommandCore {
             machineIdentifier: machineIdentifier)
         let copied = VMOutcome()
         do {
-            try instance.activity.attemptWaitingOutRestorations(nil, resolving: copied) {
+            try instance.activity.attemptWaitingOutRestorations(.other, resolving: copied) {
                 [weak self, weak instance] copied in
                 guard let self, let instance else { throw CancellationError() }
                 try self.launchCloneCopy(

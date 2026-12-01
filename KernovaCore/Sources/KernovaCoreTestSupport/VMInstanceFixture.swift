@@ -158,7 +158,8 @@ extension VMBundle.Factory {
     @MainActor
     init(machineFiles: any VMBundleMachineFileWorking) {
         let guestAddresses = GuestAddressObserver(
-            reader: ScriptedARPTable(), vmnetNetworks: .scripted(), entitlements: .entitled)
+            reader: ScriptedARPTable(), vmnetNetworks: .scripted(), entitlements: .entitled,
+            owedStarts: VMOwedStarts())
         let macAddresses = VMMACAddressRegistry()
         let liveIdentities = VMLiveIdentities(macAddresses: macAddresses, preferences: makeTestPreferences())
         liveIdentities.roster = noVMs

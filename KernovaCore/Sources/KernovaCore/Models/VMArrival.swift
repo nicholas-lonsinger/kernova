@@ -189,9 +189,11 @@ package final class VMArrival {
     /// anything awaiting ``settled`` resumes.
     let isAwaited: Bool
 
-    /// Whether the VM this arrival becomes is started in the step that adopts
-    /// it.
-    private let startsOnceWritten: Bool
+    /// The start the VM this arrival becomes is owed, while undecided: from
+    /// the arrival's registration until the step that adopts the VM follows
+    /// it, a cancel withdraws it, or the arrival settles some other way.
+    /// Claims nothing for an arrival whose VM starts no guest once written.
+    @ObservationIgnored let owedStart: VMOwedStarts.Claim
 
     /// The host state the VM arrives with and whether it carries snapshots: a
     /// clone's, the values its copy writes; an import's, its source's as the
@@ -211,19 +213,17 @@ package final class VMArrival {
     /// Whether a cancel was taken, before the rename or during it.
     var isCancelling: Bool { stage == .cancelling || stage == .withdrawing }
 
-    /// Whether the VM this arrival becomes has a guest on its way: it starts
-    /// once written, and no cancel was taken.
-    var hasGuestComing: Bool { startsOnceWritten && !isCancelling }
-
     /// What a surface shows for this row.
     package var displayLabel: String { isCancelling ? "Cancelling\u{2026}" : kind.displayLabel }
 
     @ObservationIgnored private let run: @MainActor (VMArrival) async throws -> VMInstance
 
     /// The arrival's outcome: the VM its published bundle became, or why none
-    /// did. Started when the arrival is made, on the main actor's next turn.
-    @ObservationIgnored private(set) lazy var settled: Task<VMInstance, any Error> = Task {
-        try await run(self)
+    /// did. Started when the arrival is made, on the main actor's next turn;
+    /// the start still owed when it settles is withdrawn then.
+    @ObservationIgnored private(set) lazy var settled: Task<VMInstance, any Error> = Task { @MainActor in
+        defer { owedStart.withdrawAll() }
+        return try await run(self)
     }
 
     /// Makes an arrival whose write `run` performs, starting it.
@@ -233,7 +233,7 @@ package final class VMArrival {
     init(
         id: UUID, kind: Kind, configuration: VMConfiguration, destinationURL: URL,
         staged: VMStagedBundle, source: Source?, starting: Starting = Starting(), isAwaited: Bool,
-        startsOnceWritten: Bool,
+        owedStart: VMOwedStarts.Claim,
         run: @escaping @MainActor (VMArrival) async throws -> VMInstance
     ) {
         self.id = id
@@ -244,7 +244,7 @@ package final class VMArrival {
         self.source = source
         self.starting = starting
         self.isAwaited = isAwaited
-        self.startsOnceWritten = startsOnceWritten
+        self.owedStart = owedStart
         self.run = run
         _ = settled
     }
@@ -263,15 +263,18 @@ package final class VMArrival {
     }
 
     /// Cancels the arrival: its write is stopped short of publication, or,
-    /// once the rename has begun, its published bundle is withdrawn.
+    /// once the rename has begun, its published bundle is withdrawn — and the
+    /// start its VM was owed with it.
     func requestCancel() -> CancelDecision {
         switch stage {
         case .writing:
             stage = .cancelling
+            owedStart.withdrawAll()
             settled.cancel()
             return .cancelled
         case .publishing:
             stage = .withdrawing
+            owedStart.withdrawAll()
             return .withdrawn
         case .cancelling, .withdrawing:
             return .alreadyCancelling

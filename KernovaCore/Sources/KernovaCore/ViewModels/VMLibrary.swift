@@ -78,6 +78,10 @@ package final class VMLibrary: VMAdmissionPeers {
     /// The address each running VM's guest is seen using on its network.
     @ObservationIgnored let guestAddresses: GuestAddressObserver
 
+    /// The starts owed to rows from outside each VM's own activity: a
+    /// create's, and a group start's before each member's turn.
+    @ObservationIgnored let owedStarts: VMOwedStarts
+
     /// Which VM holds each USB accessory passed through to a guest.
     @ObservationIgnored let accessoryHolders = VMAccessoryHolders()
 
@@ -586,8 +590,11 @@ package final class VMLibrary: VMAdmissionPeers {
         self.entitlements = entitlements
         self.sidebarOptions = preferences.sidebarViewOptions
         self.removableMedia = VMRemovableMediaReconciler(lifecycle: lifecycle)
+        let owedStarts = VMOwedStarts()
+        self.owedStarts = owedStarts
         let guestAddresses = GuestAddressObserver(
-            reader: arpTable, vmnetNetworks: vmnetNetworks, entitlements: entitlements)
+            reader: arpTable, vmnetNetworks: vmnetNetworks, entitlements: entitlements,
+            owedStarts: owedStarts)
         self.guestAddresses = guestAddresses
         let macAddresses = VMMACAddressRegistry()
         self.macAddresses = macAddresses

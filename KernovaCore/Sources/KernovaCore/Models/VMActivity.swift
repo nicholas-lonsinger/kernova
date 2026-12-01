@@ -121,13 +121,13 @@ package final class VMActivity {
     // MARK: - Follow-ups
 
     /// The follow-ups owed to this VM, restorations first and each rank in
-    /// arrival order — observed, as ``hasGuestLiveOrComing`` reads it.
+    /// arrival order — observed, as ``hasGuestLiveOrQueued`` reads it.
     private var followUps: [VMFollowUp] = []
 
     /// The boots owed as continuations of sessions (``follow(_:continuing:)``),
     /// each with the session it continues, in arrival order — admitted by the
     /// step that settles the VM after that session is gone, which drops them
-    /// all. Observed, as ``hasGuestLiveOrComing`` reads it.
+    /// all. Observed, as ``hasGuestLiveOrQueued`` reads it.
     ///
     /// An admission resolving one of these outcomes for a session that has
     /// ended is that continuation's own, and the only one that carries the
@@ -335,12 +335,13 @@ package final class VMActivity {
 
     var hasLiveVirtualMachine: Bool { liveSessionID != nil }
 
-    /// Whether a guest of this VM is live or on its way: a session is live, a
-    /// bring-up that ends with the guest running holds the VM, or the VM is
-    /// owed a follow-up asking for its guest to be brought up
-    /// (``VMFollowUp/bringsGuestUp``) — queued, or owed to a session's end —
-    /// until that follow-up drains, admitted or refused.
-    var hasGuestLiveOrComing: Bool {
+    /// Whether a guest of this VM is live or on its way by this activity's own
+    /// work: a session is live, a bring-up that ends with the guest running
+    /// holds the VM, or the VM is owed a follow-up asking for its guest to be
+    /// brought up (``VMFollowUp/bringsGuestUp``) — queued, or owed to a
+    /// session's end — until that follow-up drains, admitted or refused. A
+    /// start owed from outside the activity is ``VMOwedStarts``'.
+    var hasGuestLiveOrQueued: Bool {
         if liveSessionID != nil { return true }
         if case .bringUp(let bringUp)? = phase.operation?.kind, bringUp.runsGuest { return true }
         return followUps.contains(where: \.bringsGuestUp) || continuations.contains { $0.boot.bringsGuestUp }
@@ -914,14 +915,14 @@ package final class VMActivity {
 
     /// Runs `attempt`, resolving `outcome`; when it meets a baseline revert it
     /// waits out (``VMAwaitsRestoration``), queues it behind that revert as a
-    /// follow-up making `request` — run again in the step the revert ends if
-    /// it landed, and failing with ``VMRestorationFailed`` otherwise.
+    /// follow-up doing `work` — run again in the step the revert ends if it
+    /// landed, and failing with ``VMRestorationFailed`` otherwise.
     ///
     /// The one way a request waits out its VM's return to the Ephemeral
     /// baseline: the attempt run again is decided afresh in the step the
     /// revert ends, before anything else can be.
     func attemptWaitingOutRestorations(
-        _ request: VMAdmission.Request?, resolving outcome: VMOutcome,
+        _ work: VMFollowUp.Work, resolving outcome: VMOutcome,
         _ attempt: @escaping @MainActor (VMOutcome) throws -> Void
     ) throws {
         do {
@@ -932,14 +933,11 @@ package final class VMActivity {
                 "A request on '\(self.name, privacy: .public)' waits for its return to the Ephemeral baseline"
             )
             follow(
-                VMFollowUp(
-                    scope: .vm, rank: .ordinary, work: request.map(VMFollowUp.Work.request) ?? .other,
-                    outcome: outcome
-                ) {
+                VMFollowUp(scope: .vm, rank: .ordinary, work: work, outcome: outcome) {
                     [weak self] outcome in
                     guard let self else { throw CancellationError() }
                     try self.requireLanded(waiting.restoration)
-                    try self.attemptWaitingOutRestorations(request, resolving: outcome, attempt)
+                    try self.attemptWaitingOutRestorations(work, resolving: outcome, attempt)
                 })
         }
     }

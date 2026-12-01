@@ -191,7 +191,7 @@ struct RestartVMIntent: ConsentingIntent {
 struct WaitForVMIntent: AppIntent {
     static let title: LocalizedStringResource = "Wait for Virtual Machine"
     static let description: IntentDescription? = IntentDescription(
-        "Waits until a virtual machine is running, is stopped, or has its guest agent connected and up to date, or until Kernova has seen its guest use an IP address, and returns the virtual machine as it is then. Fails if the virtual machine fails or leaves the library first and, waiting for an IP address, when Kernova can see none for it, as for one that is bridged or not running; one starting, resuming or setting up is waited for, and so is one whose start is waiting its turn. With Give Up After, fails once that time passes; without it, waits with no limit.",
+        "Waits until a virtual machine is running, is stopped, or has its guest agent connected and up to date, or until Kernova has seen its guest use an IP address, and returns the virtual machine as it is then. Fails if the virtual machine fails or leaves the library first and, waiting for an IP address, when Kernova can see none for it, as for one that is bridged or not running. One whose guest is on its way is waited for: starting, resuming or setting up, booting again after a restart, or with a start still to come — waiting for other work on it to end, for a new virtual machine's files to be written, or for a group start, or the start of the virtual machines set to start when Kernova opens, to reach it. With Give Up After, fails once that time passes; without it, waits with no limit.",
         categoryName: "Virtual Machines",
         resultValueName: "Virtual Machine")
 

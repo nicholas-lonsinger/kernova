@@ -46,6 +46,8 @@ final class GuestAddressObserver {
     /// which networks an app-managed vmnet network realizes.
     @ObservationIgnored private let entitlements: EntitlementService
     @ObservationIgnored private let clock: any EngineClock
+    /// The starts owed to library rows from outside each VM's own activity.
+    @ObservationIgnored private let owedStarts: VMOwedStarts
 
     /// Which VMs exist. Weak and assigned after construction: the library owns
     /// this observer, so a strong reference back would be a cycle.
@@ -59,18 +61,22 @@ final class GuestAddressObserver {
         reader: any ARPTableReading,
         vmnetNetworks: VmnetNetworkService,
         entitlements: EntitlementService,
+        owedStarts: VMOwedStarts,
         clock: any EngineClock = makePlatformEngineClock()
     ) {
         self.reader = reader
         self.vmnetNetworks = vmnetNetworks
         self.entitlements = entitlements
+        self.owedStarts = owedStarts
         self.clock = clock
     }
 
     /// What `instance`'s guest is seen using for an address on the network it
     /// joins: what a read begun during its live session found, and not yet
-    /// seen, rather than none, while a guest of it is live or on its way
-    /// (``VMActivity/hasGuestLiveOrComing``).
+    /// seen, rather than none, while a guest of it is live or on its way —
+    /// by the VM's own activity (``VMActivity/hasGuestLiveOrQueued``), or by a
+    /// start owed to it from outside that nothing has decided yet
+    /// (``VMOwedStarts``).
     ///
     /// The entry a read finds is the host's, which no session owns: a guest
     /// leaving the bridge flushes only the bridge's forwarding table (XNU
@@ -80,7 +86,7 @@ final class GuestAddressObserver {
     /// table reports tells the two guests apart.
     func address(for instance: VMInstance) -> GuestIPAddress {
         let config = instance.configuration
-        guard instance.activity.hasGuestLiveOrComing,
+        guard instance.activity.hasGuestLiveOrQueued || owedStarts.isOwed(instance.id),
             let key = key(for: config, attachment: instance.networkAttachment)
         else {
             return Self.address(withNoGuestLiveOrComing: config)
@@ -90,11 +96,11 @@ final class GuestAddressObserver {
     }
 
     /// What the guest of the VM `arrival` is writing is seen using for an
-    /// address: not yet seen while it has a guest on its way
-    /// (``VMArrival/hasGuestComing``), and as a VM at rest's otherwise.
+    /// address: not yet seen while a start owed to it is undecided
+    /// (``VMOwedStarts``), and as a VM at rest's otherwise.
     func address(for arrival: VMArrival) -> GuestIPAddress {
         let config = arrival.configuration
-        guard arrival.hasGuestComing, key(for: config, attachment: nil) != nil else {
+        guard owedStarts.isOwed(arrival.id), key(for: config, attachment: nil) != nil else {
             return Self.address(withNoGuestLiveOrComing: config)
         }
         return .notObserved

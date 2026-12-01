@@ -126,6 +126,12 @@ extension VMCommandCore {
             }
         }
 
+        /// Whether the run brings its members up, so it owes each one a start
+        /// until that member's turn decides it (``VMOwedStarts``).
+        var owesStarts: Bool {
+            if case .start = self { true } else { false }
+        }
+
         /// Whether the run takes every member at once rather than one after
         /// another.
         ///
@@ -174,6 +180,12 @@ extension VMCommandCore {
     /// between VMs: the VM in hand finishes, and every later one is reported as
     /// passed over, untouched; a run taking its members at once lets every VM
     /// already in hand finish.
+    ///
+    /// A run that ``Run/owesStarts`` owes each member a start from when it
+    /// begins (``VMOwedStarts``) — so the member's guest reads as on its way
+    /// while it waits its turn — and decides it in the step that turn takes;
+    /// whatever is still owed when the run ends, however it ends, is withdrawn
+    /// then.
     private func take(_ run: Run, on set: MemberSet) async -> [VMGroupActionResult] {
         let action = run.action
         // A run over no VM moves nothing, so its records are routine progress.
@@ -182,20 +194,25 @@ extension VMCommandCore {
             level,
             "\(action.rawValue, privacy: .public) on \(set.description, privacy: .public): \(set.members.count, privacy: .public) VM(s)"
         )
-        var results: [VMGroupActionResult] = []
-        if run.takesMembersAtOnce {
-            results = await withTaskGroup(of: (Int, VMGroupActionResult).self) { group in
-                for (index, member) in set.members.enumerated() {
-                    group.addTask { (index, await self.turnResult(of: run, on: member, in: set)) }
+        let owed = run.owesStarts ? set.members.map(\.id) : []
+        let results: [VMGroupActionResult] = await library.owedStarts.owing(owed) { starts in
+            if run.takesMembersAtOnce {
+                return await withTaskGroup(of: (Int, VMGroupActionResult).self) { group in
+                    for (index, member) in set.members.enumerated() {
+                        group.addTask {
+                            (index, await self.turnResult(of: run, on: member, in: set, deciding: starts))
+                        }
+                    }
+                    var byIndex: [Int: VMGroupActionResult] = [:]
+                    for await finished in group { byIndex[finished.0] = finished.1 }
+                    return set.members.indices.compactMap { byIndex[$0] }
                 }
-                var byIndex: [Int: VMGroupActionResult] = [:]
-                for await finished in group { byIndex[finished.0] = finished.1 }
-                return set.members.indices.compactMap { byIndex[$0] }
             }
-        } else {
+            var results: [VMGroupActionResult] = []
             for member in set.members {
-                results.append(await turnResult(of: run, on: member, in: set))
+                results.append(await turnResult(of: run, on: member, in: set, deciding: starts))
             }
+            return results
         }
         logger.log(
             level,
@@ -204,52 +221,67 @@ extension VMCommandCore {
         return results
     }
 
-    /// What `run` does to `member` of `set` when its turn comes: nothing, once
-    /// the calling task is cancelled.
+    /// What `run` does to `member` of `set` when its turn comes, which decides
+    /// the start `starts` owes the member in the step it begins in.
     private func turnResult(
-        of run: Run, on member: AddressableEntry, in set: MemberSet
+        of run: Run, on member: AddressableEntry, in set: MemberSet, deciding starts: VMOwedStarts.Claim
     ) async -> VMGroupActionResult {
-        guard !Task.isCancelled else {
-            let current = library.entries.first { $0.id == member.id }?.addressable ?? member
-            return VMGroupActionResult(vm: summary(current), outcome: .passedOver(reason: .cancelled))
+        switch starts.decide(member.id, { beginTurn(of: run, on: member, in: set) }) {
+        case .over(let entry, let outcome):
+            return VMGroupActionResult(vm: summary(entry), outcome: outcome)
+        case .acting(let instance, let ending):
+            let outcome = await ending()
+            return VMGroupActionResult(vm: summary(instance), outcome: outcome)
         }
-        return await result(of: run, on: member, in: set)
     }
 
-    /// What `run` does to `member` of `set`, looked up and decided at its turn.
-    private func result(
-        of run: Run, on member: AddressableEntry, in set: MemberSet
-    ) async -> VMGroupActionResult {
+    /// A member's turn, as the step that begins it leaves it.
+    private enum BegunTurn {
+        /// The turn is over: `outcome`, for the row `entry`.
+        case over(AddressableEntry, VMGroupActionOutcome)
+        /// The turn acts on `instance`, and `ending` answers how it ends.
+        case acting(VMInstance, ending: @MainActor () async -> VMGroupActionOutcome)
+    }
+
+    /// Begins `run`'s turn on `member` of `set`, looked up and decided now:
+    /// nothing, once the calling task is cancelled.
+    private func beginTurn(of run: Run, on member: AddressableEntry, in set: MemberSet) -> BegunTurn {
+        guard !Task.isCancelled else {
+            let current = library.entries.first { $0.id == member.id }?.addressable ?? member
+            return .over(current, .passedOver(reason: .cancelled))
+        }
         guard let entry = library.entries.first(where: { $0.id == member.id })?.addressable else {
-            return VMGroupActionResult(vm: summary(member), outcome: .passedOver(reason: .removed))
+            return .over(member, .passedOver(reason: .removed))
         }
         guard case .vm(let instance) = entry else {
-            let reason: VMGroupActionOutcome.PassOver = set.holds(entry) ? .state : .leftGroup
-            return VMGroupActionResult(vm: summary(entry), outcome: .passedOver(reason: reason))
+            return .over(entry, .passedOver(reason: set.holds(entry) ? .state : .leftGroup))
         }
-        let outcome: VMGroupActionOutcome
         switch run {
         case .start(waitsOutBusyVMs: true):
-            outcome = await startOnceFree(instance, in: set)
+            return .acting(instance, ending: startOnceFree(instance, in: set))
         case .start(waitsOutBusyVMs: false):
             let launched = VMOutcome()
             let turn = takeStartTurn(on: instance, in: set, resolving: launched)
-            outcome = report(turn, ended: await launched.ended(), on: instance)
+            return .acting(instance) { [self] in report(turn, ended: await launched.ended(), on: instance) }
         case .suspend:
-            outcome = await settle(.suspend, on: instance, in: set) { try await self.suspend(instance) }
+            return .acting(instance) { [self] in
+                await settle(.suspend, on: instance, in: set) { try await self.suspend(instance) }
+            }
         case .stop:
-            outcome = await settle(.stop, on: instance, in: set) {
-                try await self.stop(instance, disposition: .graceful, consent: .none, timeout: nil)
+            return .acting(instance) { [self] in
+                await settle(.stop, on: instance, in: set) {
+                    try await self.stop(instance, disposition: .graceful, consent: .none, timeout: nil)
+                }
             }
         case .restart:
             // The single-VM verb, asking nothing: a question it raises is
             // reported.
-            outcome = await settle(.restart, on: instance, in: set) {
-                try await self.restart(
-                    .id(instance.id), disposition: .graceful, timeout: nil, consent: .none)
+            return .acting(instance) { [self] in
+                await settle(.restart, on: instance, in: set) {
+                    try await self.restart(.id(instance.id), disposition: .graceful, timeout: nil, consent: .none)
+                }
             }
         }
-        return VMGroupActionResult(vm: summary(instance), outcome: outcome)
     }
 
     /// Whether the member `id` is still in `group`: for a folder, as this copy
@@ -309,9 +341,10 @@ extension VMCommandCore {
     }
 
     /// Starts `instance` once no other work holds it: a follow-up on the VM,
-    /// so its turn is decided, and its bring-up launched, in the step that
-    /// frees it, before anything else can be decided against it — or at once
-    /// on a VM nothing holds.
+    /// queued now, so its turn is decided, and its bring-up launched, in the
+    /// step that frees it, before anything else can be decided against it —
+    /// or in this step on a VM nothing holds. Answers what reports the start
+    /// once it has ended.
     ///
     /// The follow-up is a start's turn (``VMFollowUp/Work/startTurn``), so
     /// nothing joins it before its turn has decided a start: a start queued
@@ -319,17 +352,28 @@ extension VMCommandCore {
     /// or brought it up. A bring-up holding the VM when the turn comes is
     /// waited out, not joined — so one that fails leaves the turn to decide,
     /// and try, the start afresh.
-    private func startOnceFree(_ instance: VMInstance, in set: MemberSet) async -> VMGroupActionOutcome {
+    private func startOnceFree(
+        _ instance: VMInstance, in set: MemberSet
+    ) -> @MainActor () async -> VMGroupActionOutcome {
         // A start until the drained turn decides otherwise: a follow-up that
         // ends before its turn is reported as the start it was.
-        var turn = StartTurn.takes(verb: .start)
+        let turn = StartTurnRecord()
         let followUp = VMFollowUp(scope: .vm, rank: .ordinary, work: .startTurn) { [weak self, weak instance] outcome in
             guard let self, let instance else { throw CancellationError() }
-            turn = self.takeStartTurn(on: instance, in: set, resolving: outcome)
+            turn.value = self.takeStartTurn(on: instance, in: set, resolving: outcome)
         }
         instance.activity.follow(followUp)
-        let ended = await followUp.outcome.ended()
-        return report(turn, ended: ended, on: instance)
+        return { [self] in
+            // Read once the follow-up has ended: its turn decides as it drains.
+            let ended = await followUp.outcome.ended()
+            return report(turn.value, ended: ended, on: instance)
+        }
+    }
+
+    /// What a start's turn decided, once its follow-up drains.
+    @MainActor
+    private final class StartTurnRecord {
+        var value = StartTurn.takes(verb: .start)
     }
 
     /// What a start's turn decided for a VM.

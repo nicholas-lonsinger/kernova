@@ -106,7 +106,7 @@ extension VMCommandCore {
         resolving outcome: VMOutcome = VMOutcome()
     ) throws -> VMOutcome {
         try instance.activity.attemptWaitingOutRestorations(
-            .start(recovery: recovery), resolving: outcome
+            .request(.start(recovery: recovery)), resolving: outcome
         ) { [weak self, weak instance] outcome in
             guard let self, let instance else { throw CancellationError() }
             try self.decideAndLaunchStart(
@@ -1076,7 +1076,7 @@ extension VMCommandCore {
     func launchResume(
         _ instance: VMInstance, policy: StartPolicy, resolving outcome: VMOutcome = VMOutcome()
     ) throws -> VMOutcome {
-        try instance.activity.attemptWaitingOutRestorations(.resume, resolving: outcome) {
+        try instance.activity.attemptWaitingOutRestorations(.request(.resume), resolving: outcome) {
             [weak self, weak instance] outcome in
             guard let self, let instance else { throw CancellationError() }
             try self.decideAndLaunchResume(instance, policy: policy, resolving: outcome)

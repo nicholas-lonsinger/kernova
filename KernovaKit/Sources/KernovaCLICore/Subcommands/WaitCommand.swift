@@ -19,8 +19,11 @@ extension KernovaCommand {
                 + "wait starts does not: it can be started from there, so the wait goes on."
                 + "\n\n--until address waits for Kernova to see the guest use an address on its "
                 + "network, and exits 5 when Kernova can see none for it, as for one that is "
-                + "bridged or not running; one starting, resuming or setting up is waited for, "
-                + "and so is one whose start is waiting its turn. "
+                + "bridged or not running. One whose guest is on its way is waited for: starting, "
+                + "resuming or setting up, booting again after a restart, or with a start still "
+                + "to come — waiting for other work on it to end, for a new virtual machine's "
+                + "files to be written, or for a group start, or the start of the virtual "
+                + "machines set to start when Kernova opens, to reach it. "
                 + "`kernova ip --wait` prints the address it waited for.")
 
         /// Which virtual machine, by name or identifier.

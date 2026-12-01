@@ -607,9 +607,6 @@ extension VMInstance {
     var isIdle: Bool { phase.isSettled && activity.queuedFollowUpCountForTesting == 0 }
 
     /// Waits until ``isIdle``, so every follow-up this VM was handed has run.
-    ///
-    /// The queue is not observed, but it drains only as the observed `phase`
-    /// settles, so each check is woken by a `phase` change.
     func waitUntilIdle() async throws {
         try await waitForChange { [self] in isIdle }
     }

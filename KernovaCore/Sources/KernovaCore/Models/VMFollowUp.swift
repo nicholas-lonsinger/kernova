@@ -75,7 +75,7 @@ struct VMFollowUp {
     let admit: @MainActor (VMOutcome) throws -> Void
 
     init(
-        scope: Scope, rank: Rank, work: Work = .other,
+        scope: Scope, rank: Rank, work: Work,
         outcome: VMOutcome = VMOutcome(),
         admit: @escaping @MainActor (VMOutcome) throws -> Void
     ) {
