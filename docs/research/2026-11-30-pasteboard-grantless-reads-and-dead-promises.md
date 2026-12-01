@@ -12,9 +12,8 @@ promised some of its types has died?
 ## Method
 
 An unsandboxed writer, and a reader ad-hoc signed with `com.apple.security.app-sandbox` alone, its bundle identifier
-embedded in the Mach-O. The binaries sat in a directory apart from the test files, since a sandboxed bare Mach-O opens
-anything in its own executable's directory without a grant. Private named pasteboards only; every scenario a fresh
-reader process.
+embedded in the Mach-O. The binaries sat in a directory apart from the test files (12). Private named pasteboards
+only; every scenario a fresh reader process.
 
 The meter: `string(forType: .fileURL)` on a fresh `pasteboardItems` of foreign files, then `open(2)` of each until the
 first fails.
@@ -58,6 +57,9 @@ first fails.
     0.13–1.4 ms, on the first attempt and on repeats, without blocking.
 11. Items fetched before the kill read the same, as did a reader process started after it; that later reader,
     sandboxed and given a provided `public.file-url`, opened the foreign file.
+12. In a first run, with the reader's binary in the same directory as the foreign files, every foreign `open`
+    succeeded with nothing read, and the meter never stopped. That run was discarded and the binaries moved to a
+    directory apart.
 
 Not measured: read-backs across instances of promised URLs, or with the writer still alive; a dead owner's promises
 with a sandboxed writer, with more than one item, or with the writer killed while providing.
@@ -72,6 +74,7 @@ A read-back of a path in the process's own container needs no grant to open it a
 this process wrote the item (5); the failed consume it logs (6) costs nothing. Written by an exited instance of the
 same app, the same read takes a grant as a foreign file's does (7).
 
-A promise whose owner has died leaves the pasteboard at the same generation (9). What the owner provided stays
-readable (10, 11); what it never provided reads nil at once on every attempt while the item still lists the type (9,
-10), so no later read can give that item what it promised.
+When an unsandboxed writer of one item was killed while not providing, the pasteboard stayed at the same generation
+(9). What it had provided stayed readable (10, 11); what it never provided read nil at once on every attempt while the
+item still listed the type (9, 10), so no later read gave that item what it had promised. A sandboxed writer, an item
+among several, and a writer killed while providing were not measured.

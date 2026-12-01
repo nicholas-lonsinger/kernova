@@ -95,8 +95,8 @@ final class ClipboardStandingWrite {
         }
     }
 
-    /// The items of the write whose staging marker, as `pasteboard`, which holds the write, holds it, names `root`:
-    /// each item whose file lands under it (``ClipboardStagingRetirement``).
+    /// The items of the write whose file lands under `root`: those whose staging marker on `pasteboard`, which holds
+    /// the write, names it (``ClipboardStagingRetirement``).
     func items(landingUnder root: URL, on pasteboard: any ClipboardWritePasteboard) -> Set<Int> {
         let marker = NSPasteboard.PasteboardType(ClipboardSnapshotPolicy.stagingRootMarkerUTI)
         return Set(
@@ -109,7 +109,7 @@ final class ClipboardStandingWrite {
 
     /// What of the write stays on `pasteboard`, which holds it, once `withdrawal` withdraws its promises
     /// (``ClipboardWithdrawal``) and each item of `goingWhole` goes whole: each item's types to write again as data;
-    /// and whether that is all of it, nothing withdrawn. An item that goes is read for nothing.
+    /// and whether that is all of it, nothing withdrawn.
     func remains(
         after withdrawal: ClipboardWithdrawal, on pasteboard: any ClipboardWritePasteboard, goingWhole: Set<Int> = []
     ) -> (items: [[(type: NSPasteboard.PasteboardType, bytes: Data)]], whole: Bool) {
