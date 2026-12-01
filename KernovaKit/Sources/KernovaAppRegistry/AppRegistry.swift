@@ -191,38 +191,6 @@ public enum AppRegistryWait {
             in: registry, by: expiry, now: now, sleep: sleep)
     }
 
-    /// Blocks the calling thread until Launch Services has let the process
-    /// `identifier` names go, or `expiry` passes.
-    ///
-    /// The key a caller holding a live connection should use: it names the
-    /// instance actually on the other end, where a bundle path names whichever
-    /// copies happen to share it. Registry-held instances only, so a pid the
-    /// registry never had — anything but a registered app — is nothing to wait
-    /// for.
-    ///
-    /// - Returns: `true` once the registry has let go, `false` when `expiry`
-    ///   passed with the instance still registered.
-    @discardableResult
-    public static func awaitDeregistration(
-        ofProcess identifier: pid_t,
-        by expiry: Date = Date(timeIntervalSinceNow: defaultDeadline)
-    ) -> Bool {
-        awaitDeregistration(
-            ofProcess: identifier, by: expiry, registry: LaunchServicesRegistry())
-    }
-
-    /// ``awaitDeregistration(ofProcess:by:)`` against a given registry, clock,
-    /// and sleep.
-    static func awaitDeregistration(
-        ofProcess identifier: pid_t,
-        by expiry: Date,
-        registry: any AppRegistry,
-        now: () -> Date = Date.init,
-        sleep: (TimeInterval) -> Void = Thread.sleep(forTimeInterval:)
-    ) -> Bool {
-        awaitDeregistration(of: [identifier], in: registry, by: expiry, now: now, sleep: sleep)
-    }
-
     /// The one wait: read `registry` afresh until it has let go of every one of
     /// `identifiers`, sleeping between reads on a doubling back-off from
     /// ``initialRereadDelay`` to ``maximumRereadDelay``.
