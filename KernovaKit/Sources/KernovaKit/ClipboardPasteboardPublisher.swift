@@ -278,12 +278,6 @@ public final class ClipboardPasteboardPublisher {
         return ClipboardSnapshotPolicy.admits(data, servedAs: type) ? data : nil
     }
 
-    /// `true` while the pasteboard still holds this publisher's most recent
-    /// successful write — nothing (the user included) has replaced it since.
-    public var holdsLastWrite: Bool {
-        heldChangeCount == pasteboard.changeCount
-    }
-
     /// Withdraws `withdrawal`'s promises of this publisher's most recent write when the pasteboard still holds
     /// it and it serves the offer `token`, as ``ClipboardWithdrawal`` lays out: what is left is written again
     /// alone, as data, and the pasteboard is cleared when nothing is. Nil when the write no longer stands there.
@@ -317,7 +311,7 @@ public final class ClipboardPasteboardPublisher {
     }
 
     /// Whether an item holding `data` names a file under one of `directories` as its `public.file-url`.
-    nonisolated static func names(
+    nonisolated private static func names(
         _ data: [(type: NSPasteboard.PasteboardType, bytes: Data)], aFileUnder directories: [URL]
     ) -> Bool {
         data.contains { type, bytes in
@@ -325,6 +319,12 @@ public final class ClipboardPasteboardPublisher {
             else { return false }
             return directories.contains { ClipboardFileStaging.isURL(url, inside: $0) }
         }
+    }
+
+    /// Whether an item holding `data` holds anything but markers (``PasteboardTypeIdentity/isMarker``): one holding
+    /// nothing else pastes nothing, so a rewrite leaves it out.
+    nonisolated static func holdsContent(_ data: [(type: NSPasteboard.PasteboardType, bytes: Data)]) -> Bool {
+        data.contains { !PasteboardTypeIdentity($0.type.rawValue).isMarker }
     }
 
     /// Writes `remains` of the standing write again, alone, as data — the pasteboard cleared when nothing is

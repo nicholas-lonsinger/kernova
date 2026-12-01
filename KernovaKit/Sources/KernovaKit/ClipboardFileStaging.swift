@@ -28,7 +28,8 @@ public final class ClipboardFileStaging: Sendable {
     /// Number of recent generation directories kept alive.
     public static let maxGenerations = 3
 
-    private let processRoot: ProcessStagingRoot
+    /// The process root everything this staging makes is under.
+    public let stagingRoot: ProcessStagingRoot
     private let root: URL
 
     /// The lock also serializes every filesystem change under ``root``, so the
@@ -80,7 +81,7 @@ public final class ClipboardFileStaging: Sendable {
     ///   - root: the process root the label nests under — ``processRoot`` in
     ///     production.
     public init(label: String, root: ProcessStagingRoot) {
-        processRoot = root
+        stagingRoot = root
         self.root =
             root.url
             .appendingPathComponent(label, isDirectory: true)
@@ -104,9 +105,9 @@ public final class ClipboardFileStaging: Sendable {
     /// - Throws: a filesystem error if the directory can't be created.
     public func reserveScratchDirectory(generation: UInt64) throws -> URL {
         try state.withLock { state in
-            let directory = try state.directory(for: generation, root: root, processRoot: processRoot)
+            let directory = try state.directory(for: generation, root: root, processRoot: stagingRoot)
             let url = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try processRoot.createDirectory(at: url)
+            try stagingRoot.createDirectory(at: url)
             return url
         }
     }

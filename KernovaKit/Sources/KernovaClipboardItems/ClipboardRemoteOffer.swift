@@ -156,6 +156,8 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
 
     // MARK: ClipboardItemPulling
 
+    var stagingRoot: ProcessStagingRoot { staging.stagingRoot }
+
     /// The bytes of INLINE representation `representation` of item `item`, under the paste ceiling.
     func pullBytes(item: Int, representation: Int, completion: @escaping @Sendable (Data?) -> Void) {
         ask(Key(item: item, representation: representation), ceiling: ceiling()) { completion($0?.bytes) }

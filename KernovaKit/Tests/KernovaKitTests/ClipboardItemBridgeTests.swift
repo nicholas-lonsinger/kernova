@@ -18,19 +18,19 @@ struct ClipboardItemBridgeTests {
     private let pngBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
 
     /// Serves a destination's pulls from the source's offer, landing a file or
-    /// folder as a receiver does: under the offer's name, in a landing folder.
+    /// folder as a receiver does: under the offer's name, in its staging root.
     private final class OfferPuller: ClipboardItemPulling {
         let source: ClipboardOfferSource
         let items: [OfferedItem]
-        let landing: URL
+        let stagingRoot: ProcessStagingRoot
         /// Where a serve that never ends fails the test.
         private let waits = OffTaskWaits()
 
         @MainActor
-        init(source: ClipboardOfferSource, landing: URL) {
+        init(source: ClipboardOfferSource, stagingRoot: ProcessStagingRoot) {
             self.source = source
             self.items = source.items
-            self.landing = landing
+            self.stagingRoot = stagingRoot
         }
 
         func pullBytes(item: Int, representation: Int, completion: @escaping @Sendable (Data?) -> Void) {
@@ -42,7 +42,7 @@ struct ClipboardItemBridgeTests {
 
         func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void) {
             let name = String(decoding: items[item].representations[representation].name, as: UTF8.self)
-            let destination = landing.appendingPathComponent(name)
+            let destination = stagingRoot.url.appendingPathComponent(name)
             serve(item, representation) { served in
                 switch served {
                 case .file(let url)?, .folder(let url)?:
@@ -76,6 +76,7 @@ struct ClipboardItemBridgeTests {
     /// Completes every pull with `bytes`, counting the pulls it was asked to
     /// start.
     private final class FixedPuller: ClipboardItemPulling {
+        let stagingRoot = TestStagingRoot().root
         let bytes: Data
         let starts = Locked(0)
 
@@ -142,16 +143,17 @@ struct ClipboardItemBridgeTests {
         _ source: ClipboardOfferSource, pasteCeiling: Int = .max,
         expecting outcome: ClipboardOfferPublishOutcome = .written
     ) throws -> Published {
-        let landing = try directory("landing-\(UUID().uuidString)")
+        let stagingRoot = TestStagingRoot().root
+        try stagingRoot.claim()
         let destination = FakePasteboard()
         let registry = LazyClipboardProviderRegistry()
         let publisher = ClipboardPasteboardPublisher(pasteboard: destination, providerRegistry: registry)
         #expect(
             publisher.publish(
                 source.items, concealed: source.concealed, pasteCeiling: pasteCeiling,
-                puller: OfferPuller(source: source, landing: landing),
+                puller: OfferPuller(source: source, stagingRoot: stagingRoot),
                 serving: Data(repeating: 1, count: 16)) == outcome)
-        return Published(destination: destination, registry: registry, landing: landing)
+        return Published(destination: destination, registry: registry, landing: stagingRoot.url)
     }
 
     private func single(_ source: ClipboardOfferSource) -> [Representation] {

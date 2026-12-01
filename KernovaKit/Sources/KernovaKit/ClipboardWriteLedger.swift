@@ -128,7 +128,7 @@ final class ClipboardStandingWrite {
                 whole = false
                 return nil
             }
-            return data.isEmpty ? nil : data
+            return ClipboardPasteboardPublisher.holdsContent(data) ? data : nil
         }
         return (items, whole)
     }
@@ -222,12 +222,6 @@ public final class ClipboardWriteLedger {
             let publisher = write.publisher
         else { return nil }
         return (source, publisher)
-    }
-
-    /// Whether `pasteboard` still holds the latest write of this process on it.
-    func holdsWrite(on pasteboard: AnyObject) -> Bool {
-        guard let entry = entries[ObjectIdentifier(pasteboard)], entry.pasteboard === pasteboard else { return false }
-        return entry.publisher?.holdsLastWrite == true
     }
 
     /// Withdraws, whole, every item of a write of this process that a pasteboard still holds and that names a file

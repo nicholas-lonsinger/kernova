@@ -18,6 +18,7 @@ struct ClipboardPasteboardPublisherTests {
 
     /// Answers every pull with `bytes` and `url`, counting nothing.
     private final class Puller: ClipboardItemPulling {
+        let stagingRoot = TestStagingRoot().root
         let bytes: Data?
         let url: URL?
         init(bytes: Data? = nil, url: URL? = nil) {
