@@ -6,10 +6,10 @@ import KernovaLogging
 /// ``GuestAgentStatusViewController`` the sidebar badge's popover shows, open
 /// whether or not the badge is.
 ///
-/// Exists only while the VM's session has a channel to an agent
-/// (``VMInstance/agentPresentation``): it cannot be made without one, and it
-/// closes when the channel goes. Sized to its content, which it refits on
-/// every update.
+/// Exists only while the VM's session reaches its agents
+/// (``VMInstance/agentPresentation``): it cannot be made before, and it
+/// closes once the session no longer does. Sized to its content, which it
+/// refits on every update.
 @MainActor
 final class GuestAgentStatusWindowController: NSWindowController, NSWindowDelegate {
     private static let logger = KernovaLogger(
@@ -23,7 +23,7 @@ final class GuestAgentStatusWindowController: NSWindowController, NSWindowDelega
     private let statusViewController = GuestAgentStatusViewController()
     private var observation: ObservationLoop?
 
-    /// `nil` when `instance`'s session has no channel to an agent.
+    /// `nil` when `instance`'s session doesn't reach its agents.
     init?(instance: VMInstance, viewModel: VMLibraryViewModel, stage: WindowStage) {
         guard instance.agentPresentation != nil else { return nil }
         self.instance = instance
@@ -77,7 +77,7 @@ final class GuestAgentStatusWindowController: NSWindowController, NSWindowDelega
                 guard refresh() else {
                     Self.logger.log(
                         .notice,
-                        "Closing guest agent status window for VM '\(self.instance.name, privacy: .public)': no agent channel"
+                        "Closing guest agent status window for VM '\(self.instance.name, privacy: .public)': its session no longer reaches its agents"
                     )
                     close()
                     return
@@ -86,8 +86,8 @@ final class GuestAgentStatusWindowController: NSWindowController, NSWindowDelega
             })
     }
 
-    /// Hands the content and the title what the VM shows now; `false` when
-    /// its session has no channel to an agent left to show.
+    /// Hands the content and the title what the VM shows now; `false` once
+    /// its session no longer reaches its agents.
     @discardableResult
     private func refresh() -> Bool {
         guard let presentation = instance.agentPresentation else { return false }

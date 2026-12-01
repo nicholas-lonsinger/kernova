@@ -7,8 +7,7 @@ import Virtualization
 extension VMInstance {
     /// Brings a built configuration all the way up: adopts its pipes and media,
     /// creates the `VZVirtualMachine`, and starts the serial and
-    /// agent-transport plumbing that rides it — the transport only where the
-    /// guest runs an agent (``attachSessionAgentTransport()``).
+    /// agent-transport plumbing that rides it.
     ///
     /// The whole of what every boot path does between building a configuration
     /// and telling VZ to run, so a cold boot, a restore and an install cannot

@@ -513,10 +513,10 @@ final class SidebarVMRowCellView: NSTableCellView {
     /// The agent presentation to surface as a sidebar indicator, or `nil` to
     /// hide.
     ///
-    /// Hidden during macOS install and for a VM with no channel to an agent
-    /// (`agentPresentation` is `nil`). Otherwise the status decides, for every
-    /// guest alike: hidden when `.current` or `.connected`, and when
-    /// `.waiting` was dismissed for this VM or turned off app-wide by
+    /// Hidden during macOS install and for a VM whose session doesn't reach
+    /// its agents (`agentPresentation` is `nil`). Otherwise the status
+    /// decides, for every guest alike: hidden when `.current` or `.connected`,
+    /// and when `.waiting` was dismissed for this VM or turned off app-wide by
     /// `installPromptDisabled`.
     static func visibleAgentPresentation(
         for instance: VMInstance, installPromptDisabled: Bool

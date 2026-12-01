@@ -251,19 +251,18 @@ package final class VMInstance {
     }
 
     /// What every surface shows of the guest agents in this VM's session, from
-    /// ``agentHub``'s snapshot: `nil` until the session attached the hub a
-    /// transport. The single read site for the UI and automation.
+    /// ``agentHub``'s snapshot: `nil` until the session reaches its agents
+    /// (``reachesGuestAgent``). The single read site for the UI and automation.
     package var agentPresentation: GuestAgentPresentation? {
         guard reachesGuestAgent else { return nil }
         return GuestAgentPresentation(
             hub: agentHubSnapshot, awaited: agentScopesWaitedFor, missing: warnedMissingAgents)
     }
 
-    /// Whether this VM's session has a channel to the guest agents: once the
-    /// session attached the agent hub a transport, which a session whose guest
-    /// runs no agent never does. Admission, and through ``agentPresentation``
-    /// every surface, decide the installer disk from it.
-    var reachesGuestAgent: Bool { sessionContext?.hasAgentTransport ?? false }
+    /// Whether this VM's session shows its guest's agents and waits for them
+    /// (``VMSessionContext/reachesAgents``). Admission, and through
+    /// ``agentPresentation`` every surface, decide the installer disk from it.
+    var reachesGuestAgent: Bool { sessionContext?.reachesAgents ?? false }
 
     // MARK: - Agent Hub
 
@@ -306,11 +305,15 @@ package final class VMInstance {
 
     /// Records what each scope's newest connected peer reports, and the guest
     /// OS version the newest peer reports: in the session at once, and in the
-    /// configuration whenever it differs from the committed record.
+    /// configuration whenever it differs from the committed record. A session
+    /// that begins reaching its agents here — one booted without them — counts
+    /// their absences from now (``VMSessionContext/agentAbsenceFloor``).
     private func recordHubPeers(_ context: VMSessionContext) {
+        let reachedAgents = context.reachesAgents
         for peer in publishedAgentHubSnapshot.peers.reversed() {
             context.observedAgents[GuestAgentScope(of: peer)] = GuestAgentSighting(peer)
         }
+        if !reachedAgents, context.reachesAgents { context.agentAbsenceFloor = Self.agentAbsenceNow }
         let osVersion = publishedAgentHubSnapshot.peers.first { !$0.osVersion.isEmpty }?.osVersion
         commitAgentSightings(of: context, runEnded: false, osVersion: osVersion)
     }
@@ -952,9 +955,10 @@ package final class VMInstance {
 
     // MARK: - Session Lifecycle
 
-    /// Opens the context one boot attempt's session state lives in, whose
-    /// guest runs its agents as `agentsAtStart` says, and takes the security
-    /// scopes its configuration build needs.
+    /// Opens the context one boot attempt's session state lives in — one
+    /// that cold-boots a guest running no Kernova agent when
+    /// `bootedWithoutAgents` (``VMSessionContext/bootedWithoutAgents``) — and
+    /// takes the security scopes its configuration build needs.
     ///
     /// Called at the top of every bring-up — including an install-time build,
     /// where a pre-install VM can already carry bookmarked external attachments
@@ -962,10 +966,10 @@ package final class VMInstance {
     /// hold it is a leak, and a context with no scopes cannot build.
     @discardableResult
     package func beginSessionContext(
-        _ bringUp: borrowing VMBringUpContext, agentsAtStart: GuestAgentRunState
+        _ bringUp: borrowing VMBringUpContext, bootedWithoutAgents: Bool
     ) -> VMSessionContext {
         let context = activity.beginSessionContext(bringUp) {
-            makeSessionContext(agentsAtStart: agentsAtStart)
+            makeSessionContext(bootedWithoutAgents: bootedWithoutAgents)
         }
         writeHeals(of: context, bringUp.operation.permit)
         return context
@@ -993,18 +997,20 @@ package final class VMInstance {
     }
 
     #if DEBUG
-    /// ``beginSessionContext(_:agentsAtStart:)`` with no bring-up behind it,
-    /// replacing and releasing any prior context; tests only.
+    /// ``beginSessionContext(_:bootedWithoutAgents:)`` for a guest that runs
+    /// its agents, with no bring-up behind it, replacing and releasing any
+    /// prior context; tests only.
     @discardableResult
-    func beginSessionContextForTesting(agentsAtStart: GuestAgentRunState = .running) -> VMSessionContext {
+    func beginSessionContextForTesting() -> VMSessionContext {
         activity.installSessionContextForTesting {
-            makeSessionContext(agentsAtStart: agentsAtStart)
+            makeSessionContext(bootedWithoutAgents: false)
         }
     }
     #endif
 
-    private func makeSessionContext(agentsAtStart: GuestAgentRunState) -> VMSessionContext {
-        let context = VMSessionContext(agentsAtStart: agentsAtStart, agentHub: agentHub, now: Self.agentAbsenceNow)
+    private func makeSessionContext(bootedWithoutAgents: Bool) -> VMSessionContext {
+        let context = VMSessionContext(
+            bootedWithoutAgents: bootedWithoutAgents, agentHub: agentHub, now: Self.agentAbsenceNow)
         openRuntimeFileAccess(into: context)
         return context
     }
@@ -1144,11 +1150,9 @@ package final class VMInstance {
     }
 
     /// Attaches `transport` to the hub for this session, with the policy and
-    /// log label current now — unless the session's guest runs no agent
-    /// (``GuestAgentRunState/unavailable``), which leaves the session with no
-    /// channel to one, so no surface shows the agents.
+    /// log label current now.
     func attachAgentTransport(_ transport: any GuestStreamTransport) {
-        guard let context = sessionContext, context.agentsAtStart != .unavailable else { return }
+        guard let context = sessionContext else { return }
         agentHub.attach(
             transport, policy: agentHubPolicy(for: configuration),
             republisher: GuestLogRepublisher(vmLabel: name))
@@ -1216,28 +1220,16 @@ package final class VMInstance {
     }
 
     /// The scopes the session waits for: ``MissingAgentRule``'s missing ones
-    /// it has not warned about yet, in a session with a channel to the agents
-    /// whose guest ran them as it began (``GuestAgentRunState/running``).
+    /// it has not warned about yet, in a session that reaches its agents
+    /// (``VMSessionContext/reachesAgents``).
     ///
     /// Every surface's "connecting" and the absence watchdog's deadlines read
     /// this one list, and each scope on it has a deadline
     /// (``pendingAgentAbsences(_:)``), which the watchdog's timer waits for
     /// whenever the guest runs.
     var agentScopesWaitedFor: [AgentScopePresence] {
-        guard let context = sessionContext, context.hasAgentTransport, context.agentsAtStart == .running else {
-            return []
-        }
+        guard let context = sessionContext, context.reachesAgents else { return [] }
         return MissingAgentRule.missing(agentScopePresences).filter { !context.warnedAgentScopes.contains($0.scope) }
-    }
-
-    /// Whether this VM's guest runs its agents now, as a state saved from its
-    /// session records for the session that resumes it: running while an
-    /// agent is connected or relaunching into an update, and unavailable for
-    /// the whole of a session whose guest runs none.
-    var guestAgentRunState: GuestAgentRunState {
-        if sessionContext?.agentsAtStart == .unavailable { return .unavailable }
-        let snapshot = agentHubSnapshot
-        return snapshot.peers.isEmpty && !snapshot.away.contains(where: \.relaunching) ? .notRunning : .running
     }
 
     /// Reads the agents again: a scope ``MissingAgentRule`` no longer finds

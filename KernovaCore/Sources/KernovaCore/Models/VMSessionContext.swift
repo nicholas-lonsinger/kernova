@@ -49,16 +49,22 @@ package final class VMSessionContext {
     @ObservationIgnored let agentHub: AgentHub
 
     /// Whether this session attached the hub a transport: a channel to the
-    /// Kernova agents, which a session without a socket device, or whose guest
-    /// runs no agent (``GuestAgentRunState/unavailable``), never has.
+    /// Kernova agents, which a session without a socket device never has.
     var hasAgentTransport = false
 
     // MARK: - Guest Agent
 
-    /// Whether the guest ran its agents as this session began: whether the
-    /// session opens a channel to them, and whether it waits for those it
-    /// expects.
-    let agentsAtStart: GuestAgentRunState
+    /// `true` when this session cold-booted a guest that runs no Kernova
+    /// agent — macOS Recovery, or the macOS installer.
+    let bootedWithoutAgents: Bool
+
+    /// Whether this session shows its guest's agents and waits for those it
+    /// expects: once it has a channel to them, and — in a session
+    /// ``bootedWithoutAgents`` — once an agent has connected, since the guest
+    /// can restart into a system that runs them within the session.
+    var reachesAgents: Bool {
+        hasAgentTransport && (!bootedWithoutAgents || !observedAgents.isEmpty)
+    }
 
     /// The agent scopes the absence watchdog has warned about: each joins when
     /// its absence outlasts its allowance, and leaves once ``MissingAgentRule``
@@ -84,8 +90,10 @@ package final class VMSessionContext {
     @ObservationIgnored var heals: [ExternalReferenceHeal] = []
 
     /// When the guest last began running — the session's start until it first
-    /// does. No absence counts from before it, so neither a bring-up nor a
-    /// pause counts against an agent.
+    /// does — or, in a session ``bootedWithoutAgents``, when its first agent
+    /// connected, if later. No absence counts from before it, so neither a
+    /// bring-up, a pause nor the stretch before the guest ran its agents
+    /// counts against one.
     @ObservationIgnored var agentAbsenceFloor: CoreInstant
 
     /// The absence watchdog's timer, armed for ``agentAbsenceTimerDeadline``.
@@ -138,10 +146,9 @@ package final class VMSessionContext {
 
     // MARK: - Initializer
 
-    /// A session beginning at `now`, whose guest ran its agents as
-    /// `agentsAtStart` says.
-    init(agentsAtStart: GuestAgentRunState, agentHub: AgentHub, now: CoreInstant) {
-        self.agentsAtStart = agentsAtStart
+    /// A session beginning at `now`.
+    init(bootedWithoutAgents: Bool, agentHub: AgentHub, now: CoreInstant) {
+        self.bootedWithoutAgents = bootedWithoutAgents
         self.agentHub = agentHub
         agentAbsenceFloor = now
     }

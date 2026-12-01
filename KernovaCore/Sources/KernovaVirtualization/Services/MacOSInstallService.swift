@@ -64,7 +64,7 @@ package final class MacOSInstallService {
             $0.machineIdentifierData = machineIDData
         }.get()
 
-        instance.beginSessionContext(context, agentsAtStart: .unavailable)
+        instance.beginSessionContext(context, bootedWithoutAgents: true)
         let result = try await configBuilder.build(
             from: instance.effectiveConfiguration,
             bundleURL: context.operation.bundle.url

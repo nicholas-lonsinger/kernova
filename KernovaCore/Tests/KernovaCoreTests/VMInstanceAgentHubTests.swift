@@ -24,28 +24,19 @@ struct VMInstanceAgentHubTests {
         case boot(recovery: Bool)
         /// A hot resume of a session that started cold and was paused while it ran.
         case hotResume
-        /// A restore of a saved state recorded as `saved`: a Start or Resume, or, when `revert`, a revert that
-        /// resumes a warm snapshot.
-        case restore(saved: GuestAgentRunState, revert: Bool)
+        /// A restore of a saved state: a Start or Resume, or, when `revert`, a revert that resumes a warm
+        /// snapshot.
+        case restore(revert: Bool)
 
-        static let allCases: [Entry] =
-            [.boot(recovery: false), .boot(recovery: true), .hotResume]
-            + GuestAgentRunState.allCases.flatMap { saved in [false, true].map { .restore(saved: saved, revert: $0) } }
-
-        /// How the guest ran its agents as the session began.
-        var agentsAtStart: GuestAgentRunState {
-            switch self {
-            case .boot(let recovery): recovery ? .unavailable : .running
-            case .hotResume: .running
-            case .restore(let saved, _): saved
-            }
-        }
+        static let allCases: [Entry] = [
+            .boot(recovery: false), .boot(recovery: true), .hotResume, .restore(revert: false), .restore(revert: true),
+        ]
 
         var description: String {
             switch self {
             case .boot(let recovery): recovery ? "Recovery boot" : "boot"
             case .hotResume: "hot resume"
-            case .restore(let saved, let revert): "\(revert ? "revert" : "restore") of a state saved \(saved)"
+            case .restore(let revert): revert ? "revert" : "restore"
             }
         }
     }
@@ -94,16 +85,13 @@ struct VMInstanceAgentHubTests {
         }
     }
 
-    /// Every row. A guest that runs no agent is macOS only, and has none connect.
+    /// Every row. A Recovery boot is macOS only.
     nonisolated static let rows: [Row] = Entry.allCases.flatMap { entry in
         VMGuestOS.allCases.flatMap { guestOS in
             History.allCases.flatMap { login in
                 History.allCases.flatMap { system in
                     Moment.allCases.compactMap { moment in
-                        if entry.agentsAtStart == .unavailable {
-                            let seenThisSession = [login, system].contains { ![.none, .earlierRun].contains($0) }
-                            guard guestOS == .macOS, !seenThisSession else { return nil }
-                        }
+                        guard entry != .boot(recovery: true) || guestOS == .macOS else { return nil }
                         return Row(entry: entry, guestOS: guestOS, login: login, system: system, moment: moment)
                     }
                 }
@@ -111,32 +99,32 @@ struct VMInstanceAgentHubTests {
         }
     }
 
-    /// What every surface reads for `row`, worked out from the rule: a guest that runs no agent has no agent
-    /// surface. Otherwise each agent reads as the host last heard it, and progress shows only for what the host
-    /// knows is under way and ends on its own — an update's relaunch until the rollback window passes, or, in a
-    /// session whose guest ran its agents as it began, the wait for an agent the host expects (one seen in an
-    /// earlier run and not yet in this one, or a system service it has seen) until the grace passes and it warns.
-    /// A session agent that connected this session is never expected back.
+    /// What every surface reads for `row`, worked out from the rule: a session booted into Recovery, whose guest
+    /// runs no agent until it restarts into macOS, has no agent surface until an agent connects in it. From then
+    /// on, as in every other session, each agent reads as the host last heard it, and progress shows only for
+    /// what the host knows is under way and ends on its own — an update's relaunch until the rollback window
+    /// passes, or the wait for an agent the host expects (one seen in an earlier run and not yet in this one, or
+    /// a system service it has seen) until the grace passes and it warns. A session agent that connected this
+    /// session is never expected back.
     static func expected(_ row: Row) -> (status: VMAgentStatus?, lines: [VMAgentRole: VMAgentLineStatus]) {
-        let agentsAtStart = row.entry.agentsAtStart
-        guard agentsAtStart != .unavailable else { return (nil, [:]) }
-        let waits = agentsAtStart == .running
+        let histories = [row.login, row.system]
+        let heardThisSession = histories.contains { ![.none, .earlierRun].contains($0) }
+        guard row.entry != .boot(recovery: true) || heardThisSession else { return (nil, [:]) }
         let past = row.moment == .pastGrace
-        let expected = waits && (row.login == .earlierRun || ![.none, .connected].contains(row.system))
+        let expected = row.login == .earlierRun || ![.none, .connected].contains(row.system)
         func line(_ history: History, expectedBack: Bool) -> VMAgentLineStatus? {
             switch history {
             case .none: nil
-            case .earlierRun: past && waits ? .expectedMissing : nil
+            case .earlierRun: past ? .expectedMissing : nil
             case .connected: .current
             case .relaunching where !past: .updating
-            case .relaunching, .left: past && expectedBack && waits ? .expectedMissing : .disconnected
+            case .relaunching, .left: past && expectedBack ? .expectedMissing : .disconnected
             }
         }
         let lines = [
             VMAgentRole.session: line(row.login, expectedBack: false),
             .system: line(row.system, expectedBack: true),
         ].compactMapValues(\.self)
-        let histories = [row.login, row.system]
         let status: VMAgentStatus =
             if past && expected {
                 .agent(.expectedMissing)
@@ -205,15 +193,13 @@ struct VMInstanceAgentHubTests {
     }
 
     /// Brings `instance` up as `entry` does, its guest running once this returns: the session the bring-up
-    /// begins reads its guest's agents as the entry left them — a restore reads them off the saved state, as
-    /// the engine does — and is handed `probe` as its agent transport, the way the engine hands it the socket
-    /// device's. Records the status the bring-up shows before its guest runs.
+    /// begins is handed `probe` as its agent transport, the way the engine hands it the socket device's. Records
+    /// the status the bring-up shows before its guest runs.
     private static func bringUp(
         _ instance: VMInstance, _ probe: AgentHubProbe, _ entry: Entry, _ readings: Readings
     ) async throws {
-        let body: @MainActor (borrowing VMBringUpContext, GuestAgentRunState) async throws -> Void = {
-            context, agentsAtStart in
-            instance.beginSessionContext(context, agentsAtStart: agentsAtStart)
+        let body: @MainActor (borrowing VMBringUpContext, Bool) async throws -> Void = { context, recovery in
+            instance.beginSessionContext(context, bootedWithoutAgents: recovery)
             try await context.operation.executingGuest { _ in context.bindSessionForTesting(UUID()) }
             instance.attachAgentTransport(probe)
             readings.beforeRunning = instance.agentPresentation?.status.kind
@@ -221,36 +207,28 @@ struct VMInstanceAgentHubTests {
         switch entry {
         case .boot(let recovery):
             try await instance.activity.launchStartGuest(.starting(recovery: recovery)) { context in
-                try await body(context.bringUp, recovery ? .unavailable : .running)
+                try await body(context.bringUp, recovery)
                 return .rest(.live(.running), ())
             }.resolved()
         case .hotResume:
             try await instance.activity.launchStartGuest(.starting(recovery: false)) { context in
-                try await body(context.bringUp, .running)
+                try await body(context.bringUp, false)
                 return .rest(.live(.running), ())
             }.resolved()
-        case .restore(let saved, revert: false):
-            try layDownSavedState(saved, of: instance)
+        case .restore(revert: false):
+            try VMInstanceFixture.writeSaveFile(for: instance)
             try await instance.activity.launchStartGuest(.restoringSavedState) { context in
-                try await body(
-                    context.bringUp, GuestAgentRunState(recordedAt: context.bringUp.operation.bundle.saveFileURL))
+                try await body(context.bringUp, false)
                 return .rest(.live(.running), ())
             }.resolved()
-        case .restore(let saved, revert: true):
+        case .restore(revert: true):
             try await instance.activity.launchRevert(to: Self.warmSnapshot, resumesAfter: true) { context in
                 // As the revert installs the snapshot's saved state before it resumes it.
-                try layDownSavedState(saved, of: instance)
-                try await body(
-                    context.bringUp, GuestAgentRunState(recordedAt: context.bringUp.operation.bundle.saveFileURL))
+                try VMInstanceFixture.writeSaveFile(for: instance)
+                try await body(context.bringUp, false)
                 return .rest(.live(.running), ())
             }.resolved()
         }
-    }
-
-    /// Puts a suspend slot in `instance`'s bundle whose state records its guest's agents as `saved`.
-    private static func layDownSavedState(_ saved: GuestAgentRunState, of instance: VMInstance) throws {
-        try VMInstanceFixture.writeSaveFile(for: instance)
-        try saved.record(at: instance.bundleLayout.saveFileURL)
     }
 
     /// Lands `row`'s agents as the hub publishes them: each that connects this session connects, then each that
@@ -334,79 +312,6 @@ struct VMInstanceAgentHubTests {
         return (instance, probe)
     }
 
-    // MARK: The saved state's record
-
-    /// One session a state is saved from.
-    struct SavedSession: Sendable, CustomTestStringConvertible {
-        var testDescription: String
-        /// How the guest ran its agents as the session began.
-        var agentsAtStart: GuestAgentRunState
-        /// What the hub shows of its agents as the state is saved.
-        var snapshot: AgentHubSnapshot
-        /// What the session resuming it begins with, worked out by hand.
-        var resumes: GuestAgentRunState
-    }
-
-    nonisolated static let savedSessions: [SavedSession] = {
-        let agent = PeerSummary(
-            handle: PeerHandle(rawValue: 1), role: .sessionPeer, scope: .user, os: .macOS, sessionID: "2",
-            userName: "pbear", console: .on, versionLabel: "1.0", standing: .current, isResponsive: true)
-        let gone = AwayPeer(summary: agent, relaunching: false, order: 1, since: SystemScheduler().now)
-        var relaunching = gone
-        relaunching.relaunching = true
-        let none = AgentHubSnapshot(peers: [], features: FeatureStatus.merge([]))
-        return [
-            SavedSession(
-                testDescription: "booted, an agent connected", agentsAtStart: .running,
-                snapshot: AgentHubSnapshot(peers: [agent], features: FeatureStatus.merge([])), resumes: .running),
-            SavedSession(
-                testDescription: "booted, the agent relaunching into an update", agentsAtStart: .running,
-                snapshot: AgentHubSnapshot(peers: [], features: FeatureStatus.merge([]), away: [relaunching]),
-                resumes: .running),
-            SavedSession(
-                testDescription: "booted, the agent gone", agentsAtStart: .running,
-                snapshot: AgentHubSnapshot(peers: [], features: FeatureStatus.merge([]), away: [gone]),
-                resumes: .notRunning),
-            SavedSession(
-                testDescription: "booted, no agent ever", agentsAtStart: .running, snapshot: none,
-                resumes: .notRunning),
-            SavedSession(
-                testDescription: "resumed with none, an agent connected since", agentsAtStart: .notRunning,
-                snapshot: AgentHubSnapshot(peers: [agent], features: FeatureStatus.merge([])), resumes: .running),
-            SavedSession(
-                testDescription: "macOS Recovery", agentsAtStart: .unavailable, snapshot: none, resumes: .unavailable),
-        ]
-    }()
-
-    @Test(
-        "A saved state records whether its guest runs its agents, which the session resuming it begins with",
-        arguments: savedSessions)
-    func savedStateRecordsTheGuestsAgents(_ saved: SavedSession) async throws {
-        let (instance, probe) = Self.instance(guestOS: .macOS, phase: .running(sessionID: UUID()))
-        instance.beginSessionContextForTesting(agentsAtStart: saved.agentsAtStart)
-        defer { instance.sessionContext?.cancelAgentAbsenceWatchdog() }
-        instance.attachAgentTransport(probe)
-        instance.publishAgentHubSnapshotForTesting(saved.snapshot)
-        let url = TestScratchDirectory.forCase(prefix: "SavedAgents").url.appendingPathComponent("save.vzvmsave")
-
-        try await instance.activity.perform(.saving) { context in
-            try await VMLiveStateCapture.suspendState(
-                context, session: MockSnapshotSession(guestState: .running, writesStateFile: true), to: url)
-            return .rest(.asStarted, ())
-        }
-
-        #expect(GuestAgentRunState(recordedAt: url) == saved.resumes)
-    }
-
-    @Test("A saved state with no record resumes as a boot does")
-    func unrecordedSavedStateResumesAsABoot() throws {
-        let url = TestScratchDirectory.forCase(prefix: "SavedAgents").url.appendingPathComponent("save.vzvmsave")
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("saved-state".utf8).write(to: url)
-
-        #expect(GuestAgentRunState(recordedAt: url) == .running)
-    }
-
     // MARK: Cold boot and the login screen
 
     @Test("The window and `kernova info` list the same agents in the same order, each with its wire status")
@@ -459,10 +364,7 @@ extension VMInstanceAgentHubTests.Entry: Equatable {}
 extension VMInstanceAgentHubTests.Entry {
     /// Where the VM rests before the bring-up: suspended for a Start or Resume of a saved state, stopped
     /// otherwise.
-    var restingPhase: VMLifecyclePhase {
-        if case .restore(_, false) = self { return .suspended }
-        return .stopped
-    }
+    var restingPhase: VMLifecyclePhase { self == .restore(revert: false) ? .suspended : .stopped }
 }
 
 extension VMInstanceAgentHubTests.Row {

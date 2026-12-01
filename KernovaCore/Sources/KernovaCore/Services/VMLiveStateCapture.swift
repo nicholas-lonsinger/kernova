@@ -103,30 +103,24 @@ package enum VMLiveStateCapture {
 
     /// Pauses the guest and writes its state into `url` — the one call to
     /// `saveMachineState` — then records this build as its writer
-    /// (``SavedStateVersion``) and whether the guest runs its agents
-    /// (``VMInstance/guestAgentRunState``), so only a completed write carries
-    /// either.
+    /// (``SavedStateVersion``), so only a completed write carries one.
     ///
-    /// A record that can't be written leaves the state without it rather than
-    /// failing the save: each only describes the state.
+    /// A record that can't be written leaves the state without one rather than
+    /// failing the save: the version only describes the state.
     private static func writeState(
         _ context: borrowing VMOperationContext, session: any VMSnapshotSessionOperating, to url: URL
     ) async throws {
         try await session.pauseIfRunning()
         try await session.saveMachineState(to: url, SaveGrant())
         let instance = context.instance
-        func record(_ what: String, _ write: () throws -> Void) {
-            do {
-                try write()
-            } catch {
-                logger.log(
-                    .error,
-                    "Could not record \(what, privacy: .public) on the saved state of '\(instance.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
-                )
-            }
+        do {
+            try SavedStateVersion.record(instance.bundleProducts.versionLabel, at: url)
+        } catch {
+            logger.log(
+                .error,
+                "Could not record which Kernova saved '\(instance.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
+            )
         }
-        record("which Kernova saved it") { try SavedStateVersion.record(instance.bundleProducts.versionLabel, at: url) }
-        record("whether its guest runs its agents") { try instance.guestAgentRunState.record(at: url) }
     }
 
     /// Takes every passthrough USB accessory off the VM `context` holds before
