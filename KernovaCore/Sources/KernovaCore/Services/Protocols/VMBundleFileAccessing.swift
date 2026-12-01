@@ -40,6 +40,11 @@ package protocol VMBundleFileAccessing: Sendable {
     /// leaves it, so the newer of two bundles is the one added later.
     func dateAdded(ofBundleAt bundleURL: URL) -> Date?
 
+    /// The number of the directory at `bundleURL` on its volume
+    /// (``VMBundleIdentity/fileNumber``), `nil` where nothing is there or the
+    /// volume reports none.
+    func fileNumber(ofBundleAt bundleURL: URL) -> UInt64?
+
     /// Runs `body` under a coordinated read of the bundle at `bundleURL`.
     func reading<T>(_ bundleURL: URL, _ body: (any VMBundleFileReading) throws -> T) throws -> T
 

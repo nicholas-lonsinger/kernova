@@ -84,12 +84,12 @@ package struct VMCommandEnvelopeRouter {
 
     /// What `request`'s verb answers, its refusal included.
     ///
-    /// A verb naming a VM the library does not hold first waits on the bundle
-    /// reads under way (``VMCommandCore/awaitAddressable(_:)``), for as long
-    /// as its caller stays connected.
+    /// A verb first waits on the bundle reads under way that can change its
+    /// answer (``VMCommandCore/awaitReads(changing:)``), for as long as its
+    /// caller stays connected.
     private func result(of request: VMCommandRequest) async -> VMCommandResponse.Result {
         do {
-            if let selector = request.verb.selector { await commands.awaitAddressable(selector) }
+            if let subject = request.verb.subject { await commands.awaitReads(changing: subject) }
             try Task.checkCancellation()
             return try await dispatch(request.verb)
         } catch let error as CommandError {
@@ -323,8 +323,14 @@ package struct VMCommandEnvelopeRouter {
 }
 
 extension VMCommandRequest.Verb {
-    /// The VM the verb names, `nil` for one that names none.
-    fileprivate var selector: VMSelector? {
+    /// What the verb asks about, for the reads it waits on
+    /// (``VMCommandCore/readsCanChange(_:)``): `nil` for one whose answer no
+    /// bundle read can change, and for `list`, `groups` and a group action,
+    /// whose core verbs wait themselves.
+    ///
+    /// A network's delete is refused while any VM is set to join it, so it is
+    /// about every VM, as the listing of networks with their members is.
+    fileprivate var subject: VMRequestSubject? {
         switch self {
         case .info(let selector), .ipAddress(let selector), .snapshots(let selector),
             .snapshotSizes(let selector), .sharedDirectories(let selector), .storageDisks(let selector),
@@ -340,11 +346,13 @@ extension VMCommandRequest.Verb {
             .editRemovableMedia(let selector, _), .editSharedDirectory(let selector, _),
             .editUSBAccessory(let selector, _), .guestAgentDisk(let selector, _),
             .configuration(let selector, _), .setConfiguration(let selector, _, _):
-            selector
+            .vm(selector)
         case .usbPairings(let selector):
-            selector
-        case .list, .groups, .availableUSBAccessories, .networks, .createNetwork, .renameNetwork,
-            .deleteNetwork, .groupAction, .importVM, .configurationKeys, .quit:
+            selector.map(VMRequestSubject.vm)
+        case .networks, .deleteNetwork:
+            .everyVM
+        case .list, .groups, .groupAction, .availableUSBAccessories, .createNetwork, .renameNetwork,
+            .importVM, .configurationKeys, .quit:
             nil
         }
     }

@@ -414,6 +414,7 @@ package final class VMActivity {
         if case .operation(.attachingUSB(let registryID)) = request {
             facts.accessoryHolder = accessoryHolders?.holder(of: registryID)
         }
+        if posture == .commit { facts.bundleNotAtItsPath = !owner.bundle.isAtItsPath }
         return VMAdmission.decide(
             request, origin: origin, posture: posture, phase: phase, facts: facts)
     }
@@ -879,8 +880,8 @@ package final class VMActivity {
     /// Takes the run lock of a VM at rest that no copy holds and settles a
     /// session it finds ended unsettled — running the baseline revert an
     /// Ephemeral VM owes — then lets the lock go unless that revert now holds
-    /// the VM: the launch pass, so a session Kernova died under is settled
-    /// before anything asks for the VM.
+    /// the VM: what the launch does in the step its read adopts the VM, so a
+    /// session Kernova died under is settled before anything asks for the VM.
     ///
     /// A VM another copy holds is left as it stands, and recorded held. A
     /// revert that could not begin reports itself, as every follow-up nobody

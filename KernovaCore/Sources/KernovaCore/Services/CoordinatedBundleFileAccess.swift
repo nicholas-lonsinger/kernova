@@ -27,6 +27,12 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
         return (try? url.resourceValues(forKeys: [.addedToDirectoryDateKey]))?.addedToDirectoryDate
     }
 
+    func fileNumber(ofBundleAt bundleURL: URL) -> UInt64? {
+        // A fresh URL, so no value an earlier read cached on it answers.
+        let url = URL(fileURLWithPath: bundleURL.path(percentEncoded: false), isDirectory: true)
+        return (try? url.resourceValues(forKeys: [.fileIdentifierKey]))?.fileIdentifier
+    }
+
     func reading<T>(_ bundleURL: URL, _ body: (any VMBundleFileReading) throws -> T) throws -> T {
         var coordinationError: NSError?
         var result: Result<T, any Error>?

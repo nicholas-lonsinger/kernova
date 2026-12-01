@@ -293,6 +293,32 @@ struct VMScriptingGatewayTests {
         #expect(forced.status == (restarts ? .running : .stopped))
     }
 
+    // MARK: - A command while a bundle is being read
+
+    @Test("Every virtual machine read while a bundle's read waits is answered with every VM once it lands")
+    func everyVirtualMachineWaitsOnTheReadsUnderWay() async throws {
+        let wired = WiredCommandCore()
+        let vmsDir = try wired.storage.vmsDirectory
+        let written = try makeDiskBundle(named: "A Being Written", in: vmsDir)
+        let ready = try makeDiskBundle(named: "B Ready", in: vmsDir)
+        let claim = try await HeldWriteClaim.taken(on: written.url)
+        defer { claim.release() }
+        let load = Task { await wired.library.loadVMs() }
+        try await waitForChange { wired.library.instances.contains { $0.id == ready.id } }
+        let host = ScriptHost()
+        let gateway = await makeLandedGateway(wired, runtime: host.runtime)
+
+        let names = ScriptEvent.get(ScriptEvent.property("pnam", of: ScriptEvent.every("KvVM")))
+        let answered = try host.dispatch(names, to: gateway)
+        claim.release()
+        let reply: ScriptReply
+        if let answered { reply = answered } else { reply = try await host.answer() }
+        _ = try await load.joined()
+
+        #expect(reply.errorNumber == 0)
+        #expect(Set(reply.items.compactMap(\.stringValue)) == ["A Being Written", "B Ready"])
+    }
+
     // MARK: - A command before the library has landed
 
     @Test("A read arriving before the library lands is suspended once, however often it reads the element")

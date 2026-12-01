@@ -383,6 +383,14 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
         return state.withLock { $0.datesAdded[Self.key(bundleURL)] }
     }
 
+    /// `nil` for a bundle this store holds, which no volume numbers; the file
+    /// system's answer for any other.
+    func fileNumber(ofBundleAt bundleURL: URL) -> UInt64? {
+        if let target { return target.fileNumber(ofBundleAt: bundleURL) }
+        guard holds(bundleURL) else { return disk.fileNumber(ofBundleAt: bundleURL) }
+        return nil
+    }
+
     func reading<T>(_ bundleURL: URL, _ body: (any VMBundleFileReading) throws -> T) throws -> T {
         if let target { return try target.reading(bundleURL, body) }
         guard holds(bundleURL) else { return try disk.reading(bundleURL, body) }

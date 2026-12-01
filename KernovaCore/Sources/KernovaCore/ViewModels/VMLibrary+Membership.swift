@@ -207,22 +207,41 @@ extension VMLibrary {
         /// against (``VMActivity/catchUpTicket()``); `nil` when there is none
         /// to catch up.
         let ticket: VMBundle.ReadTicket?
+        /// What the bundle's directory says of it without a read of its
+        /// files, taken when first asked.
+        private(set) lazy var listed: ListedBundle = takeListing()
+        private let takeListing: () -> ListedBundle
         fileprivate var owesAnotherRead = false
+        /// Whether the scan has come back, so all that is left is its landing.
+        fileprivate(set) var hasScanned = false
         /// Ends once this read, and every read it came to owe, has landed or
         /// been dropped — a read stays dropped once a pass no longer lists its
         /// bundle, or its VM leaves the library.
         fileprivate(set) var landed: Task<Void, Never>?
 
-        fileprivate init(url: URL, purpose: ReadPurpose, ticket: VMBundle.ReadTicket?) {
+        fileprivate init(
+            url: URL, purpose: ReadPurpose, ticket: VMBundle.ReadTicket?, listing: @escaping () -> ListedBundle
+        ) {
             self.url = url
             self.purpose = purpose
             self.ticket = ticket
+            takeListing = listing
         }
 
         /// Waits for ``landed``.
         func land() async {
             await landed?.value
         }
+    }
+
+    /// What a bundle's directory says of it without a read of its files.
+    struct ListedBundle {
+        /// When the bundle was put in the VMs directory
+        /// (``VMBundleFileAccessing/dateAdded(ofBundleAt:)``), the one naming
+        /// input known before the read lands (``VMNameOrder``).
+        let dateAdded: Date?
+        /// ``VMBundleIdentity/fileNumber``.
+        let fileNumber: UInt64?
     }
 
     /// Asks for the bundle at `url` to be read for `purpose`, answering the
@@ -236,15 +255,53 @@ extension VMLibrary {
             return underWay
         }
         let ticket = instances.first { VMBundleIdentity.nameKey($0.bundleURL) == key }?.activity.catchUpTicket()
-        let read = BundleRead(url: url, purpose: purpose, ticket: ticket)
-        bundleReads[key] = read
         let reader = bundleReader
+        let storage = storageService
+        let read = BundleRead(url: url, purpose: purpose, ticket: ticket) {
+            ListedBundle(
+                dateAdded: reader.files(at: url).dateAdded(), fileNumber: storage.bundleIdentity(at: url)?.fileNumber)
+        }
+        bundleReads[key] = read
         read.landed = Task { [weak self] in
             let scan = await reader.scan(at: url)
+            await self?.awaitBoundBundle(of: scan, for: read)
             guard let owed = self?.land(scan, of: read) else { return }
             await owed.land()
         }
         return read
+    }
+
+    /// Waits, for `scan` of a bundle holding an identifier no VM has yet,
+    /// while the bundle directory that identifier was last bound to
+    /// (``AppPreferences/vmBundleFileNumbers``) is listed with its read under
+    /// way and not yet scanned — or until the calling task is cancelled.
+    ///
+    /// So of two bundles holding one identifier, the one bound before stays
+    /// the VM whichever read lands first, and a read waits on no bundle but
+    /// that one. An identifier never bound goes to the first of its bundles
+    /// to land. A wait ends on a scan coming back, never on another wait, so
+    /// no two reads wait on each other.
+    private func awaitBoundBundle(of scan: BundleScan, for read: BundleRead) async {
+        read.hasScanned = true
+        resumeReadWaiters()
+        guard case .scanned(let scanned) = scan.outcome else { return }
+        let id = scanned.read.configuration.id
+        guard !instances.contains(where: { $0.id == id }), let fileNumber = preferences.vmBundleFileNumbers[id],
+            read.listed.fileNumber != fileNumber
+        else { return }
+        while !Task.isCancelled, !instances.contains(where: { $0.id == id }),
+            bundleReads.values.contains(where: { $0.listed.fileNumber == fileNumber && !$0.hasScanned })
+        {
+            await nextReadEnds()
+        }
+    }
+
+    /// The reads under way of bundles no VM is built from: those whose
+    /// landing can add a VM to the library, under an identifier and a name
+    /// nothing knows until it lands.
+    var membershipReads: [BundleRead] {
+        let built = Set(instances.map { VMBundleIdentity.nameKey($0.bundleURL) })
+        return bundleReads.filter { !built.contains($0.key) }.map(\.value)
     }
 
     /// Drops the read under way of the bundle at `url`, if any: it says
@@ -474,9 +531,15 @@ extension VMLibrary {
 
     /// Selects the first row when nothing is selected, once every launch
     /// read has landed: until then, the row last selected may still be one
-    /// of theirs.
+    /// of theirs. Then forgets the bundle directory of each identifier no
+    /// listed bundle holds (``AppPreferences/vmBundleFileNumbers``).
     private func finishLoad() {
         restoreSelection(fallingBackToFirstRow: true)
+        let held = Set(instances.map(\.id) + entries.compactMap { $0.unreadable?.vmID })
+        let recorded = preferences.vmBundleFileNumbers
+        if recorded.keys.contains(where: { !held.contains($0) }) {
+            preferences.vmBundleFileNumbers = recorded.filter { held.contains($0.key) }
+        }
         logger.log(.notice, "Loaded \(self.instances.count, privacy: .public) VMs")
     }
 
@@ -675,11 +738,16 @@ extension VMLibrary {
     }
 
     /// Evicts each of `vanished`, VMs whose bundle the listing lacks, that is
-    /// at rest. One an operation holds keeps its row until the operation
-    /// ends, and the next pass finds it.
+    /// at rest. One not at rest keeps its row until it rests, when the pass
+    /// its run lock's release asks for evicts it; nothing writes into a
+    /// bundle at its path meanwhile (``VMBundle/isAtItsPath``), which the
+    /// user is told once.
     private func evict(_ vanished: [VMInstance]) {
         let evicted = vanished.filter { instance in
-            guard (try? instance.activity.remove()) != nil else { return false }
+            guard (try? instance.activity.remove()) != nil else {
+                reportBundleLeft(instance)
+                return false
+            }
             logger.log(.info, "VM '\(instance.name, privacy: .public)' no longer on disk — removed from library")
             return true
         }
@@ -690,6 +758,23 @@ extension VMLibrary {
         forget(evicted)
         persistOrder()
         macAddresses.logDuplicateMACAddressHolders()
+    }
+
+    /// Tells the user, once per VM, that the bundle `instance` was read from
+    /// left the VMs folder while the VM was not at rest, and what that leaves
+    /// it able to do.
+    private func reportBundleLeft(_ instance: VMInstance) {
+        guard reportedBundlesLeft.insert(instance.id).inserted else { return }
+        logger.log(
+            .error,
+            "The bundle of '\(instance.name, privacy: .public)', \(instance.bundleURL.lastPathComponent, privacy: .public), left the VMs folder while the VM was not at rest — writing nothing more to it"
+        )
+        surfaceError(
+            "The bundle Kernova read \u{201C}\(instance.name)\u{201D} from has left the VMs folder, and Kernova writes "
+                + "nothing to whatever is at \u{201C}\(instance.bundleURL.lastPathComponent)\u{201D} now, so "
+                + "\u{201C}\(instance.name)\u{201D} can\u{2019}t be suspended, changed or snapshotted. Stop it or Force "
+                + "Stop it; quitting Kernova force-stops it. Once it stops, it leaves the library.",
+            title: "\u{201C}\(instance.name)\u{201D}\u{2019}s Bundle Left the VMs Folder", about: .vm(instance))
     }
 
     // MARK: - Arrivals

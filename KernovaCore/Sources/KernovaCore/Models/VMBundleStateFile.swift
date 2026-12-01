@@ -328,10 +328,34 @@ extension VMBundleStateFile where Value == VMSnapshotManifest {
 struct VMBundleFiles: Sendable {
     let url: URL
     fileprivate let access: any VMBundleFileAccessing
+    /// The number of the directory every write addresses
+    /// (``bound(toFileNumber:)``); `nil` for files no VM is bound to, which a
+    /// write takes wherever they are.
+    let boundFileNumber: UInt64?
 
     init(url: URL, access: any VMBundleFileAccessing) {
+        self.init(url: url, access: access, boundFileNumber: nil)
+    }
+
+    private init(url: URL, access: any VMBundleFileAccessing, boundFileNumber: UInt64?) {
         self.url = url
         self.access = access
+        self.boundFileNumber = boundFileNumber
+    }
+
+    /// These files, whose every write addresses the directory `fileNumber`
+    /// numbers (``VMBundleIdentity/fileNumber``) — a VM's own, which it is
+    /// bound to for life — and refuses whatever other directory is at
+    /// ``url`` (``VMBundleNotAtItsPath``). `nil` binds nothing.
+    func bound(toFileNumber fileNumber: UInt64?) -> VMBundleFiles {
+        VMBundleFiles(url: url, access: access, boundFileNumber: fileNumber)
+    }
+
+    /// Whether the directory at ``url`` is the one these files are bound to;
+    /// `true` for files bound to none.
+    var isAtItsPath: Bool {
+        guard let boundFileNumber else { return true }
+        return access.fileNumber(ofBundleAt: url) == boundFileNumber
     }
 
     #if DEBUG
@@ -350,7 +374,7 @@ struct VMBundleFiles: Sendable {
     /// These files where the bundle is at `url`, after a rename or a move
     /// within its volume.
     func relocated(to url: URL) -> VMBundleFiles {
-        VMBundleFiles(url: url, access: access)
+        VMBundleFiles(url: url, access: access, boundFileNumber: boundFileNumber)
     }
 
     /// Reads every state file, and every `config.json` a snapshot the
@@ -617,6 +641,9 @@ struct VMBundleFiles: Sendable {
         _ change: (inout Value) throws -> Void
     ) throws -> (value: Value, repaired: UnreadableConfigFile?) {
         try access.writing(url, VMBundleFileWriteKey()) { files in
+            // Inside the coordinated write, so no other coordinated writer
+            // can put another directory here between the check and the write.
+            guard isAtItsPath else { throw VMBundleNotAtItsPath(url: url) }
             let (current, refusal) =
                 repairing ? try file.admitted(from: files, in: url) : (try file.read(from: files, in: url), nil)
             var new = current
@@ -681,6 +708,18 @@ struct VMBundleFiles: Sendable {
             try files.replace(atRelativePath: file.relativePath, with: replacement.repaired)
             return .repaired
         }
+    }
+}
+
+/// A write refused because the directory at a VM's bundle path is no longer
+/// the one the VM was read from (``VMBundleFiles/bound(toFileNumber:)``): it
+/// was replaced, or moved away.
+struct VMBundleNotAtItsPath: LocalizedError, Equatable {
+    let url: URL
+
+    var errorDescription: String? {
+        "The bundle this virtual machine was read from is no longer at \u{201C}\(url.lastPathComponent)\u{201D} "
+            + "in the VMs folder, so Kernova didn\u{2019}t write to it."
     }
 }
 

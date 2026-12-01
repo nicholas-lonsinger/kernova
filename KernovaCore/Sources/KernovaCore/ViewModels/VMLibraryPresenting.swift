@@ -201,7 +201,8 @@ package protocol VMLibraryPresenting: AnyObject {
     func presentStartFailedAttachment(_ failure: StartFailedAttachment, for instance: VMInstance)
     /// Show a start of `instance` that failed with only a message to give.
     func presentStartFailure(_ message: String, title: String, for instance: VMInstance)
-    /// Show the launch pass's one account of the `undone` VMs it did not start.
+    /// Show the one account of the `undone` VMs the launch's starts of the VMs
+    /// marked to start automatically did not start.
     /// A VM that leaves the library before the account is shown drops out of
     /// it.
     func presentStartSummary(title: String, undone: [VMGroupActionResult])

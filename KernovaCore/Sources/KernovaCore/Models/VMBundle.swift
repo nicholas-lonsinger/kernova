@@ -76,7 +76,7 @@ package final class VMBundle {
         _ read: VMBundleRead, identity: VMBundleIdentity?, machineFiles: any VMBundleMachineFileWorking,
         configurationPolicy: VMLibraryConfigurationPolicy
     ) {
-        files = read.files
+        files = read.files.bound(toFileNumber: identity?.fileNumber)
         self.identity = identity
         fileWorker = machineFiles
         self.configurationPolicy = configurationPolicy
@@ -168,6 +168,12 @@ package final class VMBundle {
     func relocate(to url: URL) {
         files = files.relocated(to: url)
     }
+
+    /// Whether the directory at ``url`` is the one the bundle was read from,
+    /// which every commit addresses (``VMBundleFiles/bound(toFileNumber:)``):
+    /// `false` once it was replaced or moved away and no listing has followed
+    /// it yet.
+    var isAtItsPath: Bool { files.isAtItsPath }
 
     // MARK: - Run lock
 

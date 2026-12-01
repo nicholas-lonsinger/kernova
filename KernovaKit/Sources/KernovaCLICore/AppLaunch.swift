@@ -74,9 +74,9 @@ enum AppLaunch {
 enum ConnectBackoff {
     /// How long the tool waits in total for a launched app to answer.
     ///
-    /// It covers process start alone: the app binds its socket before its first
-    /// library read lands, and the verb behind the connect waits on that read
-    /// itself.
+    /// It covers process start alone: the app binds its socket before it lists
+    /// its library, and the request behind the connect waits on that listing,
+    /// and on the bundle reads that can change its answer, itself.
     static let defaultDeadline: TimeInterval = 20
 
     /// The waits between successive connect attempts, in order.

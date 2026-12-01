@@ -94,7 +94,7 @@ struct VMFollowUp {
             return false
         case .busy, .identityConflict, .accessoryHeld, .usbPassthroughUnavailable, .heldByAnotherCopy,
             .takesStoppedVM, .ephemeralBaselineUnreadable, .symbolicLinkInBundle, .stopRequestInFlight,
-            .guestPaused:
+            .guestPaused, .bundleNotAtItsPath:
             return true
         }
     }

@@ -1,7 +1,6 @@
 import Foundation
 import KernovaCommandModel
 import KernovaTestSupport
-import Synchronization
 import Testing
 
 @testable import KernovaCore
@@ -180,50 +179,6 @@ struct VMLibraryTests {
 
     // MARK: - A Bundle Another Process Is Writing
 
-    /// A coordinated write another process holds on a bundle — as Universal
-    /// Control held one on a drop it never finished — taken on a thread of its
-    /// own and held until ``release()``.
-    private final class HeldWriteClaim: Sendable {
-        private let held = Mutex(false)
-        private let changed = AsyncGate()
-        private let released = DispatchSemaphore(value: 0)
-
-        var isHeld: Bool { held.withLock { $0 } }
-
-        /// The claim on the bundle at `url`, once coordination has granted it.
-        static func taken(on url: URL) async throws -> HeldWriteClaim {
-            let claim = HeldWriteClaim()
-            let waits = OffTaskWaits()
-            Thread.detachNewThread {
-                var error: NSError?
-                NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: [], error: &error) { _ in
-                    claim.held.withLock { $0 = true }
-                    claim.changed.notify()
-                    waits.run { try Backstop("the test's release of the write claim").wait(for: claim.released) }
-                    claim.held.withLock { $0 = false }
-                }
-            }
-            try await claim.changed.wait(named: "the write claim's grant") { claim.isHeld }
-            return claim
-        }
-
-        func release() {
-            released.signal()
-        }
-    }
-
-    /// A `<name>.kernova` bundle on disk in `directory`, read through file
-    /// coordination as any bundle another process puts there is.
-    private func diskBundle(named name: String, in directory: URL) throws -> (url: URL, id: UUID) {
-        let config = VMConfiguration(
-            name: name, guestOS: .linux, bootMode: .efi, cpuCount: VMGuestOS.linux.hostCPUCount,
-            memorySizeInGB: VMGuestOS.linux.hostMemorySize)
-        let url = directory.appendingPathComponent("\(name).kernova", isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        try VMStagedBundle.fixtureForTesting(at: url, access: CoordinatedBundleFileAccess()).writeInitial(config)
-        return (url, config.id)
-    }
-
     @Test("A reconcile returns while another process writes a bundle, which waits in a row of its own as the rest join")
     func reconcileWaitsOnNoBundleBeingWritten() async throws {
         let storage = MockVMStorageService()
@@ -231,8 +186,8 @@ struct VMLibraryTests {
         await library.loadVMs()
         let vmsDir = try storage.vmsDirectory
         // First by name, so a pass reading bundles in turn meets it first.
-        let written = try diskBundle(named: "A Being Written", in: vmsDir)
-        let dropped = try diskBundle(named: "B Dropped", in: vmsDir)
+        let written = try makeDiskBundle(named: "A Being Written", in: vmsDir)
+        let dropped = try makeDiskBundle(named: "B Dropped", in: vmsDir)
         let claim = try await HeldWriteClaim.taken(on: written.url)
         defer { claim.release() }
 
@@ -254,7 +209,7 @@ struct VMLibraryTests {
         let storage = MockVMStorageService()
         let (library, _, _, _) = makeLibrary(storageService: storage)
         let vmsDir = try storage.vmsDirectory
-        let bundle = try diskBundle(named: "Before", in: vmsDir)
+        let bundle = try makeDiskBundle(named: "Before", in: vmsDir)
         await library.loadVMs()
         let instance = try #require(library.instances.first { $0.id == bundle.id })
         let renamed = vmsDir.appendingPathComponent("After.kernova", isDirectory: true)
@@ -272,7 +227,7 @@ struct VMLibraryTests {
         let storage = MockVMStorageService()
         let (library, _, _, _) = makeLibrary(storageService: storage)
         let vmsDir = try storage.vmsDirectory
-        let original = try diskBundle(named: "A Original", in: vmsDir)
+        let original = try makeDiskBundle(named: "A Original", in: vmsDir)
         let copy = vmsDir.appendingPathComponent("B Copy.kernova", isDirectory: true)
         try FileManager.default.copyItem(at: original.url, to: copy)
         // Held so the copy's read lands first, and becomes the VM.
@@ -295,7 +250,7 @@ struct VMLibraryTests {
         #expect(instance.bundleURL.lastPathComponent == "B Copy.kernova")
         #expect(instance.configuration.clipboardSharingEnabled == edited)
         #expect(failures.errorTitles == ["Duplicate Virtual Machine"])
-        #expect(failures.errorMessage?.hasPrefix("\u{201C}A Original\u{201D}") == true)
+        #expect(failures.errorMessage?.hasPrefix("\u{201C}A Original.kernova\u{201D}") == true)
     }
 
     @Test("The launch read loads every bundle but one another process writes, which waits in a row of its own")
@@ -303,8 +258,8 @@ struct VMLibraryTests {
         let storage = MockVMStorageService()
         let (library, _, _, _) = makeLibrary(storageService: storage)
         let vmsDir = try storage.vmsDirectory
-        let written = try diskBundle(named: "A Being Written", in: vmsDir)
-        let ready = try diskBundle(named: "B Ready", in: vmsDir)
+        let written = try makeDiskBundle(named: "A Being Written", in: vmsDir)
+        let ready = try makeDiskBundle(named: "B Ready", in: vmsDir)
         let claim = try await HeldWriteClaim.taken(on: written.url)
         defer { claim.release() }
 
@@ -321,7 +276,7 @@ struct VMLibraryTests {
         #expect(library.entries.filter { $0.name == "A Being Written" }.count == 1)
     }
 
-    @Test("The launch is ready once every bundle has a row, and only a request naming no VM waits on a write")
+    @Test("The launch is ready once every bundle has a row, and a request's wait on a write is its own to abandon")
     func launchIsReadyWhileABundleIsBeingWritten() async throws {
         let storage = MockVMStorageService()
         let (library, _, _, _) = makeLibrary(storageService: storage)
@@ -329,8 +284,8 @@ struct VMLibraryTests {
             library: library, lifecycle: library.lifecycle, storageService: storage,
             diskImageService: MockDiskImageService(), fileSystem: fileSystem, preferences: preferences)
         let vmsDir = try storage.vmsDirectory
-        let written = try diskBundle(named: "A Being Written", in: vmsDir)
-        let ready = try diskBundle(named: "B Ready", in: vmsDir)
+        let written = try makeDiskBundle(named: "A Being Written", in: vmsDir)
+        let ready = try makeDiskBundle(named: "B Ready", in: vmsDir)
         let claim = try await HeldWriteClaim.taken(on: written.url)
         defer { claim.release() }
 
@@ -340,17 +295,17 @@ struct VMLibraryTests {
         #expect(library.hasLoadedLibrary)
         #expect(library.entries.compactMap(\.pending).map(\.name).contains("A Being Written"))
         try await waitForChange { library.instances.contains { $0.id == ready.id } }
-        // A VM the library holds answers at once; one it doesn't waits on the
-        // reads under way, as its caller's own wait.
-        await core.awaitAddressable(.name("B Ready"))
-        let abandoned = Task { await core.awaitAddressable(.name("A Being Written")) }
+        // A VM the library holds by identifier answers at once; a name no VM
+        // goes by waits on the reads under way, as its caller's own wait.
+        await core.awaitReads(changing: .vm(.id(ready.id)))
+        let abandoned = Task { await core.awaitReads(changing: .vm(.name("A Being Written"))) }
         try await Backstop("the request's wait on the reads under way").run { @MainActor in
             while library.readWaiters.isEmpty { await Task.yield() }
         }
         abandoned.cancel()
         _ = try await abandoned.joined()
         #expect(claim.isHeld)
-        let named = Task { await core.awaitAddressable(.name("A Being Written")) }
+        let named = Task { await core.awaitReads(changing: .vm(.name("A Being Written"))) }
         claim.release()
         _ = try await named.joined()
         #expect(try core.resolve(.name("A Being Written")).id == written.id)
@@ -361,8 +316,8 @@ struct VMLibraryTests {
         let storage = MockVMStorageService()
         let (library, _, _, _) = makeLibrary(storageService: storage)
         let vmsDir = try storage.vmsDirectory
-        let written = try diskBundle(named: "A Being Written", in: vmsDir)
-        let ready = try diskBundle(named: "B Ready", in: vmsDir)
+        let written = try makeDiskBundle(named: "A Being Written", in: vmsDir)
+        let ready = try makeDiskBundle(named: "B Ready", in: vmsDir)
         let claim = try await HeldWriteClaim.taken(on: written.url)
         defer { claim.release() }
         _ = try await Task { await library.startLibrary() }.joined()
@@ -380,8 +335,8 @@ struct VMLibraryTests {
         let storage = MockVMStorageService()
         let (library, _, _, _) = makeLibrary(storageService: storage)
         let vmsDir = try storage.vmsDirectory
-        let written = try diskBundle(named: "A Being Written", in: vmsDir)
-        let gone = try diskBundle(named: "B Gone", in: vmsDir)
+        let written = try makeDiskBundle(named: "A Being Written", in: vmsDir)
+        let gone = try makeDiskBundle(named: "B Gone", in: vmsDir)
         let claim = try await HeldWriteClaim.taken(on: written.url)
         defer { claim.release() }
         let load = Task { await library.loadVMs() }

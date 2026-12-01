@@ -42,8 +42,9 @@ extension VMCommandCore {
     /// ``VMCapabilityCatalog/groupAction(_:on:)``'s rule. Cancelling the
     /// calling task stops it between VMs, reporting the rest untouched.
     ///
-    /// The members are the ones the group holds once the library has caught
-    /// up, when the action begins. A smart group's members stay those: its
+    /// The members are the ones the group holds once no bundle read under way
+    /// can add one (``awaitReads(changing:)``) and the library has caught up,
+    /// when the action begins. A smart group's members stay those: its
     /// filter reads the state the action itself changes. A folder's are
     /// checked against the folder at each turn, and one taken out of it is
     /// passed over as ``VMGroupActionOutcome/PassOver/leftGroup``.
@@ -53,6 +54,7 @@ extension VMCommandCore {
     ///   when the library's groups cannot be read — both before any VM is
     ///   acted on.
     package func groupAction(_ action: VMGroupAction, on group: VMGroupReference) async throws -> VMGroupActionReport {
+        await awaitReads(changing: try self.group(group, verb: action.verb).selection.subject)
         await library.catchUpWithOtherCopies()
         let resolved = try self.group(group, verb: action.verb)
         let set = MemberSet(
@@ -354,7 +356,11 @@ extension VMCommandCore {
             turn.value = self.takeStartTurn(on: instance, in: set, resolving: outcome)
         }
         instance.activity.follow(followUp)
-        return { [self] in report(turn.value, ended: await followUp.outcome.ended(), on: instance) }
+        return { [self] in
+            // Read once it has ended: the turn decides when its follow-up drains.
+            let ended = await followUp.outcome.ended()
+            return report(turn.value, ended: ended, on: instance)
+        }
     }
 
     /// What a start's turn decided, once its follow-up drains.

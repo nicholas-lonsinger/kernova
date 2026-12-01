@@ -43,6 +43,10 @@ struct VMOtherCopyHoldTests {
             store.dateAdded(ofBundleAt: bundleURL)
         }
 
+        func fileNumber(ofBundleAt bundleURL: URL) -> UInt64? {
+            store.fileNumber(ofBundleAt: bundleURL)
+        }
+
         func reading<T>(_ bundleURL: URL, _ body: (any VMBundleFileReading) throws -> T) throws -> T {
             try store.reading(bundleURL, body)
         }

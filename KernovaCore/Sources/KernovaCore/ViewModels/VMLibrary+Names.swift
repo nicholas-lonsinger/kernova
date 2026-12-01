@@ -135,12 +135,12 @@ struct VMNameOrder: Comparable, Sendable {
     /// `id` spelled out once, for the comparisons a sort makes.
     private let idText: String
 
-    private init(standing: Standing, dateAdded: Date?, createdAt: Date, id: UUID) {
+    private init(standing: Standing, dateAdded: Date?, createdAt: Date, id: UUID, idText: String? = nil) {
         self.standing = standing
         self.dateAdded = dateAdded
         self.createdAt = createdAt
         self.id = id
-        idText = id.uuidString
+        self.idText = idText ?? id.uuidString
     }
 
     /// A published bundle's place: `dateAdded` is when it joined the VMs
@@ -149,6 +149,15 @@ struct VMNameOrder: Comparable, Sendable {
         Self(
             standing: dateAdded == nil ? .published : .publishedOnRecord, dateAdded: dateAdded,
             createdAt: createdAt, id: id)
+    }
+
+    /// The earliest place a published bundle that joined the VMs folder at
+    /// `dateAdded` can take, whatever its files hold — where a bundle whose
+    /// read has not landed may stand.
+    static func earliest(publishedAt dateAdded: Date?) -> Self {
+        Self(
+            standing: dateAdded == nil ? .published : .publishedOnRecord, dateAdded: dateAdded,
+            createdAt: .distantPast, id: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)), idText: "")
     }
 
     /// An arrival's place.

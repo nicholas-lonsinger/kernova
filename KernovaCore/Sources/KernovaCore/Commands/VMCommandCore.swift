@@ -245,22 +245,62 @@ package final class VMCommandCore {
         return found
     }
 
-    /// Returns once `selector` names a row a verb can address, or once no
-    /// bundle read that could make it name one is under way — at once in
-    /// either case — or once the calling task is cancelled.
+    // MARK: - Reads Under Way
+
+    /// Whether a bundle read under way can change what a request about
+    /// `subject` answers — the one rule every front door waits by
+    /// (``awaitReads(changing:)``).
     ///
-    /// A bundle whose read has not landed is no VM yet, and what it holds,
-    /// its identifier and name included, is not known; a request naming
-    /// nothing the library holds waits on those reads alone, as its own
-    /// wait, and a request naming a VM the library holds never waits.
-    package func awaitAddressable(_ selector: VMSelector) async {
-        while (try? resolveEntry(selector)) == nil, library.hasReadsUnderWay, !Task.isCancelled {
-            await library.nextReadEnds()
+    /// Only the read of a bundle no VM is built from can
+    /// (``VMLibrary/membershipReads``): its landing can add a VM, under an
+    /// identifier and a name nobody knows until it lands. So a request about
+    /// every VM waits on each such read; one about a folder's members, only
+    /// while one of them is no row of the library; one naming a VM by
+    /// identifier, only while no row has it, since a VM keeps its identifier
+    /// for as long as the library holds it. One naming a VM by name waits on
+    /// the reads that could give that name to another bundle
+    /// (``VMLibrary/assignedNames(_:)``): every one while the name is not the
+    /// one its VM's bundle stores, else those of bundles that could precede
+    /// it in ``VMNameOrder`` — which a bundle added to the VMs folder after
+    /// the VM's never can.
+    package func readsCanChange(_ subject: VMRequestSubject) -> Bool {
+        let pending = library.membershipReads
+        guard !pending.isEmpty else { return false }
+        switch subject {
+        case .everyVM:
+            return true
+        case .members(let ids):
+            let rows = Set(library.entries.compactMap(\.addressable).map(\.id))
+            return !ids.isSubset(of: rows)
+        case .vm(let selector):
+            guard let found = try? resolveEntry(selector) else { return true }
+            switch selector {
+            case .id: return false
+            case .idOrName(let text) where UUID(uuidString: text) == found.id: return false
+            case .name, .idOrName: return Self.reads(pending, canTakeTheNameOf: found)
+            }
         }
     }
 
-    /// Whether any bundle's read is under way (``VMLibrary/hasReadsUnderWay``).
-    package var hasReadsUnderWay: Bool { library.hasReadsUnderWay }
+    /// Whether the landing of any of `pending` could take from `entry` the
+    /// name it goes by.
+    private static func reads(_ pending: [VMLibrary.BundleRead], canTakeTheNameOf entry: AddressableEntry) -> Bool {
+        guard case .vm(let instance) = entry, instance.name == instance.bundle.configuration.name else {
+            return true
+        }
+        let order = entry.nameClaim.order
+        return pending.contains { VMNameOrder.earliest(publishedAt: $0.listed.dateAdded) < order }
+    }
+
+    /// Returns once no bundle read under way can change what a request about
+    /// `subject` answers (``readsCanChange(_:)``) — at once when none can —
+    /// or once the calling task is cancelled: the request's own wait, which
+    /// holds nothing else back.
+    package func awaitReads(changing subject: VMRequestSubject) async {
+        while readsCanChange(subject), !Task.isCancelled {
+            await library.nextReadEnds()
+        }
+    }
 
     /// The one VM `selector` names; an arrival it names is refused as busy
     /// with its create, clone or import.
@@ -416,6 +456,10 @@ package final class VMCommandCore {
             .operationFailed(
                 verb: verb ?? .start, title: Self.bringUpFailureTitle(verb, on: instance),
                 message: link.statement(below: instance.bundleURL))
+        case .bundleNotAtItsPath:
+            .operationFailed(
+                verb: verb ?? .setConfiguration,
+                message: VMBundleNotAtItsPath(url: instance.bundleURL).errorDescription ?? "")
         }
     }
 
@@ -692,6 +736,16 @@ package final class VMCommandCore {
         return try resolve(.id(instance.id))
     }
 
+    /// Catches each VM `ids` names up with another copy of Kernova through a
+    /// read of its bundle (``VMLibrary/catchUp(_:)``), passing over an
+    /// identifier no VM has.
+    package func catchUp(_ ids: [UUID]) async {
+        for id in ids {
+            guard case .vm(let instance)? = try? resolveEntry(.id(id)) else { continue }
+            await library.catchUp(instance)
+        }
+    }
+
     /// The row's read as it stands, unrefreshed.
     func info(_ entry: AddressableEntry) -> VMInfo {
         switch entry {
@@ -882,6 +936,17 @@ package final class VMCommandCore {
         else { return }
         report(failure, on: nil)
     }
+}
+
+/// What a request is about, which decides the bundle reads under way it
+/// waits on (``VMCommandCore/readsCanChange(_:)``).
+package enum VMRequestSubject: Hashable, Sendable {
+    /// Every VM: a listing, a smart group, a network's members.
+    case everyVM
+    /// The VMs a folder lists, by identifier.
+    case members(Set<UUID>)
+    /// The VM `selector` names.
+    case vm(VMSelector)
 }
 
 /// A library row a verb can name: a VM, or an arrival still writing its

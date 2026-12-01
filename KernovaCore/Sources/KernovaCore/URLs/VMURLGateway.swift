@@ -9,8 +9,8 @@ import KernovaLogging
 /// listing is still in flight — a cold launch from a link is the ordinary case
 /// — and a verb run against a library not listed yet refuses with "no virtual
 /// machine named…", so every route awaits ``LibraryReadiness`` first, and then
-/// the bundle reads under way when it names no VM the library holds
-/// (``VMCommandCore/awaitAddressable(_:)``).
+/// the bundle reads under way that can change which VM it names
+/// (``VMCommandCore/awaitReads(changing:)``).
 /// **Addressing:** a
 /// link carries text a person wrote, so it addresses VMs by
 /// ``VMSelector/idOrName(_:)``.
@@ -51,8 +51,8 @@ package final class VMURLGateway {
     }
 
     /// Answers one `kernova:` link: waits for the first library listing, and
-    /// for the reads that could make its VM one the library holds, runs the
-    /// verb, and shows whatever it refused.
+    /// for the reads that can change which VM it names, runs the verb, and
+    /// shows whatever it refused.
     ///
     /// The verb runs under an ``ActivationRequester`` that only readies the
     /// app, so a verb readies it at the moment it surfaces and a refused one
@@ -75,7 +75,7 @@ package final class VMURLGateway {
                 "Kernova link asks \(route.verb.rawValue, privacy: .public) of '\(route.selector.displayText, privacy: .private)'"
             )
             await readiness.ready()
-            await commands.awaitAddressable(route.selector)
+            await commands.awaitReads(changing: .vm(route.selector))
             ActivationRequester.$current.withValue(ActivationRequester(prepareToSurface)) {
                 run(route)
             }

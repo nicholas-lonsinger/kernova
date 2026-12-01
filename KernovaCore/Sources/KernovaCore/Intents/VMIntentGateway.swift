@@ -10,9 +10,9 @@ import KernovaLogging
 /// Two things every intent needs, in one place. **Readiness:** an intent can be
 /// delivered while the app's first library listing is still in flight, and a
 /// verb run against a library not listed yet refuses with "no virtual machine
-/// named…" — so every read and every verb awaits ``ready()`` first, and a verb
-/// naming a VM the library does not hold awaits the bundle reads that could
-/// make it one (``VMCommandCore/awaitAddressable(_:)``).
+/// named…" — so every read and every verb awaits ``ready()`` first, and then
+/// the bundle reads under way that can change its answer
+/// (``VMCommandCore/awaitReads(changing:)``).
 /// **Addressing:** a ``VMEntity`` already carries the resolved identifier, so
 /// this addresses VMs by ``VMSelector/id(_:)`` alone.
 ///
@@ -86,11 +86,12 @@ package final class VMIntentGateway {
 
     // MARK: - Reads
 
-    /// ``everyVM()``, once the library is listed and every VM caught up with
-    /// another copy of Kernova (``VMCommandCore/catchUpWithOtherCopies()``).
+    /// ``everyVM()``, once the library is listed, every bundle in it read, and
+    /// every VM caught up with another copy of Kernova
+    /// (``VMCommandCore/catchUpEveryVM()``).
     func vms() async -> [VMEntity] {
         await ready()
-        await commands.catchUpWithOtherCopies()
+        await commands.catchUpEveryVM()
         return everyVM()
     }
 
@@ -104,7 +105,7 @@ package final class VMIntentGateway {
         meeting conditions: [VMEntityQuery.Condition], mode: EntityQueryComparatorMode
     ) async throws -> [VMEntity] {
         try await perform(.list, on: nil) {
-            await self.commands.catchUpWithOtherCopies()
+            await self.commands.catchUpEveryVM()
             let predicates = try conditions.map(self.predicate(for:))
             return self.found(self.everyVM(), meeting: predicates, mode: mode, noun: "VMs")
         }
@@ -186,14 +187,16 @@ package final class VMIntentGateway {
         }
     }
 
-    /// The VMs `ids` names, in library order, skipping any that have since left
-    /// — each one the library does not hold once the bundle reads that could
-    /// make it one have landed (``VMCommandCore/awaitAddressable(_:)``).
+    /// The VMs `ids` names, in library order, each caught up with another
+    /// copy of Kernova, skipping any that have since left — and one the
+    /// library does not hold once the bundle reads that could make it one have
+    /// landed (``VMCommandCore/awaitReads(changing:)``).
     func vms(withIDs ids: [UUID]) async -> [VMEntity] {
         await ready()
-        for id in ids { await commands.awaitAddressable(.id(id)) }
+        for id in ids { await commands.awaitReads(changing: .vm(.id(id))) }
+        await commands.catchUp(ids)
         let wanted = Set(ids)
-        return await vms().filter { wanted.contains($0.id) }
+        return everyVM().filter { wanted.contains($0.id) }
     }
 
     /// Every VM the library's search for `text` admits
@@ -619,7 +622,7 @@ package final class VMIntentGateway {
     /// full — read the same way as ``vms()``.
     func networks() async throws -> [NetworkEntity] {
         try await perform(.networks, on: nil) {
-            await self.commands.catchUpWithOtherCopies()
+            await self.commands.catchUpEveryVM()
             return try self.commands.networks().map(self.entity(for:))
         }
     }
@@ -658,10 +661,13 @@ package final class VMIntentGateway {
         }
     }
 
-    /// Deletes the network; refused while a VM is set to join it.
+    /// Deletes the network; refused while a VM is set to join it — any VM, so
+    /// once no bundle read under way can add one.
     func deleteNetwork(_ id: UUID) async throws {
         try await perform(.deleteNetwork, onNetwork: id) {
-            try self.commands.deleteNetwork(id.uuidString)
+            await self.commands.awaitReads(changing: .everyVM)
+            try Task.checkCancellation()
+            return try self.commands.deleteNetwork(id.uuidString)
         }
     }
 
@@ -737,10 +743,10 @@ package final class VMIntentGateway {
 
     // MARK: - Dispatch
 
-    /// Runs `verb` once the library is listed — and, for a VM the library does
-    /// not hold, once the bundle reads that could make it one have landed
-    /// (``VMCommandCore/awaitAddressable(_:)``) — logging any refusal, and any
-    /// other failure — Shortcuts declining to bring Kernova forward among
+    /// Runs `verb` once the library is listed — and, for a verb on a VM, once
+    /// no bundle read under way can change which VM `id` names
+    /// (``VMCommandCore/awaitReads(changing:)``) — logging any refusal, and
+    /// any other failure — Shortcuts declining to bring Kernova forward among
     /// them.
     ///
     /// The log line is the only trace an App Intents failure leaves: the
@@ -756,7 +762,7 @@ package final class VMIntentGateway {
     ) async throws -> T {
         await ready()
         if let id {
-            await commands.awaitAddressable(.id(id))
+            await commands.awaitReads(changing: .vm(.id(id)))
             try Task.checkCancellation()
         }
         return try await run(verb, subject: id, body)
@@ -795,15 +801,18 @@ package final class VMIntentGateway {
 
     // MARK: - Library Tracking
 
-    /// Subscribes to library changes once the app's first listing is taken.
+    /// Subscribes to library changes once the app's first listing is taken
+    /// and no bundle read under way can add a VM
+    /// (``VMCommandCore/awaitReads(changing:)``).
     ///
-    /// The subscription is taken on the turn readiness resolves on, with
-    /// nothing awaited in between: the core seeds its diff from the library as
-    /// it stands when the first subscriber arrives, so subscribing behind the
-    /// first read leaves the load itself emitting nothing — which is what
-    /// ``syncWholeLibrary()`` then covers.
+    /// The subscription is taken on the turn that wait ends on, with nothing
+    /// awaited in between: the core seeds its diff from the library as it
+    /// stands when the first subscriber arrives, so every VM that was in the
+    /// VMs folder at launch is in the seed rather than reported added, and
+    /// ``syncWholeLibrary()`` writes them all.
     private func subscribeOnceReady() async -> AsyncStream<[VMLibraryEvent]> {
         await ready()
+        await commands.awaitReads(changing: .everyVM)
         return commands.events()
     }
 

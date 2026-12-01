@@ -535,6 +535,10 @@ package final class VMLibrary: VMAdmissionPeers {
     /// ``reportNewlyUnreadable()`` has not yet reported.
     var owesUnreadableReport = false
 
+    /// The VMs already reported as having their bundle leave the VMs folder
+    /// while not at rest (``reconcileWithDisk()``).
+    var reportedBundlesLeft: Set<UUID> = []
+
     /// Bundle names already reported as holding an identifier the library
     /// knows at another bundle, so a bundle that stays a duplicate is not
     /// reported at every `reconcileWithDisk()`, nor listed as pending while
@@ -678,7 +682,9 @@ package final class VMLibrary: VMAdmissionPeers {
     /// A VM is never pointed at another directory: the first bundle adopted
     /// for an identifier is the VM's for as long as it is listed, and a
     /// rename or a move of it within its volume is followed in place
-    /// (``reconcileWithDisk()``).
+    /// (``reconcileWithDisk()``). Which bundle that is turns on no read's
+    /// timing once the identifier has been bound: a read of any other bundle
+    /// holding it lands after the bound one's.
     ///
     /// Changes `entries`, a copy ``changeEntries(_:)`` hands a batch.
     ///
@@ -698,17 +704,18 @@ package final class VMLibrary: VMAdmissionPeers {
         switch entries[index] {
         case .arriving(let holder):
             guard isSameBundle(holder.destinationURL, url) else {
-                return reportDuplicate(at: url, holderName: holder.name, existing: nil)
+                return reportDuplicate(at: url, heldAt: holder.destinationURL, by: holder.name, existing: nil)
             }
             guard holder === arrival else { return .publishing(holder) }
             let instance = makeInstance(scanned, identity: identity)
             entries[index] = .vm(instance)
             return .adopted(instance)
         case .unreadable, .pending:
-            return reportDuplicate(at: url, holderName: entries[index].name, existing: nil)
+            return reportDuplicate(
+                at: url, heldAt: entries[index].bundleRowURL ?? url, by: entries[index].name, existing: nil)
         case .vm(let instance):
             if instance.bundle.isBundle(identifiedAs: identity) { return .alreadyAdopted(instance) }
-            return reportDuplicate(at: url, holderName: instance.name, existing: instance)
+            return reportDuplicate(at: url, heldAt: instance.bundleURL, by: instance.name, existing: instance)
         }
     }
 
@@ -748,31 +755,39 @@ package final class VMLibrary: VMAdmissionPeers {
         return identity == storageService.bundleIdentity(at: rhs)
     }
 
-    /// Reports the bundle at `url`, which holds an identifier another bundle
-    /// already holds and is not added, once per bundle name.
+    /// Reports the bundle at `url`, which holds an identifier the bundle at
+    /// `holder` — the library's `holderName` — already holds, and is not
+    /// added, once per bundle name. Each bundle is named by its folder name,
+    /// which no two in the VMs directory share.
     func reportDuplicate(
-        at url: URL, holderName: String, existing: VMInstance?
+        at url: URL, heldAt holder: URL, by holderName: String, existing: VMInstance?
     ) -> Adoption {
         let bundleName = url.deletingPathExtension().lastPathComponent
         if reportedDuplicateBundles.insert(bundleName).inserted {
             logger.log(
                 .error,
-                "\(url.lastPathComponent, privacy: .public) carries the identifier of '\(holderName, privacy: .public)', which the library already holds — left out"
+                "\(url.lastPathComponent, privacy: .public) carries the identifier of '\(holderName, privacy: .public)' at \(holder.lastPathComponent, privacy: .public), which the library already holds — left out"
             )
             surfaceError(
-                "\u{201C}\(bundleName)\u{201D} has the same identifier as \u{201C}\(holderName)\u{201D}, which is already in the library, so Kernova didn\u{2019}t add it.",
+                "\u{201C}\(url.lastPathComponent)\u{201D} holds the same identifier as \u{201C}\(holder.lastPathComponent)\u{201D}, "
+                    + "the bundle of \u{201C}\(holderName)\u{201D} in the library, so Kernova didn\u{2019}t add it.",
                 title: "Duplicate Virtual Machine", about: .library)
         }
         return .duplicate(of: existing, at: url)
     }
 
-    /// Builds the instance for a bundle read from disk, wired to this library.
+    /// Builds the instance for a bundle read from disk, wired to this library,
+    /// and records the directory it is bound to
+    /// (``AppPreferences/vmBundleFileNumbers``).
     private func makeInstance(_ scanned: ScannedBundle, identity: VMBundleIdentity?) -> VMInstance {
         let instance = VMInstance(
             bundle: bundleFactory.make(scanned.read, identity: identity), phase: scanned.phase,
             preferences: preferences, hostPasteboard: hostPasteboard, bundleProducts: bundleProducts)
         wireHooks(for: instance)
         recordUnreadable(of: scanned.read)
+        if let fileNumber = identity?.fileNumber, preferences.vmBundleFileNumbers[instance.id] != fileNumber {
+            preferences.vmBundleFileNumbers[instance.id] = fileNumber
+        }
         return instance
     }
 
@@ -833,6 +848,7 @@ package final class VMLibrary: VMAdmissionPeers {
             // bundle survived the departure.
             guestAccountPasswords.remove(for: instance.id)
             dropRead(of: instance.bundleURL)
+            reportedBundlesLeft.remove(instance.id)
         }
     }
 
@@ -948,9 +964,15 @@ package final class VMLibrary: VMAdmissionPeers {
             guard let self, let instance else { return [] }
             return self.onUnsettledSession?(instance) ?? []
         }
-        // The bundle a hold kept from every read is read again as it ends.
+        // The bundle a hold kept from every read is read again as it ends —
+        // unless it left the VMs folder meanwhile, when the VM, at rest now,
+        // leaves the library on the next pass.
         instance.activity.onRunLockReleased = { [weak self, weak instance] in
             guard let self, let instance else { return }
+            guard instance.bundle.isAtItsPath else {
+                Task { self.reconcileWithDisk() }
+                return
+            }
             self.recordUnreadableFiles(of: instance)
             self.reportNewlyUnreadable()
         }

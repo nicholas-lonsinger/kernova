@@ -10,8 +10,8 @@ import Foundation
 /// doors they arrive through — parks on a single task.
 ///
 /// The listing gives every bundle a row without reading it, so it waits on
-/// no bundle: a request whose VM is still being read waits on those reads
-/// itself (``VMCommandCore/awaitAddressable(_:)``).
+/// no bundle: a request waits itself on the reads under way that can change
+/// its answer (``VMCommandCore/awaitReads(changing:)``).
 @MainActor
 package final class LibraryReadiness {
     /// The single await, started with the instance so the landing is on record

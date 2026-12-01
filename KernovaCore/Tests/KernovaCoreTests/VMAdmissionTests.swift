@@ -101,6 +101,8 @@ struct VMAdmissionTests {
         case .refuse(.stopRequestInFlight): "G"
         // Raised by the catalog alone, never by admission.
         case .refuse(.guestPaused): "?"
+        // No fact here moves the bundle's directory.
+        case .refuse(.bundleNotAtItsPath): "?"
         }
     }
 
