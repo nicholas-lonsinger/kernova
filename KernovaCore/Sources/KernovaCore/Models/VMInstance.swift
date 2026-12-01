@@ -255,8 +255,7 @@ package final class VMInstance {
     /// transport. The single read site for the UI and automation.
     package var agentPresentation: GuestAgentPresentation? {
         guard reachesGuestAgent else { return nil }
-        return GuestAgentPresentation(
-            hub: agentHubSnapshot, presences: agentScopePresences, missing: warnedMissingAgents)
+        return GuestAgentPresentation(hub: agentHubSnapshot, awaited: awaitedAgentScopes, missing: warnedMissingAgents)
     }
 
     /// Whether this VM's session has a channel to the guest agents: once the
@@ -282,12 +281,15 @@ package final class VMInstance {
         }
     }
 
-    /// The hub's agents as every surface reads them: its latest snapshot,
-    /// less the away peers this session's absence watchdog stopped waiting for.
+    /// The hub's agents as every surface reads them: its latest snapshot, with
+    /// each relaunch this session's absence watchdog stopped waiting for read
+    /// as a plain departure.
     package var agentHubSnapshot: AgentHubSnapshot {
         var snapshot = publishedAgentHubSnapshot
-        if let expired = sessionContext?.expiredAwayOrders, !expired.isEmpty {
-            snapshot.away.removeAll { expired.contains($0.order) }
+        if let lapsed = sessionContext?.lapsedRelaunches, !lapsed.isEmpty {
+            for index in snapshot.away.indices where lapsed.contains(snapshot.away[index].order) {
+                snapshot.away[index].relaunching = false
+            }
         }
         return snapshot
     }
@@ -1214,6 +1216,15 @@ package final class VMInstance {
         return MissingAgentRule.missing(agentScopePresences).filter { warned.contains($0.scope) }
     }
 
+    /// The scopes the session waits for: ``MissingAgentRule``'s missing ones
+    /// it has not warned about yet — none in a session booted into Recovery,
+    /// which never runs an agent. The absence watchdog's deadlines and every
+    /// surface's "connecting" read this one list.
+    var awaitedAgentScopes: [AgentScopePresence] {
+        guard let context = sessionContext, !context.bootedIntoRecovery else { return [] }
+        return MissingAgentRule.missing(agentScopePresences).filter { !context.warnedAgentScopes.contains($0.scope) }
+    }
+
     /// The guest began running under the absence watchdog — a start or a hot
     /// resume: no absence counts from before now, so every pending allowance
     /// restarts here.
@@ -1224,7 +1235,7 @@ package final class VMInstance {
     }
 
     /// Reads the agents again: a scope ``MissingAgentRule`` no longer finds
-    /// missing stops warning, the expired away peers the hub no longer lists
+    /// missing stops warning, the lapsed relaunches the hub no longer lists
     /// are dropped, and the absence watchdog is evaluated again
     /// (``evaluateAgentAbsenceWatch(_:)``).
     ///
@@ -1236,8 +1247,8 @@ package final class VMInstance {
         let missing = Set(MissingAgentRule.missing(agentScopePresences).map(\.scope))
         if !context.warnedAgentScopes.isSubset(of: missing) { context.warnedAgentScopes.formIntersection(missing) }
         let awayOrders = Set(publishedAgentHubSnapshot.away.map(\.order))
-        if !context.expiredAwayOrders.isSubset(of: awayOrders) {
-            context.expiredAwayOrders.formIntersection(awayOrders)
+        if !context.lapsedRelaunches.isSubset(of: awayOrders) {
+            context.lapsedRelaunches.formIntersection(awayOrders)
         }
         if agentAbsenceWatchWaits(in: context), context.agentAbsenceFloor == nil {
             context.agentAbsenceFloor = Self.agentAbsenceNow
@@ -1255,12 +1266,11 @@ package final class VMInstance {
         evaluateAgentAbsenceWatch(context)
     }
 
-    /// Whether the absence watchdog waits in `context` now: only while the VM
-    /// is running (a paused or stopping guest isn't executing, so its silence
-    /// proves nothing), the session didn't boot into Recovery (which never
-    /// runs the agent), and no install is in progress.
+    /// Whether the absence watchdog's allowances run in `context` now: only
+    /// while the VM is running (a paused or stopping guest isn't executing, so
+    /// its silence proves nothing) and no install is in progress.
     private func agentAbsenceWatchWaits(in context: VMSessionContext) -> Bool {
-        !context.bootedIntoRecovery && status == .running && setupState == nil
+        status == .running && setupState == nil
     }
 
     /// Arms the absence watchdog's timer for the earliest deadline
@@ -1281,8 +1291,8 @@ package final class VMInstance {
     private func pendingAgentAbsences(_ context: VMSessionContext) -> [AgentAbsence] {
         guard let floor = context.agentAbsenceFloor else { return [] }
         return AgentAbsenceDeadlines.pending(
-            presences: agentScopePresences, away: publishedAgentHubSnapshot.away, floor: floor,
-            grace: agentAbsenceGrace, warned: context.warnedAgentScopes, expired: context.expiredAwayOrders)
+            awaited: awaitedAgentScopes.map(\.scope), away: publishedAgentHubSnapshot.away, floor: floor,
+            grace: agentAbsenceGrace, lapsed: context.lapsedRelaunches)
     }
 
     /// Arms the absence watchdog's one timer to fire at `deadline`, replacing
@@ -1326,23 +1336,24 @@ package final class VMInstance {
     @ObservationIgnored var missingAgentNoticesForTesting: [String] = []
     #endif
 
-    /// The timer reached a deadline: every away peer past its deadline expires,
-    /// so its line goes; every scope past its deadline warns, in one notice;
-    /// and the agents are read again for what remains.
+    /// The timer reached a deadline: every relaunch past its deadline lapses,
+    /// so its peer reads as departed; every scope past its deadline warns, in
+    /// one notice; and the agents are read again for what remains.
     private func agentAbsenceDeadlinesPassed(_ armed: VMSessionContext) {
         let now = Self.agentAbsenceNow
-        var expired: Set<UInt64> = []
+        var lapsed: Set<UInt64> = []
         var warned: Set<GuestAgentScope> = []
         for absence in pendingAgentAbsences(armed) where absence.deadline <= now {
             switch absence.subject {
-            case .away(let order): expired.insert(order)
+            case .relaunch(let order): lapsed.insert(order)
             case .scope(let scope): warned.insert(scope)
             }
         }
-        if !expired.isEmpty {
-            armed.expiredAwayOrders.formUnion(expired)
+        if !lapsed.isEmpty {
+            armed.lapsedRelaunches.formUnion(lapsed)
             Self.logger.log(
-                .info, "Stopped showing \(expired.count) away agent(s) of '\(self.name, privacy: .public)'")
+                .notice,
+                "\(lapsed.count) agent(s) of '\(self.name, privacy: .public)' didn't return from an update's relaunch")
         }
         if !warned.isEmpty {
             warnAgentsMissing(

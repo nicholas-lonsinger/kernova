@@ -6,9 +6,10 @@ import KernovaCommandModel
 package struct AgentAbsence: Equatable, Sendable {
     /// What is absent.
     package enum Subject: Hashable, Sendable {
-        /// An away peer of the hub's snapshot, by its ``AwayPeer/order``: at the deadline its line goes.
-        case away(order: UInt64)
-        /// A scope ``MissingAgentRule`` finds missing: at the deadline it warns.
+        /// An away peer of the hub's snapshot relaunching into an update, by its ``AwayPeer/order``: at the
+        /// deadline its relaunch lapses, and it reads as any other away peer.
+        case relaunch(order: UInt64)
+        /// A scope the session waits for: at the deadline it warns.
         case scope(GuestAgentScope)
     }
 
@@ -23,33 +24,30 @@ package enum AgentAbsenceDeadlines {
     /// The absences still waited for, each with its deadline: its effective start — its own start, never
     /// earlier than `floor`, the moment the guest last began running under the watchdog — plus its allowance.
     ///
-    /// - An away peer not in `expired` starts at its ``AwayPeer/since``.
-    /// - A scope ``MissingAgentRule`` finds missing in `presences`, not in `warned`, starts at the `since` of
-    ///   the newest away peer of that scope, expired or not, and at `floor` with none.
+    /// - An away peer relaunching into an update, not in `lapsed`, starts at its ``AwayPeer/since``.
+    /// - A scope in `awaited` starts at the `since` of the newest away peer of that scope, lapsed or not, and
+    ///   at `floor` with none.
     ///
-    /// The allowance is `grace`, and for an absence that is a peer relaunching into an update the rollback
-    /// window on top, since the guest reverts a new version that never connects only that late
-    /// (``UpdateRollbackPolicy``).
+    /// The allowance is `grace`, and for a relaunch the rollback window on top, since the guest reverts a new
+    /// version that never connects only that late (``UpdateRollbackPolicy``).
     package static func pending(
-        presences: [AgentScopePresence], away: [AwayPeer], floor: CoreInstant, grace: Duration,
-        warned: Set<GuestAgentScope>, expired: Set<UInt64>
+        awaited: [GuestAgentScope], away: [AwayPeer], floor: CoreInstant, grace: Duration, lapsed: Set<UInt64>
     ) -> [AgentAbsence] {
         func deadline(since: CoreInstant, relaunching: Bool) -> CoreInstant {
             let allowance = relaunching ? grace + .seconds(UpdateRollbackPolicy.latestRevertSeconds) : grace
             return max(since, floor).advanced(by: CoreDuration(allowance))
         }
-        let awayLines = away.filter { !expired.contains($0.order) }.map { peer in
+        let relaunches = away.filter { $0.relaunching && !lapsed.contains($0.order) }.map { peer in
             AgentAbsence(
-                subject: .away(order: peer.order), deadline: deadline(since: peer.since, relaunching: peer.relaunching))
+                subject: .relaunch(order: peer.order), deadline: deadline(since: peer.since, relaunching: true))
         }
-        let scopes = MissingAgentRule.missing(presences).filter { !warned.contains($0.scope) }.map { presence in
-            let newest = away.filter { GuestAgentScope(of: $0.summary) == presence.scope }
-                .max { $0.order < $1.order }
+        let scopes = awaited.map { scope in
+            let newest = away.filter { GuestAgentScope(of: $0.summary) == scope }.max { $0.order < $1.order }
             return AgentAbsence(
-                subject: .scope(presence.scope),
+                subject: .scope(scope),
                 deadline: deadline(since: newest?.since ?? floor, relaunching: newest?.relaunching ?? false))
         }
-        return awayLines + scopes
+        return relaunches + scopes
     }
 }
 

@@ -72,10 +72,10 @@ package final class VMSessionContext {
     /// committed records.
     var observedAgents: [GuestAgentScope: GuestAgentSighting] = [:]
 
-    /// The ``AwayPeer/order``s of the agent hub's away peers this session's
-    /// absence watchdog stopped waiting for: every surface shows the hub's away
-    /// list without them.
-    var expiredAwayOrders: Set<UInt64> = []
+    /// The ``AwayPeer/order``s of the agent hub's away peers relaunching into
+    /// an update whose rollback window passed before they returned: every
+    /// surface reads them as no longer relaunching.
+    var lapsedRelaunches: Set<UInt64> = []
 
     /// The external file references this session's boot found moved, and
     /// where to — what its configuration build reads
@@ -156,7 +156,7 @@ package final class VMSessionContext {
         detachAgentTransport()
         stopSerialReading()
         cancelAgentAbsenceWatchdog()
-        expiredAwayOrders = []
+        lapsedRelaunches = []
         agentAbsenceFloor = nil
         serialInputPipe = nil
         serialOutputPipe = nil
@@ -196,7 +196,7 @@ package final class VMSessionContext {
 
     /// Cancels the agent absence watchdog's timer if armed.
     ///
-    /// Leaves ``warnedAgentScopes`` and ``expiredAwayOrders`` as they are.
+    /// Leaves ``warnedAgentScopes`` and ``lapsedRelaunches`` as they are.
     func cancelAgentAbsenceWatchdog() {
         // Bumping disowns a task whose sleep already elapsed, which a bare
         // `cancel()` cannot reach.

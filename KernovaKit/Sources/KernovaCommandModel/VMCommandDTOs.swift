@@ -234,9 +234,8 @@ public struct VMAgentLine: Codable, Sendable, Hashable {
     public let user: String?
     /// How it stands: `current`, `connected`, `outdated`, `reinstallNeeded`, `updating` or
     /// `unresponsive` for a connected agent; `updating` for one away relaunching into an update and
-    /// `connecting` for any other away agent; `expectedMissing` for one the session warns didn't
-    /// reconnect, and `disconnected` for one that left this session and whose grace passed, each at the
-    /// version it last reported.
+    /// `disconnected` for any other that left this session; `expectedMissing` for one the session warns
+    /// didn't reconnect, each at the version it last reported.
     public let status: VMAgentLineStatus
     /// The version the agent reports, empty when it reports none.
     public let version: String
