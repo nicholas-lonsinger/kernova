@@ -31,8 +31,9 @@ extension KernovaCommand {
             + "report the address its guest used before it went down, before it is back."
             + "\n\nIt exits 5 at once for a virtual machine that is not running — stopped, "
             + "suspended or in the error status — or that Kernova can see no address for, as for "
-            + "one that is bridged, and when one it waited for comes to rest instead. One an "
-            + "operation holds, such as starting, restoring or setting up, is waited for."
+            + "one that is bridged. A wait already under way also exits 5 when the virtual "
+            + "machine it is waiting for comes to rest. One an operation holds, such as "
+            + "starting, restoring or setting up, is waited for."
 
         /// Which virtual machine, by name or identifier.
         @Argument(help: "The virtual machine's name or identifier.", completion: CompletionSource.vm)
