@@ -1040,7 +1040,7 @@ package final class GuestDragTake: GuestDragTaking {
         let item = offerOpen ? source(of: index) : nil
         let operation = readouts.beginPull(
             unit: unit, expectedBytes: item?.sizeEstimate ?? 0, name: (item ?? items[index]).filename, on: &readout,
-            as: .dragOut, unlanded: { unlandedEstimates },
+            as: .dragOut, unlanded: { estimates(beginning: index) },
             onCancelRequested: { [weak self] in self?.cancelled($0) ?? false })
         guard let item else {
             return itemEnded(index, failing: .item(.unsupplied), to: destination, operation: operation, completion)
@@ -1126,8 +1126,10 @@ package final class GuestDragTake: GuestDragTaking {
         guard terminal == nil else { return }
         terminal = .failed(failure)
         if readout?.finish(.failed(failure)) != true {
-            reporter.finish(
-                ClipboardTransferFinish(gesture: .dragOut, outcome: .failed(failure), peerName: peerName))
+            // An ended run's last publication may still be queued for the main
+            // actor, and this refusal follows it.
+            let finish = ClipboardTransferFinish(gesture: .dragOut, outcome: .failed(failure), peerName: peerName)
+            MainActorBridge.async { [reporter] in reporter.finish(finish) }
         }
         for cancel in inFlight.values { cancel() }
         failOwed()
@@ -1167,13 +1169,14 @@ package final class GuestDragTake: GuestDragTaking {
         for write in waiting.values { write.completion(Self.error(for: terminal)) }
     }
 
-    /// The size estimate of each item no write has landed, as delivered when
-    /// the drag was.
-    private var unlandedEstimates: [UInt64] {
+    /// The size estimate of each item a run that item `beginning`'s write
+    /// starts may write — `beginning`, and every item no write has landed — as
+    /// delivered when the drag was.
+    private func estimates(beginning: Int) -> [UInt64] {
         var delivered: [DraggedOutItem] = []
         if case .delivered(let items)? = delivery.settled { delivered = items }
         return items.indices.compactMap { index in
-            if case .landed? = tally.outcomes[index] { return nil }
+            if index != beginning, case .landed? = tally.outcomes[index] { return nil }
             return (delivered.indices.contains(index) ? delivered[index] : items[index]).sizeEstimate
         }
     }
