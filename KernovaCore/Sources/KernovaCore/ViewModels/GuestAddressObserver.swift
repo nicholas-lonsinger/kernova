@@ -4,9 +4,9 @@ import KernovaKit
 import KernovaLogging
 import KernovaTransferProgress
 
-/// The IPv4 address the host last saw each running VM use on its app-managed
-/// network, read from the host's ARP table by the VM's MAC address — the one
-/// answer the Overview, the Network panel and the command surface all state.
+/// The IPv4 address the host's ARP table binds each live session's guest to
+/// on its app-managed network, by the VM's MAC address — the one answer the
+/// Overview, the Network panel and the command surface all state.
 ///
 /// An entry counts only while it is unexpired: the table keeps listing an entry
 /// for minutes past its expiry
@@ -24,14 +24,21 @@ final class GuestAddressObserver {
     /// How often, in seconds, the table is read while anything is watched.
     nonisolated static let pollInterval: TimeInterval = 2
 
-    /// A watched VM: its MAC address on the network it joins.
+    /// A VM's MAC address on the network it joins.
     struct Key: Hashable, Sendable {
         let hardwareAddress: EthernetAddress
         let network: VmnetNetworkID
     }
 
-    /// The address each watched VM was seen using at the last read.
-    private var observedAddresses: [Key: String] = [:]
+    /// A live session's guest, under the key its VM is watched by.
+    struct Watch: Hashable, Sendable {
+        let session: UUID
+        let key: Key
+    }
+
+    /// The address the last read saw each session's guest use, for the
+    /// sessions live when that read began.
+    private var sightings: [Watch: String] = [:]
 
     @ObservationIgnored private let reader: any ARPTableReading
     @ObservationIgnored private let vmnetNetworks: VmnetNetworkService
@@ -61,17 +68,29 @@ final class GuestAddressObserver {
     }
 
     /// What `instance`'s guest is seen using for an address on the network it
-    /// joins.
+    /// joins: what a read begun during its live session found, and not yet
+    /// seen, rather than none, while a guest of it is live or being brought up
+    /// (``VMLifecyclePhase/hasGuestLiveOrComing``).
+    ///
+    /// The entry a read finds is the host's, which no session owns: a guest
+    /// leaving the bridge flushes only the bridge's forwarding table (XNU
+    /// `bridge_delete_member`), so while the bridge stays up — another guest
+    /// still on the network, or the network's run not yet stopped — the entry
+    /// the previous session's guest refreshed is still there, and nothing the
+    /// table reports tells the two guests apart.
     func address(for instance: VMInstance) -> GuestIPAddress {
-        guard instance.hasLiveVirtualMachine, let key = key(for: instance) else {
-            return Self.address(withNoLiveGuest: instance.configuration)
+        let phase = instance.phase
+        guard phase.hasGuestLiveOrComing, let key = key(for: instance) else {
+            return Self.address(withNoGuestLiveOrComing: instance.configuration)
         }
-        return observedAddresses[key].map(GuestIPAddress.observed) ?? .notObserved
+        guard let session = phase.sessionID else { return .notObserved }
+        return sightings[Watch(session: session, key: key)].map(GuestIPAddress.observed) ?? .notObserved
     }
 
-    /// What a guest configured as `config` answers for an address while
-    /// nothing of it is live — a VM at rest, or one still being written.
-    static func address(withNoLiveGuest config: VMConfiguration) -> GuestIPAddress {
+    /// What a guest configured as `config` answers for an address while none
+    /// of it is live or being brought up — a VM at rest, or one still being
+    /// written.
+    static func address(withNoGuestLiveOrComing config: VMConfiguration) -> GuestIPAddress {
         // Answered before the capability: external DHCP owns a bridged guest's
         // address whether or not this process can read the table.
         config.joinedNetwork == .bridged ? .externallyAssigned : .unavailable
@@ -81,25 +100,24 @@ final class GuestAddressObserver {
     /// and no read loop is — called wherever a VM can start being one. The
     /// loop ends by itself at the first pass that finds nothing to watch.
     func watch() {
-        guard readTask == nil, !watchedKeys().isEmpty else { return }
+        guard readTask == nil, !watches().isEmpty else { return }
         readTask = Task { await self.readWhileWatched() }
     }
 
     private func readWhileWatched() async {
         while !Task.isCancelled {
-            let keys = watchedKeys()
-            guard !keys.isEmpty else { break }
-            await read(for: keys)
+            let watches = watches()
+            guard !watches.isEmpty else { break }
+            await read(for: watches)
             do { try await clock.sleep(for: Self.pollInterval) } catch { break }
         }
         readTask = nil
-        // Nothing running reads these, and a VM that starts again is answered
-        // from a fresh read.
-        if !observedAddresses.isEmpty { observedAddresses = [:] }
     }
 
-    /// Reads the table once and publishes what it shows for `keys`.
-    private func read(for keys: Set<Key>) async {
+    /// Reads the table once and publishes what it shows for `watches`, the
+    /// sessions live as the read begins.
+    private func read(for watches: Set<Watch>) async {
+        let keys = Set(watches.map(\.key))
         var subnets: [VmnetNetworkID: IPv4Subnet] = [:]
         for network in Set(keys.map(\.network)) {
             subnets[network] = vmnetNetworks.ipv4Subnet(for: network)
@@ -122,7 +140,11 @@ final class GuestAddressObserver {
         // against the calendar rather than the monotonic `clock`.
         let addresses = Self.addresses(
             in: entries, for: keys, on: subnets, at: Int(Date().timeIntervalSince1970))
-        if addresses != observedAddresses { observedAddresses = addresses }
+        var seen: [Watch: String] = [:]
+        for watch in watches {
+            seen[watch] = addresses[watch.key]
+        }
+        if seen != sightings { sightings = seen }
     }
 
     // A nonisolated async method runs off the caller's actor, so the sysctl
@@ -154,12 +176,13 @@ final class GuestAddressObserver {
         return latest.mapValues { IPv4Value.string($0.ipv4) }
     }
 
-    /// Every running VM this observer answers for.
-    private func watchedKeys() -> Set<Key> {
+    /// Every live session this observer answers for.
+    private func watches() -> Set<Watch> {
         guard let roster else { return [] }
         return Set(
             roster.instances.compactMap { instance in
-                instance.hasLiveVirtualMachine ? key(for: instance) : nil
+                guard let session = instance.phase.sessionID, let key = key(for: instance) else { return nil }
+                return Watch(session: session, key: key)
             })
     }
 
@@ -189,7 +212,7 @@ final class GuestAddressObserver {
     /// Reads the table once now, outside the loop, for tests that assert on an
     /// answer rather than on the cadence.
     func readForTesting() async {
-        await read(for: watchedKeys())
+        await read(for: watches())
     }
     #endif
 }

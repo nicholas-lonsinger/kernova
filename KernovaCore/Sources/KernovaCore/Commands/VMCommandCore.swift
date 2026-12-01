@@ -258,7 +258,7 @@ package final class VMCommandCore {
     func summary(_ arrival: VMArrival) -> VMSummary {
         VMSummary(
             id: arrival.id, name: arrival.name, status: .preparing,
-            ipAddress: GuestAddressObserver.address(withNoLiveGuest: arrival.configuration),
+            ipAddress: GuestAddressObserver.address(withNoGuestLiveOrComing: arrival.configuration),
             heldByAnotherCopy: false)
     }
 
@@ -704,7 +704,7 @@ package final class VMCommandCore {
             networkMembership: config.effectiveNetworkMembership?.rawValue,
             networkName: library.networks.networkName(of: config),
             macAddress: config.macAddress,
-            ipAddress: GuestAddressObserver.address(withNoLiveGuest: config),
+            ipAddress: GuestAddressObserver.address(withNoGuestLiveOrComing: config),
             agentStatus: nil,
             hasSavedState: false,
             savedStateKernovaVersion: nil,
