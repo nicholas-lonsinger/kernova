@@ -224,6 +224,10 @@ package protocol VMLibraryPresenting: AnyObject {
     func presentStopPaused(for instance: VMInstance)
     /// Show the cancel-preparing (create/clone/import) confirmation.
     func presentCancelPreparing(for arrival: VMArrival)
+    /// Show, once a window can, the Cancel Restart confirmation `prompt` an
+    /// Ephemeral Mode VM raised where it could not be asked; confirming it
+    /// runs ``VMLibraryViewModel/cancelRestartConfirmed(_:)``.
+    func presentCancelRestart(_ prompt: ConfirmationPrompt, for instance: VMInstance)
     /// Show the "guest agent disk attached, here are the next steps" alert
     /// about `instance`, worded for `purpose` (install vs. install-or-uninstall)
     /// and for how `delivery` put the disk in front of the guest.

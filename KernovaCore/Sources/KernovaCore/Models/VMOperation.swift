@@ -533,6 +533,24 @@ package enum VMOperationKind: Sendable, Equatable {
         }
     }
 
+    /// The end of the live session it is admitted on that this operation is
+    /// someone's request for, and `nil` for one that keeps that session or
+    /// begins from rest — read by the one operation admission step
+    /// (``VMActivity/admit(_:origin:identity:outcome:)``), which a Force Stop
+    /// does not take: ``VMActivity/forceStop(_:)`` commits
+    /// ``forceStopping`` itself.
+    var sessionEndRequest: VMSessionEndRequest? {
+        switch self {
+        case .saving: .suspend
+        case .bringUp(.reverting): .revert
+        case .bringUp(.guestStart), .bringUp(.settingUp), .pausing, .resuming, .capturingSnapshot,
+            .deletingSnapshot, .attachingUSB, .detachingUSB, .reconcilingMedia, .forceStopping,
+            .discardingSavedState, .deleting, .creatingStorageDisk, .removingStorageDisk,
+            .creatingRemovableMedia, .copyingOut:
+            nil
+        }
+    }
+
     /// Whether this operation, admitted at rest, carries the guest's files
     /// forward as the bundle holds them — boots them, captures them, or copies
     /// them out — rather than replacing them, discarding them, or leaving them
@@ -555,7 +573,7 @@ package enum VMOperationKind: Sendable, Equatable {
 /// entries (``VMActivity/perform(_:origin:_:)``,
 /// ``VMActivity/launch(_:origin:resolving:whenEnded:_:)``,
 /// ``VMActivity/performNow(_:_:)``) take, so none of them can admit a
-/// bring-up: each bring-up has an entry of its own.
+/// bring-up, or a Force Stop: each of those has an entry of its own.
 enum VMNonBringUpKind: Sendable, Equatable {
     case pausing
     case resuming
@@ -565,7 +583,6 @@ enum VMNonBringUpKind: Sendable, Equatable {
     case attachingUSB(registryID: UInt64)
     case detachingUSB(deviceID: UUID)
     case reconcilingMedia
-    case forceStopping
     case discardingSavedState
     case deleting
     case creatingStorageDisk
@@ -583,7 +600,6 @@ enum VMNonBringUpKind: Sendable, Equatable {
         case .attachingUSB(let registryID): .attachingUSB(registryID: registryID)
         case .detachingUSB(let deviceID): .detachingUSB(deviceID: deviceID)
         case .reconcilingMedia: .reconcilingMedia
-        case .forceStopping: .forceStopping
         case .discardingSavedState: .discardingSavedState
         case .deleting: .deleting
         case .creatingStorageDisk: .creatingStorageDisk
@@ -655,6 +671,15 @@ package enum VMGuestStartKind: Sendable, Equatable {
 package enum GuestSetupKind: Sendable, Equatable {
     case macOSInstall
     case linuxImageDownload
+}
+
+/// An end of a live session someone asks for, other than its guest's own.
+package enum VMSessionEndRequest: Sendable, Equatable {
+    /// Stop, Stop Anyway or Force Stop.
+    case stop
+    case suspend
+    /// A revert to a snapshot, which replaces the session it ends.
+    case revert
 }
 
 /// An action on a live session that takes no admission of its own.

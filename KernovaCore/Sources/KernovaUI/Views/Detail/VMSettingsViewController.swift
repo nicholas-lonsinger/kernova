@@ -244,6 +244,8 @@ final class VMSettingsViewController: NSViewController {
                 // The header names the hold, and every control another copy's
                 // hold refuses dims.
                 _ = self.instance.heldByAnotherCopy
+                // The header's status, which a restart owed rewords.
+                _ = self.instance.statusDisplayName
                 _ = self.instance.snapshotManifest
                 _ = self.instance.unreadableFiles
                 // Every attachment row's missing badge, and the sizes the

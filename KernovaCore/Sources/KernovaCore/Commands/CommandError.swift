@@ -97,13 +97,13 @@ package enum CommandError: Error, Sendable, Equatable {
     /// asked of, so a surface stops showing it once that session ends. It
     /// crosses a wire as the stop that ran and did not complete.
     case shutdownNotCarriedOut(GuestShutdownNotCarriedOut)
-    /// A stop someone asked for — Stop, Stop Anyway or Force Stop, from any
-    /// door — ended the session a restart was waiting on, which cancelled its
-    /// boot (``VMActivity/requestStop(_:)``, ``VMActivity/forceStop(_:)``).
-    /// It crosses a wire as the restart that ran and did not complete, so a
-    /// caller waiting on the restart is told; the app's own Restart, whose
-    /// user asked for the stop since, is not.
-    case restartCancelledByStop(vm: VMSummary)
+    /// The boot a restart owed to its session's end was withdrawn before that
+    /// session ended — by another end someone asked for, from any door, or by
+    /// Cancel Restart (``VMActivity/follow(_:continuing:)``). It crosses a
+    /// wire as the restart that ran and did not complete, so a caller waiting
+    /// on the restart is told; the app's own Restart, whose user asked for
+    /// the withdrawal since, is not.
+    case restartWithdrawn(vm: VMSummary, VMRestartWithdrawn)
 }
 
 /// An error that names the heading a surface shows it under — carried onto
@@ -139,7 +139,7 @@ extension CommandError {
     /// before it started.
     var isOperationFailure: Bool {
         switch self {
-        case .operationFailed, .shutdownNotCarriedOut, .restartCancelledByStop: true
+        case .operationFailed, .shutdownNotCarriedOut, .restartWithdrawn: true
         default: false
         }
     }
@@ -218,11 +218,22 @@ extension CommandError {
         case .shutdownNotCarriedOut(let failure):
             .operationFailed(
                 verb: .stop, title: failure.alertTitle, message: failure.errorDescription ?? "", recovery: nil)
-        case .restartCancelledByStop(let vm):
+        case .restartWithdrawn(let vm, let withdrawal):
             .operationFailed(
-                verb: .restart, title: nil,
-                message: "\u{201C}\(vm.name)\u{201D} was stopped while it restarted, which cancelled the restart.",
+                verb: .restart, title: nil, message: Self.restartWithdrawnMessage(vm.name, withdrawal),
                 recovery: nil)
+        }
+    }
+
+    /// What a restart caller reads once its boot was withdrawn: what did it,
+    /// in words that name no verb.
+    private static func restartWithdrawnMessage(_ name: String, _ withdrawal: VMRestartWithdrawn) -> String {
+        let vm = "\u{201C}\(name)\u{201D}"
+        return switch withdrawal {
+        case .superseded(by: .stop): "Stopping \(vm) cancelled its restart."
+        case .superseded(by: .suspend): "Suspending \(vm) cancelled its restart."
+        case .superseded(by: .revert): "Reverting \(vm) to a snapshot cancelled its restart."
+        case .cancelled: "The restart of \(vm) was cancelled."
         }
     }
 }

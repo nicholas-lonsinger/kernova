@@ -120,9 +120,17 @@ extension VMInstance {
         return dragOut.takeGuestDrag(display: display, while: { [weak self] in self?.status == .running })
     }
 
-    /// What a person reads for this VM's status.
+    /// What a person reads for this VM's status in the app: a running VM owed
+    /// a restart (``VMActivity/restartPending``) reads as that request, which
+    /// its guest has not taken.
     package var statusDisplayName: String {
-        status.displayName(heldByAnotherCopy: heldByAnotherCopy)
+        if isRunningWithRestartPending { return "Restart Requested" }
+        return status.displayName(heldByAnotherCopy: heldByAnotherCopy)
+    }
+
+    /// Whether this VM runs with a restart owed to its session's end.
+    package var isRunningWithRestartPending: Bool {
+        status == .running && activity.restartPending
     }
 
     /// The guest-reported OS version for display, or `nil` when no agent has
@@ -179,6 +187,7 @@ extension VMInstance {
         if heldByAnotherCopy { return statusDisplayName + "." }
         if status == .initialBoot { return "Click Start to install macOS" }
         if status == .error { return errorMessage }
+        if isRunningWithRestartPending { return "Kernova starts the VM again once its guest shuts down" }
         if status == .running, let networkAttachmentNotice { return networkAttachmentNotice.message }
         return switch status {
         case .paused: "VM is paused in memory"
@@ -229,6 +238,37 @@ extension VMInstance {
             case .stop: "Stop the virtual machine"
             case .discardSavedState: "Discard the virtual machine's saved state"
             case .revertToBaseline: "Return the virtual machine to its baseline snapshot"
+            }
+        }
+    }
+
+    /// How a menu offers Cancel Restart for a VM owing a restart
+    /// (``VMCapabilityCatalog/cancelRestartOffer(for:)``).
+    package struct CancelRestartOffer: Equatable {
+        /// How admission decides it as offered.
+        let decision: VMAdmission.Decision?
+        /// Whether choosing it asks first: an Ephemeral Mode VM returns to its
+        /// baseline if its guest then shuts down.
+        package let asks: Bool
+
+        /// Whether it can be chosen now.
+        package var isEnabled: Bool { decision == .admit }
+
+        /// The menu title, with an ellipsis where choosing it asks first.
+        package var title: String {
+            asks ? AppCommandTitle.cancelRestart + "\u{2026}" : AppCommandTitle.cancelRestart
+        }
+
+        /// What Kernova is still doing to the session that it waits for, said
+        /// beneath it while it is disabled.
+        @MainActor package var reason: String? {
+            switch decision {
+            case .refuse(.stopRequestInFlight)?:
+                "Unavailable while the shutdown request is being sent."
+            case .refuse(.busy(let kind))?:
+                "Unavailable while the virtual machine is \(VMCommandCore.busyDescription(kind))."
+            default:
+                nil
             }
         }
     }

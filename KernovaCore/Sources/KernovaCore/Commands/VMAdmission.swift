@@ -18,6 +18,9 @@ package enum VMAdmission {
         case edit(VMEditClasses)
         case sessionAction(VMSessionAction)
         case cancel(VMOperationKind.Family)
+        /// Withdraw the restarts owed to the live session's end, sending the
+        /// guest nothing (``VMActivity/cancelRestart()``).
+        case cancelRestart
         /// Drop the VM from the library.
         case evict
         case affordance(VMAffordance)
@@ -73,8 +76,9 @@ package enum VMAdmission {
         /// link, which the error names.
         case symbolicLinkInBundle(VMBundleItems.SymbolicLinkError)
         /// The live session's graceful stop request is still being sent —
-        /// asked of its guest's agents, or pressed as the ACPI button — and a
-        /// second would race it.
+        /// asked of its guest's agents, or pressed as the ACPI button — and
+        /// the request acts on that session too: a second stop request would
+        /// race it, and a Cancel Restart waits for it to have been sent.
         ///
         /// Raised only where the VM would otherwise admit the request, so a
         /// surface reads it as applicable.
@@ -178,6 +182,9 @@ package enum VMAdmission {
         /// read from (``VMBundle/isAtItsPath``) — supplied only to a commit,
         /// so an offer reads no file system.
         var bundleNotAtItsPath = false
+        /// A restart is owed to the live session's end
+        /// (``VMActivity/restartPending``).
+        var restartPending = false
     }
 
     // MARK: - Decide
@@ -194,7 +201,7 @@ package enum VMAdmission {
         if facts.heldByAnotherCopy, isRefusedWhileHeldByAnotherCopy(request, phase: phase) {
             return .refuse(.heldByAnotherCopy)
         }
-        if facts.stopRequestInFlight, request == .sessionAction(.requestStop) {
+        if facts.stopRequestInFlight, request == .sessionAction(.requestStop) || request == .cancelRestart {
             return .refuse(.stopRequestInFlight)
         }
         if facts.bundleNotAtItsPath, writesBundle(request, phase: phase) {
@@ -205,8 +212,8 @@ package enum VMAdmission {
 
     /// Whether admitting `request` in `phase` can write into the VM's bundle:
     /// everything but asking a live guest to stop, pausing it, resuming it
-    /// from a pause, force-stopping it, cancelling an operation, dropping the
-    /// VM from the library, and every affordance but the guest-agent
+    /// from a pause, force-stopping it, cancelling an operation or a restart,
+    /// dropping the VM from the library, and every affordance but the guest-agent
     /// installer disk, whose mount writes the configuration and a copy of the
     /// disk into the bundle. An affordance that records a preference, as a pop
     /// out does, records it through an edit of its own, decided apart.
@@ -226,7 +233,7 @@ package enum VMAdmission {
             if case .resuming = kind { return false }
             if case .forceStopping = kind { return false }
             return true
-        case .sessionAction, .cancel, .evict:
+        case .sessionAction, .cancel, .cancelRestart, .evict:
             return false
         }
     }
@@ -258,7 +265,7 @@ package enum VMAdmission {
                 && owesMediaReconcile(phase)
         case .affordance(.guestAgentDisk):
             return owesMediaReconcile(phase)
-        case .sessionAction, .cancel, .evict, .affordance:
+        case .sessionAction, .cancel, .cancelRestart, .evict, .affordance:
             return false
         }
     }
@@ -289,6 +296,16 @@ package enum VMAdmission {
         case .stopped, .initialBoot, .failed, .suspended, .running, .livePaused:
             return decideSettled(request, posture: posture, phase: phase, facts: facts)
         }
+    }
+
+    /// Cancel Restart is taken while a restart is owed to the live session,
+    /// whatever operation holds the VM — withdrawing one touches neither —
+    /// and refused as busy while Kernova is ending that session itself: a
+    /// Force Stop's termination, or the operation's own stop.
+    private static func decideCancelRestart(facts: Facts, during operation: VMOperation?) -> Decision {
+        guard facts.restartPending else { return .refuse(.invalidState) }
+        guard let operation, operation.session?.stop != nil else { return .admit }
+        return .refuse(.busy(operation.holder))
     }
 
     /// What a Start performs.
@@ -354,7 +371,7 @@ package enum VMAdmission {
             return resumeWork(phase: phase).operationKind
         case .operation(let kind):
             return kind
-        case .edit, .sessionAction, .cancel, .evict, .affordance:
+        case .edit, .sessionAction, .cancel, .cancelRestart, .evict, .affordance:
             return nil
         }
     }
@@ -470,6 +487,8 @@ package enum VMAdmission {
             return live ? .admit : .refuse(.invalidState)
         case .cancel:
             return .refuse(.invalidState)
+        case .cancelRestart:
+            return decideCancelRestart(facts: facts, during: nil)
         case .evict:
             return atRest ? .admit : .refuse(.invalidState)
         case .affordance(let affordance):
@@ -596,6 +615,8 @@ package enum VMAdmission {
             if operation.session != nil, declaration.toleratedSessionActions.contains(action) {
                 return .admit
             }
+        case .cancelRestart:
+            return decideCancelRestart(facts: facts, during: operation)
         case .start, .resume, .operation, .evict, .affordance:
             break
         }

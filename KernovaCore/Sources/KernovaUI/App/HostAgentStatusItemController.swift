@@ -33,7 +33,8 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
     private let menu = NSMenu()
     /// The dropdown's VM rows, edited in place while the menu is on screen.
     private lazy var vmSection = StatusMenuVMSection(
-        menu: menu, rowTarget: self, rowAction: #selector(openVMTapped(_:)))
+        menu: menu, rowTarget: self, rowAction: #selector(openVMTapped(_:)),
+        cancelRestartAction: #selector(cancelRestartTapped(_:)))
     /// The dropdown's undone-start line, edited in place the same way.
     private lazy var undoneStartLine = StatusMenuCountLine(
         menu: menu, target: self, action: #selector(heldAlertsTapped),
@@ -167,7 +168,7 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
 
     /// The dropdown's VM rows for the current library.
     private func currentRows() -> [StatusMenuVMRow] {
-        StatusMenuVMSection.rows(for: viewModel.entries)
+        StatusMenuVMSection.rows(for: viewModel.entries, capabilities: viewModel.capabilities)
     }
 
     // MARK: - Transfer readout
@@ -393,6 +394,17 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func openVMTapped(_ sender: NSMenuItem) {
         onOpen(sender.representedObject as? UUID)
+    }
+
+    /// Cancel Restart for the row's VM. One that asks first opens the VM as
+    /// its row does, so the question has a window to come up on; asked where
+    /// none can show it, it waits for one.
+    @objc private func cancelRestartTapped(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID,
+            let instance = viewModel.instances.first(where: { $0.instanceID == id })
+        else { return }
+        if viewModel.capabilities.cancelRestartOffer(for: instance)?.asks == true { onOpen(id) }
+        Task { await viewModel.cancelRestart(instance) }
     }
 
     @objc private func quitTapped() { onQuit() }

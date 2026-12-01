@@ -1023,6 +1023,12 @@ extension SidebarViewController {
                 restart, anyway: ("Restart Anyway…", #selector(menuRestartAnyway(_:))),
                 force: ("Force Restart…", #selector(menuForceRestart(_:))), for: instance, to: menu)
         }
+        if let offer = capabilities.cancelRestartOffer(for: instance) {
+            let cancelRestart = item(offer.title, #selector(menuCancelRestart(_:)), instance)
+            cancelRestart.isEnabled = offer.isEnabled
+            cancelRestart.subtitle = offer.reason
+            menu.addItem(cancelRestart)
+        }
         if discardsSavedState {
             // Listed whatever its state, disabled when there is nothing behind
             // it: an Ephemeral VM already resting on its baseline would revert
@@ -1228,6 +1234,11 @@ extension SidebarViewController {
     @objc private func menuRestart(_ sender: NSMenuItem) {
         guard let instance = sender.representedObject as? VMInstance else { return }
         Task { await viewModel.restart(instance) }
+    }
+
+    @objc private func menuCancelRestart(_ sender: NSMenuItem) {
+        guard let instance = sender.representedObject as? VMInstance else { return }
+        Task { await viewModel.cancelRestart(instance) }
     }
 
     @objc private func menuForceStop(_ sender: NSMenuItem) {

@@ -75,6 +75,7 @@ final class MockVMLibraryPresenting: VMLibraryPresenting, LibraryWindowPresentin
     func presentRecoveryBoot(for instance: VMInstance) {}
     func presentStopPaused(for instance: VMInstance) {}
     func presentCancelPreparing(for arrival: VMArrival) {}
+    func presentCancelRestart(_ prompt: ConfirmationPrompt, for instance: VMInstance) {}
     func presentInstallerMounted(
         for instance: VMInstance, purpose: GuestAgentInstallerPurpose,
         delivery: GuestAgentDiskDelivery

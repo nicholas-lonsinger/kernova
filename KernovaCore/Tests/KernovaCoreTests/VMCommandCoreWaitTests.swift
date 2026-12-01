@@ -204,7 +204,7 @@ struct VMCommandCoreWaitTests {
         let kinds: [VMNonBringUpKind] = [
             .pausing, .resuming, .saving, .capturingSnapshot(.live), .capturingSnapshot(.stopped),
             .deletingSnapshot, .attachingUSB(registryID: 1), .detachingUSB(deviceID: UUID()),
-            .reconcilingMedia, .forceStopping, .discardingSavedState, .deleting, .creatingStorageDisk,
+            .reconcilingMedia, .discardingSavedState, .deleting, .creatingStorageDisk,
             .removingStorageDisk, .creatingRemovableMedia, .copyingOut(.live), .copyingOut(.stopped),
         ]
         // The ones a guest can power off under that present the phase the

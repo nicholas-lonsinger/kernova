@@ -21,6 +21,9 @@ package enum VMCapability: CaseIterable, Hashable {
     case cancelGuestSetup
     case stop
     case restart
+    /// Withdraw the restarts owed to the live session's end, sending the
+    /// guest nothing (``VMCommandCore/cancelRestart(_:consent:)``).
+    case cancelRestart
     /// Terminate the guest — Force Stop, and the stop half of Force Restart,
     /// which is offered wherever Force Stop is.
     case forceStop
@@ -125,7 +128,7 @@ package enum VMCapability: CaseIterable, Hashable {
         case .delete: .delete
         case .showInFinder: .showInFinder
         case .toggleGuestAgentDisk: .guestAgentDisk
-        case .startInRecovery, .removeRemovableMedia, .togglePopOut, .toggleFullscreen,
+        case .startInRecovery, .cancelRestart, .removeRemovableMedia, .togglePopOut, .toggleFullscreen,
             .copyGuestClipboardToMac, .copyMacClipboardToGuest, .showGuestAgentStatus, .toggleSettingsPane,
             .editTags:
             nil
@@ -152,7 +155,8 @@ package enum VMCapability: CaseIterable, Hashable {
         case .rename: .rename
         case .editTags, .editPresentation: .hostPresentation
         case .info, .ipAddress, .snapshots, .start, .startInRecovery, .cancelGuestSetup, .stop,
-            .restart, .forceStop, .stopAnyway, .discardSavedState, .pause, .resume, .suspend, .open,
+            .restart, .cancelRestart, .forceStop, .stopAnyway, .discardSavedState, .pause, .resume,
+            .suspend, .open,
             .reveal,
             .takeSnapshot, .revertToSnapshot, .deleteSnapshot, .createStorageDisk,
             .trashStorageDisk, .createRemovableMedia, .editUSBAccessories, .clone, .delete,
@@ -181,6 +185,8 @@ package enum VMCapability: CaseIterable, Hashable {
             // restart resumes it first, and the stop verb refuses as a step,
             // which the app's Stop takes as a resume and then a stop.
             return instance.isLivePaused ? .resume : .sessionAction(.requestStop)
+        case .cancelRestart:
+            return .cancelRestart
         case .stopAnyway:
             // Only an agent runs it: a macOS guest's agent installed "For
             // everyone", connected.
@@ -460,6 +466,15 @@ package struct VMCapabilityCatalog {
     package func stopAction(for instance: VMInstance) -> VMInstance.StopAction {
         guard isApplicable(.discardSavedState, to: instance) else { return .stop }
         return instance.ephemeralBaselineSnapshot == nil ? .discardSavedState : .revertToBaseline
+    }
+
+    /// How Cancel Restart is offered for `instance` — what every menu listing
+    /// it renders — or `nil` while no restart is owed to its live session.
+    package func cancelRestartOffer(for instance: VMInstance) -> VMInstance.CancelRestartOffer? {
+        guard isApplicable(.cancelRestart, to: instance) else { return nil }
+        return VMInstance.CancelRestartOffer(
+            decision: decision(.cancelRestart, on: instance, posture: .offer),
+            asks: instance.ephemeralBaselineSnapshot != nil)
     }
 
     /// What a group's action does to one VM, by the capabilities its state

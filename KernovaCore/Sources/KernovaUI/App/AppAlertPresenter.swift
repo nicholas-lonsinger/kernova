@@ -99,6 +99,7 @@ final class AppAlertPresenter {
         case recoveryBoot(VMInstance)
         case stopPaused(VMInstance)
         case cancelPreparing(ConfirmationPrompt, VMArrival)
+        case cancelRestart(ConfirmationPrompt, VMInstance)
         /// `session` is the live session the disk was put in front of.
         case installerMounted(VMInstance, GuestAgentInstallerPurpose, GuestAgentDiskDelivery, session: UUID?)
         case linuxAgentInstallChoice(VMInstance, LinuxAgentInstallChoice)
@@ -257,7 +258,7 @@ final class AppAlertPresenter {
             .takeSnapshot(let instance, _), .revertSnapshot(_, let instance),
             .deleteSnapshot(_, let instance), .forceStop(let instance), .recoveryBoot(let instance),
             .stopPaused(let instance), .installerMounted(let instance, _, _, _),
-            .linuxAgentInstallChoice(let instance, _):
+            .linuxAgentInstallChoice(let instance, _), .cancelRestart(_, let instance):
             instance
         }
     }
@@ -324,6 +325,8 @@ final class AppAlertPresenter {
             return capabilities.isApplicable(.startInRecovery, to: vm)
         case .stopPaused(let vm):
             return vm.isLivePaused
+        case .cancelRestart(_, let vm):
+            return capabilities.isApplicable(.cancelRestart, to: vm)
         case .installerMounted, .error(_, _, .session, _):
             return premise(of: request)?() ?? true
         case .linuxAgentInstallChoice(let vm, _):
@@ -461,6 +464,8 @@ final class AppAlertPresenter {
             showAlert(configurations.pausedStopConfig(instance), on: window, onWindowClose: .cancel)
         case .cancelPreparing(let prompt, let arrival):
             showAlert(configurations.cancelPreparingConfig(prompt, arrival), on: window, onWindowClose: .cancel)
+        case .cancelRestart(let prompt, let instance):
+            showAlert(configurations.cancelRestartConfig(prompt, instance), on: window, onWindowClose: .cancel)
         }
     }
 
@@ -748,6 +753,10 @@ final class AppAlertPresenter {
         // another alert, so the words must not depend on state that has moved
         // on by the time the alert is drawn.
         enqueue(.cancelPreparing(VMCommandCore.cancelPreparingPrompt(arrival.kind), arrival))
+    }
+
+    func presentCancelRestart(_ prompt: ConfirmationPrompt, for instance: VMInstance) {
+        enqueue(.cancelRestart(prompt, instance))
     }
 
     func presentInstallerMounted(

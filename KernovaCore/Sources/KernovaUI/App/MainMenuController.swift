@@ -357,6 +357,7 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         case #selector(AppDelegate.forceStopVM(_:)): .forceStop
         case #selector(AppDelegate.stopAnywayVM(_:)): .stopAnyway
         case #selector(AppDelegate.restartVM(_:)): .restart
+        case #selector(AppDelegate.cancelRestartVM(_:)): .cancelRestart
         // Each restart is offered where the stop it takes is.
         case #selector(AppDelegate.restartAnywayVM(_:)): .stopAnyway
         case #selector(AppDelegate.forceRestartVM(_:)): .forceStop
@@ -403,9 +404,14 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         // selection guard so none strands the last selection's: the
         // guest-agent item's title is part of what it reports (see
         // `unavailableTitle`), the Clone items name the preference, and a
-        // clipboard command's subtitle says why it is unavailable.
+        // clipboard command's or Cancel Restart's subtitle says why it is
+        // unavailable.
         let target = self.target(of: menuItem, workingInstance: workingInstance)
         switch menuItem.action {
+        case #selector(AppDelegate.cancelRestartVM(_:)):
+            let offer = target.flatMap { viewModel.capabilities.cancelRestartOffer(for: $0) }
+            menuItem.title = offer?.title ?? AppCommandTitle.cancelRestart
+            menuItem.subtitle = offer?.reason
         case #selector(AppDelegate.copyGuestClipboardToMac(_:)), #selector(AppDelegate.copyMacClipboardToGuest(_:)):
             menuItem.subtitle = target.flatMap { viewModel.capabilities.clipboardCommandsGap(on: $0) }?.reason
         case #selector(AppDelegate.toggleGuestAgentDisk(_:)):
@@ -611,6 +617,7 @@ final class MainMenuController: NSObject, NSMenuDelegate {
             (AppCommandTitle.restart, #selector(AppDelegate.restartVM(_:))),
             ("Restart Anyway…", #selector(AppDelegate.restartAnywayVM(_:))),
             ("Force Restart…", #selector(AppDelegate.forceRestartVM(_:))),
+            (AppCommandTitle.cancelRestart, #selector(AppDelegate.cancelRestartVM(_:))),
         ] {
             vmMenu.addItem(withTitle: title, action: action, keyEquivalent: "")
         }

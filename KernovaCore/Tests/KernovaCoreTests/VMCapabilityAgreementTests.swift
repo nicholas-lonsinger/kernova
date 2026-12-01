@@ -147,7 +147,7 @@ struct VMCapabilityAgreementTests {
         case .delete: try await core.delete(vm, permanently: false, alsoRemoving: [], consent: .none)
         case .showInFinder: try core.showInFinder(vm)
         case .toggleGuestAgentDisk: _ = try await core.mountGuestAgentDisk(vm, awaiting: nil)
-        case .startInRecovery, .removeRemovableMedia, .togglePopOut, .toggleFullscreen,
+        case .startInRecovery, .cancelRestart, .removeRemovableMedia, .togglePopOut, .toggleFullscreen,
             .copyGuestClipboardToMac, .copyMacClipboardToGuest, .showGuestAgentStatus, .toggleSettingsPane,
             .editTags:
             Issue.record("\(capability) has no verb to call")
@@ -164,7 +164,7 @@ struct VMCapabilityAgreementTests {
         case .itemNotFound, .itemNotFoundOnHost, .confirmationRequired,
             .guestAccountPasswordRequired, .invalidArgument, .stepRequired,
             .unsupported, .timedOut, .waitEnded,
-            .operationFailed, .filesKept, .shutdownNotCarriedOut, .restartCancelledByStop:
+            .operationFailed, .filesKept, .shutdownNotCarriedOut, .restartWithdrawn:
             false
         }
     }

@@ -889,6 +889,23 @@ extension VMCommandCore {
             dismissTitle: "Cancel")
     }
 
+    /// The confirmation Cancel Restart asks of an Ephemeral Mode VM: with no
+    /// boot owed, the session's end the shutdown request may still bring
+    /// returns it to `baseline` rather than carrying the session on.
+    package static func cancelRestartPrompt(_ instance: VMInstance, baseline: VMSnapshot) -> ConfirmationPrompt {
+        let name = "\u{201C}\(instance.name)\u{201D}"
+        return ConfirmationPrompt(
+            kind: .cancelRestart,
+            title: "Cancel the Restart of \(name)?",
+            message:
+                "Kernova won\u{2019}t start \(name) again when its guest shuts down, and the shutdown request "
+                + "already sent can\u{2019}t be taken back. \(name) is ephemeral, so if its guest shuts down it "
+                + "returns to \u{201C}\(baseline.name)\u{201D}: its session, and everything changed inside the "
+                + "guest during it, are discarded.",
+            confirmTitle: "Cancel Restart",
+            dismissTitle: "Keep Restart")
+    }
+
     /// What a restart's prompt says of an Ephemeral Mode VM, where the
     /// matching stop's says it returns to its baseline: the session the boot
     /// continues keeps its changes (``VMActivity/follow(_:continuing:)``).
@@ -1171,10 +1188,15 @@ extension VMCommandCore {
     /// guest executes, leaves the VM at rest, and the session settles as any
     /// other end does.
     ///
-    /// A Stop or Force Stop of the session from any door cancels the restart:
-    /// its admission withdraws the boot (``VMActivity/requestStop(_:)``,
-    /// ``VMActivity/forceStop(_:)``), the session's end settles as a stop's
-    /// does, and this refuses with ``CommandError/restartCancelledByStop(vm:)``.
+    /// Another end of the session someone asks for from any door — a Stop,
+    /// Stop Anyway, Force Stop, Suspend or revert — cancels the restart, and
+    /// so does Cancel Restart (``cancelRestart(_:consent:)``): its admission
+    /// withdraws the boot (``VMActivity/follow(_:continuing:)``), the
+    /// session's end settles as one no restart is owed does, and this refuses
+    /// with ``CommandError/restartWithdrawn(vm:_:)``: at once while it waits
+    /// for the power-off, and, withdrawn while its own shutdown request is
+    /// being sent or its own termination is in flight, once that returns,
+    /// whatever it returns.
     ///
     /// The power-off is the one wait, and what a `timeout` bounds; without
     /// one it is unbounded, matching what a graceful shutdown means. A guest
@@ -1242,23 +1264,50 @@ extension VMCommandCore {
         }
         do {
             try await endSession(instance, disposition: disposition, continuingWith: boot, within: timeout)
-            try await awaitPowerOff(instance, within: timeout, verb: .restart)
+            try await awaitPowerOff(instance, within: timeout, verb: .restart, owing: boot)
         } catch {
             // The session ending is what the boot is owed to, so once it has
-            // ended the boot is under way whatever this wait reported.
+            // ended the boot is under way whatever this wait reported. While
+            // it is live, a boot still owed goes with this failure, and one
+            // another request withdrew meanwhile is what this restart reports.
             guard instance.activity.liveSessionID != sessionID else {
                 instance.activity.withdraw(boot)
-                throw error
+                guard case .failure(let withdrawn as VMRestartWithdrawn)? = boot.outcome.result else { throw error }
+                throw CommandError.restartWithdrawn(vm: summary(instance), withdrawn)
             }
         }
         do {
             try await boot.outcome.value()
-        } catch is VMContinuationStopped {
-            throw CommandError.restartCancelledByStop(vm: summary(instance))
+        } catch let withdrawn as VMRestartWithdrawn {
+            throw CommandError.restartWithdrawn(vm: summary(instance), withdrawn)
         } catch {
             throw bringUpFailure(error, verb: .start, on: instance)
         }
         return instance.id
+    }
+
+    /// Cancel Restart: withdraws every restart owed to the end of the VM's
+    /// live session (``VMActivity/cancelRestart()``), each of which then
+    /// refuses with ``CommandError/restartWithdrawn(vm:_:)``. The guest is
+    /// sent nothing, so a shutdown request it already received still stands,
+    /// and the VM rests wherever that session's end leaves it.
+    ///
+    /// Refused while Kernova is still sending the restart's shutdown request
+    /// or ending the session itself (``VMAdmission/Request/cancelRestart``).
+    /// An Ephemeral Mode VM, whose session's end then returns it to its
+    /// baseline, asks first unless `consent` covers
+    /// ``ConfirmationKind/cancelRestart``.
+    package func cancelRestart(_ selector: VMSelector, consent: Consent) throws {
+        let instance = try resolve(selector)
+        try require(.cancelRestart, on: instance)
+        if let baseline = instance.ephemeralBaselineSnapshot, !consent.covers(.cancelRestart) {
+            throw CommandError.confirmationRequired(Self.cancelRestartPrompt(instance, baseline: baseline))
+        }
+        do {
+            try instance.activity.cancelRestart()
+        } catch let refusal as VMAdmissionRefusal {
+            throw admissionRefusal(refusal.refusal, on: instance, verb: nil)
+        }
     }
 
     /// Refuses a restart `disposition` the VM does not take now, in the words
@@ -1316,7 +1365,8 @@ extension VMCommandCore {
     }
 
     /// Suspends until the guest is off — its `VZVirtualMachine` gone from
-    /// memory — bounded by `seconds` when the caller named one.
+    /// memory — or a restart's `boot` is no longer owed to its session's end,
+    /// bounded by `seconds` when the caller named one.
     ///
     /// The power-off is the whole of what a shutdown request achieves and the
     /// whole of what a guest can refuse, so it is all a deadline here measures.
@@ -1328,15 +1378,18 @@ extension VMCommandCore {
     ///   passes first. Nothing is undone and nothing is escalated: the VM is
     ///   exactly where the expiry found it.
     private func awaitPowerOff(
-        _ instance: VMInstance, within seconds: TimeInterval?, verb: VMVerb
+        _ instance: VMInstance, within seconds: TimeInterval?, verb: VMVerb,
+        owing boot: VMFollowUp? = nil
     ) async throws {
-        let isOff: @MainActor () -> Bool = { !instance.hasLiveVirtualMachine }
+        let ended: @MainActor () -> Bool = {
+            !instance.hasLiveVirtualMachine || boot.map { !instance.activity.owes($0) } == true
+        }
         guard let seconds else {
-            await waitForObservedChange(until: isOff)
+            await waitForObservedChange(until: ended)
             return
         }
         let settled = await waitForObservedChange(
-            until: isOff, before: ObservedChangeDeadline(seconds: seconds, clock: clock))
+            until: ended, before: ObservedChangeDeadline(seconds: seconds, clock: clock))
         guard settled else {
             logger.log(
                 .notice,

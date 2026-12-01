@@ -25,11 +25,12 @@ extension VMInstance {
     /// Color used to tint the sidebar's OS icon.
     ///
     /// A VM another copy of Kernova holds is the running color dimmed.
-    /// Running off the network the user chose — detached, or a Bridged VM on
-    /// its own NAT network — is orange, and the remaining states follow
-    /// `status`.
+    /// Running with a restart owed, or off the network the user chose —
+    /// detached, or a Bridged VM on its own NAT network — is orange, and the
+    /// remaining states follow `status`.
     var statusDisplayNSColor: NSColor {
         if heldByAnotherCopy { return StatusColor.heldByAnotherCopy }
+        if isRunningWithRestartPending { return StatusColor.warning }
         if status == .running && networkAttachmentNotice != nil { return StatusColor.warning }
         switch status {
         // A concrete gray (not `.secondaryLabelColor`) so the icon keeps its

@@ -365,6 +365,11 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
         Task { await viewModel.restart(instance) }
     }
 
+    @objc func cancelRestartVM(_ sender: Any?) {
+        guard let instance = activeInstance else { return }
+        Task { await viewModel.cancelRestart(instance) }
+    }
+
     @objc func forceStopVM(_ sender: Any?) {
         guard let instance = activeInstance else { return }
         viewModel.requestForceStop(instance)

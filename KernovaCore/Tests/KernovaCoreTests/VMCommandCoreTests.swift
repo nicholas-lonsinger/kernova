@@ -737,17 +737,7 @@ struct VMCommandCoreTests {
         #expect(harness.virtualization.startCallCount == 0)
     }
 
-    @available(macOS 27.0, *)
-    @available(macOS 27.0, *)
-    // MARK: - What a start does about it
-
-    @available(macOS 27.0, *)
-
     // MARK: - Restart
-
-    @available(macOS 27.0, *)
-
-    // MARK: - Create
 
     @Test("Two restarts owed to one shutdown bring the guest up once, and both succeed")
     func twoRestartsShareOneBoot() async throws {
@@ -780,6 +770,171 @@ struct VMCommandCoreTests {
         // first brought up.
         #expect(virtualization.startCallCount == 1)
         #expect(instance.status == .running)
+    }
+
+    /// Where a running VM stands when Cancel Restart is chosen.
+    private enum CancelRestartState {
+        case nothingOwed
+        /// A restart's shutdown request is still being sent.
+        case requestInFlight
+        /// A Force Restart's termination is in flight.
+        case terminationInFlight
+        /// A restart's request was sent, and its guest has not shut down.
+        case owed
+    }
+
+    /// What Cancel Restart did.
+    private enum CancelRestartEnding: Equatable {
+        case refused
+        case confirmationRequired
+        case withdrawn
+        /// It returned with the restart still owed.
+        case leftOwed
+    }
+
+    /// A running VM whose guest ignores the shutdown request, in `state`, with
+    /// the restart that put it there, which no deadline bounds; Ephemeral when
+    /// `ephemeral`.
+    private struct CancelRestartFixture {
+        let harness: Harness
+        let instance: VMInstance
+        let session: UUID
+        let restart: Task<UUID, any Error>?
+        let requestGate: GatedStep?
+    }
+
+    private func makeCancelRestartFixture(
+        _ state: CancelRestartState, ephemeral: Bool = false
+    ) async throws -> CancelRestartFixture {
+        let virtualization = MockVirtualizationService()
+        virtualization.guestIgnoresShutdownRequest = true
+        virtualization.forceStopCompletes = false
+        let harness = makeHarness(virtualization: virtualization)
+        let session = UUID()
+        let baseline = VMSnapshot(name: "Clean install", macAddress: nil)
+        let instance = makeInstance(
+            in: harness, name: "Restarting", phase: .running(sessionID: session),
+            hostState: ephemeral ? .ephemeral(baseline: baseline.id) : VMHostState())
+        if ephemeral {
+            instance.seedSnapshotManifest(VMSnapshotManifest(snapshots: [baseline]))
+            harness.machineFiles.setCapturedConfiguration(instance.configuration, for: baseline.id)
+        }
+        let restart = { (disposition: StopDisposition, consent: Consent) in
+            Task { @MainActor in
+                try await harness.core.restart(
+                    .id(instance.id), disposition: disposition, timeout: nil, consent: consent)
+            }
+        }
+        let fixture = { (restart: Task<UUID, any Error>?, gate: GatedStep?) in
+            CancelRestartFixture(
+                harness: harness, instance: instance, session: session, restart: restart, requestGate: gate)
+        }
+        switch state {
+        case .nothingOwed:
+            return fixture(nil, nil)
+        case .requestInFlight:
+            let gate = GatedStep()
+            virtualization.stopRequestGate = gate
+            let task = restart(.graceful, .none)
+            try await gate.waitUntilEntered()
+            return fixture(task, gate)
+        case .terminationInFlight:
+            let task = restart(.force, Consent([.forceRestart]))
+            try await waitForChange { instance.activity.pendingForceStop != nil }
+            return fixture(task, nil)
+        case .owed:
+            let task = restart(.graceful, .none)
+            try await virtualization.stopRequested.wait { virtualization.stopCallCount == 1 }
+            try await waitForChange { !instance.activity.isRequestingStop }
+            return fixture(task, nil)
+        }
+    }
+
+    /// Chooses Cancel Restart on the fixture's VM with `consent`, expecting
+    /// anything that does not withdraw the restart to leave it as it was.
+    private func cancelRestart(
+        _ fixture: CancelRestartFixture, consent: Consent, _ label: String
+    ) -> CancelRestartEnding {
+        let owed = fixture.instance.activity.restartPending
+        do {
+            try fixture.harness.core.cancelRestart(.id(fixture.instance.id), consent: consent)
+        } catch {
+            #expect(fixture.instance.activity.restartPending == owed, "\(label)")
+            guard let prompt = (error as? CommandError)?.confirmationPrompt else { return .refused }
+            #expect(prompt.kind == .cancelRestart, "\(label)")
+            return .confirmationRequired
+        }
+        return fixture.instance.activity.restartPending ? .leftOwed : .withdrawn
+    }
+
+    @Test("Cancel Restart is refused while Kernova acts on the session, and asks first on an Ephemeral VM")
+    func cancelRestartAdmission() async throws {
+        // Worked by hand from the rule: Cancel Restart withdraws only a
+        // restart owed while Kernova neither sends its request nor ends the
+        // session itself, and an Ephemeral VM, whose guest then shutting down
+        // returns it to its baseline, asks first.
+        let expected: [(CancelRestartState, ephemeral: Bool, CancelRestartEnding)] = [
+            (.nothingOwed, false, .refused), (.nothingOwed, true, .refused),
+            (.requestInFlight, false, .refused), (.requestInFlight, true, .refused),
+            (.terminationInFlight, false, .refused), (.terminationInFlight, true, .refused),
+            (.owed, false, .withdrawn), (.owed, true, .confirmationRequired),
+        ]
+        for (state, ephemeral, ending) in expected {
+            let label = "\(state), ephemeral: \(ephemeral)"
+            let fixture = try await makeCancelRestartFixture(state, ephemeral: ephemeral)
+            let virtualization = fixture.harness.virtualization
+            let (requests, terminations) = (virtualization.stopCallCount, virtualization.forceStopCallCount)
+            #expect(cancelRestart(fixture, consent: .none, label) == ending, "\(label)")
+            if ending == .confirmationRequired {
+                #expect(
+                    cancelRestart(fixture, consent: Consent([.cancelRestart]), label) == .withdrawn,
+                    "\(label), confirmed")
+            }
+
+            guard state == .owed else {
+                // Let the restart that was under way finish.
+                fixture.requestGate?.release()
+                let end: VMSessionEvent = state == .terminationInFlight ? .stopDidComplete : .guestDidStop
+                fixture.instance.activity.deliverSessionEvent(end, from: fixture.session)
+                if let restart = fixture.restart { _ = try await restart.joinedResult() }
+                continue
+            }
+            // The waiting restart ends, the guest is sent nothing more, and
+            // its power-off boots nothing.
+            let restart = try #require(fixture.restart)
+            let result = try await restart.joinedResult()
+            guard case .failure(let error) = result,
+                case .restartWithdrawn(_, .cancelled)? = error as? CommandError
+            else {
+                Issue.record("\(label): expected the restart to end cancelled, got \(result)")
+                continue
+            }
+            #expect(fixture.instance.status == .running, "\(label)")
+            #expect(virtualization.stopCallCount == requests, "\(label)")
+            #expect(virtualization.forceStopCallCount == terminations, "\(label)")
+            fixture.instance.activity.deliverSessionEvent(.guestDidStop, from: fixture.session)
+            try await waitForChange { fixture.instance.phase.isAtRest }
+            #expect(virtualization.startCallCount == 0, "\(label)")
+        }
+    }
+
+    @Test("A suspend of a VM owing a restart rests it suspended, withdrawing the restart")
+    func suspendWithdrawsAnOwedRestart() async throws {
+        let fixture = try await makeCancelRestartFixture(.owed)
+        let (harness, instance) = (fixture.harness, fixture.instance)
+        let restart = try #require(fixture.restart)
+
+        try await harness.core.suspend(.id(instance.id))
+
+        let ending = try await restart.joinedResult()
+        guard case .failure(let error) = ending,
+            case .restartWithdrawn(_, .superseded(by: .suspend))? = error as? CommandError
+        else {
+            Issue.record("Expected the restart to end withdrawn by the suspend, got \(ending)")
+            return
+        }
+        #expect(instance.status == .suspended)
+        #expect(harness.virtualization.startCallCount == 0)
     }
 
     // MARK: - Deadlines on the power-off

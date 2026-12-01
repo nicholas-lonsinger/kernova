@@ -25,7 +25,7 @@ extension CommandError {
             .heldByAnotherCopy,
             .terminating, .waitEnded(_, _, .noAddressToWaitFor), .waitEnded(_, _, .notRunning),
             .operationFailed, .filesKept,
-            .shutdownNotCarriedOut, .restartCancelledByStop:
+            .shutdownNotCarriedOut, .restartWithdrawn:
             Int(errAEEventFailed)
         }
     }
