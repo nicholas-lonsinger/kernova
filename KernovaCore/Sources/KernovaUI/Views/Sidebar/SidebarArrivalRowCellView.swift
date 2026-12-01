@@ -2,10 +2,10 @@ import AppKit
 import KernovaCore
 
 /// Leaf-row cell for a bundle on its way to becoming a VM's row — an arrival
-/// still writing its bundle, or a bundle in the VMs directory whose read has
-/// not landed: a spinner in the icon slot, the name, the detail line Show
-/// Details adds, and as the tooltip an arrival's label, which follows its
-/// stage ("Cancelling…"), or what a pending read waits on.
+/// still writing its bundle, or a bundle whose read has not landed, in the
+/// VMs directory or an import's source: a spinner in the icon slot, the name,
+/// the detail line Show Details adds, and as the tooltip an arrival's label,
+/// which follows its stage ("Cancelling…"), or what a pending read waits on.
 @MainActor
 final class SidebarArrivalRowCellView: NSTableCellView {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("SidebarArrivalRowCell")
@@ -78,6 +78,10 @@ final class SidebarArrivalRowCellView: NSTableCellView {
 
     func configure(pending bundle: PendingBundle, detail: @escaping () -> String?) {
         configure(name: bundle.name, toolTip: { PendingBundle.toolTip }, detail: detail)
+    }
+
+    func configure(pendingImport pending: PendingImport, detail: @escaping () -> String?) {
+        configure(name: pending.name, toolTip: { PendingImport.toolTip }, detail: detail)
     }
 
     private func configure(name: String, toolTip: @escaping () -> String?, detail: @escaping () -> String?) {

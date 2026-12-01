@@ -76,6 +76,8 @@ extension LibraryEntry {
             UnreadableVM.statusText
         case .pending:
             PendingBundle.statusText
+        case .pendingImport:
+            PendingImport.statusText
         }
     }
 }

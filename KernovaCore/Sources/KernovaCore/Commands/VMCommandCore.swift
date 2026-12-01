@@ -51,9 +51,9 @@ package enum VMBringUpPresence: Sendable, Equatable {
 /// A verb that completes synchronously is spelled synchronously. A create,
 /// clone or import registers its arrival with no suspension point between
 /// deciding its destination and registering it, whether or not it then waits
-/// — an import named by path awaits its sandbox grant before that decision:
-/// a batch's destination reservations have to see each other's arrivals,
-/// which one suspension point between them would break.
+/// — an import awaits its sandbox grant, when named by path, and the read of
+/// its source before that decision: every arrival's reservations have to see
+/// each other's, which one suspension point between them would break.
 @MainActor
 package final class VMCommandCore {
     /// What this core's verbs log to.
@@ -905,7 +905,7 @@ extension LibraryEntry {
         switch self {
         case .vm(let instance): .vm(instance)
         case .arriving(let arrival): .arriving(arrival)
-        case .unreadable, .pending: nil
+        case .unreadable, .pending, .pendingImport: nil
         }
     }
 }

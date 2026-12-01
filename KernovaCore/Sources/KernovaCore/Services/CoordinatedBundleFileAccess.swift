@@ -61,6 +61,10 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
                     }
                     continuation.resume(with: Result { try body(DiskBundleFiles(root: intent.url)) })
                 }
+                // `NSFileCoordinator.h` has `cancel` end "any active file
+                // coordination calls", so a cancel taken before this request
+                // was made is issued again now.
+                if Task.isCancelled { coordinator.coordinator.cancel() }
             }
         } onCancel: {
             coordinator.coordinator.cancel()

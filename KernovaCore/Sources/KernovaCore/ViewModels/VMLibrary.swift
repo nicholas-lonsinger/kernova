@@ -421,20 +421,27 @@ package final class VMLibrary: VMAdmissionPeers {
         return row
     }
 
-    /// Selects and reveals the arrival `id`'s row from
-    /// ``preferredRow(of:in:)`` unless another arrival holds the selection, so
-    /// one starting mid-operation can't take the sidebar's focus from the one
-    /// the user is already watching. A filter hiding it everywhere relaxes
-    /// nothing: the selection stays where the user can see it.
+    /// Selects and reveals the row of `id` — an arrival, or an import whose
+    /// read has not landed — from ``preferredRow(of:in:)`` unless another
+    /// such row holds the selection, so one starting mid-operation can't take
+    /// the sidebar's focus from the one the user is already watching. A
+    /// filter hiding it everywhere relaxes nothing: the selection stays where
+    /// the user can see it.
     func selectArrival(_ id: UUID, in section: SidebarSectionID? = nil) {
         guard !isWatchingArrival, let row = sidebarLayout.revealTarget(preferredRow(of: id, in: section))
         else { return }
         select(row)
     }
 
-    /// Whether the selection is an arrival, which a selection made for
-    /// anything starting leaves where it is.
-    var isWatchingArrival: Bool { selectedEntry?.arrival != nil }
+    /// Whether the selection is an arrival or an import whose read has not
+    /// landed, which a selection made for anything starting leaves where it
+    /// is.
+    var isWatchingArrival: Bool {
+        switch selectedEntry {
+        case .arriving?, .pendingImport?: true
+        case .vm?, .unreadable?, .pending?, nil: false
+        }
+    }
 
     /// Selects `row`, owing it a reveal.
     private func select(_ row: SidebarRowKey) {
@@ -705,7 +712,7 @@ package final class VMLibrary: VMAdmissionPeers {
             let instance = makeInstance(scanned, identity: identity)
             entries[index] = .vm(instance)
             return .adopted(instance)
-        case .unreadable, .pending:
+        case .unreadable, .pending, .pendingImport:
             return reportDuplicate(
                 at: url, heldAt: entries[index].bundleRowURL ?? url, by: entries[index].name, existing: nil)
         case .vm(let instance):
@@ -760,7 +767,7 @@ package final class VMLibrary: VMAdmissionPeers {
         return entries.first { entry in
             switch entry {
             case .vm(let instance): instance.bundle.isBundle(identifiedAs: identity)
-            case .arriving: false
+            case .arriving, .pendingImport: false
             case .unreadable, .pending:
                 entry.bundleRowURL.flatMap(storageService.bundleIdentity(at:)) == identity
             }
@@ -839,6 +846,26 @@ package final class VMLibrary: VMAdmissionPeers {
         persistOrder()
         reconcileSelection()
         guestAccountPasswords.remove(for: arrival.id)
+    }
+
+    // MARK: - Pending Import Rows
+
+    /// Adds `pending`'s row. Selecting it is the caller's
+    /// (``selectArrival(_:in:)``).
+    func register(_ pending: PendingImport) {
+        changeEntries { entries in
+            entries.append(.pendingImport(pending))
+            sort(&entries)
+        }
+    }
+
+    /// Removes `pending`'s row, answering whether it was selected — leaving
+    /// the selection on it, for the caller to move onto what the import
+    /// became (``reconcileSelection(with:)`` when nothing).
+    func remove(_ pending: PendingImport) -> Bool {
+        let wasSelected = selectedID == pending.id
+        entries.removeAll { $0.pendingImport === pending }
+        return wasSelected
     }
 
     /// Drops `instance` from the library, moving the selection off it onto

@@ -32,9 +32,13 @@ struct VMLibraryReadWaitTests {
     }
 
     private func makeCore(over library: VMLibrary, storage: MockVMStorageService) -> VMCommandCore {
-        VMCommandCore(
+        let core = VMCommandCore(
             library: library, lifecycle: library.lifecycle, storageService: storage,
             diskImageService: MockDiskImageService(), fileSystem: fileSystem, preferences: preferences)
+        core.onFailure = { [failures] failure, _ in
+            failures.record(title: failure.alertTitle, message: failure.message(in: .app), subject: .library)
+        }
+        return core
     }
 
     /// A configuration called `name`, created at `createdAt`.
@@ -134,16 +138,81 @@ struct VMLibraryReadWaitTests {
         let claim = try await HeldWriteClaim.taken(on: dev.url)
         defer { claim.release() }
 
-        let batch = core.beginImports(from: [dev.url], intoFolder: nil)
+        core.beginImports(from: [dev.url], intoFolder: nil)
         await #expect(throws: CommandError.self) { try await core.importVM(from: dev.url, waitForOutcome: true) }
 
         #expect(claim.isHeld, "An import waited out another process's write claim on the bundle")
-        #expect(batch.failures.isEmpty)
+        #expect(failures.errorTitles.isEmpty)
         #expect(library.selectedEntry?.pending?.name == "Dev")
         #expect(!library.entries.contains { $0.arrival != nil })
         claim.release()
         try await waitForChange { library.instances.contains { $0.id == dev.id } }
         #expect(library.entries.count == 1)
+        #expect(failures.errorTitles.isEmpty)
+    }
+
+    // MARK: - Importing a Source Being Written
+
+    @Test(
+        "An import of a source another process is writing returns at once under a row of its own, claiming nothing, and two of them land as one VM once the claim ends"
+    )
+    func anImportOfASourceBeingWrittenWaitsInARowOfItsOwn() async throws {
+        let storage = MockVMStorageService()
+        let library = makeLibrary(storage: storage)
+        let core = makeCore(over: library, storage: storage)
+        _ = await library.loadVMs()
+        let source = try scratch.importSource(name: "Dev")
+        let claim = try await HeldWriteClaim.taken(on: source.url)
+        defer { claim.release() }
+
+        // The app's doors, twice over one source: a drop, then a Finder open.
+        core.beginImports(from: [source.url], intoFolder: nil)
+        core.beginImports(from: [source.url], intoFolder: nil)
+
+        #expect(claim.isHeld, "An import waited out another process's write claim on its source")
+        let rows = library.entries.compactMap(\.pendingImport)
+        #expect(rows.map(\.name) == ["Dev", "Dev"])
+        #expect(library.selectedEntry?.pendingImport === rows.first)
+        #expect(library.arrivals.isEmpty)
+        #expect(storage.stagedBundleURLs.isEmpty)
+        claim.release()
+        for row in rows { _ = try await row.landing.joined() }
+        while let arrival = library.arrivals.first { _ = try await arrival.settled.joined() }
+
+        #expect(library.instances.map(\.id) == [source.config.id])
+        #expect(library.entries.count == 1)
+        #expect(library.selectedInstance?.id == source.config.id)
+        #expect(failures.errorTitles.isEmpty)
+    }
+
+    @Test(
+        "An import of a source another process is writing ends when its caller is cancelled, or its row is, leaving nothing behind"
+    )
+    func aCancelledImportOfASourceBeingWrittenLeavesNothing() async throws {
+        let storage = MockVMStorageService()
+        let library = makeLibrary(storage: storage)
+        let core = makeCore(over: library, storage: storage)
+        _ = await library.loadVMs()
+        let source = try scratch.importSource(name: "Dev")
+        let claim = try await HeldWriteClaim.taken(on: source.url)
+        defer { claim.release() }
+
+        // A script's import, which waits for its read, ended by its caller.
+        let scripted = Task { try await core.importVM(from: source.url, waitForOutcome: true) }
+        try await waitForChange { library.entries.contains { $0.pendingImport != nil } }
+        scripted.cancel()
+        await #expect(throws: CommandError.self) { try await scripted.joined() }
+        #expect(library.entries.isEmpty)
+
+        // The app's, ended from its row.
+        core.beginImports(from: [source.url], intoFolder: nil)
+        let row = try #require(library.entries.first?.pendingImport)
+        row.cancel()
+        await #expect(throws: CancellationError.self) { try await row.landing.joined() }
+        #expect(library.entries.isEmpty)
+
+        #expect(claim.isHeld, "A cancel waited out another process's write claim on the source")
+        #expect(storage.stagedBundleURLs.isEmpty)
         #expect(failures.errorTitles.isEmpty)
     }
 

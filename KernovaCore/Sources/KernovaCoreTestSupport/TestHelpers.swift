@@ -589,13 +589,20 @@ extension VMInstance {
 }
 
 extension VMLibraryViewModel {
-    /// Awaits every arrival in the library, including any registered while an
-    /// earlier one is awaited, returning once each has left its row and
-    /// reported a failure nobody awaited (``VMArrival/isAwaited``) — both land
-    /// in the step its outcome settles in.
+    /// Awaits every import whose read has not landed and every arrival in the
+    /// library, including any registered while an earlier one is awaited,
+    /// returning once each has left its row and reported a failure nobody
+    /// awaited (``VMArrival/isAwaited``) — both land in the step its outcome
+    /// settles in.
     func awaitArrivals(fileID: String = #fileID, line: Int = #line) async throws {
-        while let arrival = library.arrivals.first {
-            _ = try await arrival.settled.joinedResult(fileID: fileID, line: line)
+        while true {
+            if let pending = library.entries.lazy.compactMap(\.pendingImport).first {
+                _ = try await pending.landing.joinedResult(fileID: fileID, line: line)
+            } else if let arrival = library.arrivals.first {
+                _ = try await arrival.settled.joinedResult(fileID: fileID, line: line)
+            } else {
+                return
+            }
         }
     }
 }
