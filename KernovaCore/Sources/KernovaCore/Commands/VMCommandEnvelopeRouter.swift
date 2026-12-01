@@ -112,11 +112,11 @@ package struct VMCommandEnvelopeRouter {
     private func dispatch(_ verb: VMCommandRequest.Verb) async throws -> VMCommandResponse.Result {
         switch verb {
         case .list(let query):
-            return .summaries(commands.list(try commands.selection(for: query, verb: .list)))
+            return .summaries(await commands.list(try commands.selection(for: query, verb: .list)))
         case .groups:
-            return .groups(try commands.groups())
+            return .groups(try await commands.groups())
         case .info(let selector):
-            return .info(try commands.info(selector))
+            return .info(try await commands.info(selector))
         case .ipAddress(let selector):
             return .ipAddress(try commands.ipAddress(of: selector))
         case .snapshots(let selector):
@@ -173,7 +173,7 @@ package struct VMCommandEnvelopeRouter {
                 selector, disposition: disposition, timeout: timeout, consent: consent)
             return .ok
         case .groupAction(let action, let group):
-            return .groupAction(try await commands.groupAction(action, on: group))
+            return .groupAction(try await commands.groupAction(action, on: group, catchingUp: true))
         case .open(let selector):
             try commands.open(selector)
             return .ok
@@ -242,7 +242,7 @@ package struct VMCommandEnvelopeRouter {
         case .configurationKeys:
             return .configurationKeys(commands.configurationKeys())
         case .configuration(let selector, let keys):
-            return .configuration(try commands.configuration(selector, keys: keys))
+            return .configuration(try await commands.configuration(selector, keys: keys))
         case .setConfiguration(let selector, let assignments, let consent):
             return .configuration(
                 try commands.setConfiguration(

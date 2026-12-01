@@ -27,6 +27,12 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
         return (try? url.resourceValues(forKeys: [.addedToDirectoryDateKey]))?.addedToDirectoryDate
     }
 
+    func fileNumber(ofBundleAt bundleURL: URL) -> UInt64? {
+        // A fresh URL, so no value an earlier read cached on it answers.
+        let url = URL(fileURLWithPath: bundleURL.path(percentEncoded: false), isDirectory: true)
+        return (try? url.resourceValues(forKeys: [.fileIdentifierKey]))?.fileIdentifier
+    }
+
     func reading<T>(_ bundleURL: URL, _ body: (any VMBundleFileReading) throws -> T) throws -> T {
         var coordinationError: NSError?
         var result: Result<T, any Error>?
@@ -36,6 +42,43 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
             result = Result { try body(DiskBundleFiles(root: url)) }
         }
         return try Self.outcome(result, coordinationError)
+    }
+
+    /// Asks through `coordinate(with:queue:byAccessor:)`, which returns at once
+    /// and runs the accessor on ``grantQueue`` once the read is granted, so a
+    /// wait holds no thread.
+    func readingWhenGranted<T: Sendable>(
+        _ bundleURL: URL, _ body: @escaping @Sendable (any VMBundleFileReading) throws -> T
+    ) async throws -> T {
+        let coordinator = PendingCoordination()
+        let intent = NSFileAccessIntent.readingIntent(with: bundleURL, options: [])
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                coordinator.coordinator.coordinate(with: [intent], queue: Self.grantQueue) { error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                        return
+                    }
+                    continuation.resume(with: Result { try body(DiskBundleFiles(root: intent.url)) })
+                }
+            }
+        } onCancel: {
+            coordinator.coordinator.cancel()
+        }
+    }
+
+    /// Where a granted read's accessor runs.
+    private static let grantQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "app.kernova.bundle-read-grants"
+        return queue
+    }()
+
+    /// One coordinator, shared by the request and the cancel that may end it
+    /// on another thread: `NSFileCoordinator.h` states `cancel` "can be called
+    /// from any thread".
+    private final class PendingCoordination: @unchecked Sendable {
+        let coordinator = NSFileCoordinator(filePresenter: nil)
     }
 
     func writing<T>(

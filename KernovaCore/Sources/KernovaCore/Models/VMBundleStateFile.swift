@@ -328,16 +328,54 @@ extension VMBundleStateFile where Value == VMSnapshotManifest {
 struct VMBundleFiles: Sendable {
     let url: URL
     fileprivate let access: any VMBundleFileAccessing
+    /// The number of the directory every write addresses
+    /// (``bound(toFileNumber:)``); `nil` for files no VM is bound to, which a
+    /// write takes wherever they are.
+    let boundFileNumber: UInt64?
 
     init(url: URL, access: any VMBundleFileAccessing) {
+        self.init(url: url, access: access, boundFileNumber: nil)
+    }
+
+    private init(url: URL, access: any VMBundleFileAccessing, boundFileNumber: UInt64?) {
         self.url = url
         self.access = access
+        self.boundFileNumber = boundFileNumber
+    }
+
+    /// These files, whose every write addresses the directory `fileNumber`
+    /// numbers (``VMBundleIdentity/fileNumber``) — a VM's own, which it is
+    /// bound to for life — and refuses whatever other directory is at
+    /// ``url`` (``VMBundleNotAtItsPath``). `nil` binds nothing.
+    func bound(toFileNumber fileNumber: UInt64?) -> VMBundleFiles {
+        VMBundleFiles(url: url, access: access, boundFileNumber: fileNumber)
+    }
+
+    /// Whether the directory at ``url`` is the one these files are bound to;
+    /// `true` for files bound to none.
+    var isAtItsPath: Bool {
+        guard let boundFileNumber else { return true }
+        return access.fileNumber(ofBundleAt: url) == boundFileNumber
     }
 
     #if DEBUG
     /// What these files are read and written through.
     var accessForTesting: any VMBundleFileAccessing { access }
+
+    /// `config.json` alone, as the library's read decodes it — for a test
+    /// that inspects one file of a bundle whose others it never wrote.
+    func readConfigurationForTesting() throws(UnreadableConfigFile) -> VMConfiguration {
+        try reading { files throws(UnreadableConfigFile) in
+            try VMBundleStateFile.configuration.read(from: files, in: url)
+        }
+    }
     #endif
+
+    /// These files where the bundle is at `url`, after a rename or a move
+    /// within its volume.
+    func relocated(to url: URL) -> VMBundleFiles {
+        VMBundleFiles(url: url, access: access, boundFileNumber: boundFileNumber)
+    }
 
     /// Reads every state file, and every `config.json` a snapshot the
     /// manifest lists was taken under, in one coordinated read.
@@ -351,13 +389,50 @@ struct VMBundleFiles: Sendable {
     func read() throws(UnreadableConfigFile) -> VMBundleRead {
         let dateAdded = dateAdded()
         return try reading { files throws(UnreadableConfigFile) in
-            let pass = ReadPass(bundleURL: url, files: files)
-            let core = try pass.core.get()
-            return VMBundleRead(
-                files: self, configuration: core.configuration, hostState: core.hostState,
-                snapshotManifest: core.snapshotManifest,
-                usbPairings: pass.usbPairings ?? USBAccessoryPairingSet(), unreadableFiles: pass.unreadable,
-                dateAdded: dateAdded)
+            try ReadPass(bundleURL: url, files: files).read(of: self, dateAdded: dateAdded).get()
+        }
+    }
+
+    /// What one coordinated read of the bundle found: what ``read()``
+    /// answers, or what is known of a bundle it refuses.
+    enum Survey: Sendable {
+        case read(VMBundleRead)
+        /// `refusal` is the file ``read()`` throws, `unreadable` every file
+        /// ``unreadableFiles()`` lists, and `vmID` the identifier
+        /// `config.json` gives the VM as ``readAdmission()`` reads the file —
+        /// `nil` when that refuses it.
+        case refused(UnreadableConfigFile, unreadable: [UnreadableConfigFile], vmID: UUID?)
+
+        /// Every file of the bundle the read refused, as
+        /// ``VMBundleFiles/unreadableFiles()`` lists them.
+        var unreadableFiles: [UnreadableConfigFile] {
+            switch self {
+            case .read(let read): read.unreadableFiles
+            case .refused(_, let unreadable, _): unreadable
+            }
+        }
+    }
+
+    /// ``read()``, or what is known of a bundle it refuses, in one coordinated
+    /// read that holds no thread while it waits for its grant
+    /// (``VMBundleFileAccessing/readingWhenGranted(_:_:)``).
+    func survey() async -> Survey {
+        let dateAdded = dateAdded()
+        let bundle = self
+        do {
+            return try await access.readingWhenGranted(url) { files in
+                let pass = ReadPass(bundleURL: bundle.url, files: files)
+                switch pass.read(of: bundle, dateAdded: dateAdded) {
+                case .success(let read):
+                    return .read(read)
+                case .failure(let refusal):
+                    let vmID = try? VMBundleStateFile.configuration.admitted(from: files, in: bundle.url).value.id
+                    return .refused(refusal, unreadable: pass.unreadable, vmID: vmID)
+                }
+            }
+        } catch {
+            let refusal = uncoordinated(error)
+            return .refused(refusal, unreadable: [refusal], vmID: nil)
         }
     }
 
@@ -386,21 +461,6 @@ struct VMBundleFiles: Sendable {
             let manifest = try VMBundleStateFile.snapshotManifestRecord.admitted(from: files, in: url, owner: owner)
                 .value
             return (configuration, hostState, !manifest.snapshots.isEmpty)
-        }
-    }
-
-    /// The identifier `config.json` gives the VM, read as
-    /// ``readAdmission()`` reads the file; `nil` when that refuses it.
-    func readAdmittedVMID() -> UUID? {
-        try? reading { files throws(UnreadableConfigFile) in
-            try VMBundleStateFile.configuration.admitted(from: files, in: url).value.id
-        }
-    }
-
-    /// Reads `config.json` alone.
-    func readConfiguration() throws(UnreadableConfigFile) -> VMConfiguration {
-        try reading { files throws(UnreadableConfigFile) in
-            try VMBundleStateFile.configuration.read(from: files, in: url)
         }
     }
 
@@ -492,6 +552,17 @@ struct VMBundleFiles: Sendable {
             }
             unreadable = found
         }
+
+        /// What ``VMBundleFiles/read()`` answers for `bundle` from this pass,
+        /// or the first core file it refused.
+        func read(of bundle: VMBundleFiles, dateAdded: Date?) -> Result<VMBundleRead, UnreadableConfigFile> {
+            core.map { core in
+                VMBundleRead(
+                    files: bundle, configuration: core.configuration, hostState: core.hostState,
+                    snapshotManifest: core.snapshotManifest, usbPairings: usbPairings ?? USBAccessoryPairingSet(),
+                    unreadableFiles: unreadable, dateAdded: dateAdded)
+            }
+        }
     }
 
     /// `body` under a coordinated read, a read that cannot be coordinated
@@ -511,13 +582,17 @@ struct VMBundleFiles: Sendable {
         } catch let unreadable as UnreadableConfigFile {
             throw unreadable
         } catch {
-            throw UnreadableConfigFile(
-                location: .bundle(url, .configuration),
-                owner: .virtualMachine(url.lastPathComponent),
-                problems: [
-                    ConfigProblem(path: nil, issue: .fileUnreadable(reason: error.localizedDescription))
-                ])
+            throw uncoordinated(error)
         }
+    }
+
+    /// A read that could not be coordinated, as the unreadable `config.json`
+    /// it is reported as.
+    private func uncoordinated(_ error: any Error) -> UnreadableConfigFile {
+        UnreadableConfigFile(
+            location: .bundle(url, .configuration),
+            owner: .virtualMachine(url.lastPathComponent),
+            problems: [ConfigProblem(path: nil, issue: .fileUnreadable(reason: error.localizedDescription))])
     }
 
     /// Takes the run lock on the bundle directory without waiting — `nil` when
@@ -566,6 +641,9 @@ struct VMBundleFiles: Sendable {
         _ change: (inout Value) throws -> Void
     ) throws -> (value: Value, repaired: UnreadableConfigFile?) {
         try access.writing(url, VMBundleFileWriteKey()) { files in
+            // Inside the coordinated write, so no other coordinated writer
+            // can put another directory here between the check and the write.
+            guard isAtItsPath else { throw VMBundleNotAtItsPath(url: url) }
             let (current, refusal) =
                 repairing ? try file.admitted(from: files, in: url) : (try file.read(from: files, in: url), nil)
             var new = current
@@ -630,6 +708,18 @@ struct VMBundleFiles: Sendable {
             try files.replace(atRelativePath: file.relativePath, with: replacement.repaired)
             return .repaired
         }
+    }
+}
+
+/// A write refused because the directory at a VM's bundle path is no longer
+/// the one the VM was read from (``VMBundleFiles/bound(toFileNumber:)``): it
+/// was replaced, or moved away.
+struct VMBundleNotAtItsPath: LocalizedError, Equatable {
+    let url: URL
+
+    var errorDescription: String? {
+        "The bundle this virtual machine was read from is no longer at \u{201C}\(url.lastPathComponent)\u{201D} "
+            + "in the VMs folder, so Kernova didn\u{2019}t write to it."
     }
 }
 

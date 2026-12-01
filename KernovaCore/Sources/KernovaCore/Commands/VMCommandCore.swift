@@ -205,10 +205,12 @@ package final class VMCommandCore {
             self?.recordCurrentAgents(scopes, on: instance)
         }
         // A power-off takes the installer disk, its copy and the virtio copy
-        // with it; a suspend keeps them for the resume.
+        // with it; a suspend keeps them for the resume. The copies of a VM
+        // whose directory is no longer at its path are not at that path, and
+        // what is there is another bundle's.
         library.onGuestPoweredOff = { [weak self] instance in
             self?.detachGuestAgentDisk(from: instance)
-            GuestAgentDiskCopies.removeAll(in: instance.bundleLayout)
+            if instance.bundle.isAtItsPath { GuestAgentDiskCopies.removeAll(in: instance.bundleLayout) }
         }
         library.onArrivalFailed = { [weak self] arrival, error in
             self?.arrivalFailed(arrival, with: error)
@@ -388,6 +390,10 @@ package final class VMCommandCore {
             .operationFailed(
                 verb: verb ?? .start, title: Self.bringUpFailureTitle(verb, on: instance),
                 message: link.statement(below: instance.bundleURL))
+        case .bundleNotAtItsPath:
+            .operationFailed(
+                verb: verb ?? .setConfiguration,
+                message: VMBundleNotAtItsPath(url: instance.bundleURL).errorDescription ?? "")
         }
     }
 
@@ -633,15 +639,45 @@ package final class VMCommandCore {
     // MARK: - Reads
 
     // `list`, `info`, `get` and `wait` first catch each VM they read up with
-    // another copy of Kernova (``VMActivity/refreshFromBundle()``): the
-    // command socket is how a script sees that copy's work, and it runs
-    // without this copy ever becoming active.
+    // another copy of Kernova, through a read of its bundle
+    // (``VMLibrary/catchUp(_:)``): the command socket is how a script sees
+    // that copy's work, and it runs without this copy ever becoming active.
 
-    /// The read of the row `selector` names (``resolveEntry(_:)``).
-    package func info(_ selector: VMSelector) throws -> VMInfo {
+    /// The read of the row `selector` names (``resolveEntry(_:)``), a VM's
+    /// once caught up with another copy of Kernova.
+    package func info(_ selector: VMSelector) async throws -> VMInfo {
         let entry = try resolveEntry(selector)
-        entry.vm?.activity.refreshFromBundle()
+        if let instance = entry.vm { await library.catchUp(instance) }
+        return info(try resolveEntry(.id(entry.id)))
+    }
+
+    /// ``info(_:)`` as this copy holds the row now, reading no file of the
+    /// bundle — for a read that cannot wait. A VM at rest still asks its
+    /// bundle whether another copy of Kernova holds it
+    /// (``VMActivity/probeOtherCopyHold()``), which waits on nothing.
+    package func heldInfo(_ selector: VMSelector) throws -> VMInfo {
+        let entry = try resolveEntry(selector)
+        entry.vm?.activity.probeOtherCopyHold()
         return info(entry)
+    }
+
+    /// The VM `selector` names once caught up with another copy of Kernova
+    /// through a read of its bundle (``VMLibrary/catchUp(_:)``), refused as
+    /// ``resolve(_:)`` refuses it before the read and once it has landed.
+    func caughtUp(_ selector: VMSelector) async throws -> VMInstance {
+        let instance = try resolve(selector)
+        await library.catchUp(instance)
+        return try resolve(.id(instance.id))
+    }
+
+    /// Catches each VM `ids` names up with another copy of Kernova through a
+    /// read of its bundle (``VMLibrary/catchUp(_:)``), passing over an
+    /// identifier no VM has.
+    package func catchUp(_ ids: [UUID]) async {
+        for id in ids {
+            guard case .vm(let instance)? = try? resolveEntry(.id(id)) else { continue }
+            await library.catchUp(instance)
+        }
     }
 
     /// The row's read as it stands, unrefreshed.
@@ -864,12 +900,12 @@ enum AddressableEntry {
 }
 
 extension LibraryEntry {
-    /// The row as a verb can name it, `nil` for a bundle Kernova can't read.
+    /// The row as a verb can name it, `nil` for a bundle that is no VM.
     var addressable: AddressableEntry? {
         switch self {
         case .vm(let instance): .vm(instance)
         case .arriving(let arrival): .arriving(arrival)
-        case .unreadable: nil
+        case .unreadable, .pending: nil
         }
     }
 }

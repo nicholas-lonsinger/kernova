@@ -10,11 +10,19 @@ import Foundation
 package struct VMBundleIdentity: Hashable {
     let file: FileIdentity
 
+    /// The directory's number on its volume (`URLResourceKey.fileIdentifierKey`),
+    /// which outlives the process as ``file`` does not: what the library
+    /// records a VM's bundle by from one launch to the next
+    /// (``AppPreferences/vmBundleFileNumbers``). `nil` where the volume
+    /// reports none.
+    let fileNumber: UInt64?
+
     #if DEBUG
     /// An identity no directory backs, for a storage fake that folds bundles
     /// together as a volume does.
     init(fileResourceIdentifier: FileIdentity.Identifier) {
         file = FileIdentity(fileResourceIdentifier: fileResourceIdentifier)
+        fileNumber = nil
     }
     #endif
 
@@ -27,6 +35,17 @@ package struct VMBundleIdentity: Hashable {
             let file = FileIdentity(at: url)
         else { return nil }
         self.file = file
+        // A fresh URL, for the reason ``FileIdentity/init(at:)`` gives.
+        fileNumber = try? URL(filePath: url.path(percentEncoded: false))
+            .resourceValues(forKeys: [.fileIdentifierKey]).fileIdentifier
+    }
+
+    package static func == (lhs: VMBundleIdentity, rhs: VMBundleIdentity) -> Bool {
+        lhs.file == rhs.file
+    }
+
+    package func hash(into hasher: inout Hasher) {
+        hasher.combine(file)
     }
 
     /// A URL's path as the default case- and normalization-insensitive APFS

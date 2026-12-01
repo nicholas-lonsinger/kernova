@@ -31,8 +31,11 @@ extension VMCommandCore {
         _ selector: VMSelector, until condition: WaitCondition, timeout: TimeInterval?
     ) async throws -> VMInfo {
         try Self.requireUsable(timeout)
-        let start = try resolveEntry(selector)
-        start.vm?.activity.refreshFromBundle()
+        var start = try resolveEntry(selector)
+        if let instance = start.vm {
+            await library.catchUp(instance)
+            start = try resolveEntry(.id(instance.id))
+        }
         let id = start.id
         let priorFailure = start.vm?.activity.lastFailure?.id
         let reading: @MainActor () -> WaitReading? = { [self] in

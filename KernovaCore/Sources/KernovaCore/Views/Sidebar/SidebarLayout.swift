@@ -251,7 +251,8 @@ package struct SidebarLayout {
         var pending: [Pending] = []
         for entry in entries {
             let subject = subjects[entry.id]
-            let keys = subject.map { groupKeys(of: $0, by: grouping, context: context) } ?? [unreadableGroupKey]
+            let keys =
+                subject.map { groupKeys(of: $0, by: grouping, context: context) } ?? [subjectlessGroupKey(of: entry)]
             for key in keys {
                 if let index = pending.firstIndex(where: { $0.key == key }) {
                     pending[index].entries.append(entry)
@@ -281,6 +282,17 @@ package struct SidebarLayout {
     /// values a grouping reads, after every other group.
     private static let unreadableGroupKey = GroupKey(
         value: "unreadable", rank: .max, title: UnreadableVM.statusText)
+
+    /// The group of the bundles whose read has not landed, which hold none of
+    /// the values a grouping reads yet, after every group of VMs.
+    private static let pendingGroupKey = GroupKey(
+        value: "pending", rank: .max - 1, title: PendingBundle.statusText)
+
+    /// The group of `entry`, a bundle that is no VM and so holds none of the
+    /// values a grouping reads.
+    private static func subjectlessGroupKey(of entry: LibraryEntry) -> GroupKey {
+        if case .pending = entry { pendingGroupKey } else { unreadableGroupKey }
+    }
 
     /// A group's identity — the value its members share — and where it sorts.
     private struct GroupKey: Equatable {

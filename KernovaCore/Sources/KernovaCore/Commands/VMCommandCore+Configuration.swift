@@ -26,12 +26,26 @@ extension VMCommandCore {
     // MARK: - Read
 
     /// The VM's values for `keys`, or for every key that applies to it when
-    /// `keys` is `nil`.
+    /// `keys` is `nil`, as its bundle holds them once caught up with another
+    /// copy of Kernova (``VMLibrary/catchUp(_:)``).
     ///
     /// Each value is written the way ``setConfiguration(_:assignments:consent:)``
     /// parses it back.
-    package func configuration(_ selector: VMSelector, keys: [String]?) throws -> [ConfigurationEntry] {
-        let settings = try currentSettings(of: selector)
+    package func configuration(_ selector: VMSelector, keys: [String]?) async throws -> [ConfigurationEntry] {
+        try heldConfiguration(.id(try await caughtUp(selector).id), keys: keys)
+    }
+
+    /// The VM's value for `key`, as ``configuration(_:keys:)`` reads it,
+    /// refusing a key the keyspace does not hold and one this guest cannot
+    /// have.
+    package func configuration(_ selector: VMSelector, key: String) async throws -> ConfigurationEntry {
+        try heldConfiguration(.id(try await caughtUp(selector).id), key: key)
+    }
+
+    /// ``configuration(_:keys:)`` as this copy holds the VM now, reading no
+    /// bundle — for a read that cannot wait.
+    package func heldConfiguration(_ selector: VMSelector, keys: [String]?) throws -> [ConfigurationEntry] {
+        let settings = try resolve(selector).settings
         guard let keys else {
             // A key the guest cannot have is left out rather than reported with
             // a value no `set` would take back.
@@ -42,20 +56,10 @@ extension VMCommandCore {
         return try keys.map { try entry(named: $0, in: settings) }
     }
 
-    /// The VM's value for `key`, refusing a key the keyspace does not hold and
-    /// one this guest cannot have.
-    ///
-    /// The value is written the way ``setConfiguration(_:assignments:consent:)``
-    /// parses it back.
-    package func configuration(_ selector: VMSelector, key: String) throws -> ConfigurationEntry {
-        try entry(named: key, in: currentSettings(of: selector))
-    }
-
-    /// What the VM's bundle holds now.
-    private func currentSettings(of selector: VMSelector) throws -> VMSettings {
-        let instance = try resolve(selector)
-        instance.activity.refreshFromBundle()
-        return instance.settings
+    /// ``configuration(_:key:)`` as this copy holds the VM now, reading no
+    /// bundle.
+    package func heldConfiguration(_ selector: VMSelector, key: String) throws -> ConfigurationEntry {
+        try entry(named: key, in: resolve(selector).settings)
     }
 
     private func entry(named name: String, in settings: VMSettings) throws -> ConfigurationEntry {

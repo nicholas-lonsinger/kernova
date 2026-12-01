@@ -1,15 +1,17 @@
 import AppKit
 import KernovaCore
 
-/// Leaf-row cell for an arrival — a create, clone or import still writing its
-/// bundle: a spinner in the icon slot, the name, the detail line Show Details
-/// adds, and the arrival's label as the tooltip, which follows its stage
-/// ("Cancelling…").
+/// Leaf-row cell for a bundle on its way to becoming a VM's row — an arrival
+/// still writing its bundle, or a bundle in the VMs directory whose read has
+/// not landed: a spinner in the icon slot, the name, the detail line Show
+/// Details adds, and as the tooltip an arrival's label, which follows its
+/// stage ("Cancelling…"), or what a pending read waits on.
 @MainActor
 final class SidebarArrivalRowCellView: NSTableCellView {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("SidebarArrivalRowCell")
 
-    private weak var arrival: VMArrival?
+    /// Reads the row's tooltip, live.
+    private var liveToolTip: (() -> String?)?
     /// Reads the row's detail line, live, `nil` when rows show none.
     private var detail: (() -> String?)?
     private var observation: ObservationLoop?
@@ -61,7 +63,7 @@ final class SidebarArrivalRowCellView: NSTableCellView {
         textField = nameLabel
 
         // The same insets and icon slot as ``SidebarVMRowCellView``, so the name
-        // does not shift when the arrival becomes its VM's row.
+        // does not shift when the row becomes its VM's.
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
@@ -71,22 +73,30 @@ final class SidebarArrivalRowCellView: NSTableCellView {
     }
 
     func configure(arrival: VMArrival, detail: @escaping () -> String?) {
-        self.arrival = arrival
+        configure(name: arrival.name, toolTip: { [weak arrival] in arrival?.displayLabel }, detail: detail)
+    }
+
+    func configure(pending bundle: PendingBundle, detail: @escaping () -> String?) {
+        configure(name: bundle.name, toolTip: { PendingBundle.toolTip }, detail: detail)
+    }
+
+    private func configure(name: String, toolTip: @escaping () -> String?, detail: @escaping () -> String?) {
+        liveToolTip = toolTip
         self.detail = detail
-        nameLabel.stringValue = arrival.name
+        nameLabel.stringValue = name
         spinner.startAnimation(nil)
         applyLiveState()
         observation?.cancel()
         observation = observeRecurring(
             track: { [weak self] in
-                _ = self?.arrival?.displayLabel
+                _ = self?.liveToolTip?()
                 _ = self?.detail?()
             },
             apply: { [weak self] in self?.applyLiveState() })
     }
 
     private func applyLiveState() {
-        toolTip = arrival?.displayLabel
+        toolTip = liveToolTip?()
         let detailText = detail?()
         detailLabel.stringValue = detailText ?? ""
         detailLabel.isHidden = detailText == nil
@@ -96,7 +106,7 @@ final class SidebarArrivalRowCellView: NSTableCellView {
         super.prepareForReuse()
         observation?.cancel()
         observation = nil
-        arrival = nil
+        liveToolTip = nil
         detail = nil
         detailLabel.isHidden = true
         spinner.stopAnimation(nil)

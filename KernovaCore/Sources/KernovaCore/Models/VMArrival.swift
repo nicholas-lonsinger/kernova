@@ -2,21 +2,24 @@ import Foundation
 import KernovaCommandModel
 
 /// One row of the library: a VM, a create, clone or import whose bundle is
-/// still being written, or a bundle whose files Kernova can't read.
+/// still being written, a bundle whose files Kernova can't read, or a bundle
+/// whose read has not landed.
 ///
-/// Every VM verb takes a ``VMInstance``, so none can reach an arrival or an
-/// unreadable bundle.
+/// Every VM verb takes a ``VMInstance``, so none can reach an arrival, an
+/// unreadable bundle or a pending one.
 @MainActor
 package enum LibraryEntry {
     case vm(VMInstance)
     case arriving(VMArrival)
     case unreadable(UnreadableVM)
+    case pending(PendingBundle)
 
     package var id: UUID {
         switch self {
         case .vm(let instance): instance.id
         case .arriving(let arrival): arrival.id
         case .unreadable(let bundle): bundle.id
+        case .pending(let bundle): bundle.id
         }
     }
 
@@ -25,16 +28,33 @@ package enum LibraryEntry {
         case .vm(let instance): instance.name
         case .arriving(let arrival): arrival.name
         case .unreadable(let bundle): bundle.name
+        case .pending(let bundle): bundle.name
         }
     }
 
     /// The configuration the row is ordered and described by; `nil` for a
-    /// bundle whose configuration cannot be read.
+    /// bundle whose configuration is not known.
     package var configuration: VMConfiguration? {
         switch self {
         case .vm(let instance): instance.configuration
         case .arriving(let arrival): arrival.configuration
-        case .unreadable: nil
+        case .unreadable, .pending: nil
+        }
+    }
+
+    /// The row identifier of the bundle at `bundleURL` while it is no VM —
+    /// one a read refuses, or one not read yet — fixed by where the bundle
+    /// is, so the row keeps its place and selection from one to the other.
+    static func bundleRowID(for bundleURL: URL) -> UUID {
+        StableID.uuid(seed: "unreadable-bundle\u{0}\(VMBundleIdentity.nameKey(bundleURL))")
+    }
+
+    /// Where the bundle of a row that is no VM is.
+    var bundleRowURL: URL? {
+        switch self {
+        case .vm, .arriving: nil
+        case .unreadable(let bundle): bundle.bundleURL
+        case .pending(let bundle): bundle.bundleURL
         }
     }
 
@@ -50,12 +70,17 @@ package enum LibraryEntry {
         if case .unreadable(let bundle) = self { bundle } else { nil }
     }
 
+    var pending: PendingBundle? {
+        if case .pending(let bundle) = self { bundle } else { nil }
+    }
+
     /// The row's identity as an outline-view item.
     var object: AnyObject {
         switch self {
         case .vm(let instance): instance
         case .arriving(let arrival): arrival
         case .unreadable(let bundle): bundle
+        case .pending(let bundle): bundle
         }
     }
 }

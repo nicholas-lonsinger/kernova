@@ -14,8 +14,8 @@ extension VMCommandCore {
     /// the View menu counts these while AppKit matches key equivalents. So a
     /// count is as current as the sidebar's rows: what another copy of Kernova
     /// holds or wrote shows once the library next catches up with it
-    /// (``VMLibrary/refreshFromOtherCopies(only:reportingUnreadable:)``), and
-    /// the action itself decides each VM afresh.
+    /// (``VMLibrary/catchUpWithOtherCopies()``), and the action itself decides
+    /// each VM afresh.
     ///
     /// - Throws: what ``groupAction(_:on:)`` throws before acting on any VM.
     func concernedCounts(in group: VMGroupReference) throws -> [VMGroupAction: Int] {
@@ -42,21 +42,32 @@ extension VMCommandCore {
     /// ``VMCapabilityCatalog/groupAction(_:on:)``'s rule. Cancelling the
     /// calling task stops it between VMs, reporting the rest untouched.
     ///
-    /// The members are the ones the group holds once the library has caught
-    /// up, when the action begins. A smart group's members stay those: its
-    /// filter reads the state the action itself changes. A folder's are
-    /// checked against the folder at each turn, and one taken out of it is
-    /// passed over as ``VMGroupActionOutcome/PassOver/leftGroup``.
+    /// The members are the ones the group holds when the action begins —
+    /// once the library has caught up, when `catchingUp`. A smart group's
+    /// members stay those: its filter reads the state the action itself
+    /// changes. A folder's are checked against the folder at each turn, and
+    /// one taken out of it is passed over as
+    /// ``VMGroupActionOutcome/PassOver/leftGroup``.
+    ///
+    /// `catchingUp` is how a script sees what another copy of Kernova did:
+    /// the library catches up before the action and each VM at its turn,
+    /// through reads that wait out another process's write claim on a bundle.
+    /// The app's own Start All and the like pass `false` and act on the VMs
+    /// as the library holds them, waiting on no read: each operation still
+    /// re-reads a VM's bundle as it takes its run lock.
     ///
     /// - Throws: ``CommandError/itemNotFoundOnHost(item:)`` for a group the
     ///   library does not list, and ``CommandError/operationFailed(verb:title:message:recovery:)``
     ///   when the library's groups cannot be read — both before any VM is
     ///   acted on.
-    package func groupAction(_ action: VMGroupAction, on group: VMGroupReference) async throws -> VMGroupActionReport {
-        library.refreshFromOtherCopies(reportingUnreadable: false)
+    package func groupAction(
+        _ action: VMGroupAction, on group: VMGroupReference, catchingUp: Bool
+    ) async throws -> VMGroupActionReport {
+        if catchingUp { await library.catchUpWithOtherCopies() }
         let resolved = try self.group(group, verb: action.verb)
         let set = MemberSet(
             members: entries(in: resolved.selection), description: "every VM in '\(resolved.name)'",
+            catchesUp: catchingUp,
             holds: { [weak self] entry in self?.isStill(entry.id, in: resolved) ?? false })
         let results = await take(Run(action), on: set)
         return VMGroupActionReport(
@@ -64,25 +75,30 @@ extension VMCommandCore {
             results: results)
     }
 
-    /// Starts each VM in `marked` — those the launch's library read found
+    /// Starts each VM in `marked` — those the launch's library reads found
     /// marked to start automatically (``VMHostState/startsAutomaticallyOnLaunch``,
-    /// ``VMLibrary/loadVMs()``) — in library order, and reports what it did to
-    /// each: the launch pass, by ``take(_:on:)``.
+    /// ``VMLibrary/startLibrary()``) — in library order, and reports what it
+    /// did to each: the launch pass, by ``take(_:on:)``.
     ///
-    /// The members are what that read found, so nothing is read again before
-    /// the turns: each turn re-reads its own VM, and that read decides it. A VM
-    /// another copy of Kernova marked after the read is not one of them.
+    /// The members are what those reads found, so nothing is read again before
+    /// the turns: each turn catches its own VM up, and that read decides it. A
+    /// VM another copy of Kernova marked after the read is not one of them.
     ///
     /// Unlike a group action, it waits out a VM that other work holds at its
     /// turn — a snapshot a relaunching `kernova` command is taking, say — and
     /// decides it in the step that frees it. A VM no longer marked by then is
-    /// passed over as ``VMGroupActionOutcome/PassOver/leftGroup``.
+    /// passed over as ``VMGroupActionOutcome/PassOver/leftGroup``, and so is
+    /// one a bring-up has opened a session on since the library built it
+    /// (``VMActivity/hasBegunSession``): the window lists each VM as its read
+    /// lands, before this pass runs, so somebody may have started it, and
+    /// stopped it, already.
     func startVMsMarkedToStartAutomatically(_ marked: Set<UUID>) async -> [VMGroupActionResult] {
         let set = MemberSet(
             members: library.instances.filter { marked.contains($0.id) }.map(AddressableEntry.vm),
-            description: "every VM marked to start automatically",
+            description: "every VM marked to start automatically", catchesUp: true,
             holds: { entry in
-                if case .vm(let instance) = entry { instance.hostState.startsAutomaticallyOnLaunch } else { false }
+                guard case .vm(let instance) = entry else { return false }
+                return instance.hostState.startsAutomaticallyOnLaunch && !instance.activity.hasBegunSession
             })
         return await take(.start(waitsOutBusyVMs: true), on: set)
     }
@@ -93,7 +109,10 @@ extension VMCommandCore {
         let members: [AddressableEntry]
         /// What the log calls the set.
         let description: String
-        /// Whether `entry`, re-read at its turn, is still in the set.
+        /// Whether each VM is caught up with another copy of Kernova at its
+        /// turn (``VMLibrary/catchUp(_:)``).
+        let catchesUp: Bool
+        /// Whether `entry`, looked up at its turn, is still in the set.
         let holds: @MainActor @Sendable (AddressableEntry) -> Bool
     }
 
@@ -160,15 +179,13 @@ extension VMCommandCore {
     /// in the result rather than raised — so the caller owes the user one
     /// account of everything left undone.
     ///
-    /// Each member is looked up again when its turn comes, re-read from its
-    /// bundle, and decided as it stands then: an arrival that has become a VM
-    /// is acted on, a VM the action stopped concerning is passed over, one
-    /// that has left the set is passed over as
+    /// Each member is looked up again when its turn comes, caught up with
+    /// another copy of Kernova through a read of its bundle where the set
+    /// ``MemberSet/catchesUp``, and decided as it stands then: an arrival
+    /// that has become a VM is acted on, a VM the action stopped concerning is
+    /// passed over, one that has left the set is passed over as
     /// ``VMGroupActionOutcome/PassOver/leftGroup``, and one that has left the
     /// library as ``VMGroupActionOutcome/PassOver/removed``.
-    ///
-    /// A config file a read finds unreadable is recorded for the library's
-    /// next report rather than brought on screen mid-action.
     ///
     /// Cancelling the calling task — a client hanging up — stops the run
     /// between VMs: the VM in hand finishes, and every later one is reported as
@@ -216,10 +233,14 @@ extension VMCommandCore {
         return await result(of: run, on: member, in: set)
     }
 
-    /// What `run` does to `member` of `set`, looked up and decided at its turn.
+    /// What `run` does to `member` of `set`, looked up, caught up and decided
+    /// at its turn.
     private func result(
         of run: Run, on member: AddressableEntry, in set: MemberSet
     ) async -> VMGroupActionResult {
+        if set.catchesUp, case .vm(let instance)? = library.entries.first(where: { $0.id == member.id })?.addressable {
+            await library.catchUp(instance)
+        }
         guard let entry = library.entries.first(where: { $0.id == member.id })?.addressable else {
             return VMGroupActionResult(vm: summary(member), outcome: .passedOver(reason: .removed))
         }
@@ -282,10 +303,8 @@ extension VMCommandCore {
         }
     }
 
-    /// Where `instance` stands for `action` as a member of `set`, re-read from
-    /// its bundle now.
+    /// Where `instance` stands for `action` as a member of `set` now.
     private func turn(of action: VMGroupAction, on instance: VMInstance, in set: MemberSet) -> Turn {
-        library.refreshFromOtherCopies(of: instance)
         guard set.holds(.vm(instance)) else { return .passesOver(.leftGroup) }
         return turn(of: action, on: instance)
     }

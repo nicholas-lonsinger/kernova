@@ -43,8 +43,18 @@ struct VMOtherCopyHoldTests {
             store.dateAdded(ofBundleAt: bundleURL)
         }
 
+        func fileNumber(ofBundleAt bundleURL: URL) -> UInt64? {
+            store.fileNumber(ofBundleAt: bundleURL)
+        }
+
         func reading<T>(_ bundleURL: URL, _ body: (any VMBundleFileReading) throws -> T) throws -> T {
             try store.reading(bundleURL, body)
+        }
+
+        func readingWhenGranted<T: Sendable>(
+            _ bundleURL: URL, _ body: @escaping @Sendable (any VMBundleFileReading) throws -> T
+        ) async throws -> T {
+            try await store.readingWhenGranted(bundleURL, body)
         }
 
         func writing<T>(
@@ -66,7 +76,7 @@ struct VMOtherCopyHoldTests {
         access.store.seed(config, at: url)
         return VMInstance(
             bundle: VMBundle.Factory(machineFiles: MockVMBundleMachineFiles(files: access.store))
-                .make(VMInstanceFixture.read(url, from: access)),
+                .make(VMInstanceFixture.read(url, from: access), identity: nil),
             phase: .stopped, preferences: makeTestPreferences(),
             hostPasteboard: FakePasteboard(), bundleProducts: .testing)
     }

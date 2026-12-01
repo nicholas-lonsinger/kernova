@@ -149,7 +149,7 @@ struct VMStorageServiceTests {
 
         #expect(FileManager.default.fileExists(atPath: staged.path(percentEncoded: false)))
         if !destinationIsEmpty {
-            #expect(try files(finalURL).readConfiguration().id == winner.id)
+            #expect(try files(finalURL).readConfigurationForTesting().id == winner.id)
         }
     }
 

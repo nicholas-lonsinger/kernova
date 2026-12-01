@@ -92,9 +92,9 @@ struct VMLibraryConfigCheckTests {
         // No VM is built from it, so nothing that takes a VM can reach it.
         #expect(harness.library.instances.map(\.name) == ["Readable"])
         #expect(harness.library.entries.compactMap(\.addressable).map(\.name) == ["Readable"])
-        #expect(harness.core.list(.all).map(\.name) == ["Readable"])
+        #expect(await harness.core.list(.all).map(\.name) == ["Readable"])
         #expect(throws: CommandError.notFound(.id(row.id))) { try harness.core.resolve(.id(row.id)) }
-        #expect(throws: CommandError.notFound(.name("Dev"))) { try harness.core.info(.name("Dev")) }
+        await #expect(throws: CommandError.notFound(.name("Dev"))) { try await harness.core.info(.name("Dev")) }
     }
 
     // MARK: - The unreadable row among the library's groups
@@ -137,12 +137,12 @@ struct VMLibraryConfigCheckTests {
                 for: VMListQuery(
                     filter: VMLibraryFilter(), networks: [], tags: [], groups: [reference], sort: .manual),
                 verb: .list)
-            #expect(harness.core.list(selection).map(\.id) == [readable], "\(reference)")
-            let report = try await harness.core.groupAction(.stop, on: reference)
+            #expect(await harness.core.list(selection).map(\.id) == [readable], "\(reference)")
+            let report = try await harness.core.groupAction(.stop, on: reference, catchingUp: true)
             #expect(report.results.map(\.vm.id) == [readable], "\(reference)")
             #expect(try harness.core.concernedCounts(in: reference).values.allSatisfy { $0 <= 1 }, "\(reference)")
         }
-        #expect(try harness.core.groups().map { $0.members.map(\.id) } == [[readable], [readable]])
+        #expect(try await harness.core.groups().map { $0.members.map(\.id) } == [[readable], [readable]])
     }
 
     // MARK: - The check
@@ -170,7 +170,7 @@ struct VMLibraryConfigCheckTests {
             snapshotConfig, atRelativePath: VMBundleLayout.snapshotConfigRelativePath(id: snapshotID), in: url)
         await harness.library.loadVMs()
 
-        let file = try #require(try await harness.library.checkConfigFiles().first)
+        let file = try #require(try await harness.library.checkConfigFiles().unreadable.first)
 
         #expect(file.problems.map(\.path?.description) == ["$.displayHiDPI", "$.networkMode"])
         #expect(file.problems.first { $0.path?.description == "$.networkMode" }?.repair == nil)
@@ -195,7 +195,7 @@ struct VMLibraryConfigCheckTests {
             harness.library.entries.compactMap(\.unreadable).first { $0.bundleURL == repairableURL })
         harness.library.selectRevealing(repairableRow.id)
 
-        let files = try await harness.library.checkConfigFiles()
+        let files = try await harness.library.checkConfigFiles().unreadable
         #expect(
             Set(files.map(\.url)) == [
                 repairableURL.appendingPathComponent("config.json"),
@@ -222,7 +222,7 @@ struct VMLibraryConfigCheckTests {
         #expect(
             harness.library.entries.compactMap(\.unreadable).map(\.bundleURL) == [unrepairableURL])
         #expect(
-            try await harness.library.checkConfigFiles().map(\.url) == [
+            try await harness.library.checkConfigFiles().unreadable.map(\.url) == [
                 unrepairableURL.appendingPathComponent("config.json")
             ])
     }
@@ -237,7 +237,7 @@ struct VMLibraryConfigCheckTests {
         await harness.library.loadVMs()
 
         let failures = await harness.library.useDefaults(
-            in: try await harness.library.checkConfigFiles())
+            in: try await harness.library.checkConfigFiles().unreadable)
 
         #expect(failures.map(\.reason) == [ConfigFileRepairRefusal.inUse.localizedDescription])
         #expect(configBytes(at: url, in: harness.storage) == bytes)
@@ -249,7 +249,7 @@ struct VMLibraryConfigCheckTests {
         let harness = makeHarness()
         let (url, _) = try addBundle("Dev", to: harness.storage) { $0["networkMode"] = Self.unrecognized }
         await harness.library.loadVMs()
-        let files = try await harness.library.checkConfigFiles()
+        let files = try await harness.library.checkConfigFiles().unreadable
 
         // Another writer changes the file after the user reviewed the check.
         let changed = try Self.json(

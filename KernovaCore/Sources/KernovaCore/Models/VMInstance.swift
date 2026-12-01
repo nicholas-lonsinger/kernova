@@ -41,10 +41,10 @@ package final class VMInstance {
 
     package let instanceID: UUID
 
-    /// The bundle this VM's state and machine files are written through.
-    ///
-    /// Replaced only by ``rebind(to:)``, when the bundle has moved.
-    private(set) var bundle: VMBundle
+    /// The bundle this VM's state and machine files are written through,
+    /// for the VM's whole life: a rename or a move of the bundle within its
+    /// volume is followed in place (``VMBundle/relocate(to:)``).
+    let bundle: VMBundle
 
     /// The configuration committed to the bundle, under the name the library
     /// gives the VM (``name``).
@@ -531,15 +531,6 @@ package final class VMInstance {
 
     deinit {
         agentHub.close()
-    }
-
-    /// Points this VM at `bundle`, read from where its bundle now lives.
-    func rebind(to bundle: VMBundle) {
-        guard bundle.configuration.id == instanceID else {
-            assertionFailure("rebind of '\(name)' to a bundle of another VM")
-            return
-        }
-        self.bundle = bundle
     }
 
     // MARK: - VM Bundle Paths (forwarded from VMBundleLayout)
@@ -1073,9 +1064,7 @@ package final class VMInstance {
 
         // Created once per session so the readability handler can capture them
         // as `Sendable` locals — the handler must never touch `self` off-actor.
-        let writer = SerialLogWriter(
-            logURL: bundleLayout.serialLogURL, rotatedURL: bundleLayout.serialLogRotatedURL,
-            label: name)
+        let writer = SerialLogWriter(bundleAt: bundleURL, fileNumber: bundle.identity?.fileNumber, label: name)
         context.serialLogWriter = writer
         let relay = makeSerialRelay(in: context)
 

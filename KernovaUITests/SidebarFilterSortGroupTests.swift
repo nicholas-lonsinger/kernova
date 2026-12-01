@@ -48,7 +48,7 @@ struct SidebarFilterSortGroupTests {
         let capturing = viewModel.library.admitFixture(name: "Capturing", phase: .stopped)
         capturing.activity.placeForTesting(.operating(.capturingSnapshot(.stopped), from: .stopped))
 
-        let info = try viewModel.commandsLeavingEditsOpen.info(.id(capturing.id))
+        let info = try viewModel.commandsLeavingEditsOpen.heldInfo(.id(capturing.id))
 
         #expect(info.status == .runtime(.snapshotting))
         #expect(info.stateBucket == .stopped)

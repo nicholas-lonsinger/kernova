@@ -26,6 +26,20 @@ struct UnreadableFileReports {
     }
 }
 
+/// What one config check found (``VMLibrary/checkConfigFiles()``).
+package struct ConfigFileCheck: Sendable, Equatable {
+    /// Every config file a read refuses, bundle by bundle in
+    /// ``VMLibrary/bundleNameOrder(_:_:)``, then the library's own files.
+    package let unreadable: [UnreadableConfigFile]
+    /// The bundles the library has not read yet, which the check did not read.
+    package let beingRead: [URL]
+
+    package init(unreadable: [UnreadableConfigFile], beingRead: [URL] = []) {
+        self.unreadable = unreadable
+        self.beingRead = beingRead
+    }
+}
+
 /// The config check: every config file in the library read fresh from disk,
 /// the defaults put in place in the ones that have one for every problem, and
 /// the whole of a bundle no read can take moved to the Trash.
@@ -48,37 +62,44 @@ extension VMLibrary {
     /// Every config file in the library that a read refuses — each VM's state
     /// files, the `config.json` of each snapshot its manifest lists,
     /// `Networks.json` and `Organization.json` — read fresh from disk, through
-    /// the decode the library's own reads take.
-    func checkConfigFiles() async throws -> [UnreadableConfigFile] {
+    /// the decode the library's own reads take, each bundle in a read of its
+    /// own that holds no thread while it waits (``VMBundleFiles/survey()``).
+    ///
+    /// A bundle the library has not read yet (``PendingBundle``) is not read
+    /// here: whatever holds its read back would hold this one back too. It is
+    /// answered apart, as one the check could not look at.
+    func checkConfigFiles() async throws -> ConfigFileCheck {
         let storage = storageService
+        let listed = try await Task.detached(priority: .userInitiated) { try storage.listVMBundles() }.value
+            .sorted(by: Self.bundleNameOrder)
+        let pending = Set(entries.compactMap { $0.pending.map { VMBundleIdentity.nameKey($0.bundleURL) } })
+        let beingRead = listed.filter { pending.contains(VMBundleIdentity.nameKey($0)) }
+        let checked = listed.filter { !pending.contains(VMBundleIdentity.nameKey($0)) }
+        let reader = bundleReader
+        let found = await withTaskGroup(of: (Int, [UnreadableConfigFile]).self) { group in
+            for (index, url) in checked.enumerated() {
+                group.addTask { (index, await reader.files(at: url).survey().unreadableFiles) }
+            }
+            var byIndex: [Int: [UnreadableConfigFile]] = [:]
+            for await (index, files) in group { byIndex[index] = files }
+            return checked.indices.flatMap { byIndex[$0] ?? [] }
+        }
         let networksFile = networks.file
         let organizationFile = organization.file
-        return try await Task.detached(priority: .userInitiated) {
-            try Self.unreadableConfigFiles(
-                storage: storage, networksFile: networksFile, organizationFile: organizationFile)
-        }.value
-    }
-
-    /// ``checkConfigFiles()``'s read, in ``bundleNameOrder(_:_:)`` and then the
-    /// library's own files.
-    nonisolated static func unreadableConfigFiles(
-        storage: any VMStorageProviding,
-        networksFile: CoordinatedJSONFile<VMNetworkDirectory.File>?,
-        organizationFile: CoordinatedJSONFile<VMOrganizationDirectory.File>?
-    ) throws -> [UnreadableConfigFile] {
-        var found = try storage.listVMBundles().sorted(by: bundleNameOrder).flatMap {
-            VMBundleFiles(url: $0, access: storage.bundleFiles).unreadableFiles()
-        }
-        func attempt<Payload>(_ file: CoordinatedJSONFile<Payload>?) {
-            do throws(UnreadableConfigFile) {
-                _ = try file?.read()
-            } catch {
-                found.append(error)
+        let libraryFiles = await Task.detached(priority: .userInitiated) { () -> [UnreadableConfigFile] in
+            var found: [UnreadableConfigFile] = []
+            func attempt<Payload>(_ file: CoordinatedJSONFile<Payload>?) {
+                do throws(UnreadableConfigFile) {
+                    _ = try file?.read()
+                } catch {
+                    found.append(error)
+                }
             }
-        }
-        attempt(networksFile)
-        attempt(organizationFile)
-        return found
+            attempt(networksFile)
+            attempt(organizationFile)
+            return found
+        }.value
+        return ConfigFileCheck(unreadable: found + libraryFiles, beingRead: beingRead)
     }
 
     /// One file Use Defaults left as it was, and why.
@@ -89,7 +110,8 @@ extension VMLibrary {
 
     /// Puts the defaults in place in every repairable file of `files`,
     /// through each file's own write path, then reads the network list and
-    /// the VMs directory again — answering the files it left as they were.
+    /// the VMs directory again — answering the files it left as they were,
+    /// once each bundle holding one of `files` has been read again.
     ///
     /// What each file holds is decided again as it is written, so a file
     /// another process changed since the check is never written from the
@@ -127,7 +149,14 @@ extension VMLibrary {
             .notice,
             "Use Defaults rewrote \(repairable.count - failures.count, privacy: .public) of \(repairable.count, privacy: .public) repairable config file(s)"
         )
-        reconcileWithDisk()
+        let rewritten = Set(
+            repairable.compactMap { file -> String? in
+                guard case .bundle(let bundleURL, _) = file.location else { return nil }
+                return VMBundleIdentity.nameKey(bundleURL)
+            })
+        for read in reconcileWithDisk().reads where rewritten.contains(VMBundleIdentity.nameKey(read.url)) {
+            await read.land()
+        }
         return failures
     }
 

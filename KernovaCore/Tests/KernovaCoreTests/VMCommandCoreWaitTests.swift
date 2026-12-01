@@ -121,7 +121,8 @@ struct VMCommandCoreWaitTests {
         try harness.library.organization.createFolder(named: "Lab", members: [suspended.id])
 
         let wait = try await armedWait(in: harness, on: suspended.id, until: .running, clock: clock)
-        let report = try await harness.core.groupAction(.start, on: VMGroupReference(.folder, named: "Lab"))
+        let report = try await harness.core.groupAction(
+            .start, on: VMGroupReference(.folder, named: "Lab"), catchingUp: true)
         guard case .failed(let error)? = report.results.first?.outcome else {
             Issue.record("reported \(String(describing: report.results.first?.outcome))")
             return

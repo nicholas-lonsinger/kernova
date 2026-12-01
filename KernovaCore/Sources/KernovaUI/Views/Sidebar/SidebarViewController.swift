@@ -622,6 +622,10 @@ final class SidebarViewController: NSViewController {
                 showsEphemeralAccessory: false)
         case .unreadable(let bundle):
             return SidebarUnreadableRowCellView.contentWidth(forName: bundle.name)
+        case .pending(let bundle):
+            return SidebarVMRowCellView.contentWidth(
+                forName: bundle.name, detail: detail, showsAgentAccessory: false,
+                showsEphemeralAccessory: false)
         }
     }
 
@@ -660,6 +664,7 @@ extension SidebarViewController: NSOutlineViewDelegate {
             switch row.entry {
             case .arriving(let arrival): arrivalCell(arrival)
             case .unreadable(let bundle): unreadableCell(bundle)
+            case .pending(let bundle): pendingCell(bundle)
             case .vm(let instance): vmCell(instance, in: row)
             }
         default: nil
@@ -737,6 +742,15 @@ extension SidebarViewController: NSOutlineViewDelegate {
                 withIdentifier: SidebarUnreadableRowCellView.reuseIdentifier, owner: nil)
             as? SidebarUnreadableRowCellView ?? SidebarUnreadableRowCellView()
         cell.configure(bundle: bundle)
+        return cell
+    }
+
+    private func pendingCell(_ bundle: PendingBundle) -> NSView {
+        let cell =
+            outlineView.makeView(
+                withIdentifier: SidebarArrivalRowCellView.reuseIdentifier, owner: nil)
+            as? SidebarArrivalRowCellView ?? SidebarArrivalRowCellView()
+        cell.configure(pending: bundle, detail: rowDetail { [weak bundle] in bundle.map(LibraryEntry.pending) })
         return cell
     }
 
@@ -859,8 +873,21 @@ extension SidebarViewController {
         return switch node.entry {
         case .arriving(let arrival): buildContextMenu(for: arrival)
         case .unreadable(let bundle): buildContextMenu(for: bundle)
+        case .pending(let bundle): buildContextMenu(for: bundle)
         case .vm(let instance): buildContextMenu(for: instance, in: node.key.section)
         }
+    }
+
+    /// A bundle whose read has not landed offers its place in the Finder.
+    func buildContextMenu(for bundle: PendingBundle) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let reveal = NSMenuItem(
+            title: "Show in Finder", action: #selector(menuShowPendingInFinder(_:)), keyEquivalent: "")
+        reveal.target = self
+        reveal.representedObject = bundle
+        menu.addItem(reveal)
+        return menu
     }
 
     /// A bundle Kernova can't read offers the config check, its place in the
@@ -1252,6 +1279,11 @@ extension SidebarViewController {
 
     @objc private func menuShowUnreadableInFinder(_ sender: NSMenuItem) {
         guard let bundle = sender.representedObject as? UnreadableVM else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([bundle.bundleURL])
+    }
+
+    @objc private func menuShowPendingInFinder(_ sender: NSMenuItem) {
+        guard let bundle = sender.representedObject as? PendingBundle else { return }
         NSWorkspace.shared.activateFileViewerSelecting([bundle.bundleURL])
     }
 

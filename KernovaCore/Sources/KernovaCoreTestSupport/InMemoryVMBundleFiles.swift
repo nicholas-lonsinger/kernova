@@ -1,4 +1,5 @@
 import Foundation
+import KernovaTestSupport
 import Synchronization
 
 @testable import KernovaCore
@@ -39,6 +40,9 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
         var datesAdded: [URL: Date] = [:]
         /// Which bundle each live holder locks, re-keyed with its bundle.
         var holders: [UUID: URL] = [:]
+        /// The bundles whose granted reads hold their answer back
+        /// (``holdReadAnswers(at:)``).
+        var answerHolds: [URL: ReadAnswerHold] = [:]
 
         mutating func read(_ relativePath: String, in bundle: URL) throws -> Data? {
             readCounts[relativePath, default: 0] += 1
@@ -328,7 +332,7 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
 
     func configuration(at url: URL) -> VMConfiguration? {
         guard holds(url) else { return nil }
-        return try? VMBundleFiles(url: url, access: self).readConfiguration()
+        return try? VMBundleFiles(url: url, access: self).readConfigurationForTesting()
     }
 
     /// What the bundle's four files hold, read the way the library reads them;
@@ -379,10 +383,39 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
         return state.withLock { $0.datesAdded[Self.key(bundleURL)] }
     }
 
+    /// `nil` for a bundle this store holds, which no volume numbers; the file
+    /// system's answer for any other.
+    func fileNumber(ofBundleAt bundleURL: URL) -> UInt64? {
+        if let target { return target.fileNumber(ofBundleAt: bundleURL) }
+        guard holds(bundleURL) else { return disk.fileNumber(ofBundleAt: bundleURL) }
+        return nil
+    }
+
     func reading<T>(_ bundleURL: URL, _ body: (any VMBundleFileReading) throws -> T) throws -> T {
         if let target { return try target.reading(bundleURL, body) }
         guard holds(bundleURL) else { return try disk.reading(bundleURL, body) }
         return try access.withLock { try body(Handle(store: self, bundle: Self.key(bundleURL))) }
+    }
+
+    func readingWhenGranted<T: Sendable>(
+        _ bundleURL: URL, _ body: @escaping @Sendable (any VMBundleFileReading) throws -> T
+    ) async throws -> T {
+        if let target { return try await target.readingWhenGranted(bundleURL, body) }
+        guard holds(bundleURL) else { return try await disk.readingWhenGranted(bundleURL, body) }
+        let answer = Result { try access.withLock { try body(Handle(store: self, bundle: Self.key(bundleURL))) } }
+        if let hold = state.withLock({ $0.answerHolds[Self.key(bundleURL)] }) { await hold.park() }
+        return try answer.get()
+    }
+
+    /// Holds back the answer of every later granted read of the bundle at
+    /// `url` — the read itself runs at once, as a granted coordinated read
+    /// does — until the hold is released: a read whose files were read before
+    /// whatever the test does next, and whose answer lands after it.
+    func holdReadAnswers(at url: URL) -> ReadAnswerHold {
+        if let target { return target.holdReadAnswers(at: url) }
+        let hold = ReadAnswerHold()
+        state.withLock { $0.answerHolds[Self.key(url)] = hold }
+        return hold
     }
 
     func writing<T>(
@@ -404,6 +437,38 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
 
         func replace(atRelativePath relativePath: String, with data: Data) throws {
             try store.state.withLock { try $0.replace(relativePath, in: bundle, with: data) }
+        }
+    }
+}
+
+/// The answers of the granted reads of one bundle, held back until
+/// ``release()`` (``InMemoryVMBundleFiles/holdReadAnswers(at:)``).
+final class ReadAnswerHold: Sendable {
+    private let state = Mutex((held: 0, released: false))
+    private let changed = AsyncGate()
+    private let waits = OffTaskWaits()
+
+    /// How many reads have read their files and hold their answer.
+    var heldCount: Int { state.withLock { $0.held } }
+
+    /// Returns once a read holds its answer here.
+    func awaitHeld() async throws {
+        try await changed.wait(named: "a read holding its answer") { self.heldCount > 0 }
+    }
+
+    /// Lets every held answer, and every later one, through.
+    func release() {
+        state.withLock { $0.released = true }
+        changed.notify()
+    }
+
+    fileprivate func park() async {
+        state.withLock { $0.held += 1 }
+        changed.notify()
+        _ = await waits.run {
+            try await self.changed.wait(named: "the test's release of a held read") {
+                self.state.withLock { $0.released }
+            }
         }
     }
 }

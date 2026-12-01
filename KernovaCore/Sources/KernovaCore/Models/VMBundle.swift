@@ -28,9 +28,19 @@ import KernovaLogging
 package final class VMBundle {
     nonisolated fileprivate static let logger = KernovaLogger(subsystem: "app.kernova", category: "VMBundle")
 
-    @ObservationIgnored private let files: VMBundleFiles
+    /// Where the bundle is, which ``relocate(to:)`` follows.
+    private var files: VMBundleFiles
     @ObservationIgnored private let fileWorker: any VMBundleMachineFileWorking
     @ObservationIgnored fileprivate let configurationPolicy: VMLibraryConfigurationPolicy
+
+    /// The bundle directory as its volume identifies it, taken when the
+    /// library read it; `nil` when the read found nothing there by then.
+    ///
+    /// What the library recognises the bundle by in a listing: a Finder rename
+    /// or a move within the volume keeps it, so the VM follows its bundle
+    /// there (``relocate(to:)``); a bundle that leaves the VMs directory takes
+    /// it along, so the VM leaves the library.
+    let identity: VMBundleIdentity?
 
     var url: URL { files.url }
 
@@ -57,16 +67,17 @@ package final class VMBundle {
     private(set) var snapshotManifest: VMSnapshotManifest
     private(set) var usbPairings: USBAccessoryPairingSet
     /// Every file of the bundle the last read of it refused, in the order it
-    /// met them — published by each read, ``refresh()`` and
-    /// ``rereadUnreadableFiles()``, so a file repaired or edited on disk
-    /// leaves the list at the next one.
+    /// met them — published by each read, ``refresh()``,
+    /// ``publish(_:takenAt:)`` and ``rereadUnreadableFiles()``, so a file
+    /// repaired or edited on disk leaves the list at the next one.
     private(set) var unreadableFiles: [UnreadableConfigFile]
 
     fileprivate init(
-        _ read: VMBundleRead, machineFiles: any VMBundleMachineFileWorking,
+        _ read: VMBundleRead, identity: VMBundleIdentity?, machineFiles: any VMBundleMachineFileWorking,
         configurationPolicy: VMLibraryConfigurationPolicy
     ) {
-        files = read.files
+        files = read.files.bound(toFileNumber: identity?.fileNumber)
+        self.identity = identity
         fileWorker = machineFiles
         self.configurationPolicy = configurationPolicy
         configuration = read.configuration
@@ -95,9 +106,10 @@ package final class VMBundle {
             self.configurationPolicy = configurationPolicy
         }
 
+        /// The bundle `read` found, which is the directory `identity` names.
         @MainActor
-        func make(_ read: VMBundleRead) -> VMBundle {
-            VMBundle(read, machineFiles: machineFiles, configurationPolicy: configurationPolicy)
+        func make(_ read: VMBundleRead, identity: VMBundleIdentity?) -> VMBundle {
+            VMBundle(read, identity: identity, machineFiles: machineFiles, configurationPolicy: configurationPolicy)
         }
 
         /// Removes what an interrupted revert or resume left in each of
@@ -144,6 +156,25 @@ package final class VMBundle {
         }
     }
 
+    /// Whether `identity` names this bundle's directory; `nil` names none.
+    func isBundle(identifiedAs identity: VMBundleIdentity?) -> Bool {
+        guard let identity, let own = self.identity else { return false }
+        return identity == own
+    }
+
+    /// Follows the bundle to `url`, where a listing found the directory
+    /// ``identity`` names: a rename or a move within its volume, which leaves
+    /// every file in it as it was, so every value held stays one disk holds.
+    func relocate(to url: URL) {
+        files = files.relocated(to: url)
+    }
+
+    /// Whether the directory at ``url`` is the one the bundle was read from,
+    /// which every commit addresses (``VMBundleFiles/bound(toFileNumber:)``):
+    /// `false` once it was replaced or moved away and no listing has followed
+    /// it yet.
+    var isAtItsPath: Bool { files.isAtItsPath }
+
     // MARK: - Run lock
 
     /// Takes the cross-copy run lock on this bundle's directory without
@@ -179,18 +210,7 @@ package final class VMBundle {
             rereadUnreadableFiles()
             throw error
         }
-        for unreadable in read.unreadableFiles {
-            Self.logger.log(
-                .warning,
-                "Re-read '\(read.configuration.name, privacy: .public)' leaving \(unreadable.fileName, privacy: .public) in place: \(unreadable.summary, privacy: .public)"
-            )
-        }
-        publish(read.configuration, to: \.configuration)
-        publish(read.dateAdded, to: \.dateAdded)
-        publish(read.hostState, to: \.hostState)
-        publish(read.snapshotManifest, to: \.snapshotManifest)
-        publish(read.usbPairings, to: \.usbPairings)
-        publish(read.unreadableFiles, to: \.unreadableFiles)
+        publish(read)
         return read.unreadableFiles
     }
 
@@ -199,8 +219,60 @@ package final class VMBundle {
     /// ``unreadableFiles`` and no state file's value.
     @discardableResult
     func rereadUnreadableFiles() -> [UnreadableConfigFile] {
-        publish(files.unreadableFiles(), to: \.unreadableFiles)
+        publishUnreadable(files.unreadableFiles())
         return unreadableFiles
+    }
+
+    /// How many reads and commits this bundle has published.
+    @ObservationIgnored private var publications = 0
+
+    /// Where this bundle's published state stood when a read of its files
+    /// began off the main actor (``publish(_:takenAt:)``).
+    struct ReadTicket {
+        fileprivate let bundle: ObjectIdentifier
+        fileprivate let publications: Int
+    }
+
+    /// A ticket for a read of this bundle's files that begins now.
+    func readTicket() -> ReadTicket {
+        ReadTicket(bundle: ObjectIdentifier(self), publications: publications)
+    }
+
+    /// Publishes what `survey` found — a read of this bundle's files begun
+    /// at `ticket` — as ``refresh()`` publishes its read, answering whether it
+    /// did.
+    ///
+    /// Publishes nothing once this bundle has published a read or a commit
+    /// since `ticket`: that one may have seen the files after this read did,
+    /// and memory never goes back to a value this copy has moved past.
+    func publish(_ survey: VMBundleFiles.Survey, takenAt ticket: ReadTicket) -> Bool {
+        guard ticket.bundle == ObjectIdentifier(self), ticket.publications == publications else { return false }
+        switch survey {
+        case .read(let read): publish(read)
+        case .refused(_, let unreadable, _): publishUnreadable(unreadable)
+        }
+        return true
+    }
+
+    private func publish(_ read: VMBundleRead) {
+        for unreadable in read.unreadableFiles {
+            Self.logger.log(
+                .warning,
+                "Re-read '\(read.configuration.name, privacy: .public)' leaving \(unreadable.fileName, privacy: .public) in place: \(unreadable.summary, privacy: .public)"
+            )
+        }
+        publications += 1
+        publish(read.configuration, to: \.configuration)
+        publish(read.dateAdded, to: \.dateAdded)
+        publish(read.hostState, to: \.hostState)
+        publish(read.snapshotManifest, to: \.snapshotManifest)
+        publish(read.usbPairings, to: \.usbPairings)
+        publish(read.unreadableFiles, to: \.unreadableFiles)
+    }
+
+    private func publishUnreadable(_ unreadable: [UnreadableConfigFile]) {
+        publications += 1
+        publish(unreadable, to: \.unreadableFiles)
     }
 
     /// Sets a committed value only when it moved, so a no-op write wakes no
@@ -228,9 +300,9 @@ package final class VMBundle {
         _ file: VMBundleStateFile<Value>, to keyPath: ReferenceWritableKeyPath<VMBundle, Value>,
         holdingRunLock: Bool, _ change: (inout Value) throws -> Void
     ) throws {
-        publish(
-            try files.update(file, CommitKey(), holdingRunLock: holdingRunLock, change),
-            to: keyPath)
+        let committed = try files.update(file, CommitKey(), holdingRunLock: holdingRunLock, change)
+        publications += 1
+        publish(committed, to: keyPath)
     }
 
     // MARK: - Machine files
@@ -624,8 +696,9 @@ extension VMBundle {
 ///
 /// Minted only by ``VMBundle/lockRun()``, and non-copyable, so its one holder
 /// — the ``VMActivity`` of the VM whose bundle it locks — is the only thing
-/// that releases it. It locks the directory's inode, not the ``VMBundle``,
-/// which ``VMInstance/rebind(to:)`` replaces while the VM runs.
+/// that releases it. It locks the directory, which a rename keeps, so the
+/// lock holds wherever ``VMBundle/relocate(to:)`` follows the bundle while
+/// the VM runs.
 struct VMBundleRunLock: ~Copyable, Sendable {
     private let holder: any VMBundleLockHolder
 

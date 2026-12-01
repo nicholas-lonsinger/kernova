@@ -8,8 +8,7 @@ import Foundation
 /// of the whole bundle to the Trash.
 @MainActor
 package final class UnreadableVM {
-    /// Fixed by where the bundle is, so a re-read keeps the row's place and
-    /// selection.
+    /// ``LibraryEntry/bundleRowID(for:)``.
     let id: UUID
     package let bundleURL: URL
     /// The file that kept the bundle out, as the read found it.
@@ -18,15 +17,10 @@ package final class UnreadableVM {
     let vmID: UUID?
 
     init(_ bundle: UnreadableBundle) {
-        self.id = Self.id(for: bundle.url)
+        self.id = LibraryEntry.bundleRowID(for: bundle.url)
         self.bundleURL = bundle.url
         self.file = bundle.file
         self.vmID = bundle.vmID
-    }
-
-    /// The row identifier of the bundle at `bundleURL`.
-    static func id(for bundleURL: URL) -> UUID {
-        StableID.uuid(seed: "unreadable-bundle\u{0}\(VMBundleIdentity.nameKey(bundleURL))")
     }
 
     /// The VM's name where its configuration gives one, else its bundle's
@@ -48,7 +42,39 @@ struct UnreadableBundle: Sendable, Equatable {
     let url: URL
     let file: UnreadableConfigFile
     /// The identifier the bundle's `config.json` gives its VM, read as an
-    /// import admits the file (``VMBundleFiles/readAdmittedVMID()``); `nil`
-    /// when that refuses it.
+    /// import admits the file; `nil` when that refuses it.
     let vmID: UUID?
+}
+
+/// A bundle in the VMs directory whose read has not landed, kept in the
+/// library as a row of its own so it is in sight while the read waits —
+/// however long another process's write claim on the bundle holds it.
+///
+/// It is no ``VMInstance``, so no VM verb, capability or menu command can
+/// address it: what it offers is Show in Finder.
+@MainActor
+package final class PendingBundle {
+    /// ``LibraryEntry/bundleRowID(for:)``.
+    let id: UUID
+    package let bundleURL: URL
+
+    init(url: URL) {
+        self.id = LibraryEntry.bundleRowID(for: url)
+        self.bundleURL = url
+    }
+
+    /// The bundle's folder name: nothing in it has been read.
+    package var name: String { bundleURL.deletingPathExtension().lastPathComponent }
+
+    /// What the row reads as where a VM's row states its status, and under
+    /// the detail pane's spinner while it is selected.
+    package static let statusText = "Reading\u{2026}"
+
+    /// What the row is waiting on, as far as Kernova can know it: it asked
+    /// macOS to read the bundle and has not been let read it yet. The second
+    /// sentence is `NSFileCoordinator.h`'s "In general a coordinated reader
+    /// waits for a coordinated writer of the same item", at its strength.
+    package static let toolTip =
+        "Kernova has asked macOS to read this bundle and is waiting to be let read it. "
+        + "In general, macOS holds a read back while another app is writing to the same item."
 }

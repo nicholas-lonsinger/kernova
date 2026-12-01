@@ -32,8 +32,8 @@ struct VMCommandCoreListingTests {
         VMListQuery(filter: VMLibraryFilter(), networks: networks, tags: [], groups: [], sort: .manual)
     }
 
-    private func listed(_ harness: WiredCommandCore, _ query: VMListQuery) throws -> [String] {
-        try harness.core.list(harness.core.selection(for: query, verb: .list)).map(\.name)
+    private func listed(_ harness: WiredCommandCore, _ query: VMListQuery) async throws -> [String] {
+        try await harness.core.list(harness.core.selection(for: query, verb: .list)).map(\.name)
     }
 
     /// The refusal resolving `query` throws, `nil` for none.
@@ -44,7 +44,7 @@ struct VMCommandCoreListingTests {
     // MARK: - Named networks
 
     @Test("A text naming both a mode and a named network is refused with the identifier that picks the network")
-    func ambiguousNetworkTextIsRefused() throws {
+    func ambiguousNetworkTextIsRefused() async throws {
         let harness = makeHarness()
         let shadow = try harness.core.createNetwork(name: "NAT", kind: .hostOnly)
         makeInstance(in: harness, name: "Member") {
@@ -57,6 +57,6 @@ struct VMCommandCoreListingTests {
             return
         }
         #expect(message.contains(shadow.id.uuidString))
-        #expect(try listed(harness, query(networks: [shadow.id.uuidString])) == ["Member"])
+        #expect(try await listed(harness, query(networks: [shadow.id.uuidString])) == ["Member"])
     }
 }

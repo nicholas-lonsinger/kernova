@@ -55,8 +55,9 @@ bundle, in `VMNetworkDirectory` and `VMOrganizationDirectory`, through
 
 A bundle a create, clone or import is still writing is a `VMStagedBundle`,
 which `VMLibrary` lists as a `VMArrival`; a bundle no read can take is listed
-as an `UnreadableVM`. The config check (`VMLibrary+ConfigCheck.swift`) reads
-every persisted config file and repairs one no read can take.
+as an `UnreadableVM`, and one whose read has not landed as a `PendingBundle`.
+The config check (`VMLibrary+ConfigCheck.swift`) reads every persisted config
+file and repairs one no read can take.
 
 ## Services
 

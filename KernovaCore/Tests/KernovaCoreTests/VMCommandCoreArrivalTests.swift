@@ -91,7 +91,7 @@ struct VMCommandCoreArrivalTests {
         let destination = try storage.vmsDirectory.appendingPathComponent(
             "Dev.\(VMBundleFormat.fileExtension)", isDirectory: true)
         #expect(harness.library.isSameBundle(row.bundleURL, destination))
-        let checked = try await harness.library.checkConfigFiles()
+        let checked = try await harness.library.checkConfigFiles().unreadable
         #expect(checked.count == 1)
         guard case .bundle(let checkedBundle, .configuration)? = checked.first?.location else {
             Issue.record("the check listed \(checked.map(\.location)), not the copy's config.json")

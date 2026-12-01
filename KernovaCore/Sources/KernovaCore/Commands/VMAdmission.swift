@@ -84,6 +84,13 @@ package enum VMAdmission {
         /// ``VMCapabilityCatalog`` for Stop Anyway, only where the VM
         /// would otherwise admit it, so a surface reads it as applicable.
         case guestPaused
+        /// The directory at the VM's bundle path is no longer the one the VM
+        /// was read from (``VMBundle/isAtItsPath``), and the request would
+        /// write into the bundle (``VMAdmission/writesBundle(_:phase:)``).
+        ///
+        /// Raised only where the VM would otherwise admit the request, so a
+        /// surface reads it as applicable.
+        case bundleNotAtItsPath
 
         package static func == (lhs: Refusal, rhs: Refusal) -> Bool {
             switch (lhs, rhs) {
@@ -93,7 +100,8 @@ package enum VMAdmission {
                 (.terminating, .terminating),
                 (.heldByAnotherCopy, .heldByAnotherCopy),
                 (.ephemeralBaselineUnreadable, .ephemeralBaselineUnreadable),
-                (.stopRequestInFlight, .stopRequestInFlight), (.guestPaused, .guestPaused):
+                (.stopRequestInFlight, .stopRequestInFlight), (.guestPaused, .guestPaused),
+                (.bundleNotAtItsPath, .bundleNotAtItsPath):
                 true
             case (.identityConflict(let l), .identityConflict(let r)):
                 l.other === r.other && l.reason == r.reason && l.asks == r.asks
@@ -166,6 +174,10 @@ package enum VMAdmission {
         /// The live session's graceful stop request is being sent
         /// (``VMActivity/isRequestingStop``).
         var stopRequestInFlight: Bool
+        /// The directory at the VM's bundle path is no longer the one it was
+        /// read from (``VMBundle/isAtItsPath``) — supplied only to a commit,
+        /// so an offer reads no file system.
+        var bundleNotAtItsPath = false
     }
 
     // MARK: - Decide
@@ -185,7 +197,38 @@ package enum VMAdmission {
         if facts.stopRequestInFlight, request == .sessionAction(.requestStop) {
             return .refuse(.stopRequestInFlight)
         }
+        if facts.bundleNotAtItsPath, writesBundle(request, phase: phase) {
+            return .refuse(.bundleNotAtItsPath)
+        }
         return decision
+    }
+
+    /// Whether admitting `request` in `phase` can write into the VM's bundle:
+    /// everything but asking a live guest to stop, pausing it, resuming it
+    /// from a pause, force-stopping it, cancelling an operation, dropping the
+    /// VM from the library, and every affordance but the guest-agent
+    /// installer disk, whose mount writes the configuration and a copy of the
+    /// disk into the bundle. An affordance that records a preference, as a pop
+    /// out does, records it through an edit of its own, decided apart.
+    static func writesBundle(_ request: Request, phase: VMLifecyclePhase) -> Bool {
+        switch request {
+        case .start, .edit:
+            return true
+        case .affordance(let affordance):
+            switch affordance {
+            case .guestAgentDisk: return true
+            case .inspect, .display, .externalDisplay, .clipboard, .guestAgentStatus: return false
+            }
+        case .resume:
+            return phase.sessionID == nil
+        case .operation(let kind):
+            if case .pausing = kind { return false }
+            if case .resuming = kind { return false }
+            if case .forceStopping = kind { return false }
+            return true
+        case .sessionAction, .cancel, .evict:
+            return false
+        }
     }
 
     /// Whether another copy of Kernova holding the bundle refuses `request` in
@@ -713,6 +756,7 @@ extension VMAdmission.Refusal {
         case .symbolicLinkInBundle: "its bundle holds a symbolic link"
         case .stopRequestInFlight: "a request to shut its guest down is still being sent"
         case .guestPaused: "its guest is paused"
+        case .bundleNotAtItsPath: "the bundle it was read from is no longer at its path"
         }
     }
 }

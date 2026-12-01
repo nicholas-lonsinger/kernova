@@ -23,7 +23,7 @@ struct VMNetworkScriptingTests {
             prepareToSurface: {})
     }
 
-    /// A gateway whose library read has landed, answering for `standIn`'s
+    /// A gateway whose library is listed, answering for `standIn`'s
     /// command — which a read before the landing would suspend.
     private func makeLandedGateway(
         _ wired: WiredCommandCore, answering standIn: ScriptCommandStandIn

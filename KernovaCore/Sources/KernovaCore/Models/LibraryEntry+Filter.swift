@@ -57,8 +57,8 @@ extension VMArrival {
 
 extension LibraryEntry {
     /// What a ``VMLibraryFilter`` reads of this entry, with `networks` the
-    /// library's named networks and `tags` its tags; `nil` for a bundle
-    /// Kernova can't read, which holds nothing a filter reads.
+    /// library's named networks and `tags` its tags; `nil` for a bundle that
+    /// is no VM, which holds nothing a filter reads.
     func filterSubject(
         bundledPayloadHashes: [VMGuestOS: Data], networks: VMNetworkDirectory.State, tags: [VMTag]
     ) -> VMLibraryFilter.Subject? {
@@ -67,7 +67,7 @@ extension LibraryEntry {
             instance.filterSubject(bundledPayloadHashes: bundledPayloadHashes, networks: networks, tags: tags)
         case .arriving(let arrival):
             arrival.filterSubject(bundledPayloadHashes: bundledPayloadHashes, networks: networks, tags: tags)
-        case .unreadable: nil
+        case .unreadable, .pending: nil
         }
     }
 }

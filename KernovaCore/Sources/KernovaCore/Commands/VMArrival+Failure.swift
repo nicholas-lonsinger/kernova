@@ -35,6 +35,19 @@ extension VMArrival {
             verb: kind.verb, title: failureTitle(kind, name: name), message: file.inLibraryNotice(name: name))
     }
 
+    /// The refusal of an import whose source is the bundle at `bundleURL`,
+    /// which is in the VMs directory already — `isBeingRead` when the library
+    /// lists it and has not read it yet.
+    nonisolated static func inVMsFolderFailure(_ bundleURL: URL, isBeingRead: Bool) -> CommandError {
+        let file = "\u{201C}\(bundleURL.lastPathComponent)\u{201D}"
+        return .operationFailed(
+            verb: Kind.importing.verb,
+            title: failureTitle(.importing, name: bundleURL.deletingPathExtension().lastPathComponent),
+            message: (isBeingRead
+                ? "Kernova is still reading \(file), which is already in the VMs folder"
+                : "\(file) is already in the VMs folder") + ", so there\u{2019}s nothing to import.")
+    }
+
     /// The heading a failed `kind` of the VM named `name` is reported under.
     nonisolated private static func failureTitle(_ kind: Kind, name: String) -> String {
         "Couldn\u{2019}t \(kind.titleVerb) \u{201C}\(name)\u{201D}"

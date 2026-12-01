@@ -84,9 +84,12 @@ package final class VMIntentGateway {
 
     // MARK: - Reads
 
-    /// ``everyVM()``, once the library's first read has landed.
+    /// ``everyVM()``, once the library's first read has landed and every VM
+    /// is caught up with another copy of Kernova
+    /// (``VMCommandCore/catchUpEveryVM()``).
     func vms() async -> [VMEntity] {
         await ready()
+        await commands.catchUpEveryVM()
         return everyVM()
     }
 
@@ -100,6 +103,7 @@ package final class VMIntentGateway {
         meeting conditions: [VMEntityQuery.Condition], mode: EntityQueryComparatorMode
     ) async throws -> [VMEntity] {
         try await perform(.list, on: nil) {
+            await self.commands.catchUpEveryVM()
             let predicates = try conditions.map(self.predicate(for:))
             return self.found(self.everyVM(), meeting: predicates, mode: mode, noun: "VMs")
         }
@@ -133,7 +137,7 @@ package final class VMIntentGateway {
         case .admits(let admits):
             return FindPredicate(admits)
         case .listed(let query, let negated):
-            let listed = Set(commands.list(try commands.selection(for: query, verb: .list)).map(\.id))
+            let listed = Set(commands.listing(try commands.selection(for: query, verb: .list)).map(\.id))
             return FindPredicate { listed.contains($0.id) != negated }
         case .naming(let network, let holds):
             return try predicate(for: holds(try commands.namedNetwork(network, verb: .list).id))
@@ -142,7 +146,8 @@ package final class VMIntentGateway {
         }
     }
 
-    /// Every VM in the library, in library order, each read in full.
+    /// Every VM in the library, in library order, each read in full as this
+    /// copy holds it — a caller catches the VMs up first.
     ///
     /// A ``VMEntity`` carries the whole `info` read, so the listing pairs each
     /// row with its own. Both calls are synchronous main-actor reads of state
@@ -150,7 +155,7 @@ package final class VMIntentGateway {
     /// and then fails to read is a programming error, not a race, so it is
     /// asserted and skipped rather than being taken for a VM that left.
     private func everyVM() -> [VMEntity] {
-        commands.list(.all).compactMap { entity(for: $0.id) }
+        commands.listing(.all).compactMap { entity(for: $0.id) }
     }
 
     /// When the id a VM is read by was named, against when it is read.
@@ -162,12 +167,12 @@ package final class VMIntentGateway {
         case beforeSuspension
     }
 
-    /// One VM's whole read, `nil` for a VM with none: quietly for one named
-    /// before a suspension that has since left the library, and otherwise
-    /// asserted.
+    /// One VM's whole read as this copy holds it, `nil` for a VM with none:
+    /// quietly for one named before a suspension that has since left the
+    /// library, and otherwise asserted.
     private func entity(for id: UUID, named: Naming = .sameStep) -> VMEntity? {
         do {
-            return VMEntity(try commands.info(.id(id)))
+            return VMEntity(try commands.heldInfo(.id(id)))
         } catch CommandError.notFound where named == .beforeSuspension {
             return nil
         } catch {
@@ -180,10 +185,13 @@ package final class VMIntentGateway {
         }
     }
 
-    /// The VMs `ids` names, in library order, skipping any that have since left.
+    /// The VMs `ids` names, in library order, each caught up with another
+    /// copy of Kernova, skipping any that have since left.
     func vms(withIDs ids: [UUID]) async -> [VMEntity] {
+        await ready()
+        await commands.catchUp(ids)
         let wanted = Set(ids)
-        return await vms().filter { wanted.contains($0.id) }
+        return everyVM().filter { wanted.contains($0.id) }
     }
 
     /// Every VM the library's search for `text` admits
@@ -196,7 +204,7 @@ package final class VMIntentGateway {
     }
 
     func info(_ id: UUID) async throws -> VMInfo {
-        try await perform(.info, on: id) { try self.commands.info(.id(id)) }
+        try await perform(.info, on: id) { try await self.commands.info(.id(id)) }
     }
 
     func ipAddress(of id: UUID) async throws -> String? {
@@ -520,7 +528,7 @@ package final class VMIntentGateway {
         try await perform(.clone, on: id) {
             let copy = try await self.commands.clone(
                 .id(id), outcome: outcome, waitForOutcome: waitForOutcome)
-            return VMEntity(try self.commands.info(.id(copy.id)))
+            return VMEntity(try self.commands.heldInfo(.id(copy.id)))
         }
     }
 
@@ -535,7 +543,7 @@ package final class VMIntentGateway {
             let grant = SandboxFileGrants.shared.startAccessing(url)
             defer { grant?.release() }
             let settled = try await self.commands.importVM(from: url, waitForOutcome: true)
-            return VMEntity(try self.commands.info(.id(settled.id)))
+            return VMEntity(try self.commands.heldInfo(.id(settled.id)))
         }
     }
 
@@ -589,7 +597,7 @@ package final class VMIntentGateway {
     /// ``VMCommandCore/configuration(_:key:)``, answering the value alone.
     func configuration(_ id: UUID, key: String) async throws -> String {
         try await perform(.configuration, on: id) {
-            try self.commands.configuration(.id(id), key: key).value
+            try await self.commands.configuration(.id(id), key: key).value
         }
     }
 
@@ -608,7 +616,10 @@ package final class VMIntentGateway {
     /// Every named network, ordered by name, each with the VMs on it read in
     /// full — read the same way as ``vms()``.
     func networks() async throws -> [NetworkEntity] {
-        try await perform(.networks, on: nil) { try self.commands.networks().map(self.entity(for:)) }
+        try await perform(.networks, on: nil) {
+            await self.commands.catchUpEveryVM()
+            return try self.commands.networks().map(self.entity(for:))
+        }
     }
 
     /// The networks `ids` names, skipping any that have since been deleted.
@@ -662,7 +673,7 @@ package final class VMIntentGateway {
     /// read in full — read the same way as ``vms()``.
     func groups() async throws -> [VMGroupEntity] {
         try await perform(.groups, on: nil) {
-            try self.commands.groups().map { group in
+            try await self.commands.groups().map { group in
                 VMGroupEntity(group) { self.entity(for: $0.id) }
             }
         }
@@ -692,7 +703,7 @@ package final class VMIntentGateway {
     /// (``VMGroupActionReport/undoneFailure(in:)``).
     func groupAction(_ action: VMGroupAction, on group: VMGroupReference) async throws -> [VMEntity] {
         try await perform(action.verb, on: nil) {
-            let report = try await self.commands.groupAction(action, on: group)
+            let report = try await self.commands.groupAction(action, on: group, catchingUp: true)
             if let failure = report.undoneFailure(in: .shortcuts) { throw failure }
             return report.done.compactMap { self.entity(for: $0.vm.id, named: .beforeSuspension) }
         }
@@ -716,7 +727,7 @@ package final class VMIntentGateway {
 
     /// The VM `id` names, as a refusal names it.
     private func summary(of id: UUID) throws -> VMSummary {
-        guard let summary = commands.list(.all).first(where: { $0.id == id }) else {
+        guard let summary = commands.listing(.all).first(where: { $0.id == id }) else {
             throw CommandError.notFound(.id(id))
         }
         return summary

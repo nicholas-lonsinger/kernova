@@ -414,6 +414,7 @@ package final class VMActivity {
         if case .operation(.attachingUSB(let registryID)) = request {
             facts.accessoryHolder = accessoryHolders?.holder(of: registryID)
         }
+        if posture == .commit { facts.bundleNotAtItsPath = !owner.bundle.isAtItsPath }
         return VMAdmission.decide(
             request, origin: origin, posture: posture, phase: phase, facts: facts)
     }
@@ -879,8 +880,8 @@ package final class VMActivity {
     /// Takes the run lock of a VM at rest that no copy holds and settles a
     /// session it finds ended unsettled — running the baseline revert an
     /// Ephemeral VM owes — then lets the lock go unless that revert now holds
-    /// the VM: the launch pass, so a session Kernova died under is settled
-    /// before anything asks for the VM.
+    /// the VM: what the launch does in the step its read adopts the VM, so a
+    /// session Kernova died under is settled before anything asks for the VM.
     ///
     /// A VM another copy holds is left as it stands, and recorded held. A
     /// revert that could not begin reports itself, as every follow-up nobody
@@ -953,21 +954,6 @@ package final class VMActivity {
         setHold(heldElsewhere ? .anotherCopy : .none)
     }
 
-    /// Catches a VM at rest up with what another copy of Kernova may have done
-    /// while this copy held no lock: whether that copy holds the bundle now,
-    /// the four state files it may have written, and where the VM rests.
-    ///
-    /// A VM holding the lock has nothing to catch up with — no other copy can
-    /// have written its bundle — and one that is not at rest holds it.
-    ///
-    /// Answers the files the re-read could not read, `nil` when it read
-    /// nothing.
-    @discardableResult
-    func refreshFromBundle() -> [UnreadableConfigFile]? {
-        guard let bundle = probeOtherCopyHold() else { return nil }
-        return reread(bundle)
-    }
-
     /// Catches a VM at rest up with whether another copy of Kernova holds its
     /// bundle, and re-reads the bundle only when that copy does — so the VM
     /// claims the identity its bundle carries now.
@@ -980,10 +966,10 @@ package final class VMActivity {
     }
 
     /// Asks the bundle of a VM at rest holding no lock whether another copy
-    /// of Kernova holds it, and records the answer — the bundle it asked,
-    /// `nil` when it asked none.
+    /// of Kernova holds it — a lock probe, which waits on nothing — and
+    /// records the answer: the bundle it asked, `nil` when it asked none.
     @discardableResult
-    private func probeOtherCopyHold() -> VMBundle? {
+    func probeOtherCopyHold() -> VMBundle? {
         guard phase.isAtRest, !hold.isThisCopy, let owner else { return nil }
         let bundle = owner.bundle
         recordOtherCopyHold(heldElsewhere: bundle.isRunLockedElsewhere())
@@ -997,11 +983,51 @@ package final class VMActivity {
         do throws(UnreadableConfigFile) {
             try bundle.refresh()
         } catch {
-            logger.log(
-                .warning,
-                "Could not re-read the bundle of '\(self.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
-            )
+            logRereadRefusal(error)
         }
+        restAsRead()
+        return bundle.unreadableFiles
+    }
+
+    /// What a catch-up read of this VM's bundle that begins now off the main
+    /// actor is published against (``catchUp(with:heldElsewhere:takenAt:)``):
+    /// `nil` for a VM a catch-up does not re-read — one not at rest, or
+    /// holding its run lock, whose bundle no other copy can have written.
+    func catchUpTicket() -> VMBundle.ReadTicket? {
+        guard phase.isAtRest, !hold.isThisCopy, let owner else { return nil }
+        return owner.bundle.readTicket()
+    }
+
+    /// Catches a VM at rest up with what another copy of Kernova may have done
+    /// while this copy held no lock — `survey`, a read of its bundle begun off
+    /// the main actor at `ticket`: whether another copy held the bundle when
+    /// the read asked (`heldElsewhere`), the four state files, and where the
+    /// VM rests.
+    ///
+    /// Answers the files the read could not read; `nil`, changing nothing,
+    /// when the VM has left rest or taken its run lock, or its bundle has
+    /// published a read or a commit, since `ticket`.
+    @discardableResult
+    func catchUp(
+        with survey: VMBundleFiles.Survey, heldElsewhere: Bool, takenAt ticket: VMBundle.ReadTicket
+    ) -> [UnreadableConfigFile]? {
+        guard phase.isAtRest, !hold.isThisCopy, let owner, owner.bundle.publish(survey, takenAt: ticket)
+        else { return nil }
+        recordOtherCopyHold(heldElsewhere: heldElsewhere)
+        if case .refused(let refusal, _, _) = survey { logRereadRefusal(refusal) }
+        restAsRead()
+        return owner.bundle.unreadableFiles
+    }
+
+    private func logRereadRefusal(_ refusal: UnreadableConfigFile) {
+        logger.log(
+            .warning,
+            "Could not re-read the bundle of '\(self.name, privacy: .public)': \(refusal.localizedDescription, privacy: .public)"
+        )
+    }
+
+    /// Moves a VM at rest to where its bundle, just re-read, says it rests.
+    private func restAsRead() {
         let before = phase
         reconcileRest()
         if phase != before {
@@ -1010,7 +1036,6 @@ package final class VMActivity {
                 "Re-read '\(self.name, privacy: .public)' from its bundle: it now rests \(String(describing: self.phase), privacy: .public)"
             )
         }
-        return bundle.unreadableFiles
     }
 
     /// The one write of ``hold``, noticed by observers of
@@ -1607,6 +1632,13 @@ package final class VMActivity {
 
     // MARK: - Session Lifecycle
 
+    /// Whether a bring-up has opened a session on this VM since the library
+    /// built it (``beginSessionContext(_:_:)``), however that session ended —
+    /// what the launch pass passes a VM over by
+    /// (``VMCommandCore/startVMsMarkedToStartAutomatically(_:)``), so it never
+    /// starts one somebody has already started here.
+    @ObservationIgnored private(set) var hasBegunSession = false
+
     // periphery:ignore:parameters bringUp - an access token: its type admits the caller
     /// Installs the context `make` opens as the session context of the
     /// bring-up holding the VM, ending whatever attempt that bring-up had open
@@ -1619,6 +1651,7 @@ package final class VMActivity {
         endOperationSessionItself()
         let context = make()
         sessionContext = context
+        hasBegunSession = true
         return context
     }
 

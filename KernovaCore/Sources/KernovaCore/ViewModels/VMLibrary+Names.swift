@@ -52,7 +52,13 @@ extension VMLibrary {
     /// A VM this copy may not write keeps its name in memory, with a notice in
     /// the log and nothing on screen; the next pass that runs for another
     /// reason tries again.
+    ///
+    /// Nothing is stored while a listed bundle has not been read yet
+    /// (``PendingBundle``): it can land ahead of a VM in ``VMNameOrder``,
+    /// storing that VM's name, so a name given until then is shown and not
+    /// stored. The landing of the last such read stores them.
     func persistAssignedNames() {
+        guard !entries.contains(where: { $0.pending != nil }) else { return }
         for instance in instances {
             let stored = instance.bundle.configuration.name
             let assigned = instance.name

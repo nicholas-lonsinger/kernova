@@ -140,12 +140,12 @@ final class ConfigCheckViewController: NSViewController {
         } else {
             headerLabel.stringValue = "Checking config files\u{2026}"
         }
-        let files = report?.files ?? []
+        let namesNothing = report?.namesNothing ?? true
         reportView.string = report?.body ?? ""
-        reportScrollView.isHidden = files.isEmpty
+        reportScrollView.isHidden = namesNothing
         footerLabel.stringValue = report?.footer ?? ""
         footerLabel.isHidden = report?.footer == nil
-        showInFinderButton.isHidden = files.isEmpty
+        showInFinderButton.isHidden = namesNothing
         useDefaultsButton.isHidden = (report?.repairableCount ?? 0) == 0
         let isIdle = session.work == .idle
         useDefaultsButton.isEnabled = isIdle

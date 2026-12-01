@@ -33,6 +33,7 @@ package struct AppPreferences: @unchecked Sendable {
         static let sidebarViewOptions = "KernovaSidebarViewOptions"
         static let sidebarSelection = "KernovaSidebarSelection"
         static let vmOrder = "vmOrder"
+        static let vmBundleFileNumbers = "KernovaVMBundleFileNumbers"
         static let quitTerminatesApp = "quitTerminatesApp"
         static let menuBarQuitReminderDismissed = "menuBarQuitReminderDismissed"
         static let agentInstallPromptDisabled = "agentInstallPromptDisabled"
@@ -134,6 +135,27 @@ package struct AppPreferences: @unchecked Sendable {
     var vmOrder: [UUID]? {
         get { defaults.stringArray(forKey: Keys.vmOrder)?.compactMap { UUID(uuidString: $0) } }
         nonmutating set { defaults.set(newValue?.map(\.uuidString), forKey: Keys.vmOrder) }
+    }
+
+    /// The bundle directory each VM was last built from, by identifier: the
+    /// directory's ``VMBundleIdentity/fileNumber``. An identifier with no
+    /// entry has not been bound to a directory.
+    ///
+    /// Entries that no longer parse are dropped on read.
+    var vmBundleFileNumbers: [UUID: UInt64] {
+        get {
+            let stored = defaults.dictionary(forKey: Keys.vmBundleFileNumbers) as? [String: String] ?? [:]
+            let entries = stored.compactMap { key, value -> (UUID, UInt64)? in
+                guard let id = UUID(uuidString: key), let fileNumber = UInt64(value) else { return nil }
+                return (id, fileNumber)
+            }
+            return Dictionary(entries, uniquingKeysWith: { first, _ in first })
+        }
+        nonmutating set {
+            defaults.set(
+                Dictionary(uniqueKeysWithValues: newValue.map { ($0.key.uuidString, String($0.value)) }),
+                forKey: Keys.vmBundleFileNumbers)
+        }
     }
 
     /// Whether a GUI-origin quit (⌘Q, the app menu's soft-quit item, the Dock's
