@@ -25,8 +25,6 @@ struct PeerRecord: ConsolePeer, Sendable {
     /// refusal reported, if it reported one. The peer pulls no hash twice on one connection, so it will not
     /// update itself to this one before it reconnects.
     var failedPull: RejectedPayload?
-    /// The peer installed an update on this connection, so its close is the relaunch into it.
-    var stagedUpdate = false
 
     /// Who the peer is across its connections: a reboot or a relaunch gives a session peer a new session, so
     /// its user, not its session, names it.
@@ -92,9 +90,10 @@ struct AgentHubState: Sendable {
     var itemConsole: [FeatureID: PeerHandle] = [:]
     var lastPublished = AgentHubSnapshot.empty
     private var nextConnectedOrder: UInt64 = 0
-    /// The last close of each identity seen on this attachment. The snapshot shows an entry only while no
-    /// visible peer has its identity, so a returning peer reads as away until its features arrive.
-    var away: [AwayKey: AwayPeer] = [:]
+    /// The last close of each identity seen on this attachment, as the peer was then, and when it closed
+    /// relative to the others (higher is later). The snapshot shows an entry only while no visible peer has its
+    /// identity, so a returning peer reads as away until its features arrive.
+    var away: [AwayKey: (peer: PeerSummary, order: UInt64)] = [:]
     private var nextAwayOrder: UInt64 = 0
 
     /// Adds the peer whose Hello `handle`'s connection read, resolving it against the one peer that can
@@ -120,14 +119,13 @@ struct AgentHubState: Sendable {
         return .joined
     }
 
-    /// The connection ended `at` that instant: it leaves the hub. A peer the snapshot showed is remembered as
-    /// away while the transport that accepted it is attached, with the standing it left with.
-    mutating func closed(_ handle: PeerHandle, at instant: CoreInstant) {
+    /// The connection ended: it leaves the hub. A peer the snapshot showed is remembered as away while the
+    /// transport that accepted it is attached, with the standing it left with.
+    mutating func closed(_ handle: PeerHandle) {
         guard let entry = connections.removeValue(forKey: handle), let record = entry.peer else { return }
         guard attachment != nil, entry.attachment == attachmentGeneration, record.features != nil else { return }
         nextAwayOrder += 1
-        away[record.awayKey] = AwayPeer(
-            summary: summary(record), relaunching: record.stagedUpdate, order: nextAwayOrder, since: instant)
+        away[record.awayKey] = (summary(record), nextAwayOrder)
     }
 
     /// The connections that said Hello and won any conflict.
@@ -180,7 +178,7 @@ struct AgentHubState: Sendable {
         }
         return AgentHubSnapshot(
             peers: ordered.map(summary), features: features,
-            away: away.filter { !visible.contains($0.key) }.values.sorted { $0.order > $1.order },
+            away: away.filter { !visible.contains($0.key) }.values.sorted { $0.order > $1.order }.map(\.peer),
             power: provision(ignoringApps: false, features: features),
             powerIgnoringApps: provision(ignoringApps: true, features: features),
             routing: power.progress, consolePeers: consolePeers,
@@ -249,8 +247,6 @@ struct AgentHubState: Sendable {
             record.pull = nil
             if result.kind == .rejected {
                 record.failedPull = RejectedPayload(hash: pull.hash, code: result.error?.code)
-            } else {
-                record.stagedUpdate = true
             }
         case .closed(let id, _):
             guard let pull = record.pull, pull.id == id else { return }

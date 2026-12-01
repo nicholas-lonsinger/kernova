@@ -7,10 +7,8 @@ import KernovaCore
 /// Trailing accessory shown in the sidebar row when the guest agent needs
 /// the user's attention.
 ///
-/// An `NSButton` (the static SF Symbol states) and an `NSProgressIndicator`
-/// (the `.connecting` spinner) stacked at fixed size, one visible at a time.
-/// Click opens an `NSPopover` hosting an
-/// ``GuestAgentStatusViewController``.
+/// An `NSButton` showing an SF Symbol per status, at fixed size. Click opens
+/// an `NSPopover` hosting an ``GuestAgentStatusViewController``.
 @MainActor
 final class SidebarAgentStatusButtonView: NSView {
     /// Invoked when the user activates the popover's guest-agent disk control.
@@ -24,7 +22,6 @@ final class SidebarAgentStatusButtonView: NSView {
     static let width: CGFloat = 16
 
     private let iconButton = NSButton()
-    private let spinner = NSProgressIndicator()
     private let popoverPresenter = PopoverPresenter()
     private let contentVC = GuestAgentStatusViewController()
 
@@ -38,7 +35,6 @@ final class SidebarAgentStatusButtonView: NSView {
         translatesAutoresizingMaskIntoConstraints = false
 
         configureIconButton()
-        configureSpinner()
         contentVC.onDiskControl = { [weak self] in
             guard let self else { return }
             onDiskControl?()
@@ -58,8 +54,6 @@ final class SidebarAgentStatusButtonView: NSView {
             iconButton.trailingAnchor.constraint(equalTo: trailingAnchor),
             iconButton.topAnchor.constraint(equalTo: topAnchor),
             iconButton.bottomAnchor.constraint(equalTo: bottomAnchor),
-            spinner.centerXAnchor.constraint(equalTo: centerXAnchor),
-            spinner.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
@@ -86,14 +80,12 @@ final class SidebarAgentStatusButtonView: NSView {
         contentVC.update(presentation: presentation, diskControl: diskControl, hasDismissAction: hasDismissAction)
     }
 
-    /// Closes any open popover and stops the spinner.
+    /// Closes any open popover.
     ///
     /// Called when the cell is recycled, rebound, or hidden, so a stale popover
-    /// can't fire its action against the wrong VM and the spinner can't keep
-    /// animating off-screen.
+    /// can't fire its action against the wrong VM.
     func reset() {
         popoverPresenter.close()
-        spinner.stopAnimation(nil)
     }
 
     // MARK: - Subview configuration
@@ -108,31 +100,11 @@ final class SidebarAgentStatusButtonView: NSView {
         addSubview(iconButton)
     }
 
-    private func configureSpinner() {
-        spinner.translatesAutoresizingMaskIntoConstraints = false
-        spinner.style = .spinning
-        spinner.controlSize = .mini
-        spinner.isDisplayedWhenStopped = false
-        // NSProgressIndicator exposes no tint API; it adopts the system control
-        // accent, whose gray-ish default matches the `.connecting` semantic.
-        addSubview(spinner)
-    }
-
     private func applyVisualState() {
-        if status.isConnecting {
-            iconButton.isHidden = true
-            spinner.isHidden = false
-            spinner.startAnimation(nil)
-        } else {
-            spinner.stopAnimation(nil)
-            spinner.isHidden = true
-            iconButton.isHidden = false
-            let symbol = Self.symbolName(for: status)
-            iconButton.image = .systemSymbol(
-                symbol, accessibilityDescription: Self.helpText(for: status)
-            )
-            iconButton.contentTintColor = Self.symbolColor(for: status)
-        }
+        iconButton.image = .systemSymbol(
+            Self.symbolName(for: status), accessibilityDescription: Self.helpText(for: status)
+        )
+        iconButton.contentTintColor = Self.symbolColor(for: status)
     }
 
     // MARK: - Actions
@@ -152,10 +124,9 @@ final class SidebarAgentStatusButtonView: NSView {
         case .waiting, .agent(.disconnected): "exclamationmark.circle.fill"
         case .agent(.outdated): "arrow.triangle.2.circlepath.circle.fill"
         case .agent(.updating): "arrow.triangle.2.circlepath.circle.fill"
-        case .connecting: "arrow.triangle.2.circlepath.circle.fill"
         case .agent(.current), .agent(.connected): "checkmark.circle.fill"
         case .agent(.unresponsive): "wifi.exclamationmark"
-        case .agent(.expectedMissing), .agent(.reinstallNeeded): "exclamationmark.triangle.fill"
+        case .agent(.reinstallNeeded): "exclamationmark.triangle.fill"
         }
     }
 
@@ -164,10 +135,9 @@ final class SidebarAgentStatusButtonView: NSView {
         case .waiting, .agent(.disconnected): StatusColor.inactive
         case .agent(.outdated): StatusColor.warning
         case .agent(.updating): StatusColor.inactive
-        case .connecting: StatusColor.inactive
         case .agent(.current), .agent(.connected): StatusColor.running
         case .agent(.unresponsive): StatusColor.warning
-        case .agent(.expectedMissing), .agent(.reinstallNeeded): StatusColor.warning
+        case .agent(.reinstallNeeded): StatusColor.warning
         }
     }
 
@@ -180,8 +150,7 @@ final class SidebarAgentStatusButtonView: NSView {
             case .agent(.outdated(let installed, let bundled)), .agent(.reinstallNeeded(let installed, let bundled, _)),
                 .agent(.updating(let installed, let bundled)):
                 "\(installed) → \(bundled)"
-            case .connecting(let expected), .agent(.expectedMissing(let expected)): "was \(expected)"
-            case .agent(.disconnected(let last)): "was \(last)"
+            case .agent(.disconnected(let last)): last.isEmpty ? nil : "was \(last)"
             case .agent(.current(let version)), .agent(.connected(let version)), .agent(.unresponsive(let version)):
                 version
             }

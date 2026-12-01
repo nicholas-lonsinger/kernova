@@ -164,8 +164,8 @@ extension AgentStatus {
     var endsAWaitForTheAgent: Bool {
         switch self {
         case .agent(.current): true
-        case .waiting, .connecting, .agent(.connected), .agent(.outdated), .agent(.reinstallNeeded),
-            .agent(.updating), .agent(.unresponsive), .agent(.expectedMissing), .agent(.disconnected):
+        case .waiting, .agent(.connected), .agent(.outdated), .agent(.reinstallNeeded), .agent(.updating),
+            .agent(.unresponsive), .agent(.disconnected):
             false
         }
     }

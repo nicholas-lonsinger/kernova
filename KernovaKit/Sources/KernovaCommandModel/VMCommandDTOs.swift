@@ -114,9 +114,9 @@ public struct VMInfo: Codable, Sendable, Hashable {
     public let macAddress: String?
     /// What the guest's address resolves to on the network its mode joins.
     public let ipAddress: GuestIPAddress
-    /// The guest-agent install and connectivity state, `nil` while Kernova
-    /// reaches no agent in the VM: while it is stopped or suspended, or runs
-    /// macOS Recovery and no agent has connected.
+    /// How the guest agents stand this session, `nil` while Kernova reaches no
+    /// agent in the VM: while it is stopped or suspended, or runs macOS
+    /// Recovery and no agent has connected.
     public let agentStatus: VMAgentStatus?
     /// Whether the bundle holds a suspended session.
     public let hasSavedState: Bool
@@ -143,9 +143,9 @@ public struct VMInfo: Codable, Sendable, Hashable {
     /// VM, which is at rest in the copy answering.
     public let heldByAnotherCopy: Bool
     /// Each guest agent the agent hub serves, as the Guest Agent Status window
-    /// lists them: connected ones newest first, then away ones most recently
-    /// gone first, then each scope the session warns didn't reconnect; empty
-    /// for a guest whose agents the hub doesn't serve.
+    /// lists them: connected ones newest first, then the ones that left this
+    /// session, most recently gone first; empty for a guest whose agents the
+    /// hub doesn't serve.
     public let agents: [VMAgentLine]
     /// The names of the tags the VM carries, in the order the library lists
     /// its tags; `nil` while Kernova can't read its tags.
@@ -234,9 +234,8 @@ public struct VMAgentLine: Codable, Sendable, Hashable {
     /// The user a session agent runs for, `nil` for the system agent or one that names none.
     public let user: String?
     /// How it stands: `current`, `connected`, `outdated`, `reinstallNeeded`, `updating` or
-    /// `unresponsive` for a connected agent; `updating` for one away relaunching into an update and
-    /// `disconnected` for any other that left this session; `expectedMissing` for one the session warns
-    /// didn't reconnect, each at the version it last reported.
+    /// `unresponsive` for a connected agent; `disconnected` for one that left this session, at the version it
+    /// last reported.
     public let status: VMAgentLineStatus
     /// The version the agent reports, empty when it reports none.
     public let version: String

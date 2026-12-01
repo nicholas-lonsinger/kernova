@@ -208,7 +208,7 @@
 			<property name="IP address" code="KvIP" type="text" access="r" description="The address Kernova last saw the guest use on its network, or missing value when it has seen none.">
 				<cocoa key="ipAddress"/>
 			</property>
-			<property name="agent status" code="KvAg" type="text" access="r" description="The guest agent's install and connectivity state, or missing value while Kernova reaches no agent in it, such as while the virtual machine is stopped or suspended, or runs macOS Recovery and no agent has connected.">
+			<property name="agent status" code="KvAg" type="text" access="r" description="How the guest agents stand this session: waiting while none is connected and none has left, else the status of the agent it names, in the terms a guest agent&#8217;s status uses; or missing value while Kernova reaches no agent in it, such as while the virtual machine is stopped or suspended, or runs macOS Recovery and no agent has connected.">
 				<cocoa key="agentStatus"/>
 			</property>
 			<property name="agent version" code="KvAv" type="text" access="r" description="How the guest agents it last reached stand against the ones Kernova bundles: upToDate, olderVersion, or neverConnected; missing value when one has connected and Kernova bundles none for its guest to compare against.">
@@ -347,7 +347,7 @@
 			<property name="user" code="KvUr" type="text" access="r" description="The user a session agent runs for, or missing value for the system service or a session agent that names none.">
 				<cocoa key="user"/>
 			</property>
-			<property name="status" code="KvSu" type="text" access="r" description="How it stands, in the terms agent status uses: current, connected, outdated, reinstallNeeded, updating or unresponsive while connected; updating while it relaunches into an update it installed, and disconnected once it has otherwise left; expectedMissing when Kernova expected it back and it didn&#8217;t reconnect.">
+			<property name="status" code="KvSu" type="text" access="r" description="How it stands, in the terms agent status uses: current, connected, outdated, reinstallNeeded, updating or unresponsive while connected, and disconnected once it has left.">
 				<cocoa key="status"/>
 			</property>
 			<property name="version" code="vers" type="text" access="r" description="The version it reports, or last reported while away, empty when it reports none.">

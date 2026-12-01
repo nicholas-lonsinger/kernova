@@ -49,19 +49,11 @@ struct VMInstanceAgentHubTests {
         case earlierRun
         /// One connected this session and is connected now.
         case connected
-        /// One connected this session and left having installed an update, to relaunch into it.
-        case relaunching
-        /// One connected this session and left with nothing announced: a logout, crash, uninstall or
-        /// shutdown, which the host sees alike.
+        /// One connected this session while updating itself, and left: the relaunch into the update it installed.
+        case leftUpdating
+        /// One connected this session and left otherwise: a logout, crash, uninstall or shutdown, which the host
+        /// sees alike.
         case left
-    }
-
-    /// When the agents are read, once the guest runs.
-    enum Moment: CaseIterable, Sendable {
-        /// Within every allowance.
-        case withinGrace
-        /// Every allowance, the rollback window included, has run out.
-        case pastGrace
     }
 
     /// One row of the state table: a "Just for me" install where `system` is `.none`, a "For everyone" one
@@ -71,17 +63,15 @@ struct VMInstanceAgentHubTests {
         var guestOS: VMGuestOS
         var login: History
         var system: History
-        var moment: Moment
 
         var testDescription: String {
-            "\(entry), \(guestOS), session agent \(login), system service \(system), \(moment)"
+            "\(entry), \(guestOS), session agent \(login), system service \(system)"
         }
 
         /// This row as it stands before any agent connects this session.
         var opening: Row {
             func before(_ history: History) -> History { history == .earlierRun ? .earlierRun : .none }
-            return Row(
-                entry: entry, guestOS: guestOS, login: before(login), system: before(system), moment: .withinGrace)
+            return Row(entry: entry, guestOS: guestOS, login: before(login), system: before(system))
         }
     }
 
@@ -89,11 +79,9 @@ struct VMInstanceAgentHubTests {
     nonisolated static let rows: [Row] = Entry.allCases.flatMap { entry in
         VMGuestOS.allCases.flatMap { guestOS in
             History.allCases.flatMap { login in
-                History.allCases.flatMap { system in
-                    Moment.allCases.compactMap { moment in
-                        guard entry != .boot(recovery: true) || guestOS == .macOS else { return nil }
-                        return Row(entry: entry, guestOS: guestOS, login: login, system: system, moment: moment)
-                    }
+                History.allCases.compactMap { system in
+                    guard entry != .boot(recovery: true) || guestOS == .macOS else { return nil }
+                    return Row(entry: entry, guestOS: guestOS, login: login, system: system)
                 }
             }
         }
@@ -101,40 +89,26 @@ struct VMInstanceAgentHubTests {
 
     /// What every surface reads for `row`, worked out from the rule: a session booted into Recovery, whose guest
     /// runs no agent until it restarts into macOS, has no agent surface until an agent connects in it. From then
-    /// on, as in every other session, each agent reads as the host last heard it, and progress shows only for
-    /// what the host knows is under way and ends on its own — an update's relaunch until the rollback window
-    /// passes, or the wait for an agent the host expects (one seen in an earlier run and not yet in this one, or
-    /// a system service it has seen) until the grace passes and it warns. A session agent that connected this
-    /// session is never expected back.
+    /// on, as in every other session, only what the host holds now counts: each agent connected reads its
+    /// standing, each that left this session reads disconnected whatever it was doing as it left, and the status
+    /// is a connected agent's, else disconnected once one has left, else waiting. An agent heard in an earlier
+    /// run counts for nothing.
     static func expected(_ row: Row) -> (status: VMAgentStatus?, lines: [VMAgentRole: VMAgentLineStatus]) {
         let histories = [row.login, row.system]
         let heardThisSession = histories.contains { ![.none, .earlierRun].contains($0) }
         guard row.entry != .boot(recovery: true) || heardThisSession else { return (nil, [:]) }
-        let past = row.moment == .pastGrace
-        let expected = row.login == .earlierRun || ![.none, .connected].contains(row.system)
-        func line(_ history: History, expectedBack: Bool) -> VMAgentLineStatus? {
+        func line(_ history: History) -> VMAgentLineStatus? {
             switch history {
-            case .none: nil
-            case .earlierRun: past ? .expectedMissing : nil
+            case .none, .earlierRun: nil
             case .connected: .current
-            case .relaunching where !past: .updating
-            case .relaunching, .left: past && expectedBack ? .expectedMissing : .disconnected
+            case .leftUpdating, .left: .disconnected
             }
         }
-        let lines = [
-            VMAgentRole.session: line(row.login, expectedBack: false),
-            .system: line(row.system, expectedBack: true),
-        ].compactMapValues(\.self)
+        let lines = [VMAgentRole.session: line(row.login), .system: line(row.system)].compactMapValues(\.self)
         let status: VMAgentStatus =
-            if past && expected {
-                .agent(.expectedMissing)
-            } else if !past && histories.contains(.relaunching) {
-                .agent(.updating)
-            } else if histories.contains(.connected) {
+            if histories.contains(.connected) {
                 .agent(.current)
-            } else if expected {
-                .connecting
-            } else if histories.contains(.relaunching) || histories.contains(.left) {
+            } else if heardThisSession {
                 .agent(.disconnected)
             } else {
                 .waiting
@@ -143,17 +117,14 @@ struct VMInstanceAgentHubTests {
     }
 
     /// Drives each row the way production does — the bring-up, the pause and the resume through the VM's own
-    /// operations, the agents through published hub snapshots, and the absence watchdog with long and negative
-    /// allowances in place of elapsed time — and reads the status at each step: what the bring-up shows is what
-    /// the running guest shows until an agent connects, and connecting never shows while the guest runs without
-    /// the watchdog's timer armed.
+    /// operations, and the agents through published hub snapshots — and reads the status at each step: what the
+    /// bring-up shows is what the running guest shows until an agent connects, and what a paused guest shows is
+    /// what it shows once resumed.
     @Test("Every surface reads each row of the state table as the rule works it out", arguments: rows)
     func stateTable(_ row: Row) async throws {
         let (instance, probe) = Self.instance(
             guestOS: row.guestOS, phase: row.entry.restingPhase, session: row.login == .earlierRun ? "0.9" : nil,
             system: row.system == .earlierRun ? "0.9" : nil)
-        defer { instance.sessionContext?.cancelAgentAbsenceWatchdog() }
-        instance.agentAbsenceGrace = .seconds(3600)
         let readings = Readings()
 
         try await Self.bringUp(instance, probe, row.entry, readings)
@@ -164,22 +135,16 @@ struct VMInstanceAgentHubTests {
             try await instance.activity.perform(.resuming) { _ in .rest(.live(.running), ()) }
         }
         let atRunning = instance.agentPresentation?.status.kind
-        Self.expectArmedWhileConnecting(instance, "as the guest began running")
 
         // A paused guest has heard its agents already; a bring-up has heard none this session.
-        let before = Self.expected(row.entry == .hotResume ? Row(from: row, at: .withinGrace) : row.opening)
+        let before = Self.expected(row.entry == .hotResume ? row : row.opening)
         #expect(readings.beforeRunning == before.status)
         #expect(atRunning == before.status)
 
-        if row.moment == .pastGrace {
-            instance.agentAbsenceGrace = .seconds(-UpdateRollbackPolicy.latestRevertSeconds)
-        }
         Self.publishHistories(of: row, to: instance)
-        if row.moment == .pastGrace { try await instance.agentAbsenceTimerForTesting?.joined() }
 
         let expected = Self.expected(row)
         #expect(instance.agentPresentation?.status.kind == expected.status)
-        Self.expectArmedWhileConnecting(instance, "once the agents were heard")
         let lines = VMCommandCore.agentLines(of: instance)
         #expect(Dictionary(lines.map { ($0.role, $0.status) }) { first, _ in first } == expected.lines)
         #expect(lines.count == expected.lines.count)
@@ -236,29 +201,21 @@ struct VMInstanceAgentHubTests {
     private static func publishHistories(of row: Row, to instance: VMInstance) {
         let updating = PeerSummary.Standing.outdated(offeredVersionLabel: "1.1", update: .updating)
         var connected: [PeerSummary] = []
-        var gone: [(PeerSummary, relaunching: Bool)] = []
+        var gone: [PeerSummary] = []
         for (history, role) in [(row.login, PeerRole.sessionPeer), (row.system, .systemPeer)] {
             var peer = Self.peer(role == .systemPeer ? 2 : 1, role: role, standing: .current)
             peer.os = row.guestOS == .macOS ? .macOS : .linux
             switch history {
             case .none, .earlierRun: continue
             case .connected: connected.append(peer)
-            case .relaunching:
+            case .leftUpdating:
                 peer.standing = updating
-                gone.append((peer, relaunching: true))
-            case .left: gone.append((peer, relaunching: false))
+                gone.append(peer)
+            case .left: gone.append(peer)
             }
         }
-        instance.publishAgentHubSnapshotForTesting(Self.snapshot(connected + gone.map(\.0)))
+        instance.publishAgentHubSnapshotForTesting(Self.snapshot(connected + gone))
         instance.publishAgentHubSnapshotForTesting(Self.snapshot(connected, away: gone))
-    }
-
-    /// Expects the absence watchdog's timer armed whenever the status claims the session is connecting.
-    private static func expectArmedWhileConnecting(
-        _ instance: VMInstance, _ moment: String, sourceLocation: SourceLocation = #_sourceLocation
-    ) {
-        guard instance.agentPresentation?.status.isConnecting == true else { return }
-        #expect(instance.agentAbsenceTimerForTesting != nil, "connecting \(moment)", sourceLocation: sourceLocation)
     }
 
     private static let warmSnapshot = VMSnapshot(name: "Warm", macAddress: nil)
@@ -272,28 +229,9 @@ struct VMInstanceAgentHubTests {
             versionLabel: version, standing: standing, isResponsive: true)
     }
 
-    /// The snapshot of `peers` connected and `away` gone, the newest gone first, each gone now.
-    private static func snapshot(
-        _ peers: [PeerSummary], away: [(PeerSummary, relaunching: Bool)] = []
-    ) -> AgentHubSnapshot {
-        let count = UInt64(away.count)
-        return snapshot(
-            peers,
-            away: away.enumerated().map {
-                Self.away($0.element.0, relaunching: $0.element.relaunching, order: count - UInt64($0.offset))
-            })
-    }
-
-    /// The snapshot of `peers` connected and `away` gone.
-    private static func snapshot(_ peers: [PeerSummary], away: [AwayPeer]) -> AgentHubSnapshot {
+    /// The snapshot of `peers` connected and `away` gone, the newest gone first.
+    private static func snapshot(_ peers: [PeerSummary], away: [PeerSummary] = []) -> AgentHubSnapshot {
         AgentHubSnapshot(peers: peers, features: FeatureStatus.merge([]), away: away)
-    }
-
-    /// `peer`, gone at `since`.
-    private static func away(
-        _ peer: PeerSummary, relaunching: Bool = false, order: UInt64, since: CoreInstant = SystemScheduler().now
-    ) -> AwayPeer {
-        AwayPeer(summary: peer, relaunching: relaunching, order: order, since: since)
     }
 
     /// A `guestOS` instance at `phase`, holding the warm snapshot a revert resumes, whose configuration
@@ -312,20 +250,14 @@ struct VMInstanceAgentHubTests {
         return (instance, probe)
     }
 
-    // MARK: Cold boot and the login screen
+    // MARK: The lines
 
     @Test("The window and `kernova info` list the same agents in the same order, each with its wire status")
-    func windowAndInfoAgree() async throws {
-        let (instance, probe) = Self.instance(
-            guestOS: .linux, phase: .running(sessionID: UUID()), system: "1.0")
+    func windowAndInfoAgree() {
+        let (instance, probe) = Self.instance(guestOS: .linux, phase: .running(sessionID: UUID()))
         instance.beginSessionContextForTesting()
-        defer { instance.sessionContext?.cancelAgentAbsenceWatchdog() }
-        instance.agentAbsenceGrace = .milliseconds(10)
         instance.attachAgentTransport(probe)
-        try await instance.agentAbsenceTimerForTesting?.joined()
-        #expect(instance.warnedMissingAgents.map(\.scope) == [.system])
 
-        instance.agentAbsenceGrace = .seconds(60)
         var erin = Self.peer(4, standing: .current)
         erin.userName = "erin"
         var alice = Self.peer(1, version: "0.9", standing: .outdated(offeredVersionLabel: "1.0", update: .updating))
@@ -334,27 +266,23 @@ struct VMInstanceAgentHubTests {
         bob.userName = "bob"
         let system = Self.peer(3, role: .systemPeer, standing: .current)
         instance.publishAgentHubSnapshotForTesting(
-            Self.snapshot(
-                [erin, Self.peer(5, standing: .current)],
-                away: [(bob, relaunching: false), (alice, relaunching: true), (system, relaunching: false)]))
-        #expect(instance.warnedMissingAgents.map(\.scope) == [.system])
+            Self.snapshot([erin, Self.peer(5, standing: .current)], away: [bob, alice, system]))
 
-        // The system scope's line stands in place of its away one.
         #expect(
             instance.agentPresentation?.windowLines == [
                 .init(title: "Session agent — erin", state: "Up to date"),
                 .init(title: "Session agent — pbear", state: "Up to date"),
                 .init(title: "Session agent — bob", state: "Disconnected"),
-                .init(title: "Session agent — alice", state: "Updating\u{2026}"),
-                .init(title: "System service", state: "Didn\u{2019}t reconnect"),
+                .init(title: "Session agent — alice", state: "Disconnected"),
+                .init(title: "System service", state: "Disconnected"),
             ])
         #expect(
             VMCommandCore.agentLines(of: instance) == [
                 VMAgentLine(role: .session, user: "erin", version: "1.0", status: .current),
                 VMAgentLine(role: .session, user: "pbear", version: "1.0", status: .current),
                 VMAgentLine(role: .session, user: "bob", version: "1.0", status: .disconnected),
-                VMAgentLine(role: .session, user: "alice", version: "0.9", status: .updating),
-                VMAgentLine(role: .system, user: nil, version: "1.0", status: .expectedMissing),
+                VMAgentLine(role: .session, user: "alice", version: "0.9", status: .disconnected),
+                VMAgentLine(role: .system, user: nil, version: "1.0", status: .disconnected),
             ])
     }
 }
@@ -365,12 +293,4 @@ extension VMInstanceAgentHubTests.Entry {
     /// Where the VM rests before the bring-up: suspended for a Start or Resume of a saved state, stopped
     /// otherwise.
     var restingPhase: VMLifecyclePhase { self == .restore(revert: false) ? .suspended : .stopped }
-}
-
-extension VMInstanceAgentHubTests.Row {
-    /// `row` with its agents read at `moment`.
-    init(from row: Self, at moment: VMInstanceAgentHubTests.Moment) {
-        self = row
-        self.moment = moment
-    }
 }

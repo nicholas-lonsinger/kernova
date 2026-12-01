@@ -101,10 +101,7 @@ package enum GuestAgentDiskControl {
     ///
     /// `isInstallerMounted` takes precedence (eject mode) over `status`: once the
     /// disk is attached the control always ejects, whatever the agent is doing.
-    /// `.unresponsive` is treated like `.current` — it persists when the user
-    /// disables, uninstalls or kills the agent in the guest, exactly when
-    /// re-mounting is wanted — so only the genuinely-transient `.connecting`
-    /// and `.updating` leave the control disabled: an agent updating itself
+    /// Only `.updating` leaves the control disabled: an agent updating itself
     /// needs nothing installed. A `nil` `status` — no session that reaches its
     /// agents, so none to install into — disables it under
     /// ``unavailableTitle``.
@@ -118,14 +115,12 @@ package enum GuestAgentDiskControl {
             return Model(title: "Install Guest Agent…", isEnabled: true, action: .mount(.install))
         case .agent(.outdated):
             return Model(title: "Update Guest Agent…", isEnabled: true, action: .mount(.install))
-        case .agent(.expectedMissing), .agent(.reinstallNeeded):
+        case .agent(.reinstallNeeded):
             return Model(title: "Reinstall Guest Agent…", isEnabled: true, action: .mount(.install))
         case .agent(.current), .agent(.connected), .agent(.unresponsive):
             return Model(title: "Manage Guest Agent…", isEnabled: true, action: .mount(.manage))
         case .agent(.updating):
             return Model(title: "Manage Guest Agent…", isEnabled: false, action: .mount(.manage))
-        case .connecting:
-            return Model(title: "Install Guest Agent…", isEnabled: false, action: .mount(.install))
         }
     }
 }

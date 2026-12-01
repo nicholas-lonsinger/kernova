@@ -294,10 +294,9 @@ final class GuestAgentStatusViewController: NSViewController {
                 + "in place. Reinstall it from the installer disk. A build signed with a development team "
                 + "updates agents in place."
         case .agent(.disconnected):
-            "The session agent disconnected and hasn\u{2019}t come back. An installed session agent connects "
+            "The guest agent disconnected and none has connected since. An installed session agent connects "
                 + "again when its user logs in to the guest."
-        case .connecting, .agent(.current), .agent(.connected), .agent(.outdated), .agent(.updating),
-            .agent(.unresponsive), .agent(.expectedMissing):
+        case .agent(.current), .agent(.connected), .agent(.outdated), .agent(.updating), .agent(.unresponsive):
             nil
         }
     }

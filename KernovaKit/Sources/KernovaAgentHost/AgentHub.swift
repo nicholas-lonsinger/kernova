@@ -73,7 +73,6 @@ public final class AgentHub: Sendable {
     /// The hub's queue: serial, every input to its state runs on it.
     package let queue = DispatchQueue(label: "app.kernova.agent-hub")
     private let connector: any HostConnectionMaking
-    private let scheduler: any RuntimeScheduler
     private let template: Locked<HostConfigurationTemplate>
     private let handles = Locked<UInt64>(0)
     private let state = Locked(AgentHubState())
@@ -81,15 +80,14 @@ public final class AgentHub: Sendable {
     private let itemEvents: @Sendable (HubItemEvent) -> Void
     private let logger: KernovaLogger
 
-    /// A hub whose connections `connector` builds, stamping when each peer goes away on `scheduler`'s clock.
+    /// A hub whose connections `connector` builds.
     public init(
         connector: any HostConnectionMaking, policy: PolicySnapshot, payloads: any BundledPayloadProvider,
-        scheduler: any RuntimeScheduler = SystemScheduler(), logger: KernovaLogger,
+        logger: KernovaLogger,
         itemEvents: @escaping @Sendable (HubItemEvent) -> Void = { _ in }, publishingOn publishQueue: DispatchQueue,
         _ publish: @escaping @Sendable (AgentHubSnapshot) -> Void
     ) {
         self.connector = connector
-        self.scheduler = scheduler
         self.logger = logger
         self.itemEvents = itemEvents
         template = Locked(HostConfigurationTemplate(policy: policy))
@@ -555,7 +553,7 @@ public final class AgentHub: Sendable {
                     .notice,
                     "The \(Self.name(record), privacy: .public) left: \(String(describing: closure), privacy: .public)")
             }
-            state.withLock { [now = scheduler.now] in $0.closed(handle, at: now) }
+            state.withLock { $0.closed(handle) }
             endPowerRequests(of: handle)
             endItemRequests(of: handle)
         case .role(.log(let delivery)):

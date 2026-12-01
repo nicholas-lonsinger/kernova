@@ -1798,8 +1798,7 @@ package final class VMLibraryViewModel {
 
     /// Marks this VM's `.waiting` install nudge as dismissed and persists the choice.
     ///
-    /// `.outdated`, `.unresponsive`, and `.expectedMissing` still surface — those imply
-    /// something more urgent than "you could install this".
+    /// Every other status the badge shows still surfaces.
     package func dismissAgentInstallNudge(for instance: VMInstance) {
         setAgentInstallNudgeDismissed(true, for: instance)
     }

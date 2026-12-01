@@ -11,8 +11,7 @@ package struct GuestAgentPresentation: Equatable, Sendable {
     /// The agents' state as one value.
     package var status: AgentStatus
     /// One line per agent: the connected ones newest first, then the ones that
-    /// left this session most recently gone first, then each scope that didn't
-    /// reconnect.
+    /// left this session, most recently gone first.
     package var agents: [AgentLine]
     /// One row per capability, in the order shown.
     package var capabilities: [CapabilityRow]
@@ -24,21 +23,17 @@ package struct GuestAgentPresentation: Equatable, Sendable {
             /// Connected: how it compares with the agent Kernova bundles, and
             /// whether it answers.
             case connected(PeerSummary.Standing, isResponsive: Bool)
-            /// Away, relaunching into an update it installed, until it returns
-            /// or the guest's rollback window passes; as it left.
-            case relaunching(PeerSummary.Standing, isResponsive: Bool)
-            /// Away, with nothing the host heard saying it returns.
+            /// Left this session, and no agent of its identity has connected
+            /// since.
             case disconnected
-            /// A scope ``MissingAgentRule`` warns about: it didn't reconnect.
-            case missing
         }
 
         package var role: VMAgentRole
-        /// The user a session agent runs for; `nil` for the system agent, one
-        /// that names none, or a scope that didn't reconnect.
+        /// The user a session agent runs for; `nil` for the system agent or one
+        /// that names none.
         package var user: String?
-        /// The version it reports — for one away or a scope that didn't
-        /// reconnect, the one last seen — empty when there is none.
+        /// The version it reports — for one that left, the one it reported
+        /// last — empty when there is none.
         package var version: String
         package var standing: Standing
 
@@ -49,19 +44,12 @@ package struct GuestAgentPresentation: Equatable, Sendable {
             self.standing = standing
         }
 
-        /// The line of `peer`, connected or away as `standing` says.
+        /// The line of `peer`, connected or gone as `standing` says.
         init(_ peer: PeerSummary, standing: Standing) {
             let isSystem = peer.role == .systemPeer
             self.init(
                 role: isSystem ? .system : .session, user: isSystem || peer.userName.isEmpty ? nil : peer.userName,
                 version: peer.versionLabel, standing: standing)
-        }
-
-        /// The line of a scope that didn't reconnect.
-        init(missing presence: AgentScopePresence) {
-            self.init(
-                role: presence.scope == .system ? .system : .session, user: nil,
-                version: presence.lastSeenVersion ?? "", standing: .missing)
         }
 
         /// Which agent: ``VMAgentRole/title(user:)``.
@@ -72,7 +60,7 @@ package struct GuestAgentPresentation: Equatable, Sendable {
         /// nothing to compare it against.
         package var state: String {
             switch standing {
-            case .connected(let standing, let isResponsive), .relaunching(let standing, let isResponsive):
+            case .connected(let standing, let isResponsive):
                 guard isResponsive else { return "Not responding" }
                 switch standing {
                 case .current: return "Up to date"
@@ -84,32 +72,18 @@ package struct GuestAgentPresentation: Equatable, Sendable {
                 }
             case .disconnected:
                 return "Disconnected"
-            case .missing:
-                switch role {
-                case .system: return "Didn\u{2019}t reconnect"
-                case .session: return "Didn\u{2019}t reconnect; it starts when a user logs in"
-                }
             }
         }
 
-        /// The agent's state alone: what the presentation's status would be
-        /// with it the only agent for a connected one, updating for one
-        /// relaunching into an update, and at its last-seen version
-        /// disconnected for any other away one and expected-missing for a
-        /// scope that didn't reconnect.
+        /// The agent's state alone: for a connected one, what the
+        /// presentation's status would be with it the only agent; for one that
+        /// left, disconnected at the version it reported last.
         package var status: AgentLineStatus {
             switch standing {
             case .connected(let standing, let isResponsive):
-                return GuestAgentPresentation.status(of: (standing, isResponsive, version), beside: [])
-            case .relaunching(let standing, _):
-                guard case .outdated(let offered, _) = standing else {
-                    return .updating(installed: version, bundled: "")
-                }
-                return .updating(installed: version, bundled: offered)
+                GuestAgentPresentation.status(of: (standing, isResponsive, version), beside: [])
             case .disconnected:
-                return .disconnected(last: version)
-            case .missing:
-                return .expectedMissing(expected: version)
+                .disconnected(last: version)
             }
         }
     }
@@ -124,39 +98,20 @@ package struct GuestAgentPresentation: Equatable, Sendable {
         package var detail: String
     }
 
-    /// The presentation of the agents in `snapshot`, with `awaited` — the
-    /// scopes the session waits for — and `missing`, the scopes it warns
-    /// didn't reconnect (``MissingAgentRule``).
-    ///
-    /// Each agent reads as the host last heard it, and the status claims
-    /// progress only for what the host knows is under way and ends on its
-    /// own: an away peer relaunching into an update reads as it left, counted
-    /// in the status as though connected, and with no agent connected the
-    /// status is connecting while a scope is awaited. Any other away peer
-    /// reads disconnected, as the status does once nothing is connected or
-    /// awaited. With `missing` the status didn't reconnect, naming the first
-    /// missing scope's version, and each missing scope's line stands in place
-    /// of its away ones
-    /// (``AgentStatus/synthesize(upstream:missing:awaited:departed:)``).
-    package init(
-        hub snapshot: AgentHubSnapshot, awaited: [AgentScopePresence] = [], missing: [AgentScopePresence] = []
-    ) {
-        let relaunching = snapshot.away.filter(\.relaunching).map(\.summary)
-        let missingScopes = missing.map(\.scope)
-        status = AgentStatus.synthesize(
-            upstream: Self.status(of: snapshot.peers + relaunching),
-            missing: missing.first?.lastSeenVersion,
-            awaited: awaited.first?.lastSeenVersion,
-            departed: snapshot.away.first { !$0.relaunching }?.summary.versionLabel)
-        let away = snapshot.away.filter { !missingScopes.contains(GuestAgentScope(of: $0.summary)) }.map { away in
-            AgentLine(
-                away.summary,
-                standing: away.relaunching
-                    ? .relaunching(away.summary.standing, isResponsive: away.summary.isResponsive) : .disconnected)
+    /// The presentation of the agents in `snapshot`, as the host holds them
+    /// now: each connected agent with its standing, and each that left this
+    /// session disconnected, whatever it was doing as it left. The status is
+    /// the connected agents' (``status(of:)``); with none connected, the one
+    /// that left most recently, disconnected; and waiting while none has
+    /// connected this session.
+    package init(hub snapshot: AgentHubSnapshot) {
+        status = Self.status(of: snapshot.peers)
+        if status == .waiting, let departed = snapshot.away.first {
+            status = .agent(.disconnected(last: departed.versionLabel))
         }
         agents =
             snapshot.peers.map { AgentLine($0, standing: .connected($0.standing, isResponsive: $0.isResponsive)) }
-            + away + missing.map(AgentLine.init(missing:))
+            + snapshot.away.map { AgentLine($0, standing: .disconnected) }
         capabilities = [
             snapshot.peers.isEmpty
                 ? CapabilityRow(title: "Status", isAvailable: false, detail: Self.reason(.noAgent))

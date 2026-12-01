@@ -172,12 +172,7 @@ extension VMHostState {
         .field("ephemeralBaselineSnapshotID", \.ephemeralBaselineSnapshotID, .liveKeys),
         .field("displayPreference", \.displayPreference, .hostPresentation),
         .field("lastFullscreenDisplayID", \.lastFullscreenDisplayID, .hostPresentation),
-        // An agent that never showed up is evidence against a silenced
-        // install reminder, so an observation may turn it back on; only the
-        // user silences it.
-        .field("agentInstallNudgeDismissed", \.agentInstallNudgeDismissed) { _, dismissed in
-            dismissed ? .liveKeys : [.liveKeys, .observations]
-        },
+        .field("agentInstallNudgeDismissed", \.agentInstallNudgeDismissed, .liveKeys),
         .field("tags", \.tags, .hostPresentation),
         .field("lastRunAt", \.lastRunAt, .observations),
         // Only the operation beginning or settling a session moves it, and the

@@ -1,5 +1,4 @@
 import Foundation
-import KernovaAgentCore
 import KernovaAgentHost
 import KernovaCommandModel
 
@@ -58,20 +57,13 @@ package final class VMSessionContext {
     /// agent — macOS Recovery, or the macOS installer.
     let bootedWithoutAgents: Bool
 
-    /// Whether this session shows its guest's agents and waits for those it
-    /// expects: once it has a channel to them, and — in a session
-    /// ``bootedWithoutAgents`` — once an agent has connected, since the guest
-    /// can restart into a system that runs them within the session.
+    /// Whether this session shows its guest's agents: once it has a channel to
+    /// them, and — in a session ``bootedWithoutAgents`` — once an agent has
+    /// connected, since the guest can restart into a system that runs them
+    /// within the session.
     var reachesAgents: Bool {
         hasAgentTransport && (!bootedWithoutAgents || !observedAgents.isEmpty)
     }
-
-    /// The agent scopes the absence watchdog has warned about: each joins when
-    /// its absence outlasts its allowance, and leaves once ``MissingAgentRule``
-    /// stops finding it missing, so its next absence gets an allowance of its
-    /// own. Kept through ``tearDown()``: the run's end reads it with
-    /// ``observedAgents``.
-    var warnedAgentScopes: Set<GuestAgentScope> = []
 
     /// What each scope's newest peer reported this session, a scope absent
     /// until one connects: what the session knows whether or not the write
@@ -79,39 +71,10 @@ package final class VMSessionContext {
     /// committed records.
     var observedAgents: [GuestAgentScope: GuestAgentSighting] = [:]
 
-    /// The ``AwayPeer/order``s of the agent hub's away peers relaunching into
-    /// an update whose rollback window passed before they returned: every
-    /// surface reads them as no longer relaunching.
-    var lapsedRelaunches: Set<UInt64> = []
-
     /// The external file references this session's boot found moved, and
     /// where to — what its configuration build reads
     /// (`VMInstance.effectiveConfiguration`).
     @ObservationIgnored var heals: [ExternalReferenceHeal] = []
-
-    /// When the guest last began running — the session's start until it first
-    /// does — or, in a session ``bootedWithoutAgents``, when its first agent
-    /// connected, if later. No absence counts from before it, so neither a
-    /// bring-up, a pause nor the stretch before the guest ran its agents
-    /// counts against one.
-    @ObservationIgnored var agentAbsenceFloor: CoreInstant
-
-    /// The absence watchdog's timer, armed for ``agentAbsenceTimerDeadline``.
-    @ObservationIgnored var agentAbsenceTimer: Task<Void, Never>?
-
-    /// The deadline ``agentAbsenceTimer`` sleeps until; `nil` while unarmed.
-    @ObservationIgnored var agentAbsenceTimerDeadline: CoreInstant?
-
-    /// Bumped by every arm and every cancel, so a watchdog task that finished
-    /// sleeping just before a cancel-and-re-arm can tell it has been disowned.
-    ///
-    /// A task holds the generation it was armed with *and* the context it was
-    /// armed on; only a task matching both may act. The generation alone is an
-    /// ABA test across sessions — each context starts counting at zero — and
-    /// identity alone is one within a session, so a stale task would otherwise
-    /// fire `.expectedMissing` before its successor's deadline and clear that
-    /// successor's slot on the way out.
-    @ObservationIgnored var agentAbsenceTimerGeneration: UInt64 = 0
 
     // MARK: - Network Attachment Recovery
 
@@ -146,11 +109,9 @@ package final class VMSessionContext {
 
     // MARK: - Initializer
 
-    /// A session beginning at `now`.
-    init(bootedWithoutAgents: Bool, agentHub: AgentHub, now: CoreInstant) {
+    init(bootedWithoutAgents: Bool, agentHub: AgentHub) {
         self.bootedWithoutAgents = bootedWithoutAgents
         self.agentHub = agentHub
-        agentAbsenceFloor = now
     }
 
     // MARK: - Teardown
@@ -165,8 +126,6 @@ package final class VMSessionContext {
         networkAttachment = nil
         detachAgentTransport()
         stopSerialReading()
-        cancelAgentAbsenceWatchdog()
-        lapsedRelaunches = []
         serialInputPipe = nil
         serialOutputPipe = nil
         liveRemovableMedia = []
@@ -199,19 +158,5 @@ package final class VMSessionContext {
     /// delegate.
     func detachAgentTransport() {
         agentHub.detach()
-    }
-
-    // MARK: - Agent Absence Watchdog
-
-    /// Cancels the agent absence watchdog's timer if armed.
-    ///
-    /// Leaves ``warnedAgentScopes`` and ``lapsedRelaunches`` as they are.
-    func cancelAgentAbsenceWatchdog() {
-        // Bumping disowns a task whose sleep already elapsed, which a bare
-        // `cancel()` cannot reach.
-        agentAbsenceTimerGeneration &+= 1
-        agentAbsenceTimer?.cancel()
-        agentAbsenceTimer = nil
-        agentAbsenceTimerDeadline = nil
     }
 }

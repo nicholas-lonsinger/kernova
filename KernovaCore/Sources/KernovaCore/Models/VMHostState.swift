@@ -60,8 +60,8 @@ package struct VMHostState: Codable, Sendable, Equatable {
     /// When `true`, the user has explicitly dismissed the sidebar "install
     /// guest agent" nudge for this VM.
     ///
-    /// Suppresses only the gentle `.waiting` affordance — `.outdated`,
-    /// `.unresponsive`, and `.expectedMissing` still surface.
+    /// Suppresses only the `.waiting` affordance; every other status the badge
+    /// shows still surfaces.
     package var agentInstallNudgeDismissed: Bool
 
     // MARK: - Organization

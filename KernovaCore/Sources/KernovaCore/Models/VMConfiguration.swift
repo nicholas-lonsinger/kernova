@@ -223,8 +223,7 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
     /// one.
     ///
     /// Persisted, and replaced as each run that sees an agent ends
-    /// (`VMInstance.lastSeenAgent(_:)`); `MissingAgentRule` decides from it
-    /// when the agent's absence warns.
+    /// (`VMInstance.lastSeenAgent(_:)`).
     var lastSeenAgentVersion: String?
 
     /// The version the guest's system peer last reported, or `nil` until the
@@ -240,9 +239,7 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
     var lastSeenSystemAgentPayloadHash: Data?
 
     /// The most recent OS version a guest agent reported on this VM, or `nil`
-    /// when no agent has vouched for one — a fresh VM, an agent that reported
-    /// no version, or the absence watchdog concluding a previously-seen agent
-    /// is gone.
+    /// when no agent has reported one.
     var lastSeenGuestOSVersion: String?
 
     // MARK: - macOS-specific
