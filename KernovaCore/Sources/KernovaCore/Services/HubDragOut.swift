@@ -145,8 +145,10 @@ package final class HubDragOut {
         for earlier in liveTakes { earlier.newerTakeBegan() }
         let transport = Transport(owner: self, hub: hub, peer: offer.peer, token: offer.token)
         let take = GuestDragTake(
-            transport: transport, display: display, reporter: reporter,
-            peerName: peerName(), progressRevealDelay: progressRevealDelay, clock: clock, naming: naming,
+            transport: transport, display: display,
+            readouts: TransferReadouts(
+                reporter: reporter, peerName: peerName(), revealDelay: progressRevealDelay, clock: clock),
+            naming: naming,
             holds: holds,
             onFinished: { [weak self] finished in self?.takes.removeAll { $0.take === finished } },
             onHostSessionBegan: { [weak self] began in self?.hostSessionBegan(began) })

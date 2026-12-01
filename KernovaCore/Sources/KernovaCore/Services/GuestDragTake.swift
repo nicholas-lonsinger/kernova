@@ -342,11 +342,7 @@ package final class GuestDragTake: GuestDragTaking {
 
     @ObservationIgnored private let transport: any GuestDragTransport
     @ObservationIgnored private weak var display: (any GuestDragDisplay)?
-    @ObservationIgnored private let reporter: ClipboardTransferReporter
-    @ObservationIgnored private let peerName: String
-    @ObservationIgnored private let progressRevealDelay: TimeInterval
-    @ObservationIgnored private let progressIdleGap: TimeInterval
-    @ObservationIgnored private let clock: any EngineClock
+    @ObservationIgnored private let readouts: TransferReadouts
     @ObservationIgnored private let holds: @MainActor () -> Bool
     @ObservationIgnored private let onFinished: @MainActor (GuestDragTake) -> Void
     @ObservationIgnored private let onHostSessionBegan: @MainActor (GuestDragTake) -> Void
@@ -420,6 +416,7 @@ package final class GuestDragTake: GuestDragTaking {
     /// The writes waiting for the drag's delivery to say what to pull, by item
     /// index.
     @ObservationIgnored private var owed: [Int: (destination: URL, completion: @Sendable ((any Error)?) -> Void)] = [:]
+    /// The readout of the run of writes under way, or of the last one.
     @ObservationIgnored private var readout: ClipboardTransferOperation?
 
     private enum Terminal {
@@ -438,22 +435,21 @@ package final class GuestDragTake: GuestDragTaking {
     nonisolated private static let logger = KernovaLogger(
         subsystem: "app.kernova", category: "GuestDragTake")
 
+    private var reporter: ClipboardTransferReporter { readouts.reporter }
+    private var peerName: String { readouts.peerName }
+
     /// Takes over a guest drag through
     /// `transport` for `display`, which the take drives while `holds` stays
     /// true.
     ///
     /// `onFinished` is called once, when the take's stream has closed, its
     /// offers are released or ended, and no write is still pulling;
-    /// `onHostSessionBegan` as its Mac session begins. Each readout's timers
-    /// run on `clock`, and the delivery's naming deadline is `naming`, or
-    /// ``GuestDragDelivery/namingDeadline`` on `clock` when nil. Nothing is
-    /// sent until ``begin()``.
+    /// `onHostSessionBegan` as its Mac session begins. Its writes report on
+    /// `readouts`, and the delivery's naming deadline is `naming`, or
+    /// ``GuestDragDelivery/namingDeadline`` on the readouts' clock when nil.
+    /// Nothing is sent until ``begin()``.
     init(
-        transport: any GuestDragTransport, display: any GuestDragDisplay,
-        reporter: ClipboardTransferReporter, peerName: String,
-        progressRevealDelay: TimeInterval = ClipboardTransferOperation.defaultRevealDelay,
-        progressIdleGap: TimeInterval = ClipboardTransferOperation.defaultIdleGap,
-        clock: any EngineClock = makePlatformEngineClock(),
+        transport: any GuestDragTransport, display: any GuestDragDisplay, readouts: TransferReadouts,
         naming: GuestDragDelivery.Deadline? = nil,
         holds: @escaping @MainActor () -> Bool,
         onFinished: @escaping @MainActor (GuestDragTake) -> Void,
@@ -461,13 +457,10 @@ package final class GuestDragTake: GuestDragTaking {
     ) {
         self.transport = transport
         self.display = display
-        self.reporter = reporter
-        self.peerName = peerName
-        self.progressRevealDelay = progressRevealDelay
-        self.progressIdleGap = progressIdleGap
-        self.clock = clock
+        self.readouts = readouts
         self.delivery = GuestDragDelivery(
-            deadline: naming ?? GuestDragDelivery.Deadline(seconds: GuestDragDelivery.namingDeadline, clock: clock))
+            deadline: naming
+                ?? GuestDragDelivery.Deadline(seconds: GuestDragDelivery.namingDeadline, clock: readouts.clock))
         self.holds = holds
         self.onFinished = onFinished
         self.onHostSessionBegan = onHostSessionBegan
@@ -1043,13 +1036,15 @@ package final class GuestDragTake: GuestDragTaking {
     }
 
     private func pull(_ index: Int, to destination: URL, _ completion: @escaping @Sendable ((any Error)?) -> Void) {
-        let operation = liveReadout()
-        guard offerOpen, let item = source(of: index) else {
-            operation.unitBegan(id: UInt64(index), expectedBytes: 0, name: items[index].filename)
+        let unit = UInt64(index)
+        let item = offerOpen ? source(of: index) : nil
+        let operation = readouts.beginPull(
+            unit: unit, expectedBytes: item?.sizeEstimate ?? 0, name: (item ?? items[index]).filename, on: &readout,
+            as: .dragOut, unlanded: { unlandedEstimates },
+            onCancelRequested: { [weak self] in self?.cancelled($0) ?? false })
+        guard let item else {
             return itemEnded(index, failing: .item(.unsupplied), to: destination, operation: operation, completion)
         }
-        let unit = UInt64(index)
-        operation.unitBegan(id: unit, expectedBytes: item.sizeEstimate, name: item.filename)
         var ended = false
         let cancel = transport.pull(
             item, at: index, to: destination,
@@ -1130,7 +1125,10 @@ package final class GuestDragTake: GuestDragTaking {
     private func endWrites(_ failure: ClipboardTransferFailure) {
         guard terminal == nil else { return }
         terminal = .failed(failure)
-        liveReadout().finish(.failed(failure))
+        if readout?.finish(.failed(failure)) != true {
+            reporter.finish(
+                ClipboardTransferFinish(gesture: .dragOut, outcome: .failed(failure), peerName: peerName))
+        }
         for cancel in inFlight.values { cancel() }
         failOwed()
     }
@@ -1169,22 +1167,15 @@ package final class GuestDragTake: GuestDragTaking {
         for write in waiting.values { write.completion(Self.error(for: terminal)) }
     }
 
-    /// The readout the writes report on — the one running, or a new one when
-    /// the last has ended — sized by the delivered items when there are any,
-    /// and counting files alone unless every item has a size.
-    private func liveReadout() -> ClipboardTransferOperation {
-        if let readout, readout.isLive { return readout }
-        let sized: [DraggedOutItem]
-        if case .delivered(let delivered)? = delivery.settled { sized = delivered } else { sized = items }
-        let operation = ClipboardTransferOperation(
-            gesture: .dragOut, direction: .inbound, peerName: peerName,
-            expectedBytes: ClipboardTransferOperation.expectedBytes(estimates: sized.map(\.sizeEstimate)),
-            expectedItems: items.count,
-            revealDelay: progressRevealDelay, idleGap: progressIdleGap, clock: clock,
-            onCancelRequested: { [weak self] in self?.cancelled($0) ?? false },
-            reporter: reporter)
-        readout = operation
-        return operation
+    /// The size estimate of each item no write has landed, as delivered when
+    /// the drag was.
+    private var unlandedEstimates: [UInt64] {
+        var delivered: [DraggedOutItem] = []
+        if case .delivered(let items)? = delivery.settled { delivered = items }
+        return items.indices.compactMap { index in
+            if case .landed? = tally.outcomes[index] { return nil }
+            return (delivered.indices.contains(index) ? delivered[index] : items[index]).sizeEstimate
+        }
     }
 
     private static func error(for terminal: Terminal) -> any Error {

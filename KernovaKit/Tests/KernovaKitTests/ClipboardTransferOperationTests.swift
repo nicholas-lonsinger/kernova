@@ -58,7 +58,6 @@ struct ClipboardTransferOperationTests {
         try await drainMainQueue()
 
         #expect(recorder.finish?.failure == .timedOut)
-        #expect(!operation.isLive)
     }
 
     // MARK: - Idle terminal
@@ -83,7 +82,6 @@ struct ClipboardTransferOperationTests {
         await clock.completion(of: gap)
         try await drainMainQueue()
 
-        #expect(operation.isLive)
         #expect(recorder.finish == nil)
     }
 }

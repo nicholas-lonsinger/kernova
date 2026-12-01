@@ -210,7 +210,8 @@ struct GuestDragTakeTests {
         transport.listed = Self.offered(items)
         let take = GuestDragTake(
             transport: transport, display: display,
-            reporter: reporter, peerName: "Test VM", progressRevealDelay: revealDelay, clock: clock, naming: naming,
+            readouts: TransferReadouts(reporter: reporter, peerName: "Test VM", revealDelay: revealDelay, clock: clock),
+            naming: naming,
             holds: { running.isRunning },
             onFinished: { _ in finished.count += 1 }, onHostSessionBegan: { _ in })
         take.begin()

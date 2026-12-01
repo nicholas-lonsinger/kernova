@@ -16,9 +16,8 @@ import KernovaWire
 /// each lands: one budget the sink charges each landed byte to, which is also the room its write is planned
 /// within (``pasteRoom``). Ending the offer here cancels every pull still running and fails everyone waiting on one.
 ///
-/// Its pulls report as a paste on one readout per run of them: the first pull starts a run, and the run ends at
-/// its idle gap with nothing in flight (``ClipboardTransferOperation/finishWhenIdle()``), the next pull starting
-/// the next one. A run a file starts measures every file the offer has yet to land from its start. A pull that
+/// Its pulls report as a paste, on one readout per run of them
+/// (``TransferReadouts/beginPull(unit:expectedBytes:name:on:as:unlanded:onCancelRequested:)``). A pull that
 /// fails records its failure there, so the run ends failed. The readout's Cancel spends the offer: it ends the run
 /// and closes the offer in one step under the lock every pull starts under, so no later ask pulls anything; the
 /// pulls in flight are cancelled, and the side's exchange lets the offer go
@@ -294,38 +293,28 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         }
     }
 
-    /// Begins `key`'s unit on the run's readout, starting a run when none is under way: none ran yet, or the last
-    /// one ended at its idle gap. A Cancel or an interruption ends a run only in the step that closes the offer, and
-    /// no pull starts on a closed offer.
+    /// Begins `key`'s unit on the offer's run of pulls. A Cancel or an interruption ends a run only in the step
+    /// that closes the offer, and no pull starts on a closed offer.
     ///
     /// A run a file starts is floored at every file the offer has yet to land — each item's FILE or FOLDER
-    /// representation, the one a paste of its file URL pulls — so a multi-file paste's bar measures them all from its
-    /// first. An estimate of 0, which may mean unknown, leaves the run counting files, as a drag out's readout does.
+    /// representation, the one a paste of its file URL pulls; a run an INLINE representation starts, at nothing.
     private func began(_ key: Key, in state: inout State) {
         let representation = items[key.item].representations[key.representation]
         let isFile = Self.isFile(representation)
-        let name = isFile ? String(decoding: representation.name, as: UTF8.self) : nil
-        if let readout = state.readout,
-            readout.unitBegan(id: key.unit, expectedBytes: representation.sizeEstimate, name: name)
-        {
-            return
-        }
-        let files = isFile ? unlandedFileEstimates(in: state) : []
-        let readout = ClipboardTransferOperation(
-            gesture: .paste, direction: .inbound, peerName: readouts.peerName,
-            expectedBytes: ClipboardTransferOperation.expectedBytes(estimates: files),
-            expectedItems: files.count, revealDelay: readouts.revealDelay, clock: readouts.clock,
-            onCancelRequested: { [weak self] in self?.cancel($0) ?? false }, reporter: readouts.reporter)
-        state.readout = readout
-        readout.unitBegan(id: key.unit, expectedBytes: representation.sizeEstimate, name: name)
+        let landed = state.landed
+        readouts.beginPull(
+            unit: key.unit, expectedBytes: representation.sizeEstimate,
+            name: isFile ? String(decoding: representation.name, as: UTF8.self) : nil, on: &state.readout,
+            as: .paste, unlanded: { isFile ? unlandedFileEstimates(landed: landed) : [] },
+            onCancelRequested: { [weak self] in self?.cancel($0) ?? false })
     }
 
-    /// The size estimate of each item's FILE or FOLDER representation that has not landed.
-    private func unlandedFileEstimates(in state: State) -> [UInt64] {
+    /// The size estimate of each item's FILE or FOLDER representation that is not among `landed`.
+    private func unlandedFileEstimates(landed: [Key: Landed]) -> [UInt64] {
         items.indices.compactMap { index in
             let representations = items[index].representations
             guard let file = representations.firstIndex(where: Self.isFile),
-                state.landed[Key(item: index, representation: file)] == nil
+                landed[Key(item: index, representation: file)] == nil
             else { return nil }
             return representations[file].sizeEstimate
         }

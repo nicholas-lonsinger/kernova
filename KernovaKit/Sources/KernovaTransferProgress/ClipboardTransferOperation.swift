@@ -518,15 +518,22 @@ public final class ClipboardTransferOperation: Sendable {
 
     /// Ends the operation, publishing its finished report.
     ///
-    /// For a caller that owns the loop. Idempotent; later events are dropped.
+    /// For a caller that owns the loop. Returns whether this call ended it: a
+    /// second terminal is dropped, as later events are.
     /// `.completed` reports a shortfall ``recordShortfall(_:)`` recorded instead. A
     /// completed operation ending inside the reveal gate publishes no readout, so
     /// an operation nobody saw never flashes UI, though it still answers the
     /// refusal of its gesture that stood before it began; a `.failed` one always
     /// reports, since a refusal is owed an answer whether or not a bar was on
     /// screen.
-    public func finish(_ terminal: Terminal) {
-        update { $0.finish(Ending(terminal), at: clock.now, header: header) }
+    @discardableResult
+    public func finish(_ terminal: Terminal) -> Bool {
+        var ended = false
+        update { state in
+            ended = !state.isFinished
+            return state.finish(Ending(terminal), at: clock.now, header: header)
+        }
+        return ended
     }
 
     /// Arms the idle terminal: the operation completes `idleGap` after its last
@@ -546,15 +553,6 @@ public final class ClipboardTransferOperation: Sendable {
             }
         }
     }
-
-    /// Whether this operation can still take events.
-    ///
-    /// A caller that *caches* an operation across events must ask before reusing
-    /// one: events after a terminal are dropped, and a reused finished operation
-    /// silently measures nothing at all. One whose events come from several
-    /// threads reads the answer from ``unitBegan(id:expectedBytes:name:)``,
-    /// which gives it in the same step as it records.
-    public var isLive: Bool { state.withLock { !$0.isFinished } }
 
     /// A Cancel on this operation's readout: hands it to the owner, which decides
     /// and stops what the operation measures, and returns whether it cancelled
