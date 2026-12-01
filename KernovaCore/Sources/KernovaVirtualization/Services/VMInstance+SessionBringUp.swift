@@ -69,7 +69,7 @@ extension VMInstance {
             linkObserver: HostNetworkLinkObserver(),
             vmnetNetworks: networks,
             entitlements: recovery.entitlements,
-            isEligible: { [weak self] in self?.hasLiveSession ?? false },
+            isEligible: { [weak self] in self?.reconcilesNetworkAttachment ?? false },
             choice: { [weak self] in self?.configuration.networkChoice },
             onAttachmentChange: { [weak self, weak context] state in
                 guard let context else { return }

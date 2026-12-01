@@ -396,14 +396,19 @@ package final class VMInstance {
     /// `nil` while it reports nothing.
     package var networkAttachment: NetworkAttachmentState? { sessionContext?.networkAttachment }
 
-    /// `true` while a live session's network device is detached and recovery
-    /// is waiting to reattach it.
-    package var networkAttachmentPending: Bool { networkAttachment == .detached }
-
     /// `true` while a Bridged VM's live device is on its own NAT network
     /// because its interface can't be bridged.
     package var isOnBridgedFallback: Bool {
         configuration.joinedNetwork == .bridged && networkAttachment == .attached(.bridgedFallback)
+    }
+
+    /// Whether attachment recovery acts on a trigger now — its coordinator's
+    /// eligibility, and so whether Reconnect would do anything.
+    package var reconcilesNetworkAttachment: Bool { hasLiveSession }
+
+    /// Has attachment recovery try the network the user chose now.
+    package func reconnectNetwork() {
+        networkAttachmentCoordinator?.reconnect()
     }
 
     // MARK: - Bundle Layout
