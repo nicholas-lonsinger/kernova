@@ -46,7 +46,7 @@ struct VMAdmissionTests {
         static let noUSB = Variant(usbPassthroughGap: .needsEntitlement)
         static let noNetwork = Variant(networkEnabled: false)
         static let writesOutsideBundle = Variant(writesOutsideBundle: true)
-        static let noAgentChannel = Variant(guestOS: .linux, reachesGuestAgent: false)
+        static let agentsUnreached = Variant(guestOS: .linux, reachesGuestAgent: false)
 
         var description: String {
             "\(guestOS) setup=\(pendingSetup) usbGap=\(String(describing: usbPassthroughGap)) "
@@ -120,10 +120,10 @@ struct VMAdmissionTests {
         (.linux, .start(recovery: false), "AAAAIIR"),
         (.linux, .affordance(.guestAgentDisk), "IIIIAAR"),
         (.linux, .affordance(.guestAgentStatus), "IIIIAAR"),
-        // A session with no channel to an agent has nothing to install into,
-        // and no agent status to show.
-        (.noAgentChannel, .affordance(.guestAgentDisk), "IIIIIIR"),
-        (.noAgentChannel, .affordance(.guestAgentStatus), "IIIIIIR"),
+        // A session that doesn't reach its agents has nothing to install
+        // into, and no agent status to show.
+        (.agentsUnreached, .affordance(.guestAgentDisk), "IIIIIIR"),
+        (.agentsUnreached, .affordance(.guestAgentStatus), "IIIIIIR"),
         // A pending setup is what a Start runs, and nothing else boots the
         // VM until it has run — a saved state still restores.
         (.pendingSetup, .start(recovery: false), "AAAAIIR"),

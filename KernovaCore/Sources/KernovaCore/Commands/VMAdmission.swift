@@ -129,8 +129,8 @@ package enum VMAdmission {
         /// another network of its mode
         /// (``VMConfiguration/savedStateSurvivesMembershipMove``).
         var savedStateSurvivesMembershipMove = false
-        /// The session has a channel to a guest agent (``VMInstance/reachesGuestAgent``): what an installer
-        /// disk is for.
+        /// The session reaches its guest's agents (``VMInstance/reachesGuestAgent``): what an installer disk
+        /// is for.
         var reachesGuestAgent: Bool
         var hasPendingGuestSetup: Bool
         /// What keeps this process from passing a host USB accessory through
@@ -685,7 +685,7 @@ package enum VMAffordance: Sendable, Equatable {
     /// Copy one clipboard to the other: a guest whose agent carries the
     /// clipboard, running.
     case clipboard
-    /// Show the guest agent's status for a session with a channel to one.
+    /// Show the guest agent's status for a session that reaches its agents.
     case guestAgentStatus
     /// Attach or eject the guest-agent installer disk.
     case guestAgentDisk

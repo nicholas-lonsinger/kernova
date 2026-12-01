@@ -60,7 +60,8 @@ package struct VMEntity: IndexedEntity {
     @Property(title: "IP Address")
     var ipAddress: String?
 
-    /// The guest-agent status, `nil` when the VM has no agent channel.
+    /// The guest-agent status, `nil` while the VM's session doesn't reach its
+    /// agents (`VMInstance.agentPresentation`).
     @Property(title: "Guest Agent Status")
     var agentStatus: VMGuestAgentStatus?
 

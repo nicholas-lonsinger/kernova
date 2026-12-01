@@ -105,8 +105,9 @@ package enum GuestAgentDiskControl {
     /// disables, uninstalls or kills the agent in the guest, exactly when
     /// re-mounting is wanted — so only the genuinely-transient `.connecting`
     /// and `.updating` leave the control disabled: an agent updating itself
-    /// needs nothing installed. A `nil` `status` — no session, so no agent to
-    /// install into — disables it under ``unavailableTitle``.
+    /// needs nothing installed. A `nil` `status` — no session that reaches its
+    /// agents, so none to install into — disables it under
+    /// ``unavailableTitle``.
     static func model(status: AgentStatus?, isInstallerMounted: Bool) -> Model {
         if isInstallerMounted {
             return Model(title: "Eject Guest Agent Media", isEnabled: true, action: .eject)
@@ -123,7 +124,7 @@ package enum GuestAgentDiskControl {
             return Model(title: "Manage Guest Agent…", isEnabled: true, action: .mount(.manage))
         case .agent(.updating):
             return Model(title: "Manage Guest Agent…", isEnabled: false, action: .mount(.manage))
-        case .agent(.connecting):
+        case .connecting:
             return Model(title: "Install Guest Agent…", isEnabled: false, action: .mount(.install))
         }
     }

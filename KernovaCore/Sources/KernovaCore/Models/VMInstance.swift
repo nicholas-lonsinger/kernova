@@ -251,18 +251,18 @@ package final class VMInstance {
     }
 
     /// What every surface shows of the guest agents in this VM's session, from
-    /// ``agentHub``'s snapshot: `nil` until the session attached the hub a
-    /// transport. The single read site for the UI and automation.
+    /// ``agentHub``'s snapshot: `nil` until the session reaches its agents
+    /// (``reachesGuestAgent``). The single read site for the UI and automation.
     package var agentPresentation: GuestAgentPresentation? {
         guard reachesGuestAgent else { return nil }
         return GuestAgentPresentation(
-            hub: agentHubSnapshot, presences: agentScopePresences, missing: warnedMissingAgents)
+            hub: agentHubSnapshot, awaited: agentScopesWaitedFor, missing: warnedMissingAgents)
     }
 
-    /// Whether this VM's session has a channel to the guest agents: once the
-    /// session attached the agent hub a transport. Admission, and through
+    /// Whether this VM's session shows its guest's agents and waits for them
+    /// (``VMSessionContext/reachesAgents``). Admission, and through
     /// ``agentPresentation`` every surface, decide the installer disk from it.
-    var reachesGuestAgent: Bool { sessionContext?.hasAgentTransport ?? false }
+    var reachesGuestAgent: Bool { sessionContext?.reachesAgents ?? false }
 
     // MARK: - Agent Hub
 
@@ -282,12 +282,15 @@ package final class VMInstance {
         }
     }
 
-    /// The hub's agents as every surface reads them: its latest snapshot,
-    /// less the away peers this session's absence watchdog stopped waiting for.
+    /// The hub's agents as every surface reads them: its latest snapshot, with
+    /// each relaunch this session's absence watchdog stopped waiting for read
+    /// as a plain departure.
     package var agentHubSnapshot: AgentHubSnapshot {
         var snapshot = publishedAgentHubSnapshot
-        if let expired = sessionContext?.expiredAwayOrders, !expired.isEmpty {
-            snapshot.away.removeAll { expired.contains($0.order) }
+        if let lapsed = sessionContext?.lapsedRelaunches, !lapsed.isEmpty {
+            for index in snapshot.away.indices where lapsed.contains(snapshot.away[index].order) {
+                snapshot.away[index].relaunching = false
+            }
         }
         return snapshot
     }
@@ -302,11 +305,15 @@ package final class VMInstance {
 
     /// Records what each scope's newest connected peer reports, and the guest
     /// OS version the newest peer reports: in the session at once, and in the
-    /// configuration whenever it differs from the committed record.
+    /// configuration whenever it differs from the committed record. A session
+    /// that begins reaching its agents here — one booted without them — counts
+    /// their absences from now (``VMSessionContext/agentAbsenceFloor``).
     private func recordHubPeers(_ context: VMSessionContext) {
+        let reachedAgents = context.reachesAgents
         for peer in publishedAgentHubSnapshot.peers.reversed() {
             context.observedAgents[GuestAgentScope(of: peer)] = GuestAgentSighting(peer)
         }
+        if !reachedAgents, context.reachesAgents { context.agentAbsenceFloor = Self.agentAbsenceNow }
         let osVersion = publishedAgentHubSnapshot.peers.first { !$0.osVersion.isEmpty }?.osVersion
         commitAgentSightings(of: context, runEnded: false, osVersion: osVersion)
     }
@@ -948,8 +955,10 @@ package final class VMInstance {
 
     // MARK: - Session Lifecycle
 
-    /// Opens the context one boot attempt's session state lives in, and takes
-    /// the security scopes its configuration build needs.
+    /// Opens the context one boot attempt's session state lives in — one
+    /// that cold-boots a guest running no Kernova agent when
+    /// `bootedWithoutAgents` (``VMSessionContext/bootedWithoutAgents``) — and
+    /// takes the security scopes its configuration build needs.
     ///
     /// Called at the top of every bring-up — including an install-time build,
     /// where a pre-install VM can already carry bookmarked external attachments
@@ -957,10 +966,10 @@ package final class VMInstance {
     /// hold it is a leak, and a context with no scopes cannot build.
     @discardableResult
     package func beginSessionContext(
-        _ bringUp: borrowing VMBringUpContext, bootedIntoRecovery: Bool = false
+        _ bringUp: borrowing VMBringUpContext, bootedWithoutAgents: Bool
     ) -> VMSessionContext {
         let context = activity.beginSessionContext(bringUp) {
-            makeSessionContext(bootedIntoRecovery: bootedIntoRecovery)
+            makeSessionContext(bootedWithoutAgents: bootedWithoutAgents)
         }
         writeHeals(of: context, bringUp.operation.permit)
         return context
@@ -988,18 +997,20 @@ package final class VMInstance {
     }
 
     #if DEBUG
-    /// ``beginSessionContext(_:bootedIntoRecovery:)`` with no bring-up behind
-    /// it, replacing and releasing any prior context; tests only.
+    /// ``beginSessionContext(_:bootedWithoutAgents:)`` for a guest that runs
+    /// its agents, with no bring-up behind it, replacing and releasing any
+    /// prior context; tests only.
     @discardableResult
-    func beginSessionContextForTesting(bootedIntoRecovery: Bool = false) -> VMSessionContext {
+    func beginSessionContextForTesting() -> VMSessionContext {
         activity.installSessionContextForTesting {
-            makeSessionContext(bootedIntoRecovery: bootedIntoRecovery)
+            makeSessionContext(bootedWithoutAgents: false)
         }
     }
     #endif
 
-    private func makeSessionContext(bootedIntoRecovery: Bool) -> VMSessionContext {
-        let context = VMSessionContext(bootedIntoRecovery: bootedIntoRecovery, agentHub: agentHub)
+    private func makeSessionContext(bootedWithoutAgents: Bool) -> VMSessionContext {
+        let context = VMSessionContext(
+            bootedWithoutAgents: bootedWithoutAgents, agentHub: agentHub, now: Self.agentAbsenceNow)
         openRuntimeFileAccess(into: context)
         return context
     }
@@ -1039,14 +1050,7 @@ package final class VMInstance {
             recordLastRun(at: now)
         }
         switch kind {
-        case .bringUp(.guestStart(.starting)), .resuming:
-            activateNetworkAttachment()
-            startAgentAbsenceWatch()
-        case .bringUp(.guestStart(.restoringSavedState)), .bringUp(.reverting):
-            // Starts no absence watch: a restore resumes whatever guest state
-            // was frozen, which may be a Recovery session that never runs the
-            // agent, and no host-side flag survives the save to say which.
-            // The first presence change — the hub publishing — starts it.
+        case .bringUp(.guestStart), .bringUp(.reverting), .resuming:
             activateNetworkAttachment()
         case .bringUp(.settingUp), .pausing, .saving, .capturingSnapshot, .deletingSnapshot,
             .attachingUSB, .detachingUSB, .reconcilingMedia, .forceStopping,
@@ -1138,8 +1142,8 @@ package final class VMInstance {
     // MARK: - Agent Transport Lifecycle
 
     /// Attaches the agent hub's transport on the live session's
-    /// `VZVirtioSocketDevice`; a no-op when the session has none. A transport
-    /// attached before is detached first.
+    /// `VZVirtioSocketDevice` (``attachAgentTransport(_:)``); a no-op when the
+    /// session has none. A transport attached before is detached first.
     package func attachSessionAgentTransport() {
         guard let transport = session?.makeAgentTransport() else { return }
         attachAgentTransport(transport)
@@ -1153,6 +1157,7 @@ package final class VMInstance {
             transport, policy: agentHubPolicy(for: configuration),
             republisher: GuestLogRepublisher(vmLabel: name))
         context.hasAgentTransport = true
+        agentPresenceChanged()
     }
 
     // MARK: - Agent Policy
@@ -1214,53 +1219,50 @@ package final class VMInstance {
         return MissingAgentRule.missing(agentScopePresences).filter { warned.contains($0.scope) }
     }
 
-    /// The guest began running under the absence watchdog — a start or a hot
-    /// resume: no absence counts from before now, so every pending allowance
-    /// restarts here.
-    func startAgentAbsenceWatch() {
-        guard let context = sessionContext else { return }
-        context.agentAbsenceFloor = Self.agentAbsenceNow
-        agentPresenceChanged()
+    /// The scopes the session waits for: ``MissingAgentRule``'s missing ones
+    /// it has not warned about yet, in a session that reaches its agents
+    /// (``VMSessionContext/reachesAgents``).
+    ///
+    /// Every surface's "connecting" and the absence watchdog's deadlines read
+    /// this one list, and each scope on it has a deadline
+    /// (``pendingAgentAbsences(_:)``), which the watchdog's timer waits for
+    /// whenever the guest runs.
+    var agentScopesWaitedFor: [AgentScopePresence] {
+        guard let context = sessionContext, context.reachesAgents else { return [] }
+        return MissingAgentRule.missing(agentScopePresences).filter { !context.warnedAgentScopes.contains($0.scope) }
     }
 
     /// Reads the agents again: a scope ``MissingAgentRule`` no longer finds
-    /// missing stops warning, the expired away peers the hub no longer lists
+    /// missing stops warning, the lapsed relaunches the hub no longer lists
     /// are dropped, and the absence watchdog is evaluated again
     /// (``evaluateAgentAbsenceWatch(_:)``).
-    ///
-    /// The first call the watchdog waits through in a session with no floor
-    /// yet — after a restore — sets the floor (``startAgentAbsenceWatch()``
-    /// sets it otherwise).
     func agentPresenceChanged() {
         guard let context = sessionContext else { return }
         let missing = Set(MissingAgentRule.missing(agentScopePresences).map(\.scope))
         if !context.warnedAgentScopes.isSubset(of: missing) { context.warnedAgentScopes.formIntersection(missing) }
         let awayOrders = Set(publishedAgentHubSnapshot.away.map(\.order))
-        if !context.expiredAwayOrders.isSubset(of: awayOrders) {
-            context.expiredAwayOrders.formIntersection(awayOrders)
-        }
-        if agentAbsenceWatchWaits(in: context), context.agentAbsenceFloor == nil {
-            context.agentAbsenceFloor = Self.agentAbsenceNow
+        if !context.lapsedRelaunches.isSubset(of: awayOrders) {
+            context.lapsedRelaunches.formIntersection(awayOrders)
         }
         evaluateAgentAbsenceWatch(context)
     }
 
     /// Called by ``activity`` when the VM's status changes, which the absence
     /// watchdog waits on (``agentAbsenceWatchWaits(in:)``): leaving running
-    /// cancels it, before a timer already armed can fire. Sets no floor — a
-    /// guest coming back to running is watched from the floor its start,
-    /// resume or first presence change set.
+    /// cancels it, before a timer already armed can fire, and entering it —
+    /// however the guest came to run — restarts every allowance from now
+    /// (``VMSessionContext/agentAbsenceFloor``).
     func statusDidChange() {
         guard let context = sessionContext else { return }
+        if status == .running { context.agentAbsenceFloor = Self.agentAbsenceNow }
         evaluateAgentAbsenceWatch(context)
     }
 
-    /// Whether the absence watchdog waits in `context` now: only while the VM
-    /// is running (a paused or stopping guest isn't executing, so its silence
-    /// proves nothing), the session didn't boot into Recovery (which never
-    /// runs the agent), and no install is in progress.
+    /// Whether the absence watchdog's allowances run in `context` now: only
+    /// while the VM is running (a paused or stopping guest isn't executing, so
+    /// its silence proves nothing) and no install is in progress.
     private func agentAbsenceWatchWaits(in context: VMSessionContext) -> Bool {
-        !context.bootedIntoRecovery && status == .running && setupState == nil
+        status == .running && setupState == nil
     }
 
     /// Arms the absence watchdog's timer for the earliest deadline
@@ -1279,10 +1281,9 @@ package final class VMInstance {
 
     /// What the absence watchdog waits for in `context` now.
     private func pendingAgentAbsences(_ context: VMSessionContext) -> [AgentAbsence] {
-        guard let floor = context.agentAbsenceFloor else { return [] }
-        return AgentAbsenceDeadlines.pending(
-            presences: agentScopePresences, away: publishedAgentHubSnapshot.away, floor: floor,
-            grace: agentAbsenceGrace, warned: context.warnedAgentScopes, expired: context.expiredAwayOrders)
+        AgentAbsenceDeadlines.pending(
+            awaited: agentScopesWaitedFor.map(\.scope), away: publishedAgentHubSnapshot.away,
+            floor: context.agentAbsenceFloor, grace: agentAbsenceGrace, lapsed: context.lapsedRelaunches)
     }
 
     /// Arms the absence watchdog's one timer to fire at `deadline`, replacing
@@ -1326,23 +1327,24 @@ package final class VMInstance {
     @ObservationIgnored var missingAgentNoticesForTesting: [String] = []
     #endif
 
-    /// The timer reached a deadline: every away peer past its deadline expires,
-    /// so its line goes; every scope past its deadline warns, in one notice;
-    /// and the agents are read again for what remains.
+    /// The timer reached a deadline: every relaunch past its deadline lapses,
+    /// so its peer reads as departed; every scope past its deadline warns, in
+    /// one notice; and the agents are read again for what remains.
     private func agentAbsenceDeadlinesPassed(_ armed: VMSessionContext) {
         let now = Self.agentAbsenceNow
-        var expired: Set<UInt64> = []
+        var lapsed: Set<UInt64> = []
         var warned: Set<GuestAgentScope> = []
         for absence in pendingAgentAbsences(armed) where absence.deadline <= now {
             switch absence.subject {
-            case .away(let order): expired.insert(order)
+            case .relaunch(let order): lapsed.insert(order)
             case .scope(let scope): warned.insert(scope)
             }
         }
-        if !expired.isEmpty {
-            armed.expiredAwayOrders.formUnion(expired)
+        if !lapsed.isEmpty {
+            armed.lapsedRelaunches.formUnion(lapsed)
             Self.logger.log(
-                .info, "Stopped showing \(expired.count) away agent(s) of '\(self.name, privacy: .public)'")
+                .notice,
+                "\(lapsed.count) agent(s) of '\(self.name, privacy: .public)' didn't return from an update's relaunch")
         }
         if !warned.isEmpty {
             warnAgentsMissing(

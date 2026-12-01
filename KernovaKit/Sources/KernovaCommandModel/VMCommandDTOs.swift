@@ -114,8 +114,9 @@ public struct VMInfo: Codable, Sendable, Hashable {
     public let macAddress: String?
     /// What the guest's address resolves to on the network its mode joins.
     public let ipAddress: GuestIPAddress
-    /// The guest-agent install and connectivity state, `nil` when the VM has
-    /// no agent channel.
+    /// The guest-agent install and connectivity state, `nil` while Kernova
+    /// reaches no agent in the VM: while it is stopped or suspended, or runs
+    /// macOS Recovery and no agent has connected.
     public let agentStatus: VMAgentStatus?
     /// Whether the bundle holds a suspended session.
     public let hasSavedState: Bool
@@ -234,9 +235,8 @@ public struct VMAgentLine: Codable, Sendable, Hashable {
     public let user: String?
     /// How it stands: `current`, `connected`, `outdated`, `reinstallNeeded`, `updating` or
     /// `unresponsive` for a connected agent; `updating` for one away relaunching into an update and
-    /// `connecting` for any other away agent; `expectedMissing` for one the session warns didn't
-    /// reconnect, and `disconnected` for one that left this session and whose grace passed, each at the
-    /// version it last reported.
+    /// `disconnected` for any other that left this session; `expectedMissing` for one the session warns
+    /// didn't reconnect, each at the version it last reported.
     public let status: VMAgentLineStatus
     /// The version the agent reports, empty when it reports none.
     public let version: String

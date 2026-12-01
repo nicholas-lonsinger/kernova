@@ -95,6 +95,7 @@ enum VMState: String, AppEnum {
 /// ``VMAgentStatus/title`` without the subject the property's name gives.
 enum VMGuestAgentStatus: String, AppEnum {
     case waiting
+    case connecting
     case current
     case connected
     case outdated
@@ -102,13 +103,13 @@ enum VMGuestAgentStatus: String, AppEnum {
     case updating
     case unresponsive
     case expectedMissing
-    case connecting
     case disconnected
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Guest Agent Status")
 
     static let caseDisplayRepresentations: [VMGuestAgentStatus: DisplayRepresentation] = [
         .waiting: "No Agent Connected",
+        .connecting: "Connecting",
         .current: "Up to Date",
         .connected: "Connected",
         .outdated: "Update Available",
@@ -116,7 +117,6 @@ enum VMGuestAgentStatus: String, AppEnum {
         .updating: "Updating",
         .unresponsive: "Not Responding",
         .expectedMissing: "Didn’t Reconnect",
-        .connecting: "Connecting",
         .disconnected: "Disconnected",
     ]
 
@@ -125,6 +125,7 @@ enum VMGuestAgentStatus: String, AppEnum {
         self =
             switch status {
             case .waiting: .waiting
+            case .connecting: .connecting
             case .agent(.current): .current
             case .agent(.connected): .connected
             case .agent(.outdated): .outdated
@@ -132,7 +133,6 @@ enum VMGuestAgentStatus: String, AppEnum {
             case .agent(.updating): .updating
             case .agent(.unresponsive): .unresponsive
             case .agent(.expectedMissing): .expectedMissing
-            case .agent(.connecting): .connecting
             case .agent(.disconnected): .disconnected
             }
     }
@@ -148,7 +148,6 @@ enum VMGuestAgentLineStatus: String, AppEnum {
     case updating
     case unresponsive
     case expectedMissing
-    case connecting
     case disconnected
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Agent Status")
@@ -161,7 +160,6 @@ enum VMGuestAgentLineStatus: String, AppEnum {
         .updating: "Updating",
         .unresponsive: "Not Responding",
         .expectedMissing: "Didn’t Reconnect",
-        .connecting: "Connecting",
         .disconnected: "Disconnected",
     ]
 
@@ -175,7 +173,6 @@ enum VMGuestAgentLineStatus: String, AppEnum {
         case .updating: .updating
         case .unresponsive: .unresponsive
         case .expectedMissing: .expectedMissing
-        case .connecting: .connecting
         case .disconnected: .disconnected
         }
     }
@@ -191,7 +188,6 @@ enum VMGuestAgentLineStatus: String, AppEnum {
             case .updating: .updating
             case .unresponsive: .unresponsive
             case .expectedMissing: .expectedMissing
-            case .connecting: .connecting
             case .disconnected: .disconnected
             }
     }

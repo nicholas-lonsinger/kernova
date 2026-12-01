@@ -54,10 +54,17 @@ package final class VMSessionContext {
 
     // MARK: - Guest Agent
 
-    /// `true` when this session cold-booted into macOS Recovery, which never
-    /// runs the guest agent — so agent silence is evidence of nothing for the
-    /// whole session, not just at the moment of boot.
-    let bootedIntoRecovery: Bool
+    /// `true` when this session cold-booted a guest that runs no Kernova
+    /// agent — macOS Recovery, or the macOS installer.
+    let bootedWithoutAgents: Bool
+
+    /// Whether this session shows its guest's agents and waits for those it
+    /// expects: once it has a channel to them, and — in a session
+    /// ``bootedWithoutAgents`` — once an agent has connected, since the guest
+    /// can restart into a system that runs them within the session.
+    var reachesAgents: Bool {
+        hasAgentTransport && (!bootedWithoutAgents || !observedAgents.isEmpty)
+    }
 
     /// The agent scopes the absence watchdog has warned about: each joins when
     /// its absence outlasts its allowance, and leaves once ``MissingAgentRule``
@@ -72,21 +79,22 @@ package final class VMSessionContext {
     /// committed records.
     var observedAgents: [GuestAgentScope: GuestAgentSighting] = [:]
 
-    /// The ``AwayPeer/order``s of the agent hub's away peers this session's
-    /// absence watchdog stopped waiting for: every surface shows the hub's away
-    /// list without them.
-    var expiredAwayOrders: Set<UInt64> = []
+    /// The ``AwayPeer/order``s of the agent hub's away peers relaunching into
+    /// an update whose rollback window passed before they returned: every
+    /// surface reads them as no longer relaunching.
+    var lapsedRelaunches: Set<UInt64> = []
 
     /// The external file references this session's boot found moved, and
     /// where to — what its configuration build reads
     /// (`VMInstance.effectiveConfiguration`).
     @ObservationIgnored var heals: [ExternalReferenceHeal] = []
 
-    /// When the guest last began running under the absence watchdog — a start
-    /// or a hot resume, or after a restore the first presence change the
-    /// watchdog could act on. No absence counts from before it, so a pause
-    /// never counts against an agent; `nil` until then.
-    @ObservationIgnored var agentAbsenceFloor: CoreInstant?
+    /// When the guest last began running — the session's start until it first
+    /// does — or, in a session ``bootedWithoutAgents``, when its first agent
+    /// connected, if later. No absence counts from before it, so neither a
+    /// bring-up, a pause nor the stretch before the guest ran its agents
+    /// counts against one.
+    @ObservationIgnored var agentAbsenceFloor: CoreInstant
 
     /// The absence watchdog's timer, armed for ``agentAbsenceTimerDeadline``.
     @ObservationIgnored var agentAbsenceTimer: Task<Void, Never>?
@@ -138,9 +146,11 @@ package final class VMSessionContext {
 
     // MARK: - Initializer
 
-    init(bootedIntoRecovery: Bool, agentHub: AgentHub) {
-        self.bootedIntoRecovery = bootedIntoRecovery
+    /// A session beginning at `now`.
+    init(bootedWithoutAgents: Bool, agentHub: AgentHub, now: CoreInstant) {
+        self.bootedWithoutAgents = bootedWithoutAgents
         self.agentHub = agentHub
+        agentAbsenceFloor = now
     }
 
     // MARK: - Teardown
@@ -156,8 +166,7 @@ package final class VMSessionContext {
         detachAgentTransport()
         stopSerialReading()
         cancelAgentAbsenceWatchdog()
-        expiredAwayOrders = []
-        agentAbsenceFloor = nil
+        lapsedRelaunches = []
         serialInputPipe = nil
         serialOutputPipe = nil
         liveRemovableMedia = []
@@ -196,7 +205,7 @@ package final class VMSessionContext {
 
     /// Cancels the agent absence watchdog's timer if armed.
     ///
-    /// Leaves ``warnedAgentScopes`` and ``expiredAwayOrders`` as they are.
+    /// Leaves ``warnedAgentScopes`` and ``lapsedRelaunches`` as they are.
     func cancelAgentAbsenceWatchdog() {
         // Bumping disowns a task whose sleep already elapsed, which a bare
         // `cancel()` cannot reach.

@@ -19,10 +19,10 @@ struct StatusWireNameTests {
             (.runtime(.error), "error"), (.preparing, "preparing"),
         ]
         let agents: [(VMAgentStatus, String)] = [
-            (.waiting, "waiting"), (.agent(.current), "current"), (.agent(.connected), "connected"),
-            (.agent(.outdated), "outdated"), (.agent(.reinstallNeeded), "reinstallNeeded"),
-            (.agent(.updating), "updating"), (.agent(.unresponsive), "unresponsive"),
-            (.agent(.expectedMissing), "expectedMissing"), (.agent(.connecting), "connecting"),
+            (.waiting, "waiting"), (.connecting, "connecting"), (.agent(.current), "current"),
+            (.agent(.connected), "connected"), (.agent(.outdated), "outdated"),
+            (.agent(.reinstallNeeded), "reinstallNeeded"), (.agent(.updating), "updating"),
+            (.agent(.unresponsive), "unresponsive"), (.agent(.expectedMissing), "expectedMissing"),
             (.agent(.disconnected), "disconnected"),
         ]
 

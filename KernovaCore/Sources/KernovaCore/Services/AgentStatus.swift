@@ -8,43 +8,41 @@ package enum AgentStatus: Equatable, Sendable {
     /// may still be booting.
     case waiting
 
+    /// No agent is connected while the session waits for one it expects
+    /// (``MissingAgentRule``), within the grace that ends the wait; `expected`
+    /// is the version it last reported.
+    ///
+    /// Resolves once an agent connects, or to `.expectedMissing` when the
+    /// agent absence watchdog warns. Synthesized only by
+    /// ``synthesize(upstream:missing:awaited:departed:)``.
+    case connecting(expected: String)
+
     /// An agent has been seen on this VM, and the agent this status names
     /// stands as the ``AgentLineStatus`` says.
     case agent(AgentLineStatus)
 
     package var isConnecting: Bool {
-        if case .agent(.connecting) = self { return true }
+        if case .connecting = self { return true }
         return false
     }
 
-    /// Resolves an upstream `AgentStatus` plus persisted host-side context into
-    /// the final status the UI should render.
+    /// Resolves the status of the connected agents, `upstream`, with what the
+    /// session knows of the absent ones, each named by the version last seen:
+    /// a scope the watchdog warned about (`missing`), one it waits for
+    /// (`awaited`), and the agent that left most recently (`departed`).
     ///
-    /// Called only inside a session. Precedence: `.expectedMissing` (the
-    /// watchdog warned) beats `upstream` unless it is `.waiting`, which
-    /// becomes `.disconnected` when `departedVersion` names a scope that left
-    /// with nothing awaited, else `.connecting` (agent seen before, none
-    /// connected). Each synthesized case requires a non-empty version, which
-    /// the UI renders beside it; with an empty one the next rule wins.
+    /// Called only inside a session. Precedence: `.expectedMissing` beats
+    /// `upstream` unless it is `.waiting`, which becomes `.connecting` while a
+    /// scope is awaited, else `.disconnected` once an agent has left. Each
+    /// synthesized case requires a non-empty version, which the UI renders
+    /// beside it; with an empty one the next rule wins.
     static func synthesize(
-        upstream: AgentStatus,
-        lastSeenAgentVersion: String?,
-        agentExpectedButMissing: Bool,
-        departedVersion: String?
+        upstream: AgentStatus, missing: String?, awaited: String?, departed: String?
     ) -> AgentStatus {
-        if agentExpectedButMissing,
-            let expected = lastSeenAgentVersion,
-            !expected.isEmpty
-        {
-            return .agent(.expectedMissing(expected: expected))
-        }
+        if let missing, !missing.isEmpty { return .agent(.expectedMissing(expected: missing)) }
         guard case .waiting = upstream else { return upstream }
-        if let departed = departedVersion, !departed.isEmpty {
-            return .agent(.disconnected(last: departed))
-        }
-        if let lastSeen = lastSeenAgentVersion, !lastSeen.isEmpty {
-            return .agent(.connecting(expected: lastSeen))
-        }
+        if let awaited, !awaited.isEmpty { return .connecting(expected: awaited) }
+        if let departed, !departed.isEmpty { return .agent(.disconnected(last: departed)) }
         return upstream
     }
 
@@ -53,6 +51,7 @@ package enum AgentStatus: Equatable, Sendable {
     package var kind: VMAgentStatus {
         switch self {
         case .waiting: .waiting
+        case .connecting: .connecting
         case .agent(let status): .agent(status.kind)
         }
     }
@@ -91,29 +90,16 @@ package enum AgentLineStatus: Equatable, Sendable {
     /// the agent went away mid-session (``MissingAgentRule``).
     ///
     /// For a VM, synthesized only by
-    /// ``AgentStatus/synthesize(upstream:lastSeenAgentVersion:agentExpectedButMissing:departedVersion:)``.
+    /// ``AgentStatus/synthesize(upstream:missing:awaited:departed:)``.
     case expectedMissing(expected: String)
 
-    /// A VM that has had an agent connect before
-    /// (`VMConfiguration.lastSeenAgentVersion` is set), with none connected
-    /// right now and one still awaited — an agent that has yet to arrive, or
-    /// one that went away within its grace.
-    ///
-    /// Resolves once an agent connects; to `.expectedMissing` when the agent
-    /// absence watchdog warns; or to `.disconnected` once nothing is awaited
-    /// and only a scope that left this session remains. For a VM, synthesized
-    /// only by
-    /// ``AgentStatus/synthesize(upstream:lastSeenAgentVersion:agentExpectedButMissing:departedVersion:)``.
-    case connecting(expected: String)
-
-    /// A VM whose session agent connected during this session and left, its
-    /// grace passed, with no agent connected now and none awaited: the
-    /// absence ``MissingAgentRule`` never warns about, since a logout looks
-    /// the same to the host as an uninstall. `last` is the version it last
-    /// reported.
+    /// The agent connected this session and left with nothing announced — as
+    /// the host sees every logout, crash, uninstall and shutdown alike — at
+    /// the version `last` it reported; for a VM, with no agent connected and
+    /// none awaited.
     ///
     /// Resolves once an agent connects. For a VM, synthesized only by
-    /// ``AgentStatus/synthesize(upstream:lastSeenAgentVersion:agentExpectedButMissing:departedVersion:)``.
+    /// ``AgentStatus/synthesize(upstream:missing:awaited:departed:)``.
     case disconnected(last: String)
 
     /// Why an agent can't take the bundled payload in place.
@@ -137,7 +123,6 @@ package enum AgentLineStatus: Equatable, Sendable {
         case .updating: .updating
         case .unresponsive: .unresponsive
         case .expectedMissing: .expectedMissing
-        case .connecting: .connecting
         case .disconnected: .disconnected
         }
     }
