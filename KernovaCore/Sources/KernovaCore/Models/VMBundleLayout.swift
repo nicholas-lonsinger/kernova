@@ -80,13 +80,13 @@ package struct VMBundleLayout: Sendable {
         bundleURL.appendingPathComponent(Self.spentSaveFileRelativePath)
     }
 
-    var serialLogURL: URL {
-        bundleURL.appendingPathComponent("serial.log")
-    }
+    static let serialLogRelativePath = "serial.log"
 
-    /// The rotated previous generation of `serialLogURL` (see `SerialLogWriter`).
-    var serialLogRotatedURL: URL {
-        bundleURL.appendingPathComponent("serial.log.1")
+    /// The rotated previous generation of `serial.log` (see `SerialLogWriter`).
+    static let serialLogRotatedRelativePath = "serial.log.1"
+
+    var serialLogURL: URL {
+        bundleURL.appendingPathComponent(Self.serialLogRelativePath)
     }
 
     /// The directory holding the in-bundle disks other than the main disk,

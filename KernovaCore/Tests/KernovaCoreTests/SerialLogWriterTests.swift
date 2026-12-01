@@ -24,7 +24,7 @@ struct SerialLogWriterTests {
         let logURL = scratch.url.appendingPathComponent("serial.log")
         let rotatedURL = scratch.url.appendingPathComponent("serial.log.1")
 
-        let writer = SerialLogWriter(logURL: logURL, rotatedURL: rotatedURL, label: "test", maxFileSize: 8)
+        let writer = SerialLogWriter(bundleAt: scratch.url, fileNumber: nil, label: "test", maxFileSize: 8)
         writer.write(Data("first-gen".utf8))  // rotation 1
         writer.write(Data("second-gen".utf8))  // rotation 2
         writer.write(Data("live".utf8))

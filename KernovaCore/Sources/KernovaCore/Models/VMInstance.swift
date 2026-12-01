@@ -1064,9 +1064,7 @@ package final class VMInstance {
 
         // Created once per session so the readability handler can capture them
         // as `Sendable` locals — the handler must never touch `self` off-actor.
-        let writer = SerialLogWriter(
-            logURL: bundleLayout.serialLogURL, rotatedURL: bundleLayout.serialLogRotatedURL,
-            label: name)
+        let writer = SerialLogWriter(bundleAt: bundleURL, fileNumber: bundle.identity?.fileNumber, label: name)
         context.serialLogWriter = writer
         let relay = makeSerialRelay(in: context)
 

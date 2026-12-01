@@ -4,10 +4,15 @@ import Synchronization
 
 /// Appending writer for a VM's on-disk `serial.log` that bounds its size with
 /// single-generation rotation: when the file reaches `maxFileSize` it is
-/// renamed to `rotatedURL` (replacing any earlier generation) and a fresh log
-/// is started, so a bundle never holds more than roughly twice `maxFileSize`
-/// of serial history. A pre-existing log already at the cap is cleared at
-/// open rather than archived, so the bound holds from the first write.
+/// renamed to `serial.log.1` (replacing any earlier generation) and a fresh
+/// log is started, so a bundle never holds more than roughly twice
+/// `maxFileSize` of serial history. A pre-existing log already at the cap is
+/// cleared at open rather than archived, so the bound holds from the first
+/// write.
+///
+/// Every file operation addresses the bundle directory the writer opened, by
+/// descriptor, so the log follows that directory through a rename or a move
+/// and never reaches another directory put at its path.
 ///
 /// The file I/O runs inside one `Mutex`, so `write(_:)` is safe to call from
 /// the background queue that drives serial output. After `close()` or a
@@ -22,11 +27,15 @@ final class SerialLogWriter: Sendable {
 
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "SerialLogWriter")
 
+    /// The log of the bundle directory at `bundleURL`, which must be the one
+    /// `fileNumber` numbers (``VMBundleIdentity/fileNumber``) when that is
+    /// given; another directory there gets no log.
     init(
-        logURL: URL, rotatedURL: URL, label: String,
+        bundleAt bundleURL: URL, fileNumber: UInt64?, label: String,
         maxFileSize: Int = SerialLogWriter.defaultMaxFileSize
     ) {
-        var file = LogFile(logURL: logURL, rotatedURL: rotatedURL, maxFileSize: maxFileSize, label: label)
+        var file = LogFile(maxFileSize: maxFileSize, label: label)
+        file.openDirectory(at: bundleURL, fileNumber: fileNumber)
         file.open()
         file.clearIfOversized()
         self.file = Mutex(file)
@@ -44,25 +53,55 @@ final class SerialLogWriter: Sendable {
 
     /// Closes the log file. Subsequent writes are dropped. Idempotent.
     func close() {
-        file.withLock { $0.close() }
+        file.withLock {
+            $0.close()
+            $0.closeDirectory()
+        }
     }
 
     private struct LogFile {
-        let logURL: URL
-        let rotatedURL: URL
         let maxFileSize: Int
         let label: String
 
+        /// The bundle directory, `-1` when none is open.
+        var directory: Int32 = -1
         var handle: FileHandle?
         var fileSize = 0
         /// Set after a failed rotation so the failure logs once, not per chunk.
         var rotationDisabled = false
 
-        init(logURL: URL, rotatedURL: URL, maxFileSize: Int, label: String) {
-            self.logURL = logURL
-            self.rotatedURL = rotatedURL
+        init(maxFileSize: Int, label: String) {
             self.maxFileSize = maxFileSize
             self.label = label
+        }
+
+        mutating func openDirectory(at bundleURL: URL, fileNumber: UInt64?) {
+            let opened = Darwin.open(bundleURL.path(percentEncoded: false), O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            guard opened >= 0 else {
+                let reason = String(cString: strerror(errno))
+                SerialLogWriter.logger.log(
+                    .warning,
+                    "Could not open the bundle of '\(label, privacy: .public)' for its serial log: \(reason, privacy: .public)"
+                )
+                return
+            }
+            // `URLResourceKey.fileIdentifierKey`, which numbers the directory,
+            // is its inode number.
+            var status = stat()
+            guard fstat(opened, &status) == 0, fileNumber.map({ UInt64(status.st_ino) == $0 }) ?? true else {
+                SerialLogWriter.logger.log(
+                    .error,
+                    "The directory at the bundle path of '\(label, privacy: .public)' is not its own — writing no serial log"
+                )
+                Darwin.close(opened)
+                return
+            }
+            directory = opened
+        }
+
+        mutating func closeDirectory() {
+            if directory >= 0 { Darwin.close(directory) }
+            directory = -1
         }
 
         /// A pre-existing log at or over the cap (from a build without one, or
@@ -102,30 +141,30 @@ final class SerialLogWriter: Sendable {
         }
 
         mutating func open() {
-            let path = logURL.path(percentEncoded: false)
-            if !FileManager.default.fileExists(atPath: path) {
-                FileManager.default.createFile(atPath: path, contents: nil)
-            }
-            do {
-                let newHandle = try FileHandle(forWritingTo: logURL)
-                do {
-                    fileSize = Int(try newHandle.seekToEnd())
-                } catch {
-                    SerialLogWriter.logger.log(
-                        .warning,
-                        "Could not seek to end of serial log for '\(label, privacy: .public)': \(error.localizedDescription, privacy: .public)"
-                    )
-                    fileSize = 0
-                }
-                handle = newHandle
-            } catch {
+            guard directory >= 0 else { return }
+            let descriptor = openat(
+                directory, VMBundleLayout.serialLogRelativePath, O_WRONLY | O_CREAT | O_CLOEXEC, 0o644)
+            guard descriptor >= 0 else {
+                let reason = String(cString: strerror(errno))
                 SerialLogWriter.logger.log(
                     .warning,
-                    "Could not open serial log for writing for '\(label, privacy: .public)': \(error.localizedDescription, privacy: .public)"
+                    "Could not open serial log for writing for '\(label, privacy: .public)': \(reason, privacy: .public)"
                 )
                 handle = nil
                 fileSize = 0
+                return
             }
+            let newHandle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            do {
+                fileSize = Int(try newHandle.seekToEnd())
+            } catch {
+                SerialLogWriter.logger.log(
+                    .warning,
+                    "Could not seek to end of serial log for '\(label, privacy: .public)': \(error.localizedDescription, privacy: .public)"
+                )
+                fileSize = 0
+            }
+            handle = newHandle
         }
 
         mutating func close() {
@@ -140,24 +179,23 @@ final class SerialLogWriter: Sendable {
             handle = nil
         }
 
-        /// Moves `serial.log` to `serial.log.1` and reopens a fresh live file. On
-        /// failure, keeps appending to the oversized file — losing output would be
-        /// worse — and disables further rotation attempts for this writer.
+        /// Renames `serial.log` over `serial.log.1` and reopens a fresh live
+        /// file. On failure, keeps appending to the oversized file — losing
+        /// output would be worse — and disables further rotation attempts for
+        /// this writer.
         mutating func rotate() {
             guard !rotationDisabled else { return }
             close()
 
-            do {
-                let fileManager = FileManager.default
-                if fileManager.fileExists(atPath: rotatedURL.path(percentEncoded: false)) {
-                    try fileManager.removeItem(at: rotatedURL)
-                }
-                try fileManager.moveItem(at: logURL, to: rotatedURL)
-            } catch {
+            if renameat(
+                directory, VMBundleLayout.serialLogRelativePath, directory,
+                VMBundleLayout.serialLogRotatedRelativePath) != 0
+            {
+                let reason = String(cString: strerror(errno))
                 rotationDisabled = true
                 SerialLogWriter.logger.log(
                     .error,
-                    "Serial log rotation failed for '\(label, privacy: .public)': \(error.localizedDescription, privacy: .public)"
+                    "Serial log rotation failed for '\(label, privacy: .public)': \(reason, privacy: .public)"
                 )
             }
 

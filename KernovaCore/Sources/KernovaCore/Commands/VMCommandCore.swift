@@ -205,10 +205,12 @@ package final class VMCommandCore {
             self?.recordCurrentAgents(scopes, on: instance)
         }
         // A power-off takes the installer disk, its copy and the virtio copy
-        // with it; a suspend keeps them for the resume.
+        // with it; a suspend keeps them for the resume. The copies of a VM
+        // whose directory is no longer at its path are not at that path, and
+        // what is there is another bundle's.
         library.onGuestPoweredOff = { [weak self] instance in
             self?.detachGuestAgentDisk(from: instance)
-            GuestAgentDiskCopies.removeAll(in: instance.bundleLayout)
+            if instance.bundle.isAtItsPath { GuestAgentDiskCopies.removeAll(in: instance.bundleLayout) }
         }
         library.onArrivalFailed = { [weak self] arrival, error in
             self?.arrivalFailed(arrival, with: error)
