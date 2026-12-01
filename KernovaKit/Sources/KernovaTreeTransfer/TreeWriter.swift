@@ -242,7 +242,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
             if case .entry(let entry) = admitted, let account, !account.charge(entry.landedByteCount) {
                 let budget = account.budget
                 throw .exceedsByteCeiling(
-                    declared: (budget.limit - budget.remaining) &+ entry.landedByteCount, ceiling: budget.limit)
+                    declared: budget.held &+ entry.landedByteCount, ceiling: budget.limit)
             }
         } catch {
             throw fail(.container(error), at: path(of: event))
