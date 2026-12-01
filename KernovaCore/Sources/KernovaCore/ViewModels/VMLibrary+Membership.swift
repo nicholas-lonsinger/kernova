@@ -539,6 +539,7 @@ extension VMLibrary {
                 case .vm(let instance): VMBundleIdentity.nameKey(instance.bundleURL) == VMBundleIdentity.nameKey(url)
                 case .arriving(let arrival): isSameBundle(arrival.destinationURL, url)
                 case .unreadable, .pending: entry.id == rowID
+                case .pendingImport: false
                 }
             })
         else { return }
@@ -848,7 +849,7 @@ extension VMLibrary {
             // Read before publication as an import reads its source, so a
             // written tree holding a core file with a problem no repair makes
             // never becomes a bundle.
-            _ = try await Task.detached { try reader.files(at: staged).readAdmission() }.value
+            _ = try await reader.files(at: staged).readAdmission()
             guard arrival.beginPublishing() else { throw CancellationError() }
         } catch {
             await discardStagedTree(at: staged)
@@ -976,13 +977,14 @@ extension VMLibrary {
             .map { $0.deletingPathExtension().lastPathComponent } ?? []
         let vmsDirKey = VMBundleIdentity.nameKey(vmsDir)
         let inFlightStems = entries.compactMap { entry -> String? in
-            let url =
-                switch entry {
-                case .vm(let instance): instance.bundleURL
-                case .arriving(let arrival): arrival.destinationURL
-                case .unreadable(let bundle): bundle.bundleURL
-                case .pending(let bundle): bundle.bundleURL
-                }
+            let url: URL
+            switch entry {
+            case .vm(let instance): url = instance.bundleURL
+            case .arriving(let arrival): url = arrival.destinationURL
+            case .unreadable(let bundle): url = bundle.bundleURL
+            case .pending(let bundle): url = bundle.bundleURL
+            case .pendingImport: return nil
+            }
             guard VMBundleIdentity.nameKey(url.deletingLastPathComponent()) == vmsDirKey else {
                 return nil
             }

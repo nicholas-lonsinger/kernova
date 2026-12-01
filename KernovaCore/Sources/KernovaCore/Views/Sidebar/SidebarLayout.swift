@@ -283,15 +283,19 @@ package struct SidebarLayout {
     private static let unreadableGroupKey = GroupKey(
         value: "unreadable", rank: .max, title: UnreadableVM.statusText)
 
-    /// The group of the bundles whose read has not landed, which hold none of
-    /// the values a grouping reads yet, after every group of VMs.
+    /// The group of the bundles whose read has not landed — in the VMs folder,
+    /// or an import's source — which hold none of the values a grouping reads
+    /// yet, after every group of VMs.
     private static let pendingGroupKey = GroupKey(
         value: "pending", rank: .max - 1, title: PendingBundle.statusText)
 
     /// The group of `entry`, a bundle that is no VM and so holds none of the
     /// values a grouping reads.
     private static func subjectlessGroupKey(of entry: LibraryEntry) -> GroupKey {
-        if case .pending = entry { pendingGroupKey } else { unreadableGroupKey }
+        switch entry {
+        case .pending, .pendingImport: pendingGroupKey
+        case .vm, .arriving, .unreadable: unreadableGroupKey
+        }
     }
 
     /// A group's identity — the value its members share — and where it sorts.

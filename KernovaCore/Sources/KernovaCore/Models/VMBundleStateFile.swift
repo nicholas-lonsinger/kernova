@@ -444,24 +444,39 @@ struct VMBundleFiles: Sendable {
 
     /// What a bundle joining the library — an import's source, or the tree an
     /// arrival wrote — holds in its core files, `config.json`, the host state
-    /// and the snapshot manifest, in one coordinated read: each as a strict
+    /// and the snapshot manifest, in one coordinated read that holds no thread
+    /// while it waits for its grant
+    /// (``VMBundleFileAccessing/readingWhenGranted(_:_:)``): each as a strict
     /// read takes it or, where that refuses a file each of whose problems has
     /// a repair, as the repair leaves it.
     ///
-    /// Throws the file a strict read refuses for a problem with no repair. No
-    /// pairings or snapshot's own `config.json` decide whether the library
-    /// makes a VM of a bundle, so none is read.
-    func readAdmission() throws(UnreadableConfigFile) -> (
-        configuration: VMConfiguration, hostState: VMHostState, hasSnapshots: Bool
-    ) {
-        try reading { files throws(UnreadableConfigFile) in
-            let configuration = try VMBundleStateFile.configuration.admitted(from: files, in: url).value
-            let owner = UnreadableConfigFile.Owner.virtualMachine(configuration.name)
-            let hostState = try VMBundleStateFile.hostState.admitted(from: files, in: url, owner: owner).value
-            let manifest = try VMBundleStateFile.snapshotManifestRecord.admitted(from: files, in: url, owner: owner)
-                .value
-            return (configuration, hostState, !manifest.snapshots.isEmpty)
+    /// Throws the file a strict read refuses for a problem with no repair, and
+    /// `CancellationError` when the calling task is cancelled while the read
+    /// waits. No pairings or snapshot's own `config.json` decide whether the
+    /// library makes a VM of a bundle, so none is read.
+    @concurrent
+    func readAdmission() async throws -> VMBundleAdmission {
+        let url = self.url
+        let outcome: Result<VMBundleAdmission, UnreadableConfigFile>
+        do {
+            outcome = try await access.readingWhenGranted(url) { files in
+                Result { () throws(UnreadableConfigFile) in
+                    let configuration = try VMBundleStateFile.configuration.admitted(from: files, in: url).value
+                    let owner = UnreadableConfigFile.Owner.virtualMachine(configuration.name)
+                    let hostState = try VMBundleStateFile.hostState.admitted(from: files, in: url, owner: owner)
+                        .value
+                    let manifest = try VMBundleStateFile.snapshotManifestRecord.admitted(
+                        from: files, in: url, owner: owner
+                    ).value
+                    return VMBundleAdmission(
+                        configuration: configuration, hostState: hostState, hasSnapshots: !manifest.snapshots.isEmpty)
+                }
+            }
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            throw uncoordinated(error)
         }
+        return try outcome.get()
     }
 
     /// Every one of the bundle's state files, and every `config.json` a
@@ -792,6 +807,14 @@ struct VMStagedBundle: Sendable {
 /// open, and the key is passed `borrowing`, so no conformer can keep one.
 package struct VMBundleFileWriteKey: ~Copyable {
     fileprivate init() {}
+}
+
+/// What ``VMBundleFiles/readAdmission()`` found of a bundle joining the
+/// library.
+struct VMBundleAdmission: Sendable {
+    let configuration: VMConfiguration
+    let hostState: VMHostState
+    let hasSnapshots: Bool
 }
 
 /// What one ``VMBundleFiles/read()`` found — the only thing a ``VMBundle`` is

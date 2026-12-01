@@ -2,8 +2,8 @@ import Foundation
 import KernovaCommandModel
 
 /// One row of the library: a VM, a create, clone or import whose bundle is
-/// still being written, a bundle whose files Kernova can't read, or a bundle
-/// whose read has not landed.
+/// still being written, a bundle whose files Kernova can't read, a bundle
+/// whose read has not landed, or an import whose read of its source has not.
 ///
 /// Every VM verb takes a ``VMInstance``, so none can reach an arrival, an
 /// unreadable bundle or a pending one.
@@ -13,6 +13,7 @@ package enum LibraryEntry {
     case arriving(VMArrival)
     case unreadable(UnreadableVM)
     case pending(PendingBundle)
+    case pendingImport(PendingImport)
 
     package var id: UUID {
         switch self {
@@ -20,6 +21,7 @@ package enum LibraryEntry {
         case .arriving(let arrival): arrival.id
         case .unreadable(let bundle): bundle.id
         case .pending(let bundle): bundle.id
+        case .pendingImport(let pending): pending.id
         }
     }
 
@@ -29,6 +31,7 @@ package enum LibraryEntry {
         case .arriving(let arrival): arrival.name
         case .unreadable(let bundle): bundle.name
         case .pending(let bundle): bundle.name
+        case .pendingImport(let pending): pending.name
         }
     }
 
@@ -38,7 +41,7 @@ package enum LibraryEntry {
         switch self {
         case .vm(let instance): instance.configuration
         case .arriving(let arrival): arrival.configuration
-        case .unreadable, .pending: nil
+        case .unreadable, .pending, .pendingImport: nil
         }
     }
 
@@ -49,10 +52,10 @@ package enum LibraryEntry {
         StableID.uuid(seed: "unreadable-bundle\u{0}\(VMBundleIdentity.nameKey(bundleURL))")
     }
 
-    /// Where the bundle of a row that is no VM is.
+    /// Where the bundle of a row in the VMs directory that is no VM is.
     var bundleRowURL: URL? {
         switch self {
-        case .vm, .arriving: nil
+        case .vm, .arriving, .pendingImport: nil
         case .unreadable(let bundle): bundle.bundleURL
         case .pending(let bundle): bundle.bundleURL
         }
@@ -74,6 +77,10 @@ package enum LibraryEntry {
         if case .pending(let bundle) = self { bundle } else { nil }
     }
 
+    var pendingImport: PendingImport? {
+        if case .pendingImport(let pending) = self { pending } else { nil }
+    }
+
     /// The row's identity as an outline-view item.
     var object: AnyObject {
         switch self {
@@ -81,6 +88,7 @@ package enum LibraryEntry {
         case .arriving(let arrival): arrival
         case .unreadable(let bundle): bundle
         case .pending(let bundle): bundle
+        case .pendingImport(let pending): pending
         }
     }
 }
@@ -216,8 +224,8 @@ package final class VMArrival {
 
     /// The host state the VM arrives with and whether it carries snapshots: a
     /// clone's, the values its copy writes; an import's, its source's as the
-    /// import admitted them when it registered (``VMBundleFiles/readAdmission()``),
-    /// as the copy will leave them; a create's, a new VM's.
+    /// import's read admitted them (``VMBundleFiles/readAdmission()``), as the
+    /// copy will leave them; a create's, a new VM's.
     struct Starting: Sendable, Equatable {
         var hostState = VMHostState()
         var hasSnapshots = false

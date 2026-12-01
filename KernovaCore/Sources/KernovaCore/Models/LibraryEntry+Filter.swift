@@ -67,7 +67,7 @@ extension LibraryEntry {
             instance.filterSubject(bundledPayloadHashes: bundledPayloadHashes, networks: networks, tags: tags)
         case .arriving(let arrival):
             arrival.filterSubject(bundledPayloadHashes: bundledPayloadHashes, networks: networks, tags: tags)
-        case .unreadable, .pending: nil
+        case .unreadable, .pending, .pendingImport: nil
         }
     }
 }

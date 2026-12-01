@@ -622,9 +622,9 @@ final class SidebarViewController: NSViewController {
                 showsEphemeralAccessory: false)
         case .unreadable(let bundle):
             return SidebarUnreadableRowCellView.contentWidth(forName: bundle.name)
-        case .pending(let bundle):
+        case .pending, .pendingImport:
             return SidebarVMRowCellView.contentWidth(
-                forName: bundle.name, detail: detail, showsAgentAccessory: false,
+                forName: entry.name, detail: detail, showsAgentAccessory: false,
                 showsEphemeralAccessory: false)
         }
     }
@@ -665,6 +665,7 @@ extension SidebarViewController: NSOutlineViewDelegate {
             case .arriving(let arrival): arrivalCell(arrival)
             case .unreadable(let bundle): unreadableCell(bundle)
             case .pending(let bundle): pendingCell(bundle)
+            case .pendingImport(let pending): pendingImportCell(pending)
             case .vm(let instance): vmCell(instance, in: row)
             }
         default: nil
@@ -751,6 +752,17 @@ extension SidebarViewController: NSOutlineViewDelegate {
                 withIdentifier: SidebarArrivalRowCellView.reuseIdentifier, owner: nil)
             as? SidebarArrivalRowCellView ?? SidebarArrivalRowCellView()
         cell.configure(pending: bundle, detail: rowDetail { [weak bundle] in bundle.map(LibraryEntry.pending) })
+        return cell
+    }
+
+    private func pendingImportCell(_ pending: PendingImport) -> NSView {
+        let cell =
+            outlineView.makeView(
+                withIdentifier: SidebarArrivalRowCellView.reuseIdentifier, owner: nil)
+            as? SidebarArrivalRowCellView ?? SidebarArrivalRowCellView()
+        cell.configure(
+            pendingImport: pending,
+            detail: rowDetail { [weak pending] in pending.map(LibraryEntry.pendingImport) })
         return cell
     }
 
@@ -874,8 +886,23 @@ extension SidebarViewController {
         case .arriving(let arrival): buildContextMenu(for: arrival)
         case .unreadable(let bundle): buildContextMenu(for: bundle)
         case .pending(let bundle): buildContextMenu(for: bundle)
+        case .pendingImport(let pending): buildContextMenu(for: pending)
         case .vm(let instance): buildContextMenu(for: instance, in: node.key.section)
         }
+    }
+
+    /// An import whose read has not landed offers its cancel, which asks
+    /// nothing first: the read has copied nothing.
+    func buildContextMenu(for pending: PendingImport) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let cancel = NSMenuItem(
+            title: VMArrival.Kind.importing.cancelLabel, action: #selector(menuCancelPendingImport(_:)),
+            keyEquivalent: "")
+        cancel.target = self
+        cancel.representedObject = pending
+        menu.addItem(cancel)
+        return menu
     }
 
     /// A bundle whose read has not landed offers its place in the Finder.
@@ -1271,6 +1298,10 @@ extension SidebarViewController {
     @objc private func menuCancelPreparing(_ sender: NSMenuItem) {
         guard let arrival = sender.representedObject as? VMArrival else { return }
         viewModel.requestCancelPreparing(arrival)
+    }
+
+    @objc private func menuCancelPendingImport(_ sender: NSMenuItem) {
+        (sender.representedObject as? PendingImport)?.cancel()
     }
 
     @objc private func menuCheckConfigFiles(_: NSMenuItem) {

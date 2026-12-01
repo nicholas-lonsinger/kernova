@@ -51,9 +51,9 @@ package enum VMBringUpPresence: Sendable, Equatable {
 /// A verb that completes synchronously is spelled synchronously. A create,
 /// clone or import registers its arrival with no suspension point between
 /// deciding its destination and registering it, whether or not it then waits
-/// — an import named by path awaits its sandbox grant before that decision:
-/// a batch's destination reservations have to see each other's arrivals,
-/// which one suspension point between them would break.
+/// — an import awaits its sandbox grant, when named by path, and the read of
+/// its source before that decision: every arrival's reservations have to see
+/// each other's, which one suspension point between them would break.
 @MainActor
 package final class VMCommandCore {
     /// What this core's verbs log to.
@@ -787,9 +787,10 @@ package final class VMCommandCore {
     /// A stream of the library's row and name changes, for a reader that
     /// keeps its own record of the library.
     ///
-    /// Each element is every change one pass over the library found, in the
-    /// order found, so a launch or a batch import lands as one element. Each
-    /// call returns its own stream; ending iteration drops it.
+    /// Each element holds what one pass over the library found changed since
+    /// the pass before — each VM or arrival added, removed or renamed — in
+    /// the order found. Each call returns its own stream; ending iteration
+    /// drops it.
     func events() -> AsyncStream<[VMLibraryEvent]> {
         broadcaster.stream()
     }
@@ -905,7 +906,7 @@ extension LibraryEntry {
         switch self {
         case .vm(let instance): .vm(instance)
         case .arriving(let arrival): .arriving(arrival)
-        case .unreadable, .pending: nil
+        case .unreadable, .pending, .pendingImport: nil
         }
     }
 }

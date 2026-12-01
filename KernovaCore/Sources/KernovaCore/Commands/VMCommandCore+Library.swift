@@ -515,12 +515,8 @@ extension VMCommandCore {
     // MARK: - Import
 
     /// Copies the `.kernova` bundle at `path` into the library, obtaining the
-    /// grant this sandboxed process needs to read it first.
-    ///
-    /// The awaited grant is the whole of what separates this from
-    /// ``importVM(from:waitForOutcome:)``: the reservation it wraps still runs
-    /// with no suspension point inside it, so overlapping imports cannot claim
-    /// the same destination.
+    /// grant this sandboxed process needs to read it first — the whole of
+    /// what separates this from ``importVM(from:waitForOutcome:)``.
     @discardableResult
     package func importVM(atPath path: String, waitForOutcome: Bool) async throws -> VMSummary {
         let source = URL(fileURLWithPath: path)
@@ -534,70 +530,53 @@ extension VMCommandCore {
     /// nothing, when it is a bundle in the library Kernova can't read or any
     /// other bundle in the VMs directory.
     ///
+    /// Awaits the read of a source outside the VMs directory, whose row is
+    /// the import's meanwhile (``PendingImport``), whether or not it waits
+    /// for the outcome. Cancelling the calling task while the read waits ends
+    /// the import, as the row's own cancel does, leaving nothing behind.
+    ///
     /// `waitForOutcome` is ``clone(_:outcome:waitForOutcome:)``'s. A bundle
     /// in the library that Kernova can't read or has not read is no VM, so the
     /// import throws ``VMArrival/unreadableFailure(_:kind:name:)`` or
     /// ``VMArrival/inVMsFolderFailure(_:isBeingRead:)``.
     @discardableResult
     func importVM(from sourceURL: URL, waitForOutcome: Bool) async throws -> VMSummary {
-        let start = try registerImports(
-            from: [sourceURL], intoFolder: nil, awaited: waitForOutcome
-        ).starts[0].get()
+        let start: VMImportStart
+        switch try requestImports(of: [sourceURL], for: .script(waitsForOutcome: waitForOutcome))[0].get() {
+        case .decided(let decided):
+            start = decided
+        case .reading(let pending):
+            do {
+                start = try await pending.outcome()
+            } catch is CancellationError {
+                throw CommandError.operationFailed(verb: .importVM, message: "The import was cancelled.")
+            }
+        }
         switch start {
         case .existing, .unreadable, .pending:
             return try summary(of: start)
-        case .joined(let arrival):
-            // Its own initiating call already routes an unwaited outcome.
-            return waitForOutcome ? summary(try await awaitOutcome(of: arrival)) : summary(arrival)
-        case .started(let arrival):
+        case .joined(let arrival), .started(let arrival):
+            // A joined arrival's own initiating call already routes an
+            // unwaited outcome.
             return waitForOutcome ? summary(try await awaitOutcome(of: arrival)) : summary(arrival)
         }
     }
 
-    /// The imports nobody waits on, of each bundle at `urls`, which never
-    /// suspend — so a batch's destinations, and two overlapping triggers', are
-    /// reserved against each other's arrivals — put in the folder `folder`
-    /// identifies, if any, in one write, the batch's first entry selected
-    /// there. ``importVM(from:waitForOutcome:)`` without `waitForOutcome` is
-    /// this for one bundle and no folder, except that a source the library
-    /// lists and has not read yet is no failure here: selecting its row is
-    /// the whole answer in the app. Each copy holds `access`, the grants a
-    /// drop's read of `urls` took, until it has read its source.
+    /// The imports nobody waits on — the app's own, from a drop or a Finder
+    /// open — of each bundle at `urls`, which never suspend, each put in the
+    /// folder `folder` identifies, if any, once it is decided. Each reports
+    /// its own failure, but for a source the library lists and has not read
+    /// yet: selecting its row is the whole answer in the app. Each read and
+    /// copy holds `access`, the grants a drop's read of `urls` took, until it
+    /// has read its bundle.
     func beginImports(
         from urls: [URL], intoFolder folder: UUID?, holding access: PasteboardFileAccess? = nil
-    ) -> VMImportBatch {
-        let registered = registerImports(from: urls, intoFolder: folder, awaited: false, holding: access)
-        return VMImportBatch(
-            failures: registered.starts.compactMap { start -> (any Error)? in
-                do {
-                    if case .pending = try start.get() { return nil }
-                    _ = try summary(of: start.get())
-                    return nil
-                } catch {
-                    return error
-                }
-            },
-            membershipFailure: registered.membershipFailure)
-    }
-
-    /// Where an import's source already stands in the library, or the arrival
-    /// it started.
-    private enum ImportStart {
-        case existing(VMInstance)
-        case joined(VMArrival)
-        case started(VMArrival)
-        /// The source's VM is in the library as a bundle Kernova can't read.
-        case unreadable(UnreadableVM)
-        /// The source is a bundle in the VMs directory the library has not
-        /// read yet.
-        case pending(PendingBundle)
-
-        var id: UUID {
-            switch self {
-            case .existing(let instance): instance.id
-            case .joined(let arrival), .started(let arrival): arrival.id
-            case .unreadable(let row): row.id
-            case .pending(let bundle): bundle.id
+    ) {
+        for request in requestImports(of: urls, for: .app(folder: folder), holding: access) {
+            switch request {
+            case .success(.decided(let start)): reportRefusal(of: start)
+            case .success(.reading): continue
+            case .failure(let error): report(error, on: nil)
             }
         }
     }
@@ -605,7 +584,7 @@ extension VMCommandCore {
     /// The row an import's caller is answered with; one whose source is in
     /// the library as a bundle Kernova can't read, or has not read yet, is
     /// refused, naming its file.
-    private func summary(of start: ImportStart) throws -> VMSummary {
+    private func summary(of start: VMImportStart) throws(CommandError) -> VMSummary {
         switch start {
         case .existing(let instance): summary(instance)
         case .joined(let arrival), .started(let arrival): summary(arrival)
@@ -614,80 +593,174 @@ extension VMCommandCore {
         }
     }
 
-    /// Registers the import of each bundle at `urls`, puts every entry they
-    /// name in the folder `folder` identifies, if any, in one write, then
-    /// makes the batch's one selection: its first entry, in that folder when
-    /// the folder took them — a VM already in the library, an import already
-    /// copying it, or the source's bundle in the library Kernova can't read or
-    /// has not read yet, which no folder takes, revealed; an arrival just
-    /// started selected on an arrival's terms
-    /// (``VMLibrary/selectArrival(_:in:)``). An arrival the user is watching
-    /// keeps the selection, whichever kind comes first.
-    ///
-    /// The folder takes the entries before the selection looks for a row, so
-    /// a VM the library's filter hides is revealed in the folder, relaxing
-    /// nothing. A folder write that fails fails no import: the imports run
-    /// on, and the failure is answered beside them.
-    private func registerImports(
-        from urls: [URL], intoFolder folder: UUID?, awaited: Bool, holding access: PasteboardFileAccess? = nil
-    ) -> (starts: [Result<ImportStart, any Error>], membershipFailure: (any Error)?) {
-        let starts = urls.map { url in
-            Result<ImportStart, any Error> { try registerImport(from: url, awaited: awaited, holding: access) }
+    /// Reports the refusal `start` answers an import nobody awaits with, if
+    /// any (``summary(of:)``) — but for a source the library lists and has not
+    /// read yet, whose row the import selected.
+    private func reportRefusal(of start: VMImportStart) {
+        if case .pending = start { return }
+        do throws(CommandError) {
+            _ = try summary(of: start)
+        } catch {
+            report(error, on: nil)
         }
-        let registered = starts.compactMap { try? $0.get() }
-        let members = registered.filter {
+    }
+
+    /// Where an import stands as it is asked for.
+    private enum ImportRequest {
+        /// Decided at once: its source is in the VMs directory, which nothing
+        /// reads (``memberStart(of:)``).
+        case decided(VMImportStart)
+        /// Its source's read is under way, and its landing decides it.
+        case reading(PendingImport)
+    }
+
+    /// Who an import answers.
+    private enum ImportCaller {
+        /// The app's own doors, which nothing awaits: the import reports its
+        /// own failure, and puts what it becomes in the folder `folder`
+        /// identifies, if any.
+        case app(folder: UUID?)
+        /// A script, which awaits the read's landing, and the arrival's
+        /// outcome when `waitsForOutcome` (``VMArrival/isAwaited``).
+        case script(waitsForOutcome: Bool)
+
+        var folder: UUID? {
+            if case .app(let folder) = self { folder } else { nil }
+        }
+
+        var awaitsOutcome: Bool {
+            if case .script(let waits) = self { waits } else { false }
+        }
+    }
+
+    /// Asks for the import of each bundle at `urls`, never suspending: one in
+    /// the VMs directory is decided at once, and every other one's read is
+    /// started under a row of its own (``PendingImport``), whose landing
+    /// decides it (``land(_:read:for:holding:)``).
+    ///
+    /// Those decided at once go in the caller's folder in one write, and the
+    /// first of them is selected, in that folder when it took it
+    /// (``VMLibrary/selectImport(_:in:)``); every other import is selected as
+    /// it lands.
+    private func requestImports(
+        of urls: [URL], for caller: ImportCaller, holding access: PasteboardFileAccess? = nil
+    ) -> [Result<ImportRequest, CommandError>] {
+        let requests = urls.map { url in
+            Result { () throws(CommandError) -> ImportRequest in
+                // The bundle may be reached through a link, so every step reads
+                // and names the bundle the path resolves to.
+                let sourceURL = url.resolvingSymlinksInPath()
+                if isInVMsDirectory(sourceURL) { return .decided(try memberStart(of: sourceURL)) }
+                return .reading(beginRead(of: sourceURL, for: caller, holding: access))
+            }
+        }
+        let decided = requests.compactMap { request -> VMImportStart? in
+            if case .success(.decided(let start)) = request { start } else { nil }
+        }
+        let section = put(decided, inFolder: caller.folder)
+        if let first = decided.first { library.selectImport(first, in: section) }
+        return requests
+    }
+
+    /// Starts the read of `sourceURL`, a bundle outside the VMs directory,
+    /// under a row of its own, which holds `access` until the import it lands
+    /// as has read the bundle.
+    private func beginRead(
+        of sourceURL: URL, for caller: ImportCaller, holding access: PasteboardFileAccess?
+    ) -> PendingImport {
+        let files = VMBundleFiles(url: sourceURL, access: storageService.bundleFiles)
+        let pending = PendingImport(sourceURL: sourceURL) { [weak self] pending in
+            let read: Result<VMBundleAdmission, any Error>
+            do {
+                read = .success(try await files.readAdmission())
+            } catch {
+                read = .failure(error)
+            }
+            guard let self else { throw CancellationError() }
+            return try self.land(pending, read: read, for: caller, holding: access)
+        }
+        library.register(pending)
+        return pending
+    }
+
+    /// Lands `pending`'s read, which found `read`, in one main-actor step:
+    /// unless the import was cancelled, decides it
+    /// (``decideImport(of:admitted:awaited:holding:)``) and puts what it
+    /// became in the caller's folder; then removes its row, selecting what it
+    /// became (``VMLibrary/remove(_:landedAs:in:)``). A failure the app's own
+    /// door met is reported here, a script's thrown to it.
+    private func land(
+        _ pending: PendingImport, read: Result<VMBundleAdmission, any Error>, for caller: ImportCaller,
+        holding access: PasteboardFileAccess?
+    ) throws -> VMImportStart {
+        guard !Task.isCancelled else {
+            library.remove(pending)
+            throw CancellationError()
+        }
+        let start: VMImportStart
+        do throws(CommandError) {
+            start = try decideImport(
+                of: pending.sourceURL, admitted: read, awaited: caller.awaitsOutcome, holding: access)
+        } catch {
+            library.remove(pending)
+            if case .app = caller { report(error, on: nil) }
+            throw error
+        }
+        library.remove(pending, landedAs: start, in: put([start], inFolder: caller.folder))
+        if case .app = caller { reportRefusal(of: start) }
+        return start
+    }
+
+    /// Puts each of `starts` a folder takes — a VM, or an arrival — in the
+    /// folder `folder` identifies, in one write, answering that folder's
+    /// section: `nil` with no folder or nothing to put, and when the write
+    /// fails, which is reported apart from the imports, which run on outside
+    /// the folder.
+    private func put(_ starts: [VMImportStart], inFolder folder: UUID?) -> SidebarSectionID? {
+        let members = starts.filter {
             switch $0 {
             case .unreadable, .pending: false
             case .existing, .joined, .started: true
             }
         }
-        var section: SidebarSectionID?
-        var membershipFailure: (any Error)?
-        if let folder, !members.isEmpty {
-            do {
-                try library.add(members.map(\.id), toFolder: folder)
-                section = .folder(folder)
-            } catch {
-                logger.log(
-                    .error,
-                    "Couldn't put \(members.count, privacy: .public) import(s) in a folder: \(error.localizedDescription, privacy: .public)"
-                )
-                membershipFailure = error
-            }
+        guard let folder, !members.isEmpty else { return nil }
+        do {
+            try library.add(members.map(\.id), toFolder: folder)
+            return .folder(folder)
+        } catch {
+            logger.log(
+                .error,
+                "Couldn't put \(members.count, privacy: .public) import(s) in a folder: \(error.localizedDescription, privacy: .public)"
+            )
+            library.surfaceError(
+                error.localizedDescription, title: "Couldn\u{2019}t Add to the Folder", about: .library)
+            return nil
         }
-        if let first = registered.first, !library.isWatchingArrival {
-            switch first {
-            case .started(let arrival): library.selectArrival(arrival.id, in: section)
-            case .existing, .joined: library.selectRevealing(first.id, in: section)
-            case .unreadable, .pending: library.selectRevealing(first.id)
-            }
-        }
-        return (starts, membershipFailure)
     }
 
-    /// Reserves a collision-free destination for one `.kernova` bundle,
-    /// registers its arrival, and starts the copy, which holds `access` until
-    /// it has read the bundle.
+    /// Decides the import of the bundle at `sourceURL` from what its read
+    /// found, `admitted`, against the library as it stands: the VM or arrival
+    /// already holding its identifier, the row of an earlier copy Kernova
+    /// can't read, or a new arrival — whose identifier, name and destination
+    /// are claimed, and row registered, before its copy starts, which holds
+    /// `access` until it has read the bundle.
     ///
-    /// Synchronous all the way to the registration: a batch's reservations —
-    /// and two overlapping triggers' — run atomically on the main actor and see
-    /// each other's arrivals, which one suspension point between them would
-    /// break. The copies then run concurrently.
-    private func registerImport(
-        from sourceURL: URL, awaited: Bool, holding access: PasteboardFileAccess?
-    ) throws -> ImportStart {
-        // The bundle may be reached through a link, so every step reads and
-        // names the bundle the path resolves to.
-        let sourceURL = sourceURL.resolvingSymlinksInPath()
-        if isInVMsDirectory(sourceURL) { return try memberStart(of: sourceURL) }
+    /// Synchronous, and reading nothing: the decision and the claim are one
+    /// main-actor step, so every other import's and every library read's
+    /// landing comes wholly before it, seen here, or wholly after, seeing this
+    /// one's arrival. The copies then run concurrently.
+    private func decideImport(
+        of sourceURL: URL, admitted: Result<VMBundleAdmission, any Error>, awaited: Bool,
+        holding access: PasteboardFileAccess?
+    ) throws(CommandError) -> VMImportStart {
         do {
             let vmsDir = try storageService.vmsDirectory
-            // A core file with a problem no repair makes refuses the import
-            // here, before anything is copied. A `config.json` or manifest
+            // A core file with a problem no repair makes refused the import in
+            // the read, before anything is copied. A `config.json` or manifest
             // whose every problem has a repair is copied as it is, and the
             // library lists the copy for the check; the copy's host state is
             // the import's own write, which repairs it.
-            let source = try VMBundleFiles(url: sourceURL, access: storageService.bundleFiles).readAdmission()
+            let source = try admitted.get()
             let config = source.configuration
 
             // A copy elsewhere of a bundle already in the library by UUID —
@@ -756,7 +829,7 @@ extension VMCommandCore {
     /// claim on it; one no row lists yet — its configuration landed after the
     /// directory last changed, which no event reports — is listed first; one
     /// the listing doesn't admit is refused.
-    private func memberStart(of bundleURL: URL) throws -> ImportStart {
+    private func memberStart(of bundleURL: URL) throws(CommandError) -> VMImportStart {
         if library.entry(listingBundleAt: bundleURL) == nil { library.reconcileWithDisk() }
         switch library.entry(listingBundleAt: bundleURL) {
         case .vm(let existing):
@@ -771,7 +844,7 @@ extension VMCommandCore {
                 "\(bundleURL.lastPathComponent, privacy: .public) is in the VMs directory and not read yet — nothing imported"
             )
             return .pending(bundle)
-        case .arriving, nil:
+        case .arriving, .pendingImport, nil:
             logger.log(
                 .notice,
                 "\(bundleURL.lastPathComponent, privacy: .public) is in the VMs directory and not listed — nothing imported"
@@ -1116,11 +1189,25 @@ extension VMCommandCore {
     }
 }
 
-/// What ``VMCommandCore/beginImports(from:intoFolder:holding:)`` answered.
-struct VMImportBatch {
-    /// Why each refused import was refused, in the order given.
-    let failures: [any Error]
-    /// Why the folder couldn't take the batch, when it couldn't — no import's
-    /// failure: every import it names runs on outside the folder.
-    let membershipFailure: (any Error)?
+/// Where an import's source stands in the library once the import is
+/// decided, or the arrival it started.
+@MainActor
+enum VMImportStart {
+    case existing(VMInstance)
+    case joined(VMArrival)
+    case started(VMArrival)
+    /// The source's VM is in the library as a bundle Kernova can't read.
+    case unreadable(UnreadableVM)
+    /// The source is a bundle in the VMs directory the library has not read
+    /// yet.
+    case pending(PendingBundle)
+
+    var id: UUID {
+        switch self {
+        case .existing(let instance): instance.id
+        case .joined(let arrival), .started(let arrival): arrival.id
+        case .unreadable(let row): row.id
+        case .pending(let bundle): bundle.id
+        }
+    }
 }

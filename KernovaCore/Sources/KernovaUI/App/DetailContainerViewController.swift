@@ -126,6 +126,10 @@ final class DetailContainerViewController: NSViewController {
             showStatusPlaceholder(label: PendingBundle.statusText)
             return
         }
+        if case .pendingImport? = viewModel.selectedEntry {
+            showStatusPlaceholder(label: PendingImport.statusText)
+            return
+        }
         if case .unreadable(let bundle)? = viewModel.selectedEntry {
             displayedInstanceID = nil
             unreadableStateView.setTitle("Kernova can\u{2019}t read \u{201C}\(bundle.name)\u{201D}")

@@ -18,7 +18,8 @@ struct StatusMenuVMRow: Equatable {
 }
 
 /// Owns the VM section of the status-item dropdown: one row per VM keeping the
-/// app alive and per arrival, or a disabled placeholder when there are none.
+/// app alive, per arrival and per import being read, or a disabled
+/// placeholder when there are none.
 ///
 /// `menuNeedsUpdate` re-populates the section with ``rebuild(rows:)`` while the
 /// dropdown is rebuilt from scratch; state changes while it is on screen go
@@ -45,9 +46,10 @@ final class StatusMenuVMSection {
         self.rowAction = rowAction
     }
 
-    /// The rows the section should show for `entries`: every arrival, and
-    /// each VM keeping the app alive with the clipboard refusal its transfer
-    /// report holds. A bundle that is no VM keeps nothing alive.
+    /// The rows the section should show for `entries`: every arrival and
+    /// every import whose read has not landed, and each VM keeping the app
+    /// alive with the clipboard refusal its transfer report holds. A bundle
+    /// that is no VM keeps nothing alive.
     ///
     /// The `isKeepingAppAlive` filter is what keeps a stopped VM off the
     /// dropdown, and with it that VM's report — the row is the only thing a
@@ -58,6 +60,9 @@ final class StatusMenuVMSection {
             case .arriving(let arrival):
                 return StatusMenuVMRow(
                     instanceID: arrival.id, title: "\(arrival.name) — \(arrival.displayLabel)")
+            case .pendingImport(let pending):
+                return StatusMenuVMRow(
+                    instanceID: pending.id, title: "\(pending.name) — \(PendingImport.statusText)")
             case .vm(let instance):
                 guard instance.isKeepingAppAlive else { return nil }
                 return StatusMenuVMRow(

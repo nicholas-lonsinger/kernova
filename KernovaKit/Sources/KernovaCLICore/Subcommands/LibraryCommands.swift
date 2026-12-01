@@ -95,11 +95,13 @@ extension KernovaCommand {
             abstract: "Copy a virtual machine bundle into the library.",
             discussion: "The bundle at <path> is copied and the original left where it is. When "
                 + "the path is not one Kernova may already read, it asks for permission on this "
-                + "Mac's screen and this command waits for the answer. Returns once the copy has "
-                + "finished, printing the imported virtual machine the way `list` prints one row; "
-                + "--no-wait returns as soon as the copy has started. --timeout bounds the whole "
-                + "wait, the permission answer included, and exits 7 when it runs out — a copy "
-                + "already under way finishes in Kernova, the way --no-wait leaves it.")
+                + "Mac's screen and this command waits for the answer. The copy starts once "
+                + "Kernova can read the bundle, which can wait while another app is writing it. "
+                + "Returns once the copy has finished, printing the imported virtual machine the "
+                + "way `list` prints one row; --no-wait returns as soon as the copy has started. "
+                + "--timeout bounds the whole wait, the permission answer included, and exits 7 "
+                + "when it runs out — a copy already under way finishes in Kernova, the way "
+                + "--no-wait leaves it, and an import whose copy hasn't started ends.")
 
         /// The bundle to copy, as this Mac names it.
         @Argument(
