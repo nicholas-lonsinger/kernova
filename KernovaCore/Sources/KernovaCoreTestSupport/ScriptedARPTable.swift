@@ -43,15 +43,14 @@ extension IPv4Subnet {
 }
 
 extension ARPEntry {
-    /// An expiry twenty minutes out on the wall clock — an entry the host just
-    /// confirmed.
-    static var freshExpiry: Int { Int(Date().timeIntervalSince1970) + 1200 }
-
-    /// An entry binding the dotted-quad `address` to `mac`, lapsing at `expiry`.
-    static func scripted(_ address: String, mac: String, expiry: Int) -> ARPEntry {
+    /// An entry binding the dotted-quad `address` to `mac` that the host heard
+    /// from it as the entry is scripted, lapsing twenty minutes on.
+    static func scripted(_ address: String, mac: String) -> ARPEntry {
         guard let ipv4 = IPv4Value.parse(address), let hardwareAddress = EthernetAddress(mac) else {
             preconditionFailure("unparseable scripted ARP entry \(address) \(mac)")
         }
-        return ARPEntry(ipv4: ipv4, hardwareAddress: hardwareAddress, expiry: expiry)
+        return ARPEntry(
+            ipv4: ipv4, hardwareAddress: hardwareAddress, expiry: Int(Date().timeIntervalSince1970) + 1200,
+            lastHeard: .now)
     }
 }

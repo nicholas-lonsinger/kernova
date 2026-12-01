@@ -37,6 +37,13 @@ package final class VMActivity {
     /// even when an operation left it in the phase it started from.
     private(set) var phaseCommits = 0
 
+    /// When ``phase`` began naming the session it names now
+    /// (``VMLifecyclePhase/sessionID``), on `SuspendingClock`; `nil` while it
+    /// names none. A session binds after the VM's previous one ended and
+    /// before its own guest runs, so whatever an earlier guest of the VM did
+    /// comes before this instant and whatever this session's guest does after.
+    @ObservationIgnored private(set) var sessionBegan: SuspendingClock.Instant?
+
     /// Everything scoped to the current `VZVirtualMachine`'s lifetime, bound to
     /// the session ``VMLifecyclePhase/sessionID`` names.
     private(set) var sessionContext: VMSessionContext?
@@ -77,6 +84,7 @@ package final class VMActivity {
     /// An activity resting at `phase`.
     init(phase: VMLifecyclePhase) {
         self.phase = phase
+        sessionBegan = phase.sessionID == nil ? nil : .now
     }
 
     private var name: String { owner?.name ?? "" }
@@ -1438,6 +1446,7 @@ package final class VMActivity {
         let wasAttachable = attachableSessionID != nil
         let wasLivePaused = isLivePaused
         let previousStatus = status
+        if new.sessionID != phase.sessionID { sessionBegan = new.sessionID == nil ? nil : .now }
         phase = new
         phaseCommits &+= 1
         if wasLivePaused != isLivePaused { owner?.livePauseDidChange(isLivePaused) }

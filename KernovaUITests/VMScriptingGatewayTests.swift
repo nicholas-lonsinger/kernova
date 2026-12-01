@@ -150,9 +150,7 @@ struct VMScriptingGatewayTests {
         try wired.library.setTag(work.id, assigned: true, on: gamma)
         let delta = wired.register(name: "Delta")
         wired.storage.files.holdElsewhere(delta.bundleURL)
-        wired.arpTable.setTable([
-            .scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff", expiry: ARPEntry.freshExpiry)
-        ])
+        wired.arpTable.setTable([.scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff")])
         await wired.library.guestAddresses.readForTesting()
 
         let vms = makeGateway(wired).virtualMachines()

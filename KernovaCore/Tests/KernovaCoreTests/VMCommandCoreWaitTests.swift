@@ -30,8 +30,9 @@ struct VMCommandCoreWaitTests {
     }
 
     /// A wait for `condition` on the VM `id` names, returned once it is armed.
-    private func armedWait(
-        in harness: Harness, on id: UUID, until condition: WaitCondition, clock: GatedEngineClock
+    private func armedWait<Virtualization>(
+        in harness: WiredCommandCore.Scripted<Virtualization>, on id: UUID, until condition: WaitCondition,
+        clock: GatedEngineClock
     ) async throws -> Task<VMInfo, any Error> {
         let wait = Task { try await harness.core.wait(.id(id), until: condition, timeout: 60) }
         try await clock.sleepRequested.wait { !clock.parked.isEmpty }
@@ -231,22 +232,20 @@ struct VMCommandCoreWaitTests {
         try await harness.virtualization.waitUntilSuspended()
         try #require(vm.status == .starting)
 
-        harness.arpTable.setTable([
-            .scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff", expiry: ARPEntry.freshExpiry)
-        ])
         // The wait below reads and arms before the main actor is given up, so
         // the guest comes up and is seen only after it has started waiting.
         Task { @MainActor in
             harness.virtualization.resumeSuspended()
             _ = try? await start.joined()
+            harness.arpTable.setTable([.scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff")])
             await harness.library.guestAddresses.readForTesting()
         }
         let met = try await harness.core.wait(.id(vm.id), until: .address, timeout: 60)
         #expect(met.ipAddress == .observed("192.168.64.3"))
     }
 
-    @Test("Waiting for the address of a VM restarting ends only on what the Mac sees of its new session")
-    func anAddressWaitAcrossARestartEndsOnTheNewSession() async throws {
+    @Test("Waiting for a restarted VM's address passes over the entry its last session left on a shared network")
+    func anAddressWaitAcrossARestartEndsOnTheNewSessionsGuest() async throws {
         let clock = GatedEngineClock()
         let harness = WiredCommandCore.Scripted<SuspendingMockVirtualizationService>(
             WiredCommandCore(
@@ -257,9 +256,9 @@ struct VMCommandCoreWaitTests {
             $0.networkMode = .nat
             $0.macAddress = "aa:bb:cc:dd:ee:ff"
         }
-        harness.arpTable.setTable([
-            .scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff", expiry: ARPEntry.freshExpiry)
-        ])
+        // Heard while the session before the restart ran. Another VM keeps
+        // the network's bridge up, so the entry outlives that session.
+        harness.arpTable.setTable([.scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff")])
         await harness.library.guestAddresses.readForTesting()
         try #require(harness.library.guestAddresses.address(for: vm) == .observed("192.168.64.3"))
 
@@ -268,21 +267,18 @@ struct VMCommandCoreWaitTests {
         }
         try await harness.virtualization.waitUntilSuspended()
         try #require(vm.status == .starting)
+        let wait = try await armedWait(in: harness, on: vm.id, until: .address, clock: clock)
+        harness.virtualization.resumeSuspended()
+        _ = try await restart.joined()
 
-        // The network's run ended with its last guest, taking the entry with
-        // it, and the guest coming back up takes another lease.
-        harness.arpTable.setTable([
-            .scripted("192.168.64.4", mac: "aa:bb:cc:dd:ee:ff", expiry: ARPEntry.freshExpiry)
-        ])
-        // The wait below reads and arms before the main actor is given up, so
-        // the guest comes up and is seen only after it has started waiting.
-        Task { @MainActor in
-            harness.virtualization.resumeSuspended()
-            _ = try? await restart.joined()
-            await harness.library.guestAddresses.readForTesting()
-        }
-        let met = try await harness.core.wait(.id(vm.id), until: .address, timeout: 60)
-        #expect(met.ipAddress == .observed("192.168.64.4"))
+        await harness.library.guestAddresses.readForTesting()
+        #expect(harness.library.guestAddresses.address(for: vm) == .notObserved)
+
+        // The restarted guest takes its lease back, and the Mac hears it.
+        harness.arpTable.setTable([.scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff")])
+        await harness.library.guestAddresses.readForTesting()
+        let met = try await wait.joined()
+        #expect(met.ipAddress == .observed("192.168.64.3"))
     }
 
     // MARK: - The Agent

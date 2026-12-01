@@ -8,9 +8,15 @@ import KernovaTransferProgress
 /// on its app-managed network, by the VM's MAC address — the one answer the
 /// Overview, the Network panel and the command surface all state.
 ///
-/// An entry counts only while it is unexpired: the table keeps listing an entry
-/// for minutes past its expiry
-/// (docs/research/2026-09-22-host-arp-table-observes-vmnet-guests.md).
+/// An entry counts for a session while it is unexpired — the table keeps
+/// listing an entry for minutes past its expiry
+/// (docs/research/2026-09-22-host-arp-table-observes-vmnet-guests.md) — once
+/// the host has heard from its neighbor since the session began. The entry
+/// outlives the session that refreshed it: a guest leaving the bridge flushes
+/// only the bridge's forwarding table (XNU `bridge_delete_member`), so while
+/// the bridge stays up — another guest still on the network, or the network's
+/// run not yet stopped — the previous session's entry is still there, and only
+/// when the host last heard from it sets it apart.
 ///
 /// The table is read every ``pollInterval`` seconds, off the main actor,
 /// while at least one VM is running on an app-managed network, and not at all
@@ -38,6 +44,11 @@ final class GuestAddressObserver {
 
     /// The address the last read saw each session's guest use, for the
     /// sessions live when that read began.
+    ///
+    /// An address a read counted for a session keeps counting while its entry
+    /// stays unexpired, heard since or not: an entry heard just after the
+    /// session began can date to either side of it from one read to the next
+    /// (``ARPReadTime/lastHeard(expiry:)``).
     private var sightings: [Watch: String] = [:]
 
     @ObservationIgnored private let reader: any ARPTableReading
@@ -71,13 +82,6 @@ final class GuestAddressObserver {
     /// joins: what a read begun during its live session found, and not yet
     /// seen, rather than none, while a guest of it is live or being brought up
     /// (``VMLifecyclePhase/hasGuestLiveOrComing``).
-    ///
-    /// The entry a read finds is the host's, which no session owns: a guest
-    /// leaving the bridge flushes only the bridge's forwarding table (XNU
-    /// `bridge_delete_member`), so while the bridge stays up — another guest
-    /// still on the network, or the network's run not yet stopped — the entry
-    /// the previous session's guest refreshed is still there, and nothing the
-    /// table reports tells the two guests apart.
     func address(for instance: VMInstance) -> GuestIPAddress {
         let phase = instance.phase
         guard phase.hasGuestLiveOrComing, let key = key(for: instance) else {
@@ -115,11 +119,10 @@ final class GuestAddressObserver {
     }
 
     /// Reads the table once and publishes what it shows for `watches`, the
-    /// sessions live as the read begins.
-    private func read(for watches: Set<Watch>) async {
-        let keys = Set(watches.map(\.key))
+    /// sessions live as the read begins, each with when it began.
+    private func read(for watches: [Watch: SuspendingClock.Instant]) async {
         var subnets: [VmnetNetworkID: IPv4Subnet] = [:]
-        for network in Set(keys.map(\.network)) {
+        for network in Set(watches.keys.map(\.key.network)) {
             subnets[network] = vmnetNetworks.ipv4Subnet(for: network)
         }
         let entries: [ARPEntry]
@@ -138,11 +141,12 @@ final class GuestAddressObserver {
         }
         // The table stamps each expiry in Unix seconds, so it is measured
         // against the calendar rather than the monotonic `clock`.
-        let addresses = Self.addresses(
-            in: entries, for: keys, on: subnets, at: Int(Date().timeIntervalSince1970))
+        let now = Int(Date().timeIntervalSince1970)
         var seen: [Watch: String] = [:]
-        for watch in watches {
-            seen[watch] = addresses[watch.key]
+        for (watch, began) in watches {
+            guard let subnet = subnets[watch.key.network] else { continue }
+            seen[watch] = Self.address(
+                in: entries, for: watch.key, on: subnet, at: now, heardSince: began, counted: sightings[watch])
         }
         if seen != sightings { sightings = seen }
     }
@@ -153,37 +157,40 @@ final class GuestAddressObserver {
         try reader.entries()
     }
 
-    /// The address each of `keys` is bound to in `entries`: of the entries
-    /// carrying its MAC inside its network's subnet and expiring after `now`,
-    /// the one expiring last. A permanent entry (expiry `0`) never counts — the
-    /// host's own addresses and multicast groups are the ones the table holds.
+    /// The address the guest of a session that began at `began` is bound to
+    /// in `entries` under `key`: of the entries carrying its MAC inside
+    /// `subnet` and expiring after `now`, heard since `began` or binding the
+    /// address the session's last read `counted`, the one expiring last.
     ///
     /// One MAC address on two networks holds a lease on each
     /// (docs/research/2026-09-30-separate-vmnet-networks-isolate-their-guests.md),
     /// so it resolves per network.
-    nonisolated static func addresses(
-        in entries: [ARPEntry], for keys: Set<Key>, on subnets: [VmnetNetworkID: IPv4Subnet],
-        at now: Int
-    ) -> [Key: String] {
-        var latest: [Key: ARPEntry] = [:]
-        for entry in entries where entry.expiry > now {
-            for (network, subnet) in subnets where subnet.contains(entry.ipv4) {
-                let key = Key(hardwareAddress: entry.hardwareAddress, network: network)
-                guard keys.contains(key), (latest[key]?.expiry ?? .min) < entry.expiry else { continue }
-                latest[key] = entry
-            }
+    nonisolated static func address(
+        in entries: [ARPEntry], for key: Key, on subnet: IPv4Subnet, at now: Int,
+        heardSince began: SuspendingClock.Instant, counted: String?
+    ) -> String? {
+        var latest: (address: String, expiry: Int)?
+        for entry in entries
+        where entry.hardwareAddress == key.hardwareAddress && entry.expiry > now && subnet.contains(entry.ipv4) {
+            let address = IPv4Value.string(entry.ipv4)
+            guard entry.lastHeard > began || address == counted, (latest?.expiry ?? .min) < entry.expiry
+            else { continue }
+            latest = (address, entry.expiry)
         }
-        return latest.mapValues { IPv4Value.string($0.ipv4) }
+        return latest?.address
     }
 
-    /// Every live session this observer answers for.
-    private func watches() -> Set<Watch> {
-        guard let roster else { return [] }
-        return Set(
-            roster.instances.compactMap { instance in
-                guard let session = instance.phase.sessionID, let key = key(for: instance) else { return nil }
-                return Watch(session: session, key: key)
-            })
+    /// Every live session this observer answers for, with when it began.
+    private func watches() -> [Watch: SuspendingClock.Instant] {
+        guard let roster else { return [:] }
+        var watches: [Watch: SuspendingClock.Instant] = [:]
+        for instance in roster.instances {
+            guard let session = instance.phase.sessionID, let began = instance.activity.sessionBegan,
+                let key = key(for: instance)
+            else { continue }
+            watches[Watch(session: session, key: key)] = began
+        }
+        return watches
     }
 
     /// What a live `instance` is watched under, `nil` where nothing here can
