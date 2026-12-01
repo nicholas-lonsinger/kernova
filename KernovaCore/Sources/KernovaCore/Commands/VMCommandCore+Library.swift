@@ -147,10 +147,10 @@ extension VMCommandCore {
         let storage = storageService
         let diskImages = diskImageService
         let name = configuration.name
-        let autoStart: @MainActor (VMInstance) -> [VMFollowUp] = { [weak self] instance in
-            guard let self else { return [] }
+        let autoStart: @MainActor (VMInstance) -> VMFollowUp? = { [weak self] instance in
+            guard let self else { return nil }
             logger.log(.notice, "Auto-starting new VM '\(name, privacy: .public)'")
-            return [self.startFollowUp(instance, identity: .unavailable)]
+            return self.startFollowUp(instance, identity: .unavailable)
         }
         let arrival = library.beginArrival(
             kind: .creating, configuration: configuration, destination: bundleURL,
@@ -168,7 +168,7 @@ extension VMCommandCore {
                 try await diskImages.createDiskImage(
                     at: staged.layout.diskImageURL, sizeInGB: diskSizeInGB)
             },
-            whenAdopted: startAfterCreate ? autoStart : nil)
+            startOnceWritten: startAfterCreate ? autoStart : nil)
         library.selectArrival(arrival.id)
         return summary(arrival)
     }

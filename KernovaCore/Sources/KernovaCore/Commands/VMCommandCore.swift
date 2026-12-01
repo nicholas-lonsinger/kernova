@@ -254,11 +254,11 @@ package final class VMCommandCore {
     }
 
     /// An arrival as a listing names it: ``VMReportedStatus/preparing``, and
-    /// the address its configuration answers with nothing live.
+    /// the address of the VM it becomes, nothing of which is live yet.
     func summary(_ arrival: VMArrival) -> VMSummary {
         VMSummary(
             id: arrival.id, name: arrival.name, status: .preparing,
-            ipAddress: GuestAddressObserver.address(withNoGuestLiveOrComing: arrival.configuration),
+            ipAddress: library.guestAddresses.address(for: arrival),
             heldByAnotherCopy: false)
     }
 
@@ -704,7 +704,7 @@ package final class VMCommandCore {
             networkMembership: config.effectiveNetworkMembership?.rawValue,
             networkName: library.networks.networkName(of: config),
             macAddress: config.macAddress,
-            ipAddress: GuestAddressObserver.address(withNoGuestLiveOrComing: config),
+            ipAddress: library.guestAddresses.address(for: arrival),
             agentStatus: nil,
             hasSavedState: false,
             savedStateKernovaVersion: nil,

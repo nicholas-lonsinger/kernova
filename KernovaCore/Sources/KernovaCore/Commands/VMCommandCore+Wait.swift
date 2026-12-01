@@ -108,7 +108,7 @@ extension VMCommandCore {
     }
 
     /// How the library row `entry` stands against `condition` now. A row still
-    /// being written runs nothing, and has the address of a VM at rest.
+    /// being written runs nothing.
     private func standing(of entry: AddressableEntry, against condition: WaitCondition) -> WaitStanding {
         switch (condition, entry) {
         case (.running, .vm(let instance)):

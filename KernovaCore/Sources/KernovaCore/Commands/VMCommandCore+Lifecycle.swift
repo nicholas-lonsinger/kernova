@@ -178,7 +178,7 @@ extension VMCommandCore {
     /// A failure is reported the way a direct start's is, the
     /// removable-attachment recovery included.
     func startFollowUp(_ instance: VMInstance, identity: VMIdentityOverride) -> VMFollowUp {
-        VMFollowUp(scope: .vm, rank: .ordinary, request: .start(recovery: false)) {
+        VMFollowUp(scope: .vm, rank: .ordinary, work: .request(.start(recovery: false))) {
             [weak self, weak instance] outcome in
             guard let self, let instance else { throw CancellationError() }
             try self.startNow(instance, recovery: false, policy: .command(identity), resolving: outcome)
@@ -1232,7 +1232,7 @@ extension VMCommandCore {
         }
         // A start request, so a second restart's boot owed to the same end
         // joins this one rather than meeting the VM this one brought up.
-        let boot = VMFollowUp(scope: .vm, rank: .ordinary, request: .start(recovery: false)) {
+        let boot = VMFollowUp(scope: .vm, rank: .ordinary, work: .request(.start(recovery: false))) {
             [weak self, weak instance] outcome in
             guard let self, let instance else { throw CancellationError() }
             // Asks nobody: the boot runs once the guest is down, after the

@@ -26,17 +26,43 @@ struct VMFollowUp {
         case ordinary
     }
 
+    /// What a follow-up does once it drains, as far as it is known before.
+    enum Work: Sendable, Equatable {
+        /// Makes `request` of admission.
+        ///
+        /// A follow-up making one joins, taking its outcome, rather than
+        /// queueing: an operation holding the VM that admission says the
+        /// request joins, or a follow-up already queued with the same request
+        /// and scope. So one request is queued at most once, whichever path
+        /// sends it.
+        case request(VMAdmission.Request)
+        /// A start's turn, which decides as it drains whether the VM's guest
+        /// comes up, and by which start. It names no request, so it joins
+        /// nothing and nothing joins it.
+        case startTurn
+        /// Names no request and brings no guest up.
+        case other
+    }
+
     let scope: Scope
     let rank: Rank
+    let work: Work
 
-    /// The request the follow-up makes of admission, when it is known before
-    /// the follow-up drains; `nil` otherwise.
-    ///
-    /// A follow-up that names one joins, taking its outcome, rather than
-    /// queueing: an operation holding the VM that admission says the request
-    /// joins, or a follow-up already queued with the same request and scope.
-    /// So one request is queued at most once, whichever path sends it.
-    let request: VMAdmission.Request?
+    /// The request the follow-up makes of admission, when it names one.
+    var request: VMAdmission.Request? {
+        guard case .request(let request) = work else { return nil }
+        return request
+    }
+
+    /// Whether the follow-up asks for the VM's guest to be brought up — which
+    /// admission may still refuse, or a start's turn pass over, as it drains.
+    var bringsGuestUp: Bool {
+        switch work {
+        case .request(let request): request.bringsGuestUp
+        case .startTurn: true
+        case .other: false
+        }
+    }
 
     /// What the follow-up's operation resolves when it ends, or the refusal
     /// that ended the follow-up without running it — made before it is
@@ -49,13 +75,13 @@ struct VMFollowUp {
     let admit: @MainActor (VMOutcome) throws -> Void
 
     init(
-        scope: Scope, rank: Rank, request: VMAdmission.Request? = nil,
+        scope: Scope, rank: Rank, work: Work = .other,
         outcome: VMOutcome = VMOutcome(),
         admit: @escaping @MainActor (VMOutcome) throws -> Void
     ) {
         self.scope = scope
         self.rank = rank
-        self.request = request
+        self.work = work
         self.outcome = outcome
         self.admit = admit
     }

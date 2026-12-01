@@ -313,16 +313,17 @@ extension VMCommandCore {
     /// frees it, before anything else can be decided against it — or at once
     /// on a VM nothing holds.
     ///
-    /// The follow-up names no request, so nothing joins it before its turn has
-    /// decided a start: a start queued behind it is decided on its own once
-    /// this turn has passed the VM over or brought it up. A bring-up holding
-    /// the VM when the turn comes is waited out, not joined — so one that
-    /// fails leaves the turn to decide, and try, the start afresh.
+    /// The follow-up is a start's turn (``VMFollowUp/Work/startTurn``), so
+    /// nothing joins it before its turn has decided a start: a start queued
+    /// behind it is decided on its own once this turn has passed the VM over
+    /// or brought it up. A bring-up holding the VM when the turn comes is
+    /// waited out, not joined — so one that fails leaves the turn to decide,
+    /// and try, the start afresh.
     private func startOnceFree(_ instance: VMInstance, in set: MemberSet) async -> VMGroupActionOutcome {
         // A start until the drained turn decides otherwise: a follow-up that
         // ends before its turn is reported as the start it was.
         var turn = StartTurn.takes(verb: .start)
-        let followUp = VMFollowUp(scope: .vm, rank: .ordinary) { [weak self, weak instance] outcome in
+        let followUp = VMFollowUp(scope: .vm, rank: .ordinary, work: .startTurn) { [weak self, weak instance] outcome in
             guard let self, let instance else { throw CancellationError() }
             turn = self.takeStartTurn(on: instance, in: set, resolving: outcome)
         }

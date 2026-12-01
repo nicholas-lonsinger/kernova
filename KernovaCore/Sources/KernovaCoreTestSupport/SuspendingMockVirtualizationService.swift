@@ -21,6 +21,10 @@ final class SuspendingMockVirtualizationService: VirtualizationProviding {
     /// standing in for the window a real revert spends copying files.
     var shouldSuspendOnRevert = false
 
+    /// What `revertToSnapshot` throws once past its suspension, replacing none
+    /// of the bundle's files; `nil` lets it land.
+    var revertError: (any Error)?
+
     /// Number of `start` calls, so a test can prove a second start joined the
     /// first rather than issuing its own.
     private(set) var startCallCount = 0
@@ -150,6 +154,7 @@ final class SuspendingMockVirtualizationService: VirtualizationProviding {
         if shouldSuspendOnRevert {
             await suspendIfNeeded()
         }
+        if let revertError { throw revertError }
         context.bringUp.operation.endSession()
         try await context.bringUp.operation.bundle.stageRestore(fromSnapshot: snapshot.id, plan: plan)
         try commitConfiguration(context.bringUp.operation.permit, plan)

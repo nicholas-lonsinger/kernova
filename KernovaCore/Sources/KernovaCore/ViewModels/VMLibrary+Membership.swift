@@ -488,23 +488,24 @@ extension VMLibrary {
     /// an abnormal exit at any point before it leaves nothing to adopt, and the
     /// launch reclaim discards it.
     ///
-    /// `whenAdopted` answers the follow-ups the VM the arrival becomes owes,
+    /// `startOnceWritten` answers the start the VM the arrival becomes owes,
     /// which its adoption step follows — so the first request decided against
-    /// the new VM is theirs. `awaited` is ``VMArrival/isAwaited``.
+    /// the new VM is that start, and the row has a guest on its way until then
+    /// (``VMArrival/hasGuestComing``). `awaited` is ``VMArrival/isAwaited``.
     func beginArrival(
         kind: VMArrival.Kind, configuration: VMConfiguration, destination: URL,
         staged: VMStagedBundle, source: VMArrival.Source?, starting: VMArrival.Starting = VMArrival.Starting(),
         awaited: Bool,
         write: @escaping (VMStagedBundle) async throws -> Void,
-        whenAdopted: (@MainActor (VMInstance) -> [VMFollowUp])? = nil
+        startOnceWritten: (@MainActor (VMInstance) -> VMFollowUp?)? = nil
     ) -> VMArrival {
         let arrival = VMArrival(
             id: configuration.id, kind: kind, configuration: configuration,
             destinationURL: destination, staged: staged, source: source, starting: starting,
-            isAwaited: awaited
+            isAwaited: awaited, startsOnceWritten: startOnceWritten != nil
         ) { [weak self] arrival in
             guard let self else { throw CancellationError() }
-            return try await self.settle(arrival, writtenBy: write, whenAdopted: whenAdopted)
+            return try await self.settle(arrival, writtenBy: write, startOnceWritten: startOnceWritten)
         }
         register(arrival)
         return arrival
@@ -514,11 +515,11 @@ extension VMLibrary {
     /// ``onArrivalFailed`` first.
     private func settle(
         _ arrival: VMArrival, writtenBy write: (VMStagedBundle) async throws -> Void,
-        whenAdopted: (@MainActor (VMInstance) -> [VMFollowUp])?
+        startOnceWritten: (@MainActor (VMInstance) -> VMFollowUp?)?
     ) async throws -> VMInstance {
         do {
             let instance = try await publish(
-                arrival, writtenBy: write, whenAdopted: whenAdopted)
+                arrival, writtenBy: write, startOnceWritten: startOnceWritten)
             removeArrival(arrival)
             return instance
         } catch {
@@ -543,11 +544,11 @@ extension VMLibrary {
     /// nothing that follows the arrival ever receives its VM.
     ///
     /// Every outcome a cancel produced is thrown as `CancellationError`. The
-    /// VM the arrival became follows what `whenAdopted` answers in the step
-    /// that adopts it.
+    /// VM the arrival became follows the start `startOnceWritten` answers in
+    /// the step that adopts it.
     private func publish(
         _ arrival: VMArrival, writtenBy write: (VMStagedBundle) async throws -> Void,
-        whenAdopted: (@MainActor (VMInstance) -> [VMFollowUp])?
+        startOnceWritten: (@MainActor (VMInstance) -> VMFollowUp?)?
     ) async throws -> VMInstance {
         let storage = storageService
         let reader = bundleReader
@@ -590,7 +591,7 @@ extension VMLibrary {
             switch changeEntries({ adopt(scanned, publishing: arrival, into: &$0) }) {
             case .adopted(let instance), .alreadyAdopted(let instance), .rebound(let instance):
                 macAddresses.logDuplicateMACAddressHolders()
-                for followUp in whenAdopted?(instance) ?? [] { instance.activity.follow(followUp) }
+                if let start = startOnceWritten?(instance) { instance.activity.follow(start) }
                 persistAssignedNames()
                 return instance
             case .publishing, .duplicate:

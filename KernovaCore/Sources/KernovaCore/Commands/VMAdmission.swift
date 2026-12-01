@@ -21,6 +21,16 @@ package enum VMAdmission {
         /// Drop the VM from the library.
         case evict
         case affordance(VMAffordance)
+
+        /// Whether the request asks for the VM's guest to be live: a start, a
+        /// resume, or a bring-up that ends with the guest running.
+        var bringsGuestUp: Bool {
+            switch self {
+            case .start, .resume: true
+            case .operation(.bringUp(let kind)): kind.runsGuest
+            case .operation, .edit, .sessionAction, .cancel, .evict, .affordance: false
+            }
+        }
     }
 
     package enum Decision: Equatable {

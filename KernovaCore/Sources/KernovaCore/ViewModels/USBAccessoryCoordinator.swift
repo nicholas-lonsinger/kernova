@@ -241,7 +241,7 @@ final class USBAccessoryCoordinator {
         let registryID = accessory.registryID
         return VMFollowUp(
             scope: .session(sessionID), rank: .ordinary,
-            request: .operation(.attachingUSB(registryID: registryID))
+            work: .request(.operation(.attachingUSB(registryID: registryID)))
         ) {
             [lifecycle, service, weak instance] outcome in
             guard let instance else { throw CancellationError() }

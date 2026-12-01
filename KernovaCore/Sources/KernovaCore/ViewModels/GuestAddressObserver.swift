@@ -69,8 +69,8 @@ final class GuestAddressObserver {
 
     /// What `instance`'s guest is seen using for an address on the network it
     /// joins: what a read begun during its live session found, and not yet
-    /// seen, rather than none, while a guest of it is live or being brought up
-    /// (``VMLifecyclePhase/hasGuestLiveOrComing``).
+    /// seen, rather than none, while a guest of it is live or on its way
+    /// (``VMActivity/hasGuestLiveOrComing``).
     ///
     /// The entry a read finds is the host's, which no session owns: a guest
     /// leaving the bridge flushes only the bridge's forwarding table (XNU
@@ -79,18 +79,30 @@ final class GuestAddressObserver {
     /// the previous session's guest refreshed is still there, and nothing the
     /// table reports tells the two guests apart.
     func address(for instance: VMInstance) -> GuestIPAddress {
-        let phase = instance.phase
-        guard phase.hasGuestLiveOrComing, let key = key(for: instance) else {
-            return Self.address(withNoGuestLiveOrComing: instance.configuration)
+        let config = instance.configuration
+        guard instance.activity.hasGuestLiveOrComing,
+            let key = key(for: config, attachment: instance.networkAttachment)
+        else {
+            return Self.address(withNoGuestLiveOrComing: config)
         }
-        guard let session = phase.sessionID else { return .notObserved }
+        guard let session = instance.phase.sessionID else { return .notObserved }
         return sightings[Watch(session: session, key: key)].map(GuestIPAddress.observed) ?? .notObserved
     }
 
+    /// What the guest of the VM `arrival` is writing is seen using for an
+    /// address: not yet seen while it has a guest on its way
+    /// (``VMArrival/hasGuestComing``), and as a VM at rest's otherwise.
+    func address(for arrival: VMArrival) -> GuestIPAddress {
+        let config = arrival.configuration
+        guard arrival.hasGuestComing, key(for: config, attachment: nil) != nil else {
+            return Self.address(withNoGuestLiveOrComing: config)
+        }
+        return .notObserved
+    }
+
     /// What a guest configured as `config` answers for an address while none
-    /// of it is live or being brought up — a VM at rest, or one still being
-    /// written.
-    static func address(withNoGuestLiveOrComing config: VMConfiguration) -> GuestIPAddress {
+    /// of it is live or on its way.
+    private static func address(withNoGuestLiveOrComing config: VMConfiguration) -> GuestIPAddress {
         // Answered before the capability: external DHCP owns a bridged guest's
         // address whether or not this process can read the table.
         config.joinedNetwork == .bridged ? .externallyAssigned : .unavailable
@@ -181,25 +193,27 @@ final class GuestAddressObserver {
         guard let roster else { return [] }
         return Set(
             roster.instances.compactMap { instance in
-                guard let session = instance.phase.sessionID, let key = key(for: instance) else { return nil }
+                guard let session = instance.phase.sessionID,
+                    let key = key(for: instance.configuration, attachment: instance.networkAttachment)
+                else { return nil }
                 return Watch(session: session, key: key)
             })
     }
 
-    /// What a live `instance` is watched under, `nil` where nothing here can
-    /// see its address: a process that cannot read the table, a network this
-    /// build realizes other than as an app-managed vmnet network (none,
-    /// Bridged, system NAT), or a MAC address that does not parse.
+    /// What a guest configured as `config`, its device attached as
+    /// `attachment`, is watched under, `nil` where nothing here can see its
+    /// address: a process that cannot read the table, a network this build
+    /// realizes other than as an app-managed vmnet network (none, Bridged,
+    /// system NAT), or a MAC address that does not parse.
     ///
     /// The network is the app-managed one the live device is attached to —
     /// for a Bridged VM on its own NAT network, that one — and otherwise the
     /// one the configuration joins.
-    private func key(for instance: VMInstance) -> Key? {
-        let config = instance.configuration
+    private func key(for config: VMConfiguration, attachment: NetworkAttachmentState?) -> Key? {
         guard entitlements.supportsGuestAddressObservation,
             let mac = config.macAddress, let hardwareAddress = EthernetAddress(mac)
         else { return nil }
-        if case .attached(.vmnet(let selection))? = instance.networkAttachment {
+        if case .attached(.vmnet(let selection))? = attachment {
             return Key(hardwareAddress: hardwareAddress, network: selection.network(of: config.id))
         }
         guard let joined = config.joinedNetwork, case .vmnet(let network) = joined,
