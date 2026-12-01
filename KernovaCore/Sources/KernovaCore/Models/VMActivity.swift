@@ -167,8 +167,8 @@ package final class VMActivity {
     /// no baseline revert, however the session ends. Another end someone asks
     /// for, admitted on the session — a stop (``requestStop(_:)``,
     /// ``forceStop(_:)``), a suspend or a revert (``admit(_:origin:identity:outcome:)``)
-    /// — first withdraws it, and so does ``cancelRestart()``, which ends
-    /// nothing.
+    /// — first withdraws it, and so does ``cancelRestart()``, which sends
+    /// the guest nothing.
     ///
     /// Continuations owed to one end are tried in arrival order until one
     /// holds the VM, and the rest are queued behind it, where the boot they
@@ -216,8 +216,9 @@ package final class VMActivity {
 
     /// Cancel Restart: withdraws every restart owed to the live session's end
     /// (``restartPending``), ending each with ``VMRestartWithdrawn/cancelled``.
-    /// Nothing reaches the guest and the session goes on, so its end — however
-    /// it comes — settles as an end no restart is owed does.
+    /// Nothing reaches the guest, so a shutdown request it already holds still
+    /// stands, and the session's end — however it comes — settles as an end
+    /// no restart is owed does.
     func cancelRestart() throws {
         try requireAdmitted(.cancelRestart)
         guard let live = liveSessionID else { throw VMAdmissionRefusal(refusal: .invalidState) }

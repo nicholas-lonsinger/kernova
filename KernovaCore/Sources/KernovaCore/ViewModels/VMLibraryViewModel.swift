@@ -1282,19 +1282,21 @@ package final class VMLibraryViewModel {
         }
     }
 
-    /// What the restart slot performs for `instance`
-    /// (``VMCapabilityCatalog/restartAction(for:)``), read as it is chosen.
-    package func performRestartAction(_ instance: VMInstance) async {
-        switch capabilities.restartAction(for: instance) {
-        case .restart: await restart(instance)
-        case .cancelRestart: cancelRestart(instance)
+    /// Withdraws the restart `instance` owes to its session's end, sending its
+    /// guest nothing, putting on screen first the confirmation an Ephemeral
+    /// Mode VM asks.
+    package func cancelRestart(_ instance: VMInstance) async {
+        await runAsking(on: instance, then: nil) { consent in
+            try self.verbs().cancelRestart(.id(instance.id), consent: consent)
         }
     }
 
-    /// Withdraws the restart `instance` owes to its session's end, sending its
-    /// guest nothing.
-    package func cancelRestart(_ instance: VMInstance) {
-        runSync(on: instance) { try self.verbs().cancelRestart(.id(instance.id)) }
+    /// Cancel Restart with its confirmation given — the queued question's
+    /// answer (``VMLibraryPresenting/presentCancelRestart(_:for:)``).
+    package func cancelRestartConfirmed(_ instance: VMInstance) {
+        runSync(on: instance) {
+            try self.verbs().cancelRestart(.id(instance.id), consent: Consent([.cancelRestart]))
+        }
     }
 
     package func forceStop(_ instance: VMInstance) async {
@@ -2008,6 +2010,8 @@ package final class VMLibraryViewModel {
         switch prompt.kind {
         case .forceStop:
             presenter?.presentForceStop(for: instance)
+        case .cancelRestart:
+            presenter?.presentCancelRestart(prompt, for: instance)
         case .startBesideSharedMachineIdentity:
             // Raised where it could not be asked: the refusal it stands for.
             surfaceError(

@@ -21,9 +21,8 @@ package enum VMCapability: CaseIterable, Hashable {
     case cancelGuestSetup
     case stop
     case restart
-    /// Withdraw the restart owed to the live session's end, ending nothing
-    /// (``VMActivity/cancelRestart()``) — what the restart slot performs while
-    /// one is owed (``VMCapabilityCatalog/restartAction(for:)``).
+    /// Withdraw the restarts owed to the live session's end, sending the
+    /// guest nothing (``VMCommandCore/cancelRestart(_:consent:)``).
     case cancelRestart
     /// Terminate the guest — Force Stop, and the stop half of Force Restart,
     /// which is offered wherever Force Stop is.
@@ -469,12 +468,13 @@ package struct VMCapabilityCatalog {
         return instance.ephemeralBaselineSnapshot == nil ? .discardSavedState : .revertToBaseline
     }
 
-    /// What this VM's restart slot performs — the derivation every surface
-    /// offering Restart renders and dispatches from: Cancel Restart while a
-    /// restart is owed to the live session's end, so a restart Kernova holds
-    /// is withdrawn where it was asked for rather than asked for again.
-    package func restartAction(for instance: VMInstance) -> VMInstance.RestartAction {
-        isApplicable(.cancelRestart, to: instance) ? .cancelRestart : .restart
+    /// How Cancel Restart is offered for `instance` — what every menu listing
+    /// it renders — or `nil` while no restart is owed to its live session.
+    package func cancelRestartOffer(for instance: VMInstance) -> VMInstance.CancelRestartOffer? {
+        guard isApplicable(.cancelRestart, to: instance) else { return nil }
+        return VMInstance.CancelRestartOffer(
+            decision: decision(.cancelRestart, on: instance, posture: .offer),
+            asks: instance.ephemeralBaselineSnapshot != nil)
     }
 
     /// What a group's action does to one VM, by the capabilities its state

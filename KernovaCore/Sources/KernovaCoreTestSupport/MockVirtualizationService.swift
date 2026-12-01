@@ -47,6 +47,9 @@ final class MockVirtualizationService: VirtualizationProviding {
     /// macOS guest resting at its login screen does: the request is delivered
     /// and the VM keeps running.
     var guestIgnoresShutdownRequest = false
+    /// Parks a shutdown request once it has arrived and before it is
+    /// delivered, so a test can act while the request is still being sent.
+    var stopRequestGate: GatedStep?
 
     // MARK: - Error Injection & Recovery
 
@@ -108,6 +111,7 @@ final class MockVirtualizationService: VirtualizationProviding {
     func requestStop(_ instance: VMInstance) async throws {
         stopCallCount += 1
         stopRequested.notify()
+        try await stopRequestGate?.pass()
         guard !guestIgnoresShutdownRequest, let sessionID = instance.liveSessionID else { return }
         instance.activity.deliverSessionEvent(.guestDidStop, from: sessionID)
     }

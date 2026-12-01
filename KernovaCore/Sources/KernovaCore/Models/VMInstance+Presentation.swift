@@ -242,38 +242,33 @@ extension VMInstance {
         }
     }
 
-    /// What the restart slot — the toolbar segment and the menu items sharing
-    /// it — performs for a VM, and the words each surface renders it with.
-    ///
-    /// Resolved by ``VMCapabilityCatalog/restartAction(for:)``.
-    package enum RestartAction {
-        /// Ask the guest to shut down, then start it again.
-        case restart
-        /// Withdraw the restart owed to the live session's end, sending the
-        /// guest nothing.
-        case cancelRestart
+    /// How a menu offers Cancel Restart for a VM owing a restart
+    /// (``VMCapabilityCatalog/cancelRestartOffer(for:)``).
+    package struct CancelRestartOffer: Equatable {
+        /// How admission decides it as offered.
+        let decision: VMAdmission.Decision?
+        /// Whether choosing it asks first: an Ephemeral Mode VM returns to its
+        /// baseline if its guest then shuts down.
+        package let asks: Bool
 
-        /// The capability the slot is enabled by and performs.
-        package var capability: VMCapability {
-            switch self {
-            case .restart: .restart
-            case .cancelRestart: .cancelRestart
-            }
-        }
+        /// Whether it can be chosen now.
+        package var isEnabled: Bool { decision == .admit }
 
-        /// Menu title and toolbar label alike: neither variant asks anything.
+        /// The menu title, with an ellipsis where choosing it asks first.
         package var title: String {
-            switch self {
-            case .restart: AppCommandTitle.restart
-            case .cancelRestart: AppCommandTitle.cancelRestart
-            }
+            asks ? AppCommandTitle.cancelRestart + "\u{2026}" : AppCommandTitle.cancelRestart
         }
 
-        /// Toolbar tooltip for the slot.
-        package var toolTip: String {
-            switch self {
-            case .restart: "Restart the virtual machine"
-            case .cancelRestart: "Cancel the virtual machine\u{2019}s restart"
+        /// What Kernova is still doing to the session that it waits for, said
+        /// beneath it while it is disabled.
+        @MainActor package var reason: String? {
+            switch decision {
+            case .refuse(.stopRequestInFlight)?:
+                "Unavailable while the shutdown request is being sent."
+            case .refuse(.busy(let kind))?:
+                "Unavailable while the virtual machine is \(VMCommandCore.busyDescription(kind))."
+            default:
+                nil
             }
         }
     }

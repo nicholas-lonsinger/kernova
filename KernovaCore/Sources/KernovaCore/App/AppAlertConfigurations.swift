@@ -37,6 +37,14 @@ package struct AppAlertConfigurations {
             confirm: { [weak viewModel] in viewModel?.cancelArrival(arrival) })
     }
 
+    /// The Cancel Restart confirmation an Ephemeral Mode VM asks, queued
+    /// where it could not be asked when it was chosen.
+    package func cancelRestartConfig(_ prompt: ConfirmationPrompt, _ vm: VMInstance) -> AlertConfiguration {
+        AlertConfiguration(
+            confirming: prompt,
+            confirm: { [weak viewModel] in viewModel?.cancelRestartConfirmed(vm) })
+    }
+
     /// The revert confirmation.
     package func revertSnapshotConfig(
         _ snapshot: VMSnapshot, _ vm: VMInstance

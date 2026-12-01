@@ -499,10 +499,10 @@ extension VMActivity {
 }
 
 extension VMNonBringUpKind {
-    /// `kind`, unless it is a bring-up.
+    /// `kind`, unless it is a bring-up or a Force Stop's.
     init?(_ kind: VMOperationKind) {
         switch kind {
-        case .bringUp: return nil
+        case .bringUp, .forceStopping: return nil
         case .pausing: self = .pausing
         case .resuming: self = .resuming
         case .saving: self = .saving
@@ -511,7 +511,6 @@ extension VMNonBringUpKind {
         case .attachingUSB(let registryID): self = .attachingUSB(registryID: registryID)
         case .detachingUSB(let deviceID): self = .detachingUSB(deviceID: deviceID)
         case .reconcilingMedia: self = .reconcilingMedia
-        case .forceStopping: self = .forceStopping
         case .discardingSavedState: self = .discardingSavedState
         case .deleting: self = .deleting
         case .creatingStorageDisk: self = .creatingStorageDisk

@@ -587,6 +587,9 @@ public enum ConfirmationKind: String, Codable, Sendable, Hashable, CaseIterable 
     case forceRestart
     /// Shutting a guest down without waiting for apps, then starting it again.
     case restartAnyway
+    /// Withdrawing the restart an Ephemeral Mode VM is owed, so a guest that
+    /// then shuts down returns it to its baseline.
+    case cancelRestart
     /// Deleting a VM's bundle.
     case deleteVM
     /// Trashing one snapshot's captured files.

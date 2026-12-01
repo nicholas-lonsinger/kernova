@@ -357,6 +357,7 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         case #selector(AppDelegate.forceStopVM(_:)): .forceStop
         case #selector(AppDelegate.stopAnywayVM(_:)): .stopAnyway
         case #selector(AppDelegate.restartVM(_:)): .restart
+        case #selector(AppDelegate.cancelRestartVM(_:)): .cancelRestart
         // Each restart is offered where the stop it takes is.
         case #selector(AppDelegate.restartAnywayVM(_:)): .stopAnyway
         case #selector(AppDelegate.forceRestartVM(_:)): .forceStop
@@ -402,13 +403,15 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         // The wording a missing selection still sets, applied before the
         // selection guard so none strands the last selection's: the
         // guest-agent item's title is part of what it reports (see
-        // `unavailableTitle`), the Clone items name the preference, a
-        // clipboard command's subtitle says why it is unavailable, and the
-        // restart slot reads Cancel Restart only while a restart is owed.
+        // `unavailableTitle`), the Clone items name the preference, and a
+        // clipboard command's or Cancel Restart's subtitle says why it is
+        // unavailable.
         let target = self.target(of: menuItem, workingInstance: workingInstance)
         switch menuItem.action {
-        case #selector(AppDelegate.restartVM(_:)):
-            menuItem.title = (target.map { viewModel.capabilities.restartAction(for: $0) } ?? .restart).title
+        case #selector(AppDelegate.cancelRestartVM(_:)):
+            let offer = target.flatMap { viewModel.capabilities.cancelRestartOffer(for: $0) }
+            menuItem.title = offer?.title ?? AppCommandTitle.cancelRestart
+            menuItem.subtitle = offer?.reason
         case #selector(AppDelegate.copyGuestClipboardToMac(_:)), #selector(AppDelegate.copyMacClipboardToGuest(_:)):
             menuItem.subtitle = target.flatMap { viewModel.capabilities.clipboardCommandsGap(on: $0) }?.reason
         case #selector(AppDelegate.toggleGuestAgentDisk(_:)):
@@ -435,10 +438,6 @@ final class MainMenuController: NSObject, NSMenuDelegate {
             // state admits; enablement is the availability read beside it.
             menuItem.title = viewModel.capabilities.stopAction(for: instance).menuTitle
             return viewModel.capabilities.isStopActionAvailable(on: instance)
-        case #selector(AppDelegate.restartVM(_:)):
-            // Enabled by what the slot performs.
-            let capabilities = viewModel.capabilities
-            return capabilities.isAvailable(capabilities.restartAction(for: instance).capability, on: instance)
         case #selector(AppDelegate.toggleGuestAgentDisk(_:)):
             let model = GuestAgentDiskControl.model(for: instance, in: viewModel.capabilities)
             menuItem.title = model.title
@@ -618,6 +617,7 @@ final class MainMenuController: NSObject, NSMenuDelegate {
             (AppCommandTitle.restart, #selector(AppDelegate.restartVM(_:))),
             ("Restart Anyway…", #selector(AppDelegate.restartAnywayVM(_:))),
             ("Force Restart…", #selector(AppDelegate.forceRestartVM(_:))),
+            (AppCommandTitle.cancelRestart, #selector(AppDelegate.cancelRestartVM(_:))),
         ] {
             vmMenu.addItem(withTitle: title, action: action, keyEquivalent: "")
         }
