@@ -1533,7 +1533,9 @@ package final class VMLibraryViewModel {
     ///
     /// Every import reserves its destination and registers its arrival before
     /// this returns, so two overlapping triggers never collide on a
-    /// destination name and never wait behind each other's copies. Each
+    /// destination name and never wait behind each other's copies. A bundle
+    /// in the VMs folder is no import: one the library lists has its row
+    /// selected, and one it can't read or doesn't list is refused. Each
     /// refused import is presented; a folder that couldn't take the batch is
     /// presented once, apart from the imports, which run on.
     ///
@@ -1547,7 +1549,7 @@ package final class VMLibraryViewModel {
         guard !bundles.isEmpty else { return false }
         Self.logger.log(.notice, "Importing \(bundles.count, privacy: .public) bundle(s)")
         let batch = verbs().beginImports(from: bundles, intoFolder: folder, holding: access)
-        for case .failure(let error) in batch.imports { present(error, about: .library) }
+        for error in batch.failures { present(error, about: .library) }
         if let failure = batch.membershipFailure {
             surfaceError(
                 failure.localizedDescription, title: "Couldn\u{2019}t Add to the Folder", about: .library)

@@ -750,6 +750,23 @@ package final class VMLibrary: VMAdmissionPeers {
         return identity == storageService.bundleIdentity(at: rhs)
     }
 
+    /// The row listing the bundle directory at `url`, however the URL spells
+    /// it: the VM bound to that directory, or the row the bundle has while it
+    /// is no VM — one a read refuses, or one not read yet. `nil` where no row
+    /// lists it, as for any bundle outside the VMs directory. Reads nothing in
+    /// the bundle.
+    func entry(listingBundleAt url: URL) -> LibraryEntry? {
+        guard let identity = storageService.bundleIdentity(at: url) else { return nil }
+        return entries.first { entry in
+            switch entry {
+            case .vm(let instance): instance.bundle.isBundle(identifiedAs: identity)
+            case .arriving: false
+            case .unreadable, .pending:
+                entry.bundleRowURL.flatMap(storageService.bundleIdentity(at:)) == identity
+            }
+        }
+    }
+
     /// Reports the bundle at `url`, which holds an identifier the bundle at
     /// `holder` — the library's `holderName` — already holds, and is not
     /// added, once per bundle name. Each bundle is named by its folder name,

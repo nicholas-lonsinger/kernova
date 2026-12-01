@@ -7,9 +7,10 @@ import Testing
 @testable import KernovaCoreTestSupport
 
 /// What automation waits on while a launch read is under way, which bundle is
-/// a VM when two hold one identifier, and what a VM writes once its bundle's
-/// directory is replaced — each driven with real bundles in the VMs
-/// directory, and a real coordinated write claim where one is held.
+/// a VM when two hold one identifier, what an import of a bundle still being
+/// read does, and what a VM writes once its bundle's directory is replaced —
+/// each driven with real bundles in the VMs directory, and a real coordinated
+/// write claim where one is held.
 @Suite("VMLibrary read waits", .serialized, .caseScoped)
 @MainActor
 struct VMLibraryReadWaitTests {
@@ -114,6 +115,36 @@ struct VMLibraryReadWaitTests {
         #expect(next.instances.count == 1)
         #expect(failures.errorTitles == ["Duplicate Virtual Machine"])
         #expect(failures.errorMessage?.hasPrefix("\u{201C}Dev copy.kernova\u{201D}") == true)
+    }
+
+    // MARK: - Importing a Bundle Being Read
+
+    @Test(
+        "An import of a bundle the library is still reading copies nothing and waits on no claim: the app selects its row, a script is refused"
+    )
+    func importingABundleBeingReadCopiesNothing() async throws {
+        let storage = MockVMStorageService()
+        let library = makeLibrary(storage: storage)
+        let core = makeCore(over: library, storage: storage)
+        let vmsDir = try storage.vmsDirectory
+        _ = await library.loadVMs()
+        // Another process writes a bundle into the VMs folder while Kernova
+        // runs, and no reconcile has listed it yet.
+        let dev = try makeDiskBundle(named: "Dev", in: vmsDir)
+        let claim = try await HeldWriteClaim.taken(on: dev.url)
+        defer { claim.release() }
+
+        let batch = core.beginImports(from: [dev.url], intoFolder: nil)
+        await #expect(throws: CommandError.self) { try await core.importVM(from: dev.url, waitForOutcome: true) }
+
+        #expect(claim.isHeld, "An import waited out another process's write claim on the bundle")
+        #expect(batch.failures.isEmpty)
+        #expect(library.selectedEntry?.pending?.name == "Dev")
+        #expect(!library.entries.contains { $0.arrival != nil })
+        claim.release()
+        try await waitForChange { library.instances.contains { $0.id == dev.id } }
+        #expect(library.entries.count == 1)
+        #expect(failures.errorTitles.isEmpty)
     }
 
     // MARK: - A Replaced Directory

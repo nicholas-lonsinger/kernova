@@ -271,11 +271,12 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
     /// readable.
     ///
     /// The wait is what makes a Finder open of a bundle *already in the library*
-    /// still resolve to "select the existing VM": a launch document arrives
-    /// while the first read is in flight, and `importVMs(fromDroppedURLs:)`
-    /// dedups by UUID against the library's rows — against an empty library it would
-    /// copy the bundle a second time instead. Awaiting a finished load resumes
-    /// on the next tick, so an open arriving later is unaffected.
+    /// resolve to its row rather than a copy: a launch document arrives before
+    /// the library has listed and read its bundles, and
+    /// `importVMs(fromDroppedURLs:)` matches the source against the rows those
+    /// leave — by directory for a bundle in the VMs folder, by identifier for a
+    /// copy elsewhere. Awaiting a finished load resumes on the next tick, so an
+    /// open arriving later waits on nothing.
     private func importVMs(from urls: [URL]) {
         Task { @MainActor in
             _ = await self.libraryLoad?.value
