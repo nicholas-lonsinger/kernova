@@ -347,7 +347,7 @@
 			<property name="user" code="KvUr" type="text" access="r" description="The user a session agent runs for, or missing value for the system service or a session agent that names none.">
 				<cocoa key="user"/>
 			</property>
-			<property name="status" code="KvSu" type="text" access="r" description="How it stands, in the terms agent status uses: current, connected, outdated, reinstallNeeded, updating or unresponsive while connected, and disconnected once it has left.">
+			<property name="status" code="KvSu" type="text" access="r" description="How it stands, in the terms agent status uses: current, connected, outdated, reinstallNeeded or updating while connected, and disconnected once it has left.">
 				<cocoa key="status"/>
 			</property>
 			<property name="version" code="vers" type="text" access="r" description="The version it reports, or last reported while away, empty when it reports none.">

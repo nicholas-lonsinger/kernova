@@ -45,20 +45,10 @@ extension Connection {
             helloDeadline = deadline
             if fires { return fatal(.helloTimeout, "no Hello within the Hello timeout") }
         }
-        if state == .established {
-            if var deadline = unresponsiveDeadline {
-                let fires = deadline.evaluate(clock)
-                unresponsiveDeadline = fires ? nil : deadline
-                if fires {
-                    isUnresponsive = true
-                    emit(.liveness(.unresponsive(silentFor: lastHeard.duration(to: clock.judged))))
-                }
-            }
-            if var deadline = livenessCloseDeadline {
-                let fires = deadline.evaluate(clock)
-                livenessCloseDeadline = deadline
-                if fires { return fatal(.livenessExpired, "the far side was silent past the close threshold") }
-            }
+        if state == .established, var deadline = livenessCloseDeadline {
+            let fires = deadline.evaluate(clock)
+            livenessCloseDeadline = deadline
+            if fires { return fatal(.livenessExpired, "the far side was silent past the close threshold") }
         }
         for index in streams.indices where streams[index].returnBucket != nil {
             returnStreamCredit(at: index)
@@ -99,14 +89,8 @@ extension Connection {
     }
 
     mutating func noteHeard() {
-        lastHeard = clock.judged
-        let confirmation = policy.expiryConfirmation
-        unresponsiveDeadline = JudgedDeadline(after: policy.unresponsiveAfter, on: clock, confirmation: confirmation)
-        livenessCloseDeadline = JudgedDeadline(after: policy.closeAfter, on: clock, confirmation: confirmation)
-        if isUnresponsive {
-            isUnresponsive = false
-            emit(.liveness(.responsive))
-        }
+        livenessCloseDeadline = JudgedDeadline(
+            after: policy.closeAfter, on: clock, confirmation: policy.expiryConfirmation)
     }
 
     // MARK: - Hello

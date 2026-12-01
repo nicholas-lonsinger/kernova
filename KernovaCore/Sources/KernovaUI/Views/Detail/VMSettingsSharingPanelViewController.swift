@@ -360,7 +360,7 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
                         Self.installReminderTitle, control: installReminderSwitch,
                         info: [
                             .body(
-                                "Surfaces the install icon in the sidebar while no guest agent has connected. Turn off to suppress the nudge for this VM. The agent\u{2019}s other indicators (Guest agent update available, Guest agent can\u{2019}t update in place, Guest agent not responding, Guest agent disconnected) are not affected."
+                                "Surfaces the install icon in the sidebar while no guest agent has connected. Turn off to suppress the nudge for this VM. The agent\u{2019}s other indicators (Guest agent update available, Guest agent can\u{2019}t update in place, Guest agent disconnected) are not affected."
                             )
                         ]),
                     notes: [overrideCaption])

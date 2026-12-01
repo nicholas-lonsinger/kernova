@@ -16,7 +16,6 @@ struct PeerRecord: ConsolePeer, Sendable {
     /// Its latest `featuresChanged`; `nil` until the first, which the host endpoint emits with the Hello
     /// it answers, so a peer is shown only once its features are known.
     var features: FeatureStatusTable?
-    var isResponsive = true
     /// Higher is newer.
     var connectedOrder: UInt64
     /// The pull open on the connection, and the hash it pulls.
@@ -35,7 +34,7 @@ struct PeerRecord: ConsolePeer, Sendable {
     var role: PeerRole { claim.role }
 
     var conflictParty: ConflictParty {
-        ConflictParty(claim: claim, state: state, isUnresponsive: !isResponsive)
+        ConflictParty(claim: claim, state: state)
     }
 }
 
@@ -144,17 +143,14 @@ struct AgentHubState: Sendable {
         peers.filter { $0.features != nil }
     }
 
-    /// The routing view of every visible peer. An unresponsive peer's POWER is not usable: a request to it
-    /// could only end in the host's wait expiring, which stops the routing as indeterminate where the next
-    /// candidate could have served.
+    /// The routing view of every visible peer.
     var routingPeers: [RoutingPeer] {
         visiblePeers.compactMap { record in
-            guard let features = record.features else { return nil }
-            var peer = RoutingPeer(
-                handle: record.handle, role: record.claim.role, state: record.state,
-                connectedOrder: record.connectedOrder, features: features)
-            peer.powerUsable = peer.powerUsable && record.isResponsive
-            return peer
+            record.features.map {
+                RoutingPeer(
+                    handle: record.handle, role: record.claim.role, state: record.state,
+                    connectedOrder: record.connectedOrder, features: $0)
+            }
         }
     }
 
@@ -219,7 +215,7 @@ struct AgentHubState: Sendable {
             handle: record.handle, role: record.claim.role, scope: record.claim.scope,
             os: record.claim.os, sessionID: record.state.sessionID, userName: record.state.userName,
             console: record.state.console, versionLabel: record.claim.versionLabel,
-            standing: standing, isResponsive: record.isResponsive, osVersion: record.claim.osVersion,
+            standing: standing, osVersion: record.claim.osVersion,
             payloadHash: record.claim.payloadHash)
     }
 

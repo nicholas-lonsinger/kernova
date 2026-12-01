@@ -168,7 +168,7 @@ extension ItemFeatureRouter where Peer == Void {
         case .role(.itemFeatureUsable(let feature, let usable)): deliver(feature, usableOn: usable ? () : nil)
         case .role(.policyReceived(let policy)):
             for owner in [clipboard, drop, drag?.items].compactMap({ $0 }) { owner.policy(policy) }
-        case .role(.established), .role(.updateAvailable), .liveness, .itemReply, .diagnostic, .closed:
+        case .role(.established), .role(.updateAvailable), .itemReply, .diagnostic, .closed:
             break
         }
     }

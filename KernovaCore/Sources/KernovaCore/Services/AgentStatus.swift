@@ -2,8 +2,8 @@ import Foundation
 import KernovaCommandModel
 
 /// How a VM session's guest agents stand as the host holds them now: whether
-/// one is connected or has left, how it compares with what the host bundles,
-/// and whether it answers.
+/// one is connected or has left, and how it compares with what the host
+/// bundles.
 package enum AgentStatus: Equatable, Sendable {
     /// No agent is connected, and none has left this session — none may be
     /// set up, or the guest may still be starting.
@@ -47,9 +47,6 @@ package enum AgentLineStatus: Equatable, Sendable {
     /// bundles, and is updating itself to it in-band.
     case updating(installed: String, bundled: String)
 
-    /// The guest agent is connected but the hub judges it unresponsive.
-    case unresponsive(version: String)
-
     /// The agent connected this session and left — as the host sees every
     /// logout, crash, uninstall, shutdown and update relaunch alike — at the
     /// version `last` it reported; for a VM, the agent that left most
@@ -77,7 +74,6 @@ package enum AgentLineStatus: Equatable, Sendable {
         case .outdated: .outdated
         case .reinstallNeeded: .reinstallNeeded
         case .updating: .updating
-        case .unresponsive: .unresponsive
         case .disconnected: .disconnected
         }
     }

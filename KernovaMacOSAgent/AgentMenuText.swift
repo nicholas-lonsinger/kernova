@@ -11,7 +11,6 @@ enum AgentMenuText {
         switch state {
         case .connecting: return "Connecting to host…"
         case .connected: return "Connected to host"
-        case .unresponsive: return "Host not responding"
         }
     }
 

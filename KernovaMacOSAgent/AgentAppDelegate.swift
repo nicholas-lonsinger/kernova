@@ -85,7 +85,7 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
     /// keeping the guest awake. App Nap throttles the timers of an app the
     /// user isn't looking at, an accessory app included (Energy Efficiency
     /// Guide for Mac Apps, "App Nap"), which would let the connection's PING
-    /// and the clipboard poll slip past the host's unresponsive mark. An
+    /// slip past the host's liveness close and slow the clipboard poll. An
     /// activity begun with `NSActivityUserInitiatedAllowingIdleSystemSleep`
     /// exempts the process from App Nap while it is held, and still lets the
     /// system idle-sleep (`NSProcessInfo`

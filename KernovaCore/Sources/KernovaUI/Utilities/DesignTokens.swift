@@ -48,7 +48,7 @@ enum StatusColor {
     /// states).
     static let inactive = NSColor.secondaryLabelColor
     /// Transitional or attention-needed (preparing/starting/saving/restoring/
-    /// installing/suspended; agent outdated/reinstall needed/unresponsive).
+    /// installing/suspended; agent outdated/reinstall needed).
     static let warning = NSColor.systemOrange
     /// Healthy / running (running VM, agent current).
     static let running = NSColor.systemGreen

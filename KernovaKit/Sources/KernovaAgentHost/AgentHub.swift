@@ -545,8 +545,6 @@ public final class AgentHub: Sendable {
             state.withLock { $0.connections[handle]?.peer?.state = peerState }
         case .role(.featuresChanged(let table)):
             state.withLock { $0.connections[handle]?.peer?.features = table }
-        case .liveness(let change):
-            state.withLock { $0.connections[handle]?.peer?.isResponsive = change == .responsive }
         case .closed(let closure):
             if let record = state.withLock({ $0.connections[handle]?.peer }) {
                 logger.log(

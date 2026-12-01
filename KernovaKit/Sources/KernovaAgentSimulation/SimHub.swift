@@ -24,7 +24,6 @@ package final class SimHub {
         package var state: PeerSessionState
         package var status = FeatureStatusTable()
         package var order: UInt64
-        package var unresponsive = false
         package var closing = false
     }
 
@@ -166,10 +165,6 @@ package final class SimHub {
             update(link) { $0.state = state }
         case .role(.featuresChanged(let status)):
             update(link) { $0.status = status }
-        case .liveness(let change):
-            update(link) {
-                if case .unresponsive = change { $0.unresponsive = true } else { $0.unresponsive = false }
-            }
         case .role(.power(let id, let result)):
             powerResults.append((world.now, link.hubHandle, result))
             guard let handle = pending[id] else { return }
@@ -223,8 +218,7 @@ package final class SimHub {
         let incomingParty = ConflictParty(claim: incoming.claim, state: incoming.state)
         for index in connected.indices.dropLast() where !connected[index].closing {
             let existing = connected[index]
-            let party = ConflictParty(
-                claim: existing.claim, state: existing.state, isUnresponsive: existing.unresponsive)
+            let party = ConflictParty(claim: existing.claim, state: existing.state)
             let key = Self.key(incoming.claim, incoming.state)
             switch PeerConflict.resolve(existing: party, incoming: incomingParty) {
             case .noConflict:

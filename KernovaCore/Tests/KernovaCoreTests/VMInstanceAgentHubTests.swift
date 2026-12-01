@@ -226,7 +226,7 @@ struct VMInstanceAgentHubTests {
         PeerSummary(
             handle: PeerHandle(rawValue: handle), role: role, scope: role == .systemPeer ? .system : .user,
             os: .linux, sessionID: "2", userName: role == .systemPeer ? "" : "pbear", console: .on,
-            versionLabel: version, standing: standing, isResponsive: true)
+            versionLabel: version, standing: standing)
     }
 
     /// The snapshot of `peers` connected and `away` gone, the newest gone first.

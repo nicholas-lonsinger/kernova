@@ -11,8 +11,6 @@ import KernovaWire
 public enum EndpointEvent<RoleEvent: Sendable & Equatable>: Sendable, Equatable {
     /// An event of the role's own.
     case role(RoleEvent)
-    /// A liveness verdict about the far side.
-    case liveness(LivenessChange)
     /// An offer or pull of item transfer changed.
     case items(ItemTransferEvent)
     /// A take of a drag changed: on the host, one it opened of the peer's drag; on a peer, the host's take of
@@ -362,8 +360,6 @@ package struct Endpoint<Role: RoleMachines>: Sendable {
             receive(.policy(policy))
         case .updateAvailable(let manifest):
             receive(.updateAvailable(manifest))
-        case .liveness(let change):
-            events.append(.liveness(change))
         case .diagnostic(let diagnostic):
             events.append(.diagnostic(diagnostic))
         case .closed(let closure):

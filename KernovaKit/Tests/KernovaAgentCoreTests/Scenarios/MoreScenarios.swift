@@ -54,8 +54,8 @@ enum IdentityScenarios {
                     + expectThat(world.liveLinks.first?.peerIndex == 1, "the USER install holds the identity")
             }),
         Scenario(
-            name: "identity, unresponsive existing: a restart beside a hung predecessor takes over on its retry",
-            end: .sec(60),
+            name: "identity, hung existing: a restart beside a hung predecessor takes over once its connection closes",
+            end: .sec(80),
             options: { options in
                 options.liveness = .scenarioChecked
                 options.faults = [.peerHang(peer: 0, in: .ms(500) ... .sec(2), for: .sec(100))]
@@ -67,9 +67,11 @@ enum IdentityScenarios {
                 world.addPeer(restarted)
             },
             expect: { world in
-                let superseded = world.hub.displacements.filter { $0.code == .superseded }
-                return expectThat(
-                    superseded.count == 1, "the hung predecessor is superseded: \(world.hub.displacements)")
+                let expired = world.closures(.host, local: .livenessExpired).map(\.link)
+                return expectThat(world.hub.displacements.isEmpty, "nothing displaced: \(world.hub.displacements)")
+                    + expectThat(
+                        expired.count == 1 && world.links[expired[0]].peerIndex == 0,
+                        "the hung predecessor's connection closes LIVENESS_EXPIRED: links \(expired)")
                     + expectThat(world.liveLinks.contains { $0.peerIndex == 1 }, "the restart holds the identity")
             }),
         Scenario(
@@ -307,7 +309,6 @@ enum LivenessScenarios {
         quiet("VM pause of 4 s", [.vmFreeze(in: established, for: .sec(4), guestClockJumps: true)]),
         quiet("VM pause of 9.9 s, clock leaps", [.vmFreeze(in: established, for: .ms(9_900), guestClockJumps: true)]),
         quiet("VM pause of 9.9 s, clock holds", [.vmFreeze(in: established, for: .ms(9_900), guestClockJumps: false)]),
-        quiet("VM pause of 25 s", [.vmFreeze(in: established, for: .sec(25), guestClockJumps: true)]),
         quiet(
             "VM pause of 10 minutes", [.vmFreeze(in: established, for: .sec(600), guestClockJumps: true)],
             end: .sec(700)),
@@ -381,26 +382,6 @@ enum LivenessScenarios {
         quiet(
             "a host reader stall of 10 s", [.readerStall(.host, link: 0, in: established, for: .sec(10))]),
         Scenario(
-            name: "liveness: a peer hung 22 s is unresponsive once, then responsive",
-            seeds: 60, end: .sec(60),
-            options: { options in
-                options.liveness = .scenarioChecked
-                options.faults = [.peerHang(peer: 0, in: established, for: .sec(22))]
-            },
-            script: { world in world.addPeer(.session()) },
-            expect: { world in
-                let host = world.checker.livenessEvents.filter { $0.side == .host }
-                guard host.count == 2, case .unresponsive = host[0].change, host[1].change == .responsive else {
-                    return ["host liveness \(host.map(\.change))"]
-                }
-                let at = host[0].time
-                // The last frame before the hang left within one PING interval of it.
-                return expectThat(
-                    at >= world.faults[0].start + .sec(15 - 5) && at <= world.faults[0].start + .sec(15 + 1) + .ms(500),
-                    "unresponsive at \(at / 1_000_000) ms")
-                    + expectThat(world.liveLinks.count == 1, "the connection survives")
-            }),
-        Scenario(
             name: "liveness: a peer hung 60 s is closed LIVENESS_EXPIRED",
             seeds: 60, end: .sec(90),
             options: { options in
@@ -411,26 +392,11 @@ enum LivenessScenarios {
             expect: { world in
                 let closes = world.closures(.host, local: .livenessExpired)
                 guard let close = closes.first else { return ["no LIVENESS_EXPIRED close"] }
-                let unresponsive = world.checker.livenessEvents.filter { $0.side == .host }.count
+                // The last frame before the hang left within one PING interval of it.
                 return expectThat(
                     close.time >= world.faults[0].start + .sec(30 - 5)
                         && close.time <= world.faults[0].start + .sec(30 + 1) + .ms(500),
                     "closed at \(close.time / 1_000_000) ms")
-                    + expectThat(unresponsive == 1, "one unresponsive verdict first")
-            }),
-        Scenario(
-            name: "liveness: a host reader stalled 20 s judges the peer unresponsive, then responsive",
-            seeds: 40, end: .sec(60),
-            options: { options in
-                options.liveness = .scenarioChecked
-                options.faults = [.readerStall(.host, link: 0, in: established, for: .sec(20))]
-            },
-            script: { world in world.addPeer(.session()) },
-            expect: { world in
-                let host = world.checker.livenessEvents.filter { $0.side == .host }.map(\.change)
-                let peer = world.checker.livenessEvents.filter { $0.side == .peer }
-                return expectThat(host.count == 2 && host.last == .responsive, "host liveness \(host)")
-                    + expectThat(peer.isEmpty, "the peer still hears the host")
             }),
         Scenario(
             name: "liveness: peer death reads as transport lost, no verdict",

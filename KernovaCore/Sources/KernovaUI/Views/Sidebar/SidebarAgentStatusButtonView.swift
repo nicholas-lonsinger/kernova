@@ -125,7 +125,6 @@ final class SidebarAgentStatusButtonView: NSView {
         case .agent(.outdated): "arrow.triangle.2.circlepath.circle.fill"
         case .agent(.updating): "arrow.triangle.2.circlepath.circle.fill"
         case .agent(.current), .agent(.connected): "checkmark.circle.fill"
-        case .agent(.unresponsive): "wifi.exclamationmark"
         case .agent(.reinstallNeeded): "exclamationmark.triangle.fill"
         }
     }
@@ -136,7 +135,6 @@ final class SidebarAgentStatusButtonView: NSView {
         case .agent(.outdated): StatusColor.warning
         case .agent(.updating): StatusColor.inactive
         case .agent(.current), .agent(.connected): StatusColor.running
-        case .agent(.unresponsive): StatusColor.warning
         case .agent(.reinstallNeeded): StatusColor.warning
         }
     }
@@ -151,8 +149,7 @@ final class SidebarAgentStatusButtonView: NSView {
                 .agent(.updating(let installed, let bundled)):
                 "\(installed) → \(bundled)"
             case .agent(.disconnected(let last)): last.isEmpty ? nil : "was \(last)"
-            case .agent(.current(let version)), .agent(.connected(let version)), .agent(.unresponsive(let version)):
-                version
+            case .agent(.current(let version)), .agent(.connected(let version)): version
             }
         return status.kind.title + (versions.map { " (\($0))" } ?? "")
     }
