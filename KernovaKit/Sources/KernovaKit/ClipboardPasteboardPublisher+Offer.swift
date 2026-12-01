@@ -34,7 +34,8 @@ public enum ClipboardOfferPublishOutcome: Equatable, Sendable {
     case tooLarge(limitBytes: Int)
     /// The pasteboard holds the offer whole.
     case written
-    /// The pasteboard holds the offer without its `count` files, which are over the paste ceiling `limitBytes`.
+    /// The pasteboard holds the offer without its `count` files: with them, the offer is over the paste ceiling
+    /// `limitBytes`.
     case writtenWithoutFiles(count: Int, limitBytes: Int)
     /// The pasteboard refused the write: nothing of the offer was placed, and what it held is gone.
     case writeFailed
@@ -89,7 +90,7 @@ extension ClipboardPasteboardPublisher {
         guard filesLeftOut == 0 else {
             Self.logger.log(
                 .notice,
-                "An offer's \(filesLeftOut, privacy: .public) file(s) are over the \(limitBytes, privacy: .public)-byte paste ceiling: written without them"
+                "An offer's \(filesLeftOut, privacy: .public) file(s) are over the \(roomBytes, privacy: .public) bytes it may still land under the \(limitBytes, privacy: .public)-byte paste ceiling: written without them"
             )
             return .writtenWithoutFiles(count: filesLeftOut, limitBytes: limitBytes)
         }
