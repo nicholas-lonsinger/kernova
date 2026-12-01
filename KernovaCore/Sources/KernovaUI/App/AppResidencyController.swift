@@ -16,14 +16,14 @@ protocol WindowResidencyHosting: AnyObject {
     var guiPosture: GUIPosture { get }
 }
 
-/// The launch-cluster seam a residency needs but cannot own: the auto-start
-/// pass, the first library read, and the true quit.
+/// The launch-cluster seam a residency needs but cannot own: the launch's
+/// starts, the first library listing, and the true quit.
 @MainActor
 protocol AppLaunchHosting: AnyObject {
-    /// Arms the pass that brings up the VMs marked to start automatically, once
+    /// Arms the launch's starts of the VMs marked to start automatically, once
     /// per process.
     func armAutoStartPass()
-    /// Awaits the app's first library read.
+    /// Awaits the app's first listing of the library.
     func awaitLibraryReady() async
     /// Terminates the app unconditionally, bypassing the keep-in-menu-bar
     /// downgrade.
@@ -96,10 +96,10 @@ final class AppResidencyController: WindowResidencyHosting {
     /// launch is answered rather than failing for a door that isn't there yet.
     ///
     /// Every door shares one ``LibraryReadiness`` and waits on it before any
-    /// verb: each is open before the app's first library read lands — which is
-    /// the point, so that a request arriving during launch finds something to
-    /// answer it — and a verb run against a library that has not landed yet
-    /// finds no VM to address.
+    /// verb: each is open before the app's first listing of the library is
+    /// taken — which is the point, so that a request arriving during launch
+    /// finds something to answer it — and a verb run against a library not
+    /// listed yet finds no VM to address.
     ///
     /// The App Intents gateway is retained by the dependency manager and lives
     /// as long as the process. The command socket takes `copyClaim` and binds
@@ -152,8 +152,9 @@ final class AppResidencyController: WindowResidencyHosting {
         Task { await urlGateway.handle(url) }
     }
 
-    /// Awaits the app's first library read on the main actor, so the gateway's
-    /// `@Sendable` readiness closure only ever captures this controller.
+    /// Awaits the app's first library listing on the main actor, so the
+    /// gateway's `@Sendable` readiness closure only ever captures this
+    /// controller.
     private func awaitLibraryReady() async {
         await host?.awaitLibraryReady()
     }
@@ -166,9 +167,9 @@ final class AppResidencyController: WindowResidencyHosting {
     /// The status item, the residency observation and the window-close reconcile
     /// are set up for every provenance — they are what the process needs to be
     /// reachable and to answer for itself, whoever started it. The two postures
-    /// differ only in what goes on screen; both arm the same auto-start pass, so
-    /// VMs marked `VMHostState.startsAutomaticallyOnLaunch` come up once the
-    /// library read lands.
+    /// differ only in what goes on screen; both arm the launch's starts, so
+    /// each VM marked `VMHostState.startsAutomaticallyOnLaunch` comes up as its
+    /// launch read lands.
     ///
     /// `.headless` drops straight to `.accessory` — *not* through
     /// ``syncActivationPolicy()``, which reads a window list this launch has not
@@ -206,7 +207,7 @@ final class AppResidencyController: WindowResidencyHosting {
             // Presentation only, not `summonUserInterface`: whoever launched the
             // process (Launch Services, a login-item start, Finder) decides
             // whether it comes forward, and a hidden launch stays hidden. Arming
-            // the auto-start pass rides along with it.
+            // the launch's starts ride along with it.
             presentSummonedInterface()
         case .headless:
             setActivationPolicy(.accessory)
@@ -412,11 +413,10 @@ final class AppResidencyController: WindowResidencyHosting {
             // bleeds into the menu bar the morph just installed. Clear it.
             self.focus.cancelMenuBarTracking()
         }
-        // After the presentation is enqueued, not before: the pass's first act
-        // is to await the library read, so the deferred window show above still
-        // runs first and a VM booting here finds the measurable surface
-        // `applyMatchWindowBootResolution` needs. The marked VMs only exist in
-        // `instances` once that read applies.
+        // After the presentation is enqueued, not before: the launch's starts
+        // begin on a later main-actor turn than this one, so the deferred
+        // window show above still runs first and a VM booting here finds the
+        // measurable surface `applyMatchWindowBootResolution` needs.
         host?.armAutoStartPass()
     }
 

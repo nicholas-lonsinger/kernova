@@ -113,6 +113,12 @@ package final class VMLibrary: VMAdmissionPeers {
     /// front of the user.
     @ObservationIgnored var onUnreadableFilesFound: (() -> Void)?
 
+    /// Fires in the step a launch read adopts a VM its host state marks to
+    /// start automatically (``VMHostState/startsAutomaticallyOnLaunch``),
+    /// once its unsettled session, if any, is settled — the one moment that
+    /// VM is decided for the launch, before anything else can act on it.
+    @ObservationIgnored var onMarkedToStartAtLaunch: ((VMInstance) -> Void)?
+
     // MARK: - Capabilities
 
     /// Every per-VM capability predicate, derived from this library — what a
@@ -162,8 +168,9 @@ package final class VMLibrary: VMAdmissionPeers {
         agentConnector: (any HostConnectionMaking)? = nil
     ) -> VMInstance {
         let instance = VMInstance(
-            bundle: bundleFactory.make(read), phase: phase, preferences: preferences,
-            hostPasteboard: hostPasteboard, bundleProducts: bundleProducts, agentConnector: agentConnector)
+            bundle: bundleFactory.make(read, identity: storageService.bundleIdentity(at: read.files.url)),
+            phase: phase, preferences: preferences, hostPasteboard: hostPasteboard, bundleProducts: bundleProducts,
+            agentConnector: agentConnector)
         // A VM neither at rest nor removed holds its run lock.
         if !phase.isAtRest, phase != .removed { instance.activity.takeRunLockForTesting() }
         entries.append(.vm(instance))
@@ -171,12 +178,13 @@ package final class VMLibrary: VMAdmissionPeers {
     }
     #endif
 
-    /// Whether the library's first read from disk has finished: every bundle
-    /// it listed has landed.
+    /// Whether the library's first listing of the VMs directory is taken:
+    /// every bundle it listed has a row, a VM's or one whose read is still
+    /// under way (``PendingBundle``).
     ///
-    /// `false` until then, so UI can tell "no VMs" from "not read yet". Stays
-    /// `true` across later reloads, and is set even when the listing fails:
-    /// the answer is then known to be empty.
+    /// `false` until then, so UI can tell "no VMs" from "not listed yet".
+    /// Stays `true` across later reloads, and is set even when the listing
+    /// fails: the answer is then known to be empty.
     var hasLoadedLibrary = false
 
     /// The selected sidebar row, whose entry is ``selectedID``.
@@ -535,11 +543,13 @@ package final class VMLibrary: VMAdmissionPeers {
 
     /// The read under way for each bundle in the VMs directory, by
     /// ``VMBundleIdentity/nameKey(_:)`` (``BundleRead``).
-    @ObservationIgnored var bundleReads: [String: BundleRead] = [:]
+    @ObservationIgnored var bundleReads: [String: BundleRead] = [:] {
+        didSet { if bundleReads.count < oldValue.count { resumeReadWaiters() } }
+    }
 
-    /// The VMs the launch's reads have adopted, gathered as each lands for
-    /// what the launch does with them once every read has (``loadVMs()``).
-    @ObservationIgnored var launchAdopted: Set<UUID> = []
+    /// Whoever waits for the next read to land or be dropped
+    /// (``nextReadEnds()``), each resumed once.
+    @ObservationIgnored var readWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     // MARK: - Directory Watcher
 
@@ -645,8 +655,6 @@ package final class VMLibrary: VMAdmissionPeers {
         case adopted(VMInstance)
         /// The VM was already built from this bundle.
         case alreadyAdopted(VMInstance)
-        /// A VM whose bundle had moved, or been renamed, was pointed at it.
-        case rebound(VMInstance)
         /// The bundle is the one `arrival` is publishing, which only that
         /// arrival's own pipeline adopts.
         case publishing(VMArrival)
@@ -662,28 +670,28 @@ package final class VMLibrary: VMAdmissionPeers {
     /// An arrival's row becomes a VM only when its own pipeline passes it as
     /// `arrival`, replaced in place to keep its place and selection; that
     /// pipeline is what decides whether a cancel taken during the rename
-    /// leaves any VM at all. A VM already built from the bundle is left alone;
-    /// a VM whose own bundle has gone, or is this one spelled another way, is
-    /// pointed at it; and a second bundle holding a known identifier is
-    /// reported once, not adopted.
+    /// leaves any VM at all. A VM already built from the bundle — the
+    /// directory ``VMBundle/identity`` names — is left alone, and a second
+    /// bundle holding a known identifier is reported once, by its own name,
+    /// and not adopted.
     ///
-    /// Of two bundles holding one identifier, the VM is built from the one
-    /// first in ``bundleNameOrder(_:_:)`` when `byNameOrder` — the launch's
-    /// rule, so the same bundle wins at every launch, whichever read lands
-    /// first: a VM at rest built from the other is pointed at this one, and
-    /// the other is reported. A VM an operation has held since keeps its
-    /// bundle.
+    /// A VM is never pointed at another directory: the first bundle adopted
+    /// for an identifier is the VM's for as long as it is listed, and a
+    /// rename or a move of it within its volume is followed in place
+    /// (``reconcileWithDisk()``).
     ///
-    /// Changes `entries`, a copy ``changeEntries(_:)`` hands a batch: a VM it
-    /// points at another bundle is a change of its entry too.
+    /// Changes `entries`, a copy ``changeEntries(_:)`` hands a batch.
+    ///
+    /// `identity` is the directory at `scanned`'s URL, taken on the main actor
+    /// once the read has landed (``VMBundle/identity``).
     func adopt(
-        _ scanned: ScannedBundle, publishing arrival: VMArrival? = nil, byNameOrder: Bool = false,
+        _ scanned: ScannedBundle, identity: VMBundleIdentity?, publishing arrival: VMArrival? = nil,
         into entries: inout [LibraryEntry]
     ) -> Adoption {
         let url = scanned.url
         guard let index = entries.firstIndex(where: { $0.id == scanned.read.configuration.id })
         else {
-            let instance = makeInstance(scanned)
+            let instance = makeInstance(scanned, identity: identity)
             entries.append(.vm(instance))
             return .adopted(instance)
         }
@@ -693,34 +701,14 @@ package final class VMLibrary: VMAdmissionPeers {
                 return reportDuplicate(at: url, holderName: holder.name, existing: nil)
             }
             guard holder === arrival else { return .publishing(holder) }
-            let instance = makeInstance(scanned)
+            let instance = makeInstance(scanned, identity: identity)
             entries[index] = .vm(instance)
             return .adopted(instance)
         case .unreadable, .pending:
             return reportDuplicate(at: url, holderName: entries[index].name, existing: nil)
         case .vm(let instance):
-            if FileIdentity.spelling(instance.bundleURL) == FileIdentity.spelling(url) {
-                return .alreadyAdopted(instance)
-            }
-            if let holder = storageService.bundleIdentity(at: instance.bundleURL),
-                holder != storageService.bundleIdentity(at: url)
-            {
-                guard byNameOrder, Self.bundleNameOrder(url, instance.bundleURL), instance.phase.isAtRest,
-                    !instance.activity.holdsRunLock
-                else { return reportDuplicate(at: url, holderName: instance.name, existing: instance) }
-                let displaced = instance.bundleURL
-                instance.rebind(to: bundleFactory.make(scanned.read))
-                recordUnreadable(of: scanned.read)
-                _ = reportDuplicate(at: displaced, holderName: instance.name, existing: instance)
-                return .rebound(instance)
-            }
-            logger.log(
-                .notice,
-                "'\(instance.name, privacy: .public)' moved to \(url.lastPathComponent, privacy: .public) — re-bound to its new bundle"
-            )
-            instance.rebind(to: bundleFactory.make(scanned.read))
-            recordUnreadable(of: scanned.read)
-            return .rebound(instance)
+            if instance.bundle.isBundle(identifiedAs: identity) { return .alreadyAdopted(instance) }
+            return reportDuplicate(at: url, holderName: instance.name, existing: instance)
         }
     }
 
@@ -760,9 +748,9 @@ package final class VMLibrary: VMAdmissionPeers {
         return identity == storageService.bundleIdentity(at: rhs)
     }
 
-    /// Reports a bundle whose identifier another bundle already holds, once per
-    /// bundle name.
-    private func reportDuplicate(
+    /// Reports the bundle at `url`, which holds an identifier another bundle
+    /// already holds and is not added, once per bundle name.
+    func reportDuplicate(
         at url: URL, holderName: String, existing: VMInstance?
     ) -> Adoption {
         let bundleName = url.deletingPathExtension().lastPathComponent
@@ -779,10 +767,10 @@ package final class VMLibrary: VMAdmissionPeers {
     }
 
     /// Builds the instance for a bundle read from disk, wired to this library.
-    private func makeInstance(_ scanned: ScannedBundle) -> VMInstance {
+    private func makeInstance(_ scanned: ScannedBundle, identity: VMBundleIdentity?) -> VMInstance {
         let instance = VMInstance(
-            bundle: bundleFactory.make(scanned.read), phase: scanned.phase, preferences: preferences,
-            hostPasteboard: hostPasteboard, bundleProducts: bundleProducts)
+            bundle: bundleFactory.make(scanned.read, identity: identity), phase: scanned.phase,
+            preferences: preferences, hostPasteboard: hostPasteboard, bundleProducts: bundleProducts)
         wireHooks(for: instance)
         recordUnreadable(of: scanned.read)
         return instance
@@ -834,13 +822,18 @@ package final class VMLibrary: VMAdmissionPeers {
     }
 
     /// Moves the selection off `evicted`, VMs that have left ``entries``, onto
-    /// the first row the sidebar shows, and drops what is held for them.
+    /// the first row the sidebar shows, and drops what is held for them —
+    /// the read under way of each one's bundle included, which says nothing
+    /// the library keeps once the VM has left it.
     func forget(_ evicted: [VMInstance]) {
         reconcileSelection()
-        // Nothing left can ask for the account, so nothing may still hold the
-        // answer — whichever way the VM left, and whether or not its bundle
-        // survived the departure.
-        for instance in evicted { guestAccountPasswords.remove(for: instance.id) }
+        for instance in evicted {
+            // Nothing left can ask for the account, so nothing may still hold
+            // the answer — whichever way the VM left, and whether or not its
+            // bundle survived the departure.
+            guestAccountPasswords.remove(for: instance.id)
+            dropRead(of: instance.bundleURL)
+        }
     }
 
     // MARK: - Reorder

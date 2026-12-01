@@ -25,7 +25,7 @@ import Testing
 @MainActor
 struct VMScriptingGatewayTests {
     /// A readiness await the test holds open, so a verb's wait for the first
-    /// library read is observable rather than instantaneous.
+    /// library listing is observable rather than instantaneous.
     @MainActor
     private final class ReadinessGate {
         /// Fires when the gateway starts waiting, and again when it is let go.
@@ -37,7 +37,7 @@ struct VMScriptingGatewayTests {
         /// Whether the gateway is parked on the readiness await.
         private(set) var isWaiting = false
 
-        /// Suspends until ``open()``, as the app's first library read does.
+        /// Suspends until ``open()``, as the app's first library listing does.
         ///
         /// A gate no test opens is a test defect, recorded as one — and then
         /// parked for good rather than returned from: a readiness that "lands"
@@ -49,7 +49,7 @@ struct VMScriptingGatewayTests {
             if await !waits.run({ try await gate.wait { self.isOpen } }) { await parkForever() }
         }
 
-        /// Lands the library read.
+        /// Lands the library listing.
         func open() {
             isOpen = true
             gate.notify()
@@ -72,7 +72,7 @@ struct VMScriptingGatewayTests {
             prepareToSurface: prepareToSurface, runtime: runtime)
     }
 
-    /// A gateway whose library read has already landed, so a command it
+    /// A gateway whose library is already listed, so a command it
     /// answers is suspended for nothing but what that command reads.
     private func makeLandedGateway(
         _ wired: WiredCommandCore, runtime: VMScriptCommandRuntime

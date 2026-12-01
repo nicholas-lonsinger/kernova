@@ -106,7 +106,7 @@ enum VMScriptCloneOutcome: CaseIterable {
 // MARK: - The shape every Kernova verb takes
 
 /// What every Kernova verb an Apple event can ask for is built out of: take
-/// the event over, read what it addressed once the library has landed, run the
+/// the event over, read what it addressed once the library is listed, run the
 /// verb, and answer once it settles.
 ///
 /// Main-actor isolated because everything it touches is: Cocoa creates and

@@ -37,12 +37,12 @@ struct VMCommandCoreConfigurationTests {
     // MARK: - Read
 
     @Test("A key the guest cannot have is refused when it is named outright")
-    func namedReadRefusesAnInapplicableKey() throws {
+    func namedReadRefusesAnInapplicableKey() async throws {
         let harness = makeHarness()
         makeInstance(in: harness, guestOS: .linux)
 
-        let error = try #require(throws: CommandError.self) {
-            _ = try harness.core.configuration(.name("Alpha"), keys: ["display.hidpi"])
+        let error = try await #require(throws: CommandError.self) {
+            _ = try await harness.core.configuration(.name("Alpha"), keys: ["display.hidpi"])
         }
         guard case .unsupported = error else {
             Issue.record("expected unsupported, got \(error)")
@@ -51,14 +51,14 @@ struct VMCommandCoreConfigurationTests {
     }
 
     @Test("A one-key read answers what another copy wrote to the bundle since this one read it")
-    func oneKeyReadCatchesUpWithTheBundle() throws {
+    func oneKeyReadCatchesUpWithTheBundle() async throws {
         let harness = makeHarness()
         let instance = makeInstance(in: harness) { $0.cpuCount = 2 }
         var onDisk = instance.configuration
         onDisk.cpuCount = 3
         harness.storage.files.setConfiguration(onDisk, at: instance.bundleURL)
 
-        let read = try harness.core.configuration(.name("Alpha"), key: "cpus")
+        let read = try await harness.core.configuration(.name("Alpha"), key: "cpus")
 
         #expect(read == ConfigurationEntry(key: "cpus", value: "3"))
     }
@@ -92,7 +92,7 @@ struct VMCommandCoreConfigurationTests {
     }
 
     @Test("A Retina display's odd size reads back as a set that changes nothing")
-    func anOddRetinaSizeRoundTrips() throws {
+    func anOddRetinaSizeRoundTrips() async throws {
         let harness = makeHarness()
         let instance = makeInstance(in: harness, guestOS: .macOS) {
             $0.displayResolution = DisplayBootSizing.Resolution(
@@ -103,7 +103,7 @@ struct VMCommandCoreConfigurationTests {
         let before = instance.configuration
         let onDisk = harness.storage.bundles[instance.bundleURL]
 
-        let read = try harness.core.configuration(
+        let read = try await harness.core.configuration(
             .name("Alpha"), keys: ["display.width", "display.height"])
         #expect(read.map(\.value) == ["801", "601"])
         try harness.core.setConfiguration(.name("Alpha"), assignments: read, consent: .none)
@@ -113,13 +113,13 @@ struct VMCommandCoreConfigurationTests {
     }
 
     @Test("Every value a get answers is a value a set takes back")
-    func readValuesAreWritableValues() throws {
+    func readValuesAreWritableValues() async throws {
         let harness = makeHarness()
         // A size named to the megabyte, so memory's decimal read is written back.
         let instance = makeInstance(in: harness) { $0.memorySizeInGB = VMMemorySize(mebibytes: 1537) }
         let before = instance.configuration
 
-        let entries = try harness.core.configuration(.name("Alpha"), keys: nil)
+        let entries = try await harness.core.configuration(.name("Alpha"), keys: nil)
         #expect(entries.contains(ConfigurationEntry(key: "memory", value: "1.501")))
         let answered = try harness.core.setConfiguration(
             .name("Alpha"), assignments: entries, consent: .none)
@@ -156,7 +156,7 @@ struct VMCommandCoreConfigurationTests {
     @Test(
         "While the install reminder is off for every VM, agent.installReminder refuses a move and takes its own value",
         arguments: [false, true])
-    func installReminderRefusesAMoveWhileOffForAllVMs(dismissed: Bool) throws {
+    func installReminderRefusesAMoveWhileOffForAllVMs(dismissed: Bool) async throws {
         let harness = makeHarness()
         preferences.agentInstallPromptDisabled = true
         let instance = makeInstance(in: harness, guestOS: .macOS)
@@ -177,7 +177,7 @@ struct VMCommandCoreConfigurationTests {
         #expect(!harness.core.capabilities.isAvailable(key, writing: moved, on: instance))
 
         // `get` output stays valid `set` input.
-        let read = try harness.core.configuration(.name("Alpha"), keys: [key.name])
+        let read = try await harness.core.configuration(.name("Alpha"), keys: [key.name])
         #expect(try value(read, key.name) == held)
         try harness.core.setConfiguration(.name("Alpha"), assignments: read, consent: .none)
         #expect(instance.hostState.agentInstallNudgeDismissed == dismissed)

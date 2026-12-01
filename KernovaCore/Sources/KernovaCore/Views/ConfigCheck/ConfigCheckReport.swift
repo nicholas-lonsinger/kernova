@@ -5,29 +5,49 @@ import KernovaCommandModel
 /// cannot read.
 package struct ConfigCheckReport: Equatable {
     package let files: [UnreadableConfigFile]
+    /// The bundles Kernova has not read yet, which the check did not read.
+    package let beingRead: [URL]
     /// The folder each file's path is written relative to; a file outside it
     /// is written in full.
     let libraryDirectory: URL?
+
+    package init(files: [UnreadableConfigFile], beingRead: [URL] = [], libraryDirectory: URL?) {
+        self.files = files
+        self.beingRead = beingRead
+        self.libraryDirectory = libraryDirectory
+    }
+
+    /// Whether the report names nothing: every file read.
+    package var namesNothing: Bool { files.isEmpty && beingRead.isEmpty }
 
     /// How many files Use Defaults rewrites.
     package var repairableCount: Int { files.filter(\.isRepairable).count }
 
     package var header: String {
-        switch files.count {
-        case 0: "Kernova read every config file."
-        case 1: "Kernova can\u{2019}t read 1 config file."
-        default: "Kernova can\u{2019}t read \(files.count) config files."
+        switch (files.count, beingRead.count) {
+        case (0, 0): "Kernova read every config file."
+        case (0, 1): "Kernova hasn\u{2019}t finished reading 1 bundle, and read every other config file."
+        case (0, let reading):
+            "Kernova hasn\u{2019}t finished reading \(reading) bundles, and read every other config file."
+        case (1, _): "Kernova can\u{2019}t read 1 config file."
+        case (let count, _): "Kernova can\u{2019}t read \(count) config files."
         }
     }
 
     /// One entry per file — its owner, its path, then a line per problem —
-    /// with a blank line between entries.
+    /// with a blank line between entries, then the bundles Kernova hasn't
+    /// finished reading, which the check did not look at.
     package var body: String {
-        files.map { file in
+        let entries = files.map { file in
             ([file.owner.title, "  " + relativePath(of: file.url)]
                 + file.problems.map { "  " + $0.reportLine(fileName: file.fileName) })
                 .joined(separator: "\n")
-        }.joined(separator: "\n\n")
+        }
+        guard !beingRead.isEmpty else { return entries.joined(separator: "\n\n") }
+        let reading =
+            (["Not checked \u{2014} Kernova hasn\u{2019}t finished reading these bundles:"]
+            + beingRead.map { "  " + relativePath(of: $0) }).joined(separator: "\n")
+        return (entries + [reading]).joined(separator: "\n\n")
     }
 
     /// What Use Defaults does, `nil` when there is nothing it can rewrite.
@@ -51,11 +71,11 @@ package struct ConfigCheckReport: Equatable {
     }
 
     /// What Show in Finder selects: each file, or the folder a missing file
-    /// would be in.
+    /// would be in, and each bundle not read yet.
     package var revealedURLs: [URL] {
         files.map { file in
             file.problems.contains { $0.issue == .fileMissing }
                 ? file.url.deletingLastPathComponent() : file.url
-        }
+        } + beingRead
     }
 }

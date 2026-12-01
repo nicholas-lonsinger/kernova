@@ -3,7 +3,7 @@ import KernovaCommandModel
 import KernovaLogging
 
 /// Start, suspend, stop or restart every VM in a set — the one executor
-/// behind every door's group action and the launch pass that starts the VMs
+/// behind every door's group action — and the launch's start of each VM
 /// marked to start automatically.
 extension VMCommandCore {
     /// How many of the VMs in `group` each action acts on — what the actions'
@@ -14,8 +14,8 @@ extension VMCommandCore {
     /// the View menu counts these while AppKit matches key equivalents. So a
     /// count is as current as the sidebar's rows: what another copy of Kernova
     /// holds or wrote shows once the library next catches up with it
-    /// (``VMLibrary/refreshFromOtherCopies(only:reportingUnreadable:)``), and
-    /// the action itself decides each VM afresh.
+    /// (``VMLibrary/catchUpWithOtherCopies()``), and the action itself decides
+    /// each VM afresh.
     ///
     /// - Throws: what ``groupAction(_:on:)`` throws before acting on any VM.
     func concernedCounts(in group: VMGroupReference) throws -> [VMGroupAction: Int] {
@@ -53,7 +53,7 @@ extension VMCommandCore {
     ///   when the library's groups cannot be read — both before any VM is
     ///   acted on.
     package func groupAction(_ action: VMGroupAction, on group: VMGroupReference) async throws -> VMGroupActionReport {
-        library.refreshFromOtherCopies(reportingUnreadable: false)
+        await library.catchUpWithOtherCopies()
         let resolved = try self.group(group, verb: action.verb)
         let set = MemberSet(
             members: entries(in: resolved.selection), description: "every VM in '\(resolved.name)'",
@@ -64,27 +64,56 @@ extension VMCommandCore {
             results: results)
     }
 
-    /// Starts each VM in `marked` — those the launch's library read found
-    /// marked to start automatically (``VMHostState/startsAutomaticallyOnLaunch``,
-    /// ``VMLibrary/loadVMs()``) — in library order, and reports what it did to
-    /// each: the launch pass, by ``take(_:on:)``.
+    /// Starts `instance`, a VM a launch read has just adopted that its host
+    /// state marks to start automatically (``VMLibrary/onMarkedToStartAtLaunch``)
+    /// — decided in this step, before anything else can act on it, once the
+    /// app has armed the launch's starts (``armLaunchStarts()``), and in the
+    /// arming step for a VM adopted before then.
     ///
-    /// The members are what that read found, so nothing is read again before
-    /// the turns: each turn re-reads its own VM, and that read decides it. A VM
-    /// another copy of Kernova marked after the read is not one of them.
-    ///
-    /// Unlike a group action, it waits out a VM that other work holds at its
-    /// turn — a snapshot a relaunching `kernova` command is taking, say — and
-    /// decides it in the step that frees it. A VM no longer marked by then is
-    /// passed over as ``VMGroupActionOutcome/PassOver/leftGroup``.
-    func startVMsMarkedToStartAutomatically(_ marked: Set<UUID>) async -> [VMGroupActionResult] {
+    /// The start waits out work that holds the VM — the return to its
+    /// Ephemeral baseline the launch owed an unsettled session, or a snapshot
+    /// a relaunching `kernova` command is taking — and is decided in the step
+    /// that frees it: a VM no longer marked by then is passed over. What a
+    /// start left undone goes to ``onLaunchStartsUndone``, gathered with what
+    /// every other start then under way left, once the last of them ends.
+    func startAtLaunch(_ instance: VMInstance) {
+        guard launchStarts.isArmed else {
+            launchStarts.waiting.append(instance)
+            return
+        }
         let set = MemberSet(
-            members: library.instances.filter { marked.contains($0.id) }.map(AddressableEntry.vm),
-            description: "every VM marked to start automatically",
+            members: [.vm(instance)], description: "'\(instance.name)', marked to start automatically",
             holds: { entry in
                 if case .vm(let instance) = entry { instance.hostState.startsAutomaticallyOnLaunch } else { false }
             })
-        return await take(.start(waitsOutBusyVMs: true), on: set)
+        logger.log(.notice, "start on \(set.description, privacy: .public)")
+        let started = startOnceFree(instance, in: set)
+        launchStarts.inFlight += 1
+        Task {
+            let result = VMGroupActionResult(vm: summary(instance), outcome: await started())
+            launchStarts.undone += [result].undone
+            launchStarts.inFlight -= 1
+            guard launchStarts.inFlight == 0, !launchStarts.undone.isEmpty else { return }
+            let undone = launchStarts.undone
+            launchStarts.undone = []
+            onLaunchStartsUndone?(undone)
+        }
+    }
+
+    /// Lets the launch start the VMs marked to start automatically
+    /// (``startAtLaunch(_:)``): each one already adopted on the next
+    /// main-actor turn, and each later one as its read adopts it. Once per
+    /// process; a later call does nothing.
+    package func armLaunchStarts() {
+        guard !launchStarts.isArmed else { return }
+        launchStarts.isArmed = true
+        let waiting = launchStarts.waiting
+        launchStarts.waiting = []
+        Task {
+            for instance in waiting where library.instances.contains(where: { $0 === instance }) {
+                startAtLaunch(instance)
+            }
+        }
     }
 
     /// The VMs one run of the executor takes, fixed when it begins, and the
@@ -97,20 +126,17 @@ extension VMCommandCore {
         let holds: @MainActor @Sendable (AddressableEntry) -> Bool
     }
 
-    /// What one run of the executor does to each member.
+    /// What one run of the executor does to each member, passing over one
+    /// that other work holds at its turn.
     private enum Run: Sendable {
-        /// Brings each VM up — deciding it at its turn and passing over one
-        /// other work holds then, or, when `waitsOutBusyVMs`, deciding it once
-        /// that work ends.
-        case start(waitsOutBusyVMs: Bool)
+        case start
         case suspend
         case stop
         case restart
 
-        /// A group's action, which passes over a VM other work holds.
         init(_ action: VMGroupAction) {
             switch action {
-            case .start: self = .start(waitsOutBusyVMs: false)
+            case .start: self = .start
             case .suspend: self = .suspend
             case .stop: self = .stop
             case .restart: self = .restart
@@ -160,15 +186,13 @@ extension VMCommandCore {
     /// in the result rather than raised — so the caller owes the user one
     /// account of everything left undone.
     ///
-    /// Each member is looked up again when its turn comes, re-read from its
-    /// bundle, and decided as it stands then: an arrival that has become a VM
-    /// is acted on, a VM the action stopped concerning is passed over, one
-    /// that has left the set is passed over as
+    /// Each member is looked up again when its turn comes, caught up with
+    /// another copy of Kernova through a read of its bundle
+    /// (``VMLibrary/catchUp(_:)``), and decided as it stands then: an arrival
+    /// that has become a VM is acted on, a VM the action stopped concerning is
+    /// passed over, one that has left the set is passed over as
     /// ``VMGroupActionOutcome/PassOver/leftGroup``, and one that has left the
     /// library as ``VMGroupActionOutcome/PassOver/removed``.
-    ///
-    /// A config file a read finds unreadable is recorded for the library's
-    /// next report rather than brought on screen mid-action.
     ///
     /// Cancelling the calling task — a client hanging up — stops the run
     /// between VMs: the VM in hand finishes, and every later one is reported as
@@ -216,10 +240,14 @@ extension VMCommandCore {
         return await result(of: run, on: member, in: set)
     }
 
-    /// What `run` does to `member` of `set`, looked up and decided at its turn.
+    /// What `run` does to `member` of `set`, looked up, caught up and decided
+    /// at its turn.
     private func result(
         of run: Run, on member: AddressableEntry, in set: MemberSet
     ) async -> VMGroupActionResult {
+        if case .vm(let instance)? = library.entries.first(where: { $0.id == member.id })?.addressable {
+            await library.catchUp(instance)
+        }
         guard let entry = library.entries.first(where: { $0.id == member.id })?.addressable else {
             return VMGroupActionResult(vm: summary(member), outcome: .passedOver(reason: .removed))
         }
@@ -229,9 +257,7 @@ extension VMCommandCore {
         }
         let outcome: VMGroupActionOutcome
         switch run {
-        case .start(waitsOutBusyVMs: true):
-            outcome = await startOnceFree(instance, in: set)
-        case .start(waitsOutBusyVMs: false):
+        case .start:
             let launched = VMOutcome()
             let turn = takeStartTurn(on: instance, in: set, resolving: launched)
             outcome = report(turn, ended: await launched.ended(), on: instance)
@@ -282,10 +308,8 @@ extension VMCommandCore {
         }
     }
 
-    /// Where `instance` stands for `action` as a member of `set`, re-read from
-    /// its bundle now.
+    /// Where `instance` stands for `action` as a member of `set` now.
     private func turn(of action: VMGroupAction, on instance: VMInstance, in set: MemberSet) -> Turn {
-        library.refreshFromOtherCopies(of: instance)
         guard set.holds(.vm(instance)) else { return .passesOver(.leftGroup) }
         return turn(of: action, on: instance)
     }
@@ -309,26 +333,34 @@ extension VMCommandCore {
     }
 
     /// Starts `instance` once no other work holds it: a follow-up on the VM,
-    /// so its turn is decided, and its bring-up launched, in the step that
-    /// frees it, before anything else can be decided against it — or at once
-    /// on a VM nothing holds.
+    /// queued now, so its turn is decided, and its bring-up launched, in the
+    /// step that frees it, before anything else can be decided against it —
+    /// or in this step on a VM nothing holds. Answers what reports the start
+    /// once it has ended.
     ///
     /// The follow-up names no request, so nothing joins it before its turn has
     /// decided a start: a start queued behind it is decided on its own once
     /// this turn has passed the VM over or brought it up. A bring-up holding
     /// the VM when the turn comes is waited out, not joined — so one that
     /// fails leaves the turn to decide, and try, the start afresh.
-    private func startOnceFree(_ instance: VMInstance, in set: MemberSet) async -> VMGroupActionOutcome {
+    private func startOnceFree(
+        _ instance: VMInstance, in set: MemberSet
+    ) -> @MainActor () async -> VMGroupActionOutcome {
         // A start until the drained turn decides otherwise: a follow-up that
         // ends before its turn is reported as the start it was.
-        var turn = StartTurn.takes(verb: .start)
+        let turn = StartTurnRecord()
         let followUp = VMFollowUp(scope: .vm, rank: .ordinary) { [weak self, weak instance] outcome in
             guard let self, let instance else { throw CancellationError() }
-            turn = self.takeStartTurn(on: instance, in: set, resolving: outcome)
+            turn.value = self.takeStartTurn(on: instance, in: set, resolving: outcome)
         }
         instance.activity.follow(followUp)
-        let ended = await followUp.outcome.ended()
-        return report(turn, ended: ended, on: instance)
+        return { [self] in report(turn.value, ended: await followUp.outcome.ended(), on: instance) }
+    }
+
+    /// What a start's turn decided, once its follow-up drains.
+    @MainActor
+    private final class StartTurnRecord {
+        var value = StartTurn.takes(verb: .start)
     }
 
     /// What a start's turn decided for a VM.
@@ -428,4 +460,20 @@ extension VMGroupActionReport {
         guard !undone.isEmpty else { return nil }
         return .operationFailed(verb: action.verb, title: undoneTitle, message: undoneMessage(in: vocabulary))
     }
+}
+
+/// Where the launch's starts of the VMs marked to start automatically stand
+/// (``VMCommandCore/startAtLaunch(_:)``).
+@MainActor
+final class VMLaunchStarts {
+    /// Whether the app has armed the starts (``VMCommandCore/armLaunchStarts()``).
+    fileprivate(set) var isArmed = false
+    /// The VMs adopted marked before the starts were armed, in the order their
+    /// reads adopted them.
+    fileprivate var waiting: [VMInstance] = []
+    /// How many starts are under way.
+    fileprivate var inFlight = 0
+    /// What the starts that have ended left undone, since the last account of
+    /// it.
+    fileprivate var undone: [VMGroupActionResult] = []
 }

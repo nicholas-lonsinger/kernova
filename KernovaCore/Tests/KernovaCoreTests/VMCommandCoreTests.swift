@@ -59,9 +59,10 @@ struct VMCommandCoreTests {
 
     @Test("A start arriving while one is in flight joins it instead of issuing a second")
     func startJoinsTheBringUpAlreadyInFlight() async throws {
-        // The cold-launch race: the launch auto-start pass and the socket verb
-        // resume off the same library read, and whichever runs first claims the
-        // VM. Both orders have to end with the VM running.
+        // The cold-launch race: the launch's start of a VM marked to start
+        // automatically and a socket verb both reach the VM once its read
+        // lands, and whichever runs first claims it. Both orders have to end
+        // with the VM running.
         let harness = makeSuspendingHarness()
         let instance = makeInstance(in: harness, name: "Joining")
 

@@ -953,21 +953,6 @@ package final class VMActivity {
         setHold(heldElsewhere ? .anotherCopy : .none)
     }
 
-    /// Catches a VM at rest up with what another copy of Kernova may have done
-    /// while this copy held no lock: whether that copy holds the bundle now,
-    /// the four state files it may have written, and where the VM rests.
-    ///
-    /// A VM holding the lock has nothing to catch up with — no other copy can
-    /// have written its bundle — and one that is not at rest holds it.
-    ///
-    /// Answers the files the re-read could not read, `nil` when it read
-    /// nothing.
-    @discardableResult
-    func refreshFromBundle() -> [UnreadableConfigFile]? {
-        guard let bundle = probeOtherCopyHold() else { return nil }
-        return reread(bundle)
-    }
-
     /// Catches a VM at rest up with whether another copy of Kernova holds its
     /// bundle, and re-reads the bundle only when that copy does — so the VM
     /// claims the identity its bundle carries now.
@@ -980,10 +965,10 @@ package final class VMActivity {
     }
 
     /// Asks the bundle of a VM at rest holding no lock whether another copy
-    /// of Kernova holds it, and records the answer — the bundle it asked,
-    /// `nil` when it asked none.
+    /// of Kernova holds it — a lock probe, which waits on nothing — and
+    /// records the answer: the bundle it asked, `nil` when it asked none.
     @discardableResult
-    private func probeOtherCopyHold() -> VMBundle? {
+    func probeOtherCopyHold() -> VMBundle? {
         guard phase.isAtRest, !hold.isThisCopy, let owner else { return nil }
         let bundle = owner.bundle
         recordOtherCopyHold(heldElsewhere: bundle.isRunLockedElsewhere())
@@ -1006,17 +991,17 @@ package final class VMActivity {
     /// What a catch-up read of this VM's bundle that begins now off the main
     /// actor is published against (``catchUp(with:heldElsewhere:takenAt:)``):
     /// `nil` for a VM a catch-up does not re-read — one not at rest, or
-    /// holding its run lock.
+    /// holding its run lock, whose bundle no other copy can have written.
     func catchUpTicket() -> VMBundle.ReadTicket? {
         guard phase.isAtRest, !hold.isThisCopy, let owner else { return nil }
         return owner.bundle.readTicket()
     }
 
-    /// Catches a VM at rest up with `survey`, a read of its bundle begun off
-    /// the main actor at `ticket`, as ``refreshFromBundle()`` catches it up
-    /// with a read of its own: whether another copy held the bundle when the
-    /// read asked (`heldElsewhere`), the four state files, and where the VM
-    /// rests.
+    /// Catches a VM at rest up with what another copy of Kernova may have done
+    /// while this copy held no lock — `survey`, a read of its bundle begun off
+    /// the main actor at `ticket`: whether another copy held the bundle when
+    /// the read asked (`heldElsewhere`), the four state files, and where the
+    /// VM rests.
     ///
     /// Answers the files the read could not read; `nil`, changing nothing,
     /// when the VM has left rest or taken its run lock, or its bundle has

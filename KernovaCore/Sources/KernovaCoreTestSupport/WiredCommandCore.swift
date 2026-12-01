@@ -170,7 +170,7 @@ final class WiredCommandCore {
             storage.files.setSnapshotConfiguration(
                 instance.configuration, id: snapshot.id, at: instance.bundleURL)
         }
-        instance.activity.refreshFromBundle()
+        try instance.bundle.refresh()
         if phase == .suspended { try VMInstanceFixture.writeSaveFile(for: instance) }
         if phase != .stopped { instance.activity.placeForTesting(phase) }
         return (instance, baseline, other)

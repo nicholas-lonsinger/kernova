@@ -8,9 +8,11 @@ import KernovaLogging
 /// Kernova passes through here and reaches ``VMCommandCore``.
 ///
 /// Two things every intent needs, in one place. **Readiness:** an intent can be
-/// delivered while the app's first library read is still in flight, and a verb
-/// run against a library that has not landed yet refuses with "no virtual
-/// machine named…" — so every read and every verb awaits ``ready()`` first.
+/// delivered while the app's first library listing is still in flight, and a
+/// verb run against a library not listed yet refuses with "no virtual machine
+/// named…" — so every read and every verb awaits ``ready()`` first, and a verb
+/// naming a VM the library does not hold awaits the bundle reads that could
+/// make it one (``VMCommandCore/awaitAddressable(_:)``).
 /// **Addressing:** a ``VMEntity`` already carries the resolved identifier, so
 /// this addresses VMs by ``VMSelector/id(_:)`` alone.
 ///
@@ -19,7 +21,7 @@ import KernovaLogging
 @MainActor
 package final class VMIntentGateway {
     private let commands: VMCommandCore
-    /// The app's first library read, shared with every other front door.
+    /// The app's first library listing, shared with every other front door.
     private let readiness: LibraryReadiness
     /// Where the library is written for Spotlight to match a searched name in.
     private let index: any VMEntityIndexing
@@ -77,16 +79,18 @@ package final class VMIntentGateway {
 
     // MARK: - Readiness
 
-    /// Returns once the app's first library read has landed.
+    /// Returns once the app's first library listing is taken.
     func ready() async {
         await readiness.ready()
     }
 
     // MARK: - Reads
 
-    /// ``everyVM()``, once the library's first read has landed.
+    /// ``everyVM()``, once the library is listed and every VM caught up with
+    /// another copy of Kernova (``VMCommandCore/catchUpWithOtherCopies()``).
     func vms() async -> [VMEntity] {
         await ready()
+        await commands.catchUpWithOtherCopies()
         return everyVM()
     }
 
@@ -100,6 +104,7 @@ package final class VMIntentGateway {
         meeting conditions: [VMEntityQuery.Condition], mode: EntityQueryComparatorMode
     ) async throws -> [VMEntity] {
         try await perform(.list, on: nil) {
+            await self.commands.catchUpWithOtherCopies()
             let predicates = try conditions.map(self.predicate(for:))
             return self.found(self.everyVM(), meeting: predicates, mode: mode, noun: "VMs")
         }
@@ -133,7 +138,7 @@ package final class VMIntentGateway {
         case .admits(let admits):
             return FindPredicate(admits)
         case .listed(let query, let negated):
-            let listed = Set(commands.list(try commands.selection(for: query, verb: .list)).map(\.id))
+            let listed = Set(commands.listing(try commands.selection(for: query, verb: .list)).map(\.id))
             return FindPredicate { listed.contains($0.id) != negated }
         case .naming(let network, let holds):
             return try predicate(for: holds(try commands.namedNetwork(network, verb: .list).id))
@@ -142,7 +147,8 @@ package final class VMIntentGateway {
         }
     }
 
-    /// Every VM in the library, in library order, each read in full.
+    /// Every VM in the library, in library order, each read in full as this
+    /// copy holds it — a caller catches the VMs up first.
     ///
     /// A ``VMEntity`` carries the whole `info` read, so the listing pairs each
     /// row with its own. Both calls are synchronous main-actor reads of state
@@ -150,7 +156,7 @@ package final class VMIntentGateway {
     /// and then fails to read is a programming error, not a race, so it is
     /// asserted and skipped rather than being taken for a VM that left.
     private func everyVM() -> [VMEntity] {
-        commands.list(.all).compactMap { entity(for: $0.id) }
+        commands.listing(.all).compactMap { entity(for: $0.id) }
     }
 
     /// When the id a VM is read by was named, against when it is read.
@@ -162,12 +168,12 @@ package final class VMIntentGateway {
         case beforeSuspension
     }
 
-    /// One VM's whole read, `nil` for a VM with none: quietly for one named
-    /// before a suspension that has since left the library, and otherwise
-    /// asserted.
+    /// One VM's whole read as this copy holds it, `nil` for a VM with none:
+    /// quietly for one named before a suspension that has since left the
+    /// library, and otherwise asserted.
     private func entity(for id: UUID, named: Naming = .sameStep) -> VMEntity? {
         do {
-            return VMEntity(try commands.info(.id(id)))
+            return VMEntity(try commands.heldInfo(.id(id)))
         } catch CommandError.notFound where named == .beforeSuspension {
             return nil
         } catch {
@@ -180,8 +186,12 @@ package final class VMIntentGateway {
         }
     }
 
-    /// The VMs `ids` names, in library order, skipping any that have since left.
+    /// The VMs `ids` names, in library order, skipping any that have since left
+    /// — each one the library does not hold once the bundle reads that could
+    /// make it one have landed (``VMCommandCore/awaitAddressable(_:)``).
     func vms(withIDs ids: [UUID]) async -> [VMEntity] {
+        await ready()
+        for id in ids { await commands.awaitAddressable(.id(id)) }
         let wanted = Set(ids)
         return await vms().filter { wanted.contains($0.id) }
     }
@@ -196,7 +206,7 @@ package final class VMIntentGateway {
     }
 
     func info(_ id: UUID) async throws -> VMInfo {
-        try await perform(.info, on: id) { try self.commands.info(.id(id)) }
+        try await perform(.info, on: id) { try await self.commands.info(.id(id)) }
     }
 
     func ipAddress(of id: UUID) async throws -> String? {
@@ -304,9 +314,9 @@ package final class VMIntentGateway {
 
     /// Quits Kernova, save-suspending running and paused VMs.
     ///
-    /// Readiness first, like every verb: the library read is what the save pass
-    /// has to run over, and a quit racing it would take the process down with
-    /// nothing to suspend.
+    /// Readiness first, like every verb: the library's listing is what the save
+    /// pass has to run over, and a quit racing it would take the process down
+    /// with nothing to suspend.
     func quit() async {
         await ready()
         commands.quit()
@@ -520,7 +530,7 @@ package final class VMIntentGateway {
         try await perform(.clone, on: id) {
             let copy = try await self.commands.clone(
                 .id(id), outcome: outcome, waitForOutcome: waitForOutcome)
-            return VMEntity(try self.commands.info(.id(copy.id)))
+            return VMEntity(try self.commands.heldInfo(.id(copy.id)))
         }
     }
 
@@ -535,7 +545,7 @@ package final class VMIntentGateway {
             let grant = SandboxFileGrants.shared.startAccessing(url)
             defer { grant?.release() }
             let settled = try await self.commands.importVM(from: url, waitForOutcome: true)
-            return VMEntity(try self.commands.info(.id(settled.id)))
+            return VMEntity(try self.commands.heldInfo(.id(settled.id)))
         }
     }
 
@@ -589,7 +599,7 @@ package final class VMIntentGateway {
     /// ``VMCommandCore/configuration(_:key:)``, answering the value alone.
     func configuration(_ id: UUID, key: String) async throws -> String {
         try await perform(.configuration, on: id) {
-            try self.commands.configuration(.id(id), key: key).value
+            try await self.commands.configuration(.id(id), key: key).value
         }
     }
 
@@ -608,7 +618,10 @@ package final class VMIntentGateway {
     /// Every named network, ordered by name, each with the VMs on it read in
     /// full — read the same way as ``vms()``.
     func networks() async throws -> [NetworkEntity] {
-        try await perform(.networks, on: nil) { try self.commands.networks().map(self.entity(for:)) }
+        try await perform(.networks, on: nil) {
+            await self.commands.catchUpWithOtherCopies()
+            return try self.commands.networks().map(self.entity(for:))
+        }
     }
 
     /// The networks `ids` names, skipping any that have since been deleted.
@@ -640,14 +653,14 @@ package final class VMIntentGateway {
     }
 
     func renameNetwork(_ id: UUID, to newName: String) async throws {
-        try await perform(.renameNetwork, on: id) {
+        try await perform(.renameNetwork, onNetwork: id) {
             try self.commands.renameNetwork(id.uuidString, to: newName)
         }
     }
 
     /// Deletes the network; refused while a VM is set to join it.
     func deleteNetwork(_ id: UUID) async throws {
-        try await perform(.deleteNetwork, on: id) {
+        try await perform(.deleteNetwork, onNetwork: id) {
             try self.commands.deleteNetwork(id.uuidString)
         }
     }
@@ -662,7 +675,7 @@ package final class VMIntentGateway {
     /// read in full — read the same way as ``vms()``.
     func groups() async throws -> [VMGroupEntity] {
         try await perform(.groups, on: nil) {
-            try self.commands.groups().map { group in
+            try await self.commands.groups().map { group in
                 VMGroupEntity(group) { self.entity(for: $0.id) }
             }
         }
@@ -716,7 +729,7 @@ package final class VMIntentGateway {
 
     /// The VM `id` names, as a refusal names it.
     private func summary(of id: UUID) throws -> VMSummary {
-        guard let summary = commands.list(.all).first(where: { $0.id == id }) else {
+        guard let summary = commands.listing(.all).first(where: { $0.id == id }) else {
             throw CommandError.notFound(.id(id))
         }
         return summary
@@ -724,23 +737,44 @@ package final class VMIntentGateway {
 
     // MARK: - Dispatch
 
-    /// Runs `verb` once the library read has landed, logging any refusal, and
-    /// any other failure — Shortcuts declining to bring Kernova forward among
+    /// Runs `verb` once the library is listed — and, for a VM the library does
+    /// not hold, once the bundle reads that could make it one have landed
+    /// (``VMCommandCore/awaitAddressable(_:)``) — logging any refusal, and any
+    /// other failure — Shortcuts declining to bring Kernova forward among
     /// them.
     ///
     /// The log line is the only trace an App Intents failure leaves: the
     /// framework shows it to whoever ran the intent and reports it nowhere
     /// else — no alert, no window, nothing a later session can read back.
     ///
-    /// `id` names the VM the verb addresses — the network, for a network
-    /// verb — and is `nil` for one that addresses neither, as a listing of the
-    /// library or of the Mac's USB accessories does, or neither yet: an import
-    /// names a file, and neither the row it fills nor the network a create
-    /// lists has an identifier until the core has made it.
+    /// `id` names the VM the verb addresses, and is `nil` for a verb that
+    /// addresses none, as a listing of the library or of the Mac's USB
+    /// accessories does, or none yet: an import names a file, and the row it
+    /// fills has no identifier until the core has made it.
     private func perform<T>(
         _ verb: VMVerb, on id: UUID?, _ body: () async throws -> T
     ) async throws -> T {
         await ready()
+        if let id {
+            await commands.awaitAddressable(.id(id))
+            try Task.checkCancellation()
+        }
+        return try await run(verb, subject: id, body)
+    }
+
+    /// ``perform(_:on:_:)`` for a verb addressing the network `id` names.
+    private func perform<T>(
+        _ verb: VMVerb, onNetwork id: UUID, _ body: () async throws -> T
+    ) async throws -> T {
+        await ready()
+        return try await run(verb, subject: id, body)
+    }
+
+    /// Runs `verb`'s `body`, logging any refusal or failure under `id`, the
+    /// VM or network it addresses.
+    private func run<T>(
+        _ verb: VMVerb, subject id: UUID?, _ body: () async throws -> T
+    ) async throws -> T {
         let subject = id.map { " for \($0.uuidString)" } ?? ""
         do {
             return try await body()
@@ -761,7 +795,7 @@ package final class VMIntentGateway {
 
     // MARK: - Library Tracking
 
-    /// Subscribes to library changes once the app's first read has landed.
+    /// Subscribes to library changes once the app's first listing is taken.
     ///
     /// The subscription is taken on the turn readiness resolves on, with
     /// nothing awaited in between: the core seeds its diff from the library as

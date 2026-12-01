@@ -36,9 +36,9 @@ final class DetailContainerViewController: NSViewController {
     private lazy var unreadableStateView = DetailEmptyStateView.unreadable { [weak self] in
         self?.viewModel.showConfigCheck()
     }
-    /// Shown while nothing is selected until the library's first read lands —
-    /// a bare pane, because until then the app cannot say there is no VM to
-    /// show.
+    /// Shown until the library's first listing lands — a bare pane, because
+    /// at that point the app knows of no VM to show and cannot yet say there
+    /// is none.
     private let unloadedLibraryView = NSView()
     private var routerVC: VMDetailRouterViewController?
     /// What a selected arrival, or a selected bundle whose read has not
@@ -112,8 +112,8 @@ final class DetailContainerViewController: NSViewController {
     private func updateContent() {
         // "No Virtual Machine Selected", with its New Virtual Machine button, is
         // a claim about the library — wrong, and actionable, while the library is
-        // still being read and nothing in it is selected yet.
-        guard viewModel.hasLoadedLibrary || viewModel.selectedEntry != nil else {
+        // still being listed.
+        guard viewModel.hasLoadedLibrary else {
             displayedInstanceID = nil
             showContentView(unloadedLibraryView)
             return

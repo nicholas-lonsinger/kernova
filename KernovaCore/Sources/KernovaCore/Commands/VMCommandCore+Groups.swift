@@ -82,11 +82,23 @@ extension VMCommandCore {
     // MARK: - Reads
 
     /// The VMs `selection` admits, in its order — each one the sidebar would
-    /// list under the same filter, an arrival included. ``VMLibrarySelection/all``
-    /// is every VM in library order.
-    package func list(_ selection: VMLibrarySelection) -> [VMSummary] {
-        library.refreshFromOtherCopies()
+    /// list under the same filter, an arrival included — once every VM is
+    /// caught up with another copy of Kernova
+    /// (``VMLibrary/catchUpWithOtherCopies()``). ``VMLibrarySelection/all`` is
+    /// every VM in library order.
+    ///
+    /// A bundle that is no VM is listed by none: one Kernova can't read, and
+    /// one whose read has not landed, which waits on nothing but its own read.
+    package func list(_ selection: VMLibrarySelection) async -> [VMSummary] {
+        await library.catchUpWithOtherCopies()
         return listing(selection)
+    }
+
+    /// Catches every VM up with another copy of Kernova
+    /// (``VMLibrary/catchUpWithOtherCopies()``), for a read of every VM that
+    /// pairs ``listing(_:)`` with what it reads of each.
+    package func catchUpWithOtherCopies() async {
+        await library.catchUpWithOtherCopies()
     }
 
     /// ``list(_:)``'s answer as this copy holds the library now, reading no
@@ -98,9 +110,14 @@ extension VMCommandCore {
 
     /// The library's smart groups, then its folders, each in the order the
     /// sidebar lists them, with their members — in library order, a folder's
-    /// in its own.
-    package func groups() throws -> [GroupSummary] {
-        library.refreshFromOtherCopies()
+    /// in its own — once every VM is caught up with another copy of Kernova.
+    package func groups() async throws -> [GroupSummary] {
+        await library.catchUpWithOtherCopies()
+        return try heldGroups()
+    }
+
+    /// ``groups()`` as this copy holds the library now, reading no bundle.
+    package func heldGroups() throws -> [GroupSummary] {
         let organization = try readOrganization(verb: .groups)
         return (organization.smartGroups.map(VMResolvedGroup.init) + organization.folders.map(VMResolvedGroup.init))
             .map(summary(of:))
@@ -116,8 +133,8 @@ extension VMCommandCore {
 
     /// The entries `selection` admits, in its order: each one its filter
     /// admits and in every group it names, under the manual sort in the
-    /// order of the folder it names, else the library's. A bundle Kernova
-    /// can't read is never one of them.
+    /// order of the folder it names, else the library's. A bundle that is no
+    /// VM is never one of them.
     func entries(in selection: VMLibrarySelection) -> [AddressableEntry] {
         let context = library.sidebarContext
         let candidates: [LibraryEntry]

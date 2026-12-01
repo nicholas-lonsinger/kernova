@@ -51,7 +51,7 @@ struct VMBundleTests {
     /// trashing through ``fileSystem``.
     private func makeBundle(_ read: VMBundleRead) -> VMBundle {
         VMBundle.Factory(machineFiles: VMBundleMachineFiles(fileSystem: fileSystem, platform: FakePlatformFiles()))
-            .make(read)
+            .make(read, identity: nil)
     }
 
     /// The bundle's files through `access`, the production access by default.

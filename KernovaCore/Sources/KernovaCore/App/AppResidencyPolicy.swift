@@ -64,8 +64,8 @@ package enum AppResidencyPolicy {
     /// — behind the hide for a hidden one, where the Dock icon is what reaches
     /// it.
     ///
-    /// Either way the auto-start pass runs, as it does on every launch, and the
-    /// process stays until somebody quits it.
+    /// Either way the launch starts the VMs marked to start automatically, as
+    /// it does on every launch, and the process stays until somebody quits it.
     package static func launchPosture(
         for provenance: LaunchProvenance, keepInMenuBar: Bool
     ) -> LaunchPosture {

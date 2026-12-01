@@ -31,34 +31,33 @@ struct VirtualizationServiceTests {
 
     // MARK: - A bundle that moves under an operation
 
-    /// A VM in `phase` holding a suspend slot, and a second bundle for the same
-    /// VM — what the library re-binds it to once its bundle moves — holding
-    /// one too, standing in for the slot the move carried along.
+    /// A VM in `phase` holding a suspend slot, and the place its bundle moves
+    /// to — where the library follows it once a listing finds it there —
+    /// holding one too, standing in for the slot the move carried along.
     private func vmWithMovedBundle(
         phase: VMLifecyclePhase
-    ) throws -> (instance: VMInstance, moved: VMBundle) {
+    ) throws -> (instance: VMInstance, moved: URL) {
         let files = InMemoryVMBundleFiles()
         let factory = VMBundle.Factory(machineFiles: MockVMBundleMachineFiles(files: files))
         let instance = VMInstanceFixture.make(phase: phase, files: files, bundleFactory: factory)
         let movedURL = scratch.url
             .appendingPathComponent("Moved.kernova", isDirectory: true)
         files.seed(instance.configuration, at: movedURL)
-        let moved = factory.make(VMInstanceFixture.read(movedURL, from: files))
         for bundleURL in [instance.bundleURL, movedURL] {
             try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
             try Data("suspend slot".utf8).write(to: VMBundleLayout(bundleURL: bundleURL).saveFileURL)
         }
-        return (instance, moved)
+        return (instance, movedURL)
     }
 
     @Test("A restore whose bundle moves mid-restore drops the slot where the bundle now is")
     func restoreWhoseBundleMovesMidRestoreFollowsTheBundle() async throws {
         let (instance, moved) = try vmWithMovedBundle(phase: .suspended)
         let original = instance.bundleLayout
-        let movedLayout = VMBundleLayout(bundleURL: moved.url)
+        let movedLayout = VMBundleLayout(bundleURL: moved)
         let session = MockSnapshotSession(guestState: .paused)
         await session.setAfterRestore {
-            await MainActor.run { instance.rebind(to: moved) }
+            await MainActor.run { instance.bundle.relocate(to: moved) }
         }
 
         try await instance.activity.launchStartGuest(.restoringSavedState) { context in

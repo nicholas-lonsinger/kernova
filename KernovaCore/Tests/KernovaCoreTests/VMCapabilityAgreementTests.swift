@@ -68,7 +68,7 @@ struct VMCapabilityAgreementTests {
         let core = harness.core
         let vm = VMSelector.id(instance.id)
         switch capability {
-        case .info: _ = try core.info(vm)
+        case .info: _ = try await core.info(vm)
         case .ipAddress: _ = try core.ipAddress(of: vm)
         case .snapshots: _ = try core.snapshots(of: vm)
         case .start: try await core.start(vm, recovery: false, consent: .none)

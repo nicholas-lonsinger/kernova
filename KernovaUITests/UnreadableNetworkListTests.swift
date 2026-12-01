@@ -107,7 +107,7 @@ struct UnreadableNetworkListTests {
     @Test("Use Defaults puts the default kind in place, trashes the original, and lists the network")
     func useDefaultsRepairsTheList() async throws {
         let harness = try makeHarness()
-        let files = try await harness.library.checkConfigFiles()
+        let files = try await harness.library.checkConfigFiles().unreadable
         #expect(files.map(\.location) == [.networkList(fileURL)])
 
         let failures = await harness.library.useDefaults(in: files)
@@ -117,6 +117,6 @@ struct UnreadableNetworkListTests {
         let listed = try harness.core.networks()
         #expect(listed.map(\.name) == ["Lab"])
         #expect(listed.map(\.kind) == [NetworkKind(VMNamedNetwork.defaultKind)])
-        #expect(try await harness.library.checkConfigFiles().isEmpty)
+        #expect(try await harness.library.checkConfigFiles().unreadable.isEmpty)
     }
 }

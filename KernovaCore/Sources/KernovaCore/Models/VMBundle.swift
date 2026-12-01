@@ -28,9 +28,19 @@ import KernovaLogging
 package final class VMBundle {
     nonisolated fileprivate static let logger = KernovaLogger(subsystem: "app.kernova", category: "VMBundle")
 
-    @ObservationIgnored private let files: VMBundleFiles
+    /// Where the bundle is, which ``relocate(to:)`` follows.
+    private var files: VMBundleFiles
     @ObservationIgnored private let fileWorker: any VMBundleMachineFileWorking
     @ObservationIgnored fileprivate let configurationPolicy: VMLibraryConfigurationPolicy
+
+    /// The bundle directory as its volume identifies it, taken when the
+    /// library read it; `nil` when the read found nothing there by then.
+    ///
+    /// What the library recognises the bundle by in a listing: a Finder rename
+    /// or a move within the volume keeps it, so the VM follows its bundle
+    /// there (``relocate(to:)``); a bundle that leaves the VMs directory takes
+    /// it along, so the VM leaves the library.
+    let identity: VMBundleIdentity?
 
     var url: URL { files.url }
 
@@ -63,10 +73,11 @@ package final class VMBundle {
     private(set) var unreadableFiles: [UnreadableConfigFile]
 
     fileprivate init(
-        _ read: VMBundleRead, machineFiles: any VMBundleMachineFileWorking,
+        _ read: VMBundleRead, identity: VMBundleIdentity?, machineFiles: any VMBundleMachineFileWorking,
         configurationPolicy: VMLibraryConfigurationPolicy
     ) {
         files = read.files
+        self.identity = identity
         fileWorker = machineFiles
         self.configurationPolicy = configurationPolicy
         configuration = read.configuration
@@ -95,9 +106,10 @@ package final class VMBundle {
             self.configurationPolicy = configurationPolicy
         }
 
+        /// The bundle `read` found, which is the directory `identity` names.
         @MainActor
-        func make(_ read: VMBundleRead) -> VMBundle {
-            VMBundle(read, machineFiles: machineFiles, configurationPolicy: configurationPolicy)
+        func make(_ read: VMBundleRead, identity: VMBundleIdentity?) -> VMBundle {
+            VMBundle(read, identity: identity, machineFiles: machineFiles, configurationPolicy: configurationPolicy)
         }
 
         /// Removes what an interrupted revert or resume left in each of
@@ -142,6 +154,19 @@ package final class VMBundle {
                 }
             }
         }
+    }
+
+    /// Whether `identity` names this bundle's directory; `nil` names none.
+    func isBundle(identifiedAs identity: VMBundleIdentity?) -> Bool {
+        guard let identity, let own = self.identity else { return false }
+        return identity == own
+    }
+
+    /// Follows the bundle to `url`, where a listing found the directory
+    /// ``identity`` names: a rename or a move within its volume, which leaves
+    /// every file in it as it was, so every value held stays one disk holds.
+    func relocate(to url: URL) {
+        files = files.relocated(to: url)
     }
 
     // MARK: - Run lock
@@ -665,8 +690,9 @@ extension VMBundle {
 ///
 /// Minted only by ``VMBundle/lockRun()``, and non-copyable, so its one holder
 /// — the ``VMActivity`` of the VM whose bundle it locks — is the only thing
-/// that releases it. It locks the directory's inode, not the ``VMBundle``,
-/// which ``VMInstance/rebind(to:)`` replaces while the VM runs.
+/// that releases it. It locks the directory, which a rename keeps, so the
+/// lock holds wherever ``VMBundle/relocate(to:)`` follows the bundle while
+/// the VM runs.
 struct VMBundleRunLock: ~Copyable, Sendable {
     private let holder: any VMBundleLockHolder
 

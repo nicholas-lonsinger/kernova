@@ -70,10 +70,11 @@ package final class PendingBundle {
     /// the detail pane's spinner while it is selected.
     package static let statusText = "Reading\u{2026}"
 
-    /// What the row is waiting on, as far as Kernova can know it; the second
+    /// What the row is waiting on, as far as Kernova can know it: it asked
+    /// macOS to read the bundle and has not been let read it yet. The second
     /// sentence is `NSFileCoordinator.h`'s "In general a coordinated reader
-    /// waits for a coordinated writer of the same item."
+    /// waits for a coordinated writer of the same item", at its strength.
     package static let toolTip =
-        "Kernova hasn\u{2019}t finished reading this virtual machine\u{2019}s bundle. "
-        + "macOS holds a read of a bundle back while another app is writing to it."
+        "Kernova has asked macOS to read this bundle and is waiting to be let read it. "
+        + "In general, macOS holds a read back while another app is writing to the same item."
 }

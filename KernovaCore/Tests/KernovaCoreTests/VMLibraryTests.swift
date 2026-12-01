@@ -249,7 +249,7 @@ struct VMLibraryTests {
         #expect(library.entries.filter { $0.name == "A Being Written" }.count == 1)
     }
 
-    @Test("A VM whose bundle is renamed on disk is re-bound to it, not evicted and adopted anew")
+    @Test("A VM whose bundle is renamed on disk follows it there, not evicted and adopted anew")
     func renamedBundleKeepsItsVM() async throws {
         let storage = MockVMStorageService()
         let (library, _, _, _) = makeLibrary(storageService: storage)
@@ -267,27 +267,35 @@ struct VMLibraryTests {
         #expect(instance.bundleURL.lastPathComponent == "After.kernova")
     }
 
-    @Test("Of two bundles with one identifier, the launch builds the VM from the first by name, whichever lands first")
-    func launchBuildsTheVMFromTheFirstNamedDuplicate() async throws {
+    @Test("A duplicate whose read lands after its VM was used is reported by its own name, and the VM keeps its bundle")
+    func aLateDuplicateNeverMovesAVMOffItsBundle() async throws {
         let storage = MockVMStorageService()
         let (library, _, _, _) = makeLibrary(storageService: storage)
         let vmsDir = try storage.vmsDirectory
         let original = try diskBundle(named: "A Original", in: vmsDir)
-        try FileManager.default.copyItem(
-            at: original.url, to: vmsDir.appendingPathComponent("B Copy.kernova", isDirectory: true))
-        // Held so the copy's read lands first.
+        let copy = vmsDir.appendingPathComponent("B Copy.kernova", isDirectory: true)
+        try FileManager.default.copyItem(at: original.url, to: copy)
+        // Held so the copy's read lands first, and becomes the VM.
         let claim = try await HeldWriteClaim.taken(on: original.url)
         defer { claim.release() }
 
         let load = Task { await library.loadVMs() }
         try await waitForChange { library.instances.contains { $0.id == original.id } }
-        #expect(library.instances.first?.bundleURL.lastPathComponent == "B Copy.kernova")
+        let instance = try #require(library.instances.first { $0.id == original.id })
+        #expect(instance.bundleURL.lastPathComponent == "B Copy.kernova")
+        // The user acts on the VM, which writes into the bundle it was built
+        // from.
+        library.editConfiguration(of: instance) { $0.clipboardSharingEnabled.toggle() }
+        let edited = instance.configuration.clipboardSharingEnabled
         claim.release()
         _ = try await load.joined()
 
-        #expect(library.instances.map(\.bundleURL.lastPathComponent) == ["A Original.kernova"])
+        #expect(library.instances.count == 1)
+        #expect(library.instances.first === instance)
+        #expect(instance.bundleURL.lastPathComponent == "B Copy.kernova")
+        #expect(instance.configuration.clipboardSharingEnabled == edited)
         #expect(failures.errorTitles == ["Duplicate Virtual Machine"])
-        #expect(failures.errorMessage?.hasPrefix("\u{201C}B Copy\u{201D}") == true)
+        #expect(failures.errorMessage?.hasPrefix("\u{201C}A Original\u{201D}") == true)
     }
 
     @Test("The launch read loads every bundle but one another process writes, which waits in a row of its own")
@@ -311,6 +319,100 @@ struct VMLibraryTests {
         _ = try await load.joined()
         #expect(library.instances.contains { $0.id == written.id })
         #expect(library.entries.filter { $0.name == "A Being Written" }.count == 1)
+    }
+
+    @Test("The launch is ready once every bundle has a row, and only a request naming no VM waits on a write")
+    func launchIsReadyWhileABundleIsBeingWritten() async throws {
+        let storage = MockVMStorageService()
+        let (library, _, _, _) = makeLibrary(storageService: storage)
+        let core = VMCommandCore(
+            library: library, lifecycle: library.lifecycle, storageService: storage,
+            diskImageService: MockDiskImageService(), fileSystem: fileSystem, preferences: preferences)
+        let vmsDir = try storage.vmsDirectory
+        let written = try diskBundle(named: "A Being Written", in: vmsDir)
+        let ready = try diskBundle(named: "B Ready", in: vmsDir)
+        let claim = try await HeldWriteClaim.taken(on: written.url)
+        defer { claim.release() }
+
+        _ = try await Task { await library.startLibrary() }.joined()
+
+        #expect(claim.isHeld, "The launch was ready only once the claim had ended")
+        #expect(library.hasLoadedLibrary)
+        #expect(library.entries.compactMap(\.pending).map(\.name).contains("A Being Written"))
+        try await waitForChange { library.instances.contains { $0.id == ready.id } }
+        // A VM the library holds answers at once; one it doesn't waits on the
+        // reads under way, as its caller's own wait.
+        await core.awaitAddressable(.name("B Ready"))
+        let abandoned = Task { await core.awaitAddressable(.name("A Being Written")) }
+        try await Backstop("the request's wait on the reads under way").run { @MainActor in
+            while library.readWaiters.isEmpty { await Task.yield() }
+        }
+        abandoned.cancel()
+        _ = try await abandoned.joined()
+        #expect(claim.isHeld)
+        let named = Task { await core.awaitAddressable(.name("A Being Written")) }
+        claim.release()
+        _ = try await named.joined()
+        #expect(try core.resolve(.name("A Being Written")).id == written.id)
+    }
+
+    @Test("The config check answers while another process writes a bundle, naming that bundle as not read yet")
+    func configCheckAnswersAroundABundleBeingWritten() async throws {
+        let storage = MockVMStorageService()
+        let (library, _, _, _) = makeLibrary(storageService: storage)
+        let vmsDir = try storage.vmsDirectory
+        let written = try diskBundle(named: "A Being Written", in: vmsDir)
+        let ready = try diskBundle(named: "B Ready", in: vmsDir)
+        let claim = try await HeldWriteClaim.taken(on: written.url)
+        defer { claim.release() }
+        _ = try await Task { await library.startLibrary() }.joined()
+        try await waitForChange { library.instances.contains { $0.id == ready.id } }
+
+        let check = try await Task { try await library.checkConfigFiles() }.joined()
+
+        #expect(claim.isHeld, "The check answered only once the claim had ended")
+        #expect(check.unreadable.isEmpty)
+        #expect(check.beingRead.map(\.lastPathComponent) == ["A Being Written.kernova"])
+    }
+
+    @Test("A VM whose bundle leaves the VMs folder leaves the library at once, whatever another bundle's read waits on")
+    func evictionWaitsOnNoOtherBundlesRead() async throws {
+        let storage = MockVMStorageService()
+        let (library, _, _, _) = makeLibrary(storageService: storage)
+        let vmsDir = try storage.vmsDirectory
+        let written = try diskBundle(named: "A Being Written", in: vmsDir)
+        let gone = try diskBundle(named: "B Gone", in: vmsDir)
+        let claim = try await HeldWriteClaim.taken(on: written.url)
+        defer { claim.release() }
+        let load = Task { await library.loadVMs() }
+        try await waitForChange { library.instances.contains { $0.id == gone.id } }
+        try FileManager.default.createDirectory(at: scratch.url, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(
+            at: gone.url, to: scratch.url.appendingPathComponent("B Gone.kernova", isDirectory: true))
+
+        library.reconcileWithDisk()
+
+        #expect(claim.isHeld)
+        #expect(!library.instances.contains { $0.id == gone.id })
+        claim.release()
+        _ = try await load.joined()
+    }
+
+    @Test("A catch-up read that read the bundle before a commit lands without taking the commit back")
+    func aStaleCatchUpReadLeavesACommitStanding() async throws {
+        let storage = MockVMStorageService()
+        let (library, _, _, _) = makeLibrary(storageService: storage)
+        let instance = library.registerFixture(name: "Alpha")
+        let hold = storage.files.holdReadAnswers(at: instance.bundleURL)
+        let caughtUp = Task { await library.catchUp(instance) }
+        try await hold.awaitHeld()
+
+        library.editConfiguration(of: instance) { $0.clipboardSharingEnabled.toggle() }
+        let committed = instance.configuration
+        hold.release()
+        _ = try await caughtUp.joined()
+
+        #expect(instance.configuration == committed)
     }
 
     // MARK: - USB Accessory Pairings

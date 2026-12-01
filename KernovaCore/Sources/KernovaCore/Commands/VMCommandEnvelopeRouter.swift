@@ -83,8 +83,14 @@ package struct VMCommandEnvelopeRouter {
     }
 
     /// What `request`'s verb answers, its refusal included.
+    ///
+    /// A verb naming a VM the library does not hold first waits on the bundle
+    /// reads under way (``VMCommandCore/awaitAddressable(_:)``), for as long
+    /// as its caller stays connected.
     private func result(of request: VMCommandRequest) async -> VMCommandResponse.Result {
         do {
+            if let selector = request.verb.selector { await commands.awaitAddressable(selector) }
+            try Task.checkCancellation()
             return try await dispatch(request.verb)
         } catch let error as CommandError {
             return .failure(error.dto)
@@ -112,11 +118,11 @@ package struct VMCommandEnvelopeRouter {
     private func dispatch(_ verb: VMCommandRequest.Verb) async throws -> VMCommandResponse.Result {
         switch verb {
         case .list(let query):
-            return .summaries(commands.list(try commands.selection(for: query, verb: .list)))
+            return .summaries(await commands.list(try commands.selection(for: query, verb: .list)))
         case .groups:
-            return .groups(try commands.groups())
+            return .groups(try await commands.groups())
         case .info(let selector):
-            return .info(try commands.info(selector))
+            return .info(try await commands.info(selector))
         case .ipAddress(let selector):
             return .ipAddress(try commands.ipAddress(of: selector))
         case .snapshots(let selector):
@@ -242,7 +248,7 @@ package struct VMCommandEnvelopeRouter {
         case .configurationKeys:
             return .configurationKeys(commands.configurationKeys())
         case .configuration(let selector, let keys):
-            return .configuration(try commands.configuration(selector, keys: keys))
+            return .configuration(try await commands.configuration(selector, keys: keys))
         case .setConfiguration(let selector, let assignments, let consent):
             return .configuration(
                 try commands.setConfiguration(
@@ -317,6 +323,32 @@ package struct VMCommandEnvelopeRouter {
 }
 
 extension VMCommandRequest.Verb {
+    /// The VM the verb names, `nil` for one that names none.
+    fileprivate var selector: VMSelector? {
+        switch self {
+        case .info(let selector), .ipAddress(let selector), .snapshots(let selector),
+            .snapshotSizes(let selector), .sharedDirectories(let selector), .storageDisks(let selector),
+            .usbAccessories(let selector), .forgetUSBPairing(let selector, _),
+            .wait(let selector, _, _), .start(let selector, _, _), .cancelGuestSetup(let selector, _),
+            .stop(let selector, _, _, _), .pause(let selector), .resume(let selector, _),
+            .suspend(let selector), .restart(let selector, _, _, _), .open(let selector),
+            .reveal(let selector), .showInFinder(let selector), .takeSnapshot(let selector, _, _),
+            .revertToSnapshot(let selector, _, _), .deleteSnapshot(let selector, _, _),
+            .renameSnapshot(let selector, _, _), .setSnapshotNotes(let selector, _, _),
+            .clone(let selector, _, _), .rename(let selector, _), .delete(let selector, _, _, _),
+            .cancelPreparing(let selector, _), .editStorageDisk(let selector, _),
+            .editRemovableMedia(let selector, _), .editSharedDirectory(let selector, _),
+            .editUSBAccessory(let selector, _), .guestAgentDisk(let selector, _),
+            .configuration(let selector, _), .setConfiguration(let selector, _, _):
+            selector
+        case .usbPairings(let selector):
+            selector
+        case .list, .groups, .availableUSBAccessories, .networks, .createNetwork, .renameNetwork,
+            .deleteNetwork, .groupAction, .importVM, .configurationKeys, .quit:
+            nil
+        }
+    }
+
     /// Whether this verb is an edit of settings — the verbs whose answer
     /// carries an Ephemeral revert notice. Running, snapshotting and copying a
     /// VM are not, nor is mounting the agent installer, an item that ejects

@@ -5,7 +5,7 @@ import KernovaLogging
 /// through.
 @MainActor
 package protocol ConfigCheckSource: AnyObject {
-    func checkConfigFiles() async throws -> [UnreadableConfigFile]
+    func checkConfigFiles() async throws -> ConfigFileCheck
     func useDefaults(in files: [UnreadableConfigFile]) async -> [VMLibrary.ConfigFileRepairFailure]
     /// The folder the report writes paths relative to, `nil` when it cannot
     /// be resolved.
@@ -60,7 +60,7 @@ package final class ConfigCheckSession {
         work = .checking(token: token)
         failure = nil
         Task { [weak self, source] in
-            let outcome: Result<[UnreadableConfigFile], any Error>
+            let outcome: Result<ConfigFileCheck, any Error>
             do {
                 outcome = .success(try await source.checkConfigFiles())
             } catch {
@@ -68,8 +68,9 @@ package final class ConfigCheckSession {
             }
             guard let self, self.work == .checking(token: token) else { return }
             switch outcome {
-            case .success(let files):
-                self.report = ConfigCheckReport(files: files, libraryDirectory: source.libraryDirectory)
+            case .success(let check):
+                self.report = ConfigCheckReport(
+                    files: check.unreadable, beingRead: check.beingRead, libraryDirectory: source.libraryDirectory)
                 self.failure = nil
             case .failure(let error):
                 Self.logger.log(

@@ -44,7 +44,7 @@ enum VMInstanceFixture {
             snapshots: snapshots, pairings: pairings, files: files, mutate: mutate)
         let instance = VMInstance(
             bundle: (bundleFactory ?? VMBundle.Factory(machineFiles: MockVMBundleMachineFiles(files: files)))
-                .make(read),
+                .make(read, identity: nil),
             phase: phase, preferences: preferences,
             hostPasteboard: hostPasteboard, bundleProducts: bundleProducts,
             agentConnector: agentConnector, stagingRoot: stagingRoot)

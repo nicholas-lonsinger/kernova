@@ -160,6 +160,14 @@ package final class VMCommandCore {
     var afterSharingResolveForTesting: (@MainActor () async -> Void)?
     #endif
 
+    /// Receives what the launch's starts of the VMs marked to start
+    /// automatically left undone, once every start then under way has ended
+    /// (``startAtLaunch(_:)``).
+    var onLaunchStartsUndone: (([VMGroupActionResult]) -> Void)?
+
+    /// Where the launch's starts stand (``startAtLaunch(_:)``).
+    let launchStarts = VMLaunchStarts()
+
     // MARK: - Observation
 
     let broadcaster = VMLibraryEventBroadcaster()
@@ -213,6 +221,9 @@ package final class VMCommandCore {
         library.onArrivalFailed = { [weak self] arrival, error in
             self?.arrivalFailed(arrival, with: error)
         }
+        library.onMarkedToStartAtLaunch = { [weak self] instance in
+            self?.startAtLaunch(instance)
+        }
         broadcaster.onSubscriberCountChanged = { [weak self] count in
             self?.reconcileEventLoop(subscriberCount: count)
         }
@@ -233,6 +244,23 @@ package final class VMCommandCore {
         guard let found else { throw CommandError.notFound(selector) }
         return found
     }
+
+    /// Returns once `selector` names a row a verb can address, or once no
+    /// bundle read that could make it name one is under way — at once in
+    /// either case — or once the calling task is cancelled.
+    ///
+    /// A bundle whose read has not landed is no VM yet, and what it holds,
+    /// its identifier and name included, is not known; a request naming
+    /// nothing the library holds waits on those reads alone, as its own
+    /// wait, and a request naming a VM the library holds never waits.
+    package func awaitAddressable(_ selector: VMSelector) async {
+        while (try? resolveEntry(selector)) == nil, library.hasReadsUnderWay, !Task.isCancelled {
+            await library.nextReadEnds()
+        }
+    }
+
+    /// Whether any bundle's read is under way (``VMLibrary/hasReadsUnderWay``).
+    package var hasReadsUnderWay: Bool { library.hasReadsUnderWay }
 
     /// The one VM `selector` names; an arrival it names is refused as busy
     /// with its create, clone or import.
@@ -633,15 +661,35 @@ package final class VMCommandCore {
     // MARK: - Reads
 
     // `list`, `info`, `get` and `wait` first catch each VM they read up with
-    // another copy of Kernova (``VMActivity/refreshFromBundle()``): the
-    // command socket is how a script sees that copy's work, and it runs
-    // without this copy ever becoming active.
+    // another copy of Kernova, through a read of its bundle
+    // (``VMLibrary/catchUp(_:)``): the command socket is how a script sees
+    // that copy's work, and it runs without this copy ever becoming active.
 
-    /// The read of the row `selector` names (``resolveEntry(_:)``).
-    package func info(_ selector: VMSelector) throws -> VMInfo {
+    /// The read of the row `selector` names (``resolveEntry(_:)``), a VM's
+    /// once caught up with another copy of Kernova.
+    package func info(_ selector: VMSelector) async throws -> VMInfo {
         let entry = try resolveEntry(selector)
-        entry.vm?.activity.refreshFromBundle()
+        if let instance = entry.vm { await library.catchUp(instance) }
+        return info(try resolveEntry(.id(entry.id)))
+    }
+
+    /// ``info(_:)`` as this copy holds the row now, reading no file of the
+    /// bundle — for a read that cannot wait. A VM at rest still asks its
+    /// bundle whether another copy of Kernova holds it
+    /// (``VMActivity/probeOtherCopyHold()``), which waits on nothing.
+    package func heldInfo(_ selector: VMSelector) throws -> VMInfo {
+        let entry = try resolveEntry(selector)
+        entry.vm?.activity.probeOtherCopyHold()
         return info(entry)
+    }
+
+    /// The VM `selector` names once caught up with another copy of Kernova
+    /// through a read of its bundle (``VMLibrary/catchUp(_:)``), refused as
+    /// ``resolve(_:)`` refuses it before the read and once it has landed.
+    func caughtUp(_ selector: VMSelector) async throws -> VMInstance {
+        let instance = try resolve(selector)
+        await library.catchUp(instance)
+        return try resolve(.id(instance.id))
     }
 
     /// The row's read as it stands, unrefreshed.

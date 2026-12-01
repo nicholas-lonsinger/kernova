@@ -70,6 +70,10 @@ package enum LibraryEntry {
         if case .unreadable(let bundle) = self { bundle } else { nil }
     }
 
+    var pending: PendingBundle? {
+        if case .pending(let bundle) = self { bundle } else { nil }
+    }
+
     /// The row's identity as an outline-view item.
     var object: AnyObject {
         switch self {

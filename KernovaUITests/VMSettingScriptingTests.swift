@@ -18,7 +18,7 @@ import Testing
 @Suite("VM setting scripting", .caseScoped)
 @MainActor
 struct VMSettingScriptingTests {
-    /// A gateway whose library read has landed.
+    /// A gateway whose library is listed.
     private func makeGateway(_ wired: WiredCommandCore, host: ScriptHost) async -> VMScriptingGateway {
         let readiness = LibraryReadiness(awaitReady: {})
         await readiness.ready()

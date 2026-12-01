@@ -337,7 +337,21 @@ struct VMBundleFiles: Sendable {
     #if DEBUG
     /// What these files are read and written through.
     var accessForTesting: any VMBundleFileAccessing { access }
+
+    /// `config.json` alone, as the library's read decodes it — for a test
+    /// that inspects one file of a bundle whose others it never wrote.
+    func readConfigurationForTesting() throws(UnreadableConfigFile) -> VMConfiguration {
+        try reading { files throws(UnreadableConfigFile) in
+            try VMBundleStateFile.configuration.read(from: files, in: url)
+        }
+    }
     #endif
+
+    /// These files where the bundle is at `url`, after a rename or a move
+    /// within its volume.
+    func relocated(to url: URL) -> VMBundleFiles {
+        VMBundleFiles(url: url, access: access)
+    }
 
     /// Reads every state file, and every `config.json` a snapshot the
     /// manifest lists was taken under, in one coordinated read.
@@ -351,13 +365,7 @@ struct VMBundleFiles: Sendable {
     func read() throws(UnreadableConfigFile) -> VMBundleRead {
         let dateAdded = dateAdded()
         return try reading { files throws(UnreadableConfigFile) in
-            let pass = ReadPass(bundleURL: url, files: files)
-            let core = try pass.core.get()
-            return VMBundleRead(
-                files: self, configuration: core.configuration, hostState: core.hostState,
-                snapshotManifest: core.snapshotManifest,
-                usbPairings: pass.usbPairings ?? USBAccessoryPairingSet(), unreadableFiles: pass.unreadable,
-                dateAdded: dateAdded)
+            try ReadPass(bundleURL: url, files: files).read(of: self, dateAdded: dateAdded).get()
         }
     }
 
@@ -370,6 +378,15 @@ struct VMBundleFiles: Sendable {
         /// `config.json` gives the VM as ``readAdmission()`` reads the file —
         /// `nil` when that refuses it.
         case refused(UnreadableConfigFile, unreadable: [UnreadableConfigFile], vmID: UUID?)
+
+        /// Every file of the bundle the read refused, as
+        /// ``VMBundleFiles/unreadableFiles()`` lists them.
+        var unreadableFiles: [UnreadableConfigFile] {
+            switch self {
+            case .read(let read): read.unreadableFiles
+            case .refused(_, let unreadable, _): unreadable
+            }
+        }
     }
 
     /// ``read()``, or what is known of a bundle it refuses, in one coordinated
@@ -381,14 +398,9 @@ struct VMBundleFiles: Sendable {
         do {
             return try await access.readingWhenGranted(url) { files in
                 let pass = ReadPass(bundleURL: bundle.url, files: files)
-                switch pass.core {
-                case .success(let core):
-                    return .read(
-                        VMBundleRead(
-                            files: bundle, configuration: core.configuration, hostState: core.hostState,
-                            snapshotManifest: core.snapshotManifest,
-                            usbPairings: pass.usbPairings ?? USBAccessoryPairingSet(),
-                            unreadableFiles: pass.unreadable, dateAdded: dateAdded))
+                switch pass.read(of: bundle, dateAdded: dateAdded) {
+                case .success(let read):
+                    return .read(read)
                 case .failure(let refusal):
                     let vmID = try? VMBundleStateFile.configuration.admitted(from: files, in: bundle.url).value.id
                     return .refused(refusal, unreadable: pass.unreadable, vmID: vmID)
@@ -425,13 +437,6 @@ struct VMBundleFiles: Sendable {
             let manifest = try VMBundleStateFile.snapshotManifestRecord.admitted(from: files, in: url, owner: owner)
                 .value
             return (configuration, hostState, !manifest.snapshots.isEmpty)
-        }
-    }
-
-    /// Reads `config.json` alone.
-    func readConfiguration() throws(UnreadableConfigFile) -> VMConfiguration {
-        try reading { files throws(UnreadableConfigFile) in
-            try VMBundleStateFile.configuration.read(from: files, in: url)
         }
     }
 
@@ -522,6 +527,17 @@ struct VMBundleFiles: Sendable {
                 }
             }
             unreadable = found
+        }
+
+        /// What ``VMBundleFiles/read()`` answers for `bundle` from this pass,
+        /// or the first core file it refused.
+        func read(of bundle: VMBundleFiles, dateAdded: Date?) -> Result<VMBundleRead, UnreadableConfigFile> {
+            core.map { core in
+                VMBundleRead(
+                    files: bundle, configuration: core.configuration, hostState: core.hostState,
+                    snapshotManifest: core.snapshotManifest, usbPairings: usbPairings ?? USBAccessoryPairingSet(),
+                    unreadableFiles: unreadable, dateAdded: dateAdded)
+            }
         }
     }
 
