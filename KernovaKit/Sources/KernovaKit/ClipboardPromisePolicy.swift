@@ -67,15 +67,15 @@ enum ClipboardPromisePolicy {
         return types
     }
 
-    /// An offer's paste-bound total against the ceiling in force.
+    /// An offer's paste-bound total against the most its pulls may land.
     struct PasteBudget: Equatable, Sendable {
         /// Total declared bytes of every representation served as
         /// `public.file-url`.
         let total: UInt64
-        /// The ceiling this total was measured against.
+        /// The most bytes this total was measured against.
         let limit: Int
-        /// Whether the set is over the ceiling, and so refused whole. A total
-        /// exactly at the cap is within it.
+        /// Whether the set is over the limit, and so refused whole. A total
+        /// exactly at the limit is within it.
         var exceeds: Bool { total > UInt64(limit) }
     }
 

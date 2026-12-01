@@ -102,7 +102,7 @@ struct GuestClipboardTests {
         _ = try await offCooperativePool { pasteboard.invokeProvider(forType: type) }
         #expect(link.ceilings == [UInt64(first)])
 
-        // An offer's pulls land against one budget, the ceiling as its first pull read it.
+        // The first offer's text landed, and serves again without a pull: a new offer's pull shows the ceiling.
         let raised = 16 * 1024 * 1024 * 1024
         rig.clipboard.apply(Self.policy(passthrough: false, maxPasteBytes: raised))
         try await receiveHostOffer(rig, link, token: Self.token(8))

@@ -28,7 +28,7 @@ public protocol ClipboardItemPulling: Sendable {
     func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void)
 }
 
-/// What publishing a peer's offer (``ClipboardPasteboardPublisher/publish(_:concealed:pasteCeiling:puller:serving:onReleased:)``)
+/// What publishing a peer's offer (``ClipboardPasteboardPublisher/publish(_:concealed:pasteRoom:pasteCeiling:puller:serving:onReleased:)``)
 /// did to the pasteboard.
 public enum ClipboardOfferPublishOutcome: Equatable, Sendable {
     /// The offer promises nothing the pasteboard carries: the pasteboard is untouched.
@@ -37,7 +37,8 @@ public enum ClipboardOfferPublishOutcome: Equatable, Sendable {
     case tooLarge(limitBytes: Int)
     /// The pasteboard holds the offer whole.
     case written
-    /// The pasteboard holds the offer without its `count` files, which are over the paste ceiling `limitBytes`.
+    /// The pasteboard holds the offer without its `count` files: with them, the offer is over the paste ceiling
+    /// `limitBytes`.
     case writtenWithoutFiles(count: Int, limitBytes: Int)
     /// The pasteboard refused the write: nothing of the offer was placed, and what it held is gone.
     case writeFailed
@@ -54,18 +55,19 @@ extension ClipboardPasteboardPublisher {
     /// that is left to do.
     nonisolated static let pasteRequesterDeadline: TimeInterval = 120
 
-    /// Publishes a peer's offer as its ``ClipboardPromisePolicy/writePlan(_:limit:)`` within `limitBytes` decides:
-    /// one pasteboard item per offered item, every type promised and pulled through `puller` only when a paste
-    /// asks for it. Files over the ceiling are left out, and an offer that is nothing else is not written.
+    /// Publishes a peer's offer as its ``ClipboardPromisePolicy/writePlan(_:limit:)`` within `roomBytes`, the
+    /// bytes the offer's pulls may still land, decides: one pasteboard item per offered item, every type promised
+    /// and pulled through `puller` only when a paste asks for it. Files over the room are left out, and an offer
+    /// that is nothing else is not written; either outcome names the paste ceiling `limitBytes`.
     ///
     /// A concealed offer marks each item with `org.nspasteboard.ConcealedType`. The write serves the offer
     /// `token`, so ``retractWrite(servingOffer:withdrawing:)`` withdraws it once that offer ends; `onReleased`
     /// runs once the write no longer stands (``write(_:source:onReleased:)``).
     public func publish(
-        _ items: [OfferedItem], concealed: Bool, pasteCeiling limitBytes: Int, puller: any ClipboardItemPulling,
-        serving token: Data, onReleased: (@MainActor @Sendable () -> Void)? = nil
+        _ items: [OfferedItem], concealed: Bool, pasteRoom roomBytes: Int, pasteCeiling limitBytes: Int,
+        puller: any ClipboardItemPulling, serving token: Data, onReleased: (@MainActor @Sendable () -> Void)? = nil
     ) -> ClipboardOfferPublishOutcome {
-        let plan = ClipboardPromisePolicy.writePlan(items, limit: limitBytes)
+        let plan = ClipboardPromisePolicy.writePlan(items, limit: roomBytes)
         let filesLeftOut: Int
         switch plan {
         case .tooLarge:
@@ -91,14 +93,14 @@ extension ClipboardPasteboardPublisher {
         guard filesLeftOut == 0 else {
             Self.logger.log(
                 .notice,
-                "An offer's \(filesLeftOut, privacy: .public) file(s) are over the \(limitBytes, privacy: .public)-byte paste ceiling: written without them"
+                "An offer's \(filesLeftOut, privacy: .public) file(s) are over the \(roomBytes, privacy: .public) bytes it may still land under the \(limitBytes, privacy: .public)-byte paste ceiling: written without them"
             )
             return .writtenWithoutFiles(count: filesLeftOut, limitBytes: limitBytes)
         }
         return .written
     }
 
-    /// The item specs promising `items`, as ``publish(_:concealed:pasteCeiling:puller:serving:onReleased:)``
+    /// The item specs promising `items`, as ``publish(_:concealed:pasteRoom:pasteCeiling:puller:serving:onReleased:)``
     /// writes them.
     ///
     /// An item none of whose representations is kept is left out, so a paste

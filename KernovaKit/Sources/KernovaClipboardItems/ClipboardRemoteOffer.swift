@@ -12,9 +12,9 @@ import KernovaWire
 /// one in memory, within the paste ceiling, since staging persists and a password must reach no disk.
 ///
 /// A representation is pulled once and kept for every later ask whose limit admits it, so a paste served before
-/// the offer ended still serves after. Its pulls together land no more than the paste ceiling as it stood at
-/// the first of them: one budget the sink charges each landed byte to. Ending the offer
-/// here cancels every pull still running and fails everyone waiting on one.
+/// the offer ended still serves after. Its pulls together land no more than the paste ceiling as it stands when
+/// each lands: one budget the sink charges each landed byte to, which is also the room its write is planned
+/// within (``pasteRoom``). Ending the offer here cancels every pull still running and fails everyone waiting on one.
 ///
 /// Its pulls report as a paste on one readout per run of them: the first pull starts a run, and the run ends at
 /// its idle gap with nothing in flight (``ClipboardTransferOperation/finishWhenIdle()``), the next pull starting
@@ -45,7 +45,8 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     private let link: any ClipboardItemLink
     private let staging: ClipboardFileStaging
     private let generation: UInt64
-    private let ceiling: @Sendable () -> UInt64
+    /// What every pull of the offer lands against.
+    private let budget: ByteBudget
     private let registry: ClipboardPullRegistry
     private let logger: KernovaLogger
     private let readouts: TransferReadouts
@@ -125,8 +126,6 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         var landed: [Key: Landed] = [:]
         var pulling: [Key: Pulling] = [:]
         var opened: [ItemPullID: Opened] = [:]
-        /// What every pull of the offer lands against, from the first of them.
-        var budget: ByteBudget?
         var nextAttempt: UInt64 = 0
         /// No more pulls: released, the far side ended the offer, or a Cancel spent it.
         var closed = false
@@ -146,7 +145,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         self.link = link
         self.staging = staging
         self.generation = generation
-        self.ceiling = ceiling
+        budget = ByteBudget(limit: ceiling)
         self.registry = registry
         self.logger = logger
         self.readouts = readouts
@@ -154,13 +153,19 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         self.cancelled = cancelled
     }
 
+    /// The paste ceiling as it stands now.
+    var pasteLimit: UInt64 { budget.limit }
+
+    /// The bytes the offer's pulls may still land: the paste ceiling now, less what they landed.
+    var pasteRoom: UInt64 { budget.remaining }
+
     // MARK: ClipboardItemPulling
 
     var stagingRoot: ProcessStagingRoot { staging.stagingRoot }
 
     /// The bytes of INLINE representation `representation` of item `item`, under the paste ceiling.
     func pullBytes(item: Int, representation: Int, completion: @escaping @Sendable (Data?) -> Void) {
-        ask(Key(item: item, representation: representation), ceiling: ceiling()) { completion($0?.bytes) }
+        ask(Key(item: item, representation: representation), ceiling: budget.limit) { completion($0?.bytes) }
     }
 
     /// The file or folder FILE or FOLDER representation `representation` of item `item` landed at, its bytes
@@ -365,7 +370,6 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
             }
             // Every landing is charged, in memory or staged: the offer's INLINE representations hold no more
             // between them than the paste ceiling, nor its files beside them.
-            let budget = offerBudget()
             order = try link.order(
                 token: token, item: UInt32(key.item), representation: UInt32(key.representation),
                 byteCeiling: min(budget.remaining, ceiling ?? .max), landing: landing,
@@ -394,20 +398,11 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         }
     }
 
-    /// The budget every pull of the offer lands against: the paste ceiling as it stands at the first of them.
-    private func offerBudget() -> ByteBudget {
-        state.withLock { state in
-            if let budget = state.budget { return budget }
-            let budget = ByteBudget(limit: ceiling())
-            state.budget = budget
-            return budget
-        }
-    }
-
     /// Attempt `attempt` at pulling `key` landed nothing, failing with `error`. A TOO_LARGE INLINE pull is pulled
     /// again, its unit starting over, for the asks that take more than it did; every other ask hears nil, and the
     /// run's readout records the failure, over the offer's budget for a TOO_LARGE one.
     private func settle(_ key: Key, _ attempt: UInt64, failedWith error: WireError) {
+        let limit = budget.limit
         let (failing, retry, readout) = state.withLock {
             state -> ([Ask], (attempt: UInt64, ceiling: UInt64)?, ClipboardTransferOperation?) in
             guard let pulling = state.pulling[key], pulling.attempt == attempt else { return ([], nil, nil) }
@@ -430,7 +425,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
             }
             if !failing.isEmpty {
                 readout?.recordShortfall(
-                    ClipboardTransferFailure(pullEndedWith: error, fileCount: nil, limitBytes: state.budget?.limit))
+                    ClipboardTransferFailure(pullEndedWith: error, fileCount: nil, limitBytes: limit))
             }
             if retry == nil { readout?.unitEnded(id: key.unit, succeeded: false) }
             return (failing, retry, readout)

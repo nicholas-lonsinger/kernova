@@ -150,7 +150,7 @@ struct ClipboardItemBridgeTests {
         let publisher = ClipboardPasteboardPublisher(pasteboard: destination, providerRegistry: registry)
         #expect(
             publisher.publish(
-                source.items, concealed: source.concealed, pasteCeiling: pasteCeiling,
+                source.items, concealed: source.concealed, pasteRoom: pasteCeiling, pasteCeiling: pasteCeiling,
                 puller: OfferPuller(source: source, stagingRoot: stagingRoot),
                 serving: Data(repeating: 1, count: 16)) == outcome)
         return Published(destination: destination, registry: registry, landing: stagingRoot.url)
@@ -345,7 +345,7 @@ struct ClipboardItemBridgeTests {
         defer { registry.releaseAllForTesting() }
         _ = ClipboardPasteboardPublisher(pasteboard: destination, providerRegistry: registry)
             .publish(
-                [item], concealed: false, pasteCeiling: .max, puller: FixedPuller(bytes: bytes),
+                [item], concealed: false, pasteRoom: .max, pasteCeiling: .max, puller: FixedPuller(bytes: bytes),
                 serving: Data(repeating: 1, count: 16)
             )
         return try await offCooperativePool { destination.invokeProvider(forType: .init(uti)) }
