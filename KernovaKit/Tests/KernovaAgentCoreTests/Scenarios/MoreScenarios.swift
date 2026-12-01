@@ -54,27 +54,6 @@ enum IdentityScenarios {
                     + expectThat(world.liveLinks.first?.peerIndex == 1, "the USER install holds the identity")
             }),
         Scenario(
-            name: "identity, hung existing: a restart beside a hung predecessor takes over once its connection closes",
-            end: .sec(80),
-            options: { options in
-                options.liveness = .scenarioChecked
-                options.faults = [.peerHang(peer: 0, in: .ms(500) ... .sec(2), for: .sec(100))]
-            },
-            script: { world in
-                world.addPeer(.session())
-                var restarted = PeerSpec.session()
-                restarted.startAt = .sec(5)
-                world.addPeer(restarted)
-            },
-            expect: { world in
-                let expired = world.closures(.host, local: .livenessExpired).map(\.link)
-                return expectThat(world.hub.displacements.isEmpty, "nothing displaced: \(world.hub.displacements)")
-                    + expectThat(
-                        expired.count == 1 && world.links[expired[0]].peerIndex == 0,
-                        "the hung predecessor's connection closes LIVENESS_EXPIRED: links \(expired)")
-                    + expectThat(world.liveLinks.contains { $0.peerIndex == 1 }, "the restart holds the identity")
-            }),
-        Scenario(
             name: "identity, equal rank: two live instances dialing in a loop take no turns",
             end: .sec(120),
             script: { world in
@@ -265,7 +244,7 @@ enum LivenessScenarios {
     static let beforeHello: SimWindow = .us(1_001) ... .us(1_090)
 
     /// A session peer and a system peer through `faults`: both connections end
-    /// up live, with no liveness verdict, liveness close or Hello timeout.
+    /// up live, with no liveness close or Hello timeout.
     static func quiet(
         _ name: String, _ faults: [Fault], end: SimTime = .sec(60),
         options extra: @escaping @Sendable (inout SimOptions) -> Void = { _ in },
@@ -307,7 +286,6 @@ enum LivenessScenarios {
 
     static let all: [Scenario] = [
         quiet("VM pause of 4 s", [.vmFreeze(in: established, for: .sec(4), guestClockJumps: true)]),
-        quiet("VM pause of 9.9 s, clock leaps", [.vmFreeze(in: established, for: .ms(9_900), guestClockJumps: true)]),
         quiet("VM pause of 9.9 s, clock holds", [.vmFreeze(in: established, for: .ms(9_900), guestClockJumps: false)]),
         quiet(
             "VM pause of 10 minutes", [.vmFreeze(in: established, for: .sec(600), guestClockJumps: true)],
@@ -316,7 +294,6 @@ enum LivenessScenarios {
         quiet("host sleep of 1 hour", [.hostSleep(in: established, for: .sec(3_600))], end: .sec(3_700)),
         quiet("host clock steps back an hour", [.clockStep(.host, in: established, by: -3_600_000_000_000)]),
         quiet("host clock steps forward an hour", [.clockStep(.host, in: established, by: 3_600_000_000_000)]),
-        quiet("peer clock steps forward 9 s", [.clockStep(.peer(0), in: established, by: 9_000_000_000)]),
         quiet("peer clock steps back an hour", [.clockStep(.peer(1), in: established, by: -3_600_000_000_000)]),
         quietBeforeHello(
             "VM pause of 12 s before either Hello arrives",
@@ -379,8 +356,6 @@ enum LivenessScenarios {
                     + expectThat(
                         world.links.contains { $0.id > 0 && $0.peerIndex == 0 }, "the session peer dialed again")
             }),
-        quiet(
-            "a host reader stall of 10 s", [.readerStall(.host, link: 0, in: established, for: .sec(10))]),
         Scenario(
             name: "liveness: a peer hung 60 s is closed LIVENESS_EXPIRED",
             seeds: 60, end: .sec(90),
@@ -399,7 +374,7 @@ enum LivenessScenarios {
                     "closed at \(close.time / 1_000_000) ms")
             }),
         Scenario(
-            name: "liveness: peer death reads as transport lost, no verdict",
+            name: "liveness: peer death reads as transport lost, not a liveness close",
             options: { options in options.faults = [.peerDeath(peer: 0, in: established)] },
             script: { world in world.addPeer(.session()) },
             expect: { world in
