@@ -15,37 +15,23 @@ struct VZNetworkDeviceHandleTests {
         let handle: VZNetworkDeviceHandle
         let install: MockNetworkAttachmentInstall
         let vmnet: ScriptedVmnetNetworks
-        let owner: UUID
         let sessionNetworks: VmnetSessionNetworks
         let attachments: MockVmnetAttachments
     }
 
-    private func makeHarness(initialPlan: NetworkAttachmentPlan? = nil) -> Harness {
+    private func makeHarness() -> Harness {
         let install = MockNetworkAttachmentInstall()
         let vmnet = ScriptedVmnetNetworks()
-        let owner = UUID()
-        let sessionNetworks = vmnet.service.sessionNetworks(ownedBy: owner)
+        let sessionNetworks = vmnet.service.sessionNetworks(ownedBy: UUID())
         let attachments = MockVmnetAttachments()
         // Up before any apply, so one onto it attaches straight away.
         vmnet.join(.common(.hostOnly), through: sessionNetworks)
         return Harness(
             handle: VZNetworkDeviceHandle(
-                session: install, initialPlan: initialPlan, vmnetNetworks: sessionNetworks,
+                session: install, initialPlan: nil, vmnetNetworks: sessionNetworks,
                 vmnetAttachments: attachments.maker),
-            install: install, vmnet: vmnet, owner: owner, sessionNetworks: sessionNetworks,
+            install: install, vmnet: vmnet, sessionNetworks: sessionNetworks,
             attachments: attachments)
-    }
-
-    @Test("A build finding nothing at install time clears the applied mirror")
-    func buildFoundNothingClearsMirror() async throws {
-        let harness = makeHarness()
-        #expect(harness.handle.apply(.nat))
-        #expect(harness.handle.currentPlan == .nat)
-
-        harness.install.reportBuildFoundNothing(ofApplyAt: 0)
-        try await drainMainQueue()
-
-        #expect(harness.handle.currentPlan == nil)
     }
 
     @Test("A queued vmnet build holds its network until it has built, and its attachment holds it after")

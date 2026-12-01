@@ -95,8 +95,9 @@ package protocol NetworkDeviceControlling: AnyObject {
     /// vmnet network is not materialized.
     func apply(_ plan: NetworkAttachmentPlan) -> Bool
     func detach()
-    /// The framework nil'd the live attachment ahead of its disconnect
-    /// callback; reflect that.
+    /// The device's attachment is already gone
+    /// (``NetworkAttachmentCoordinator/attachmentWasDisconnected(error:)``);
+    /// reflect that.
     func attachmentWasDisconnected()
 }
 
@@ -136,11 +137,10 @@ package final class NetworkAttachmentCoordinator {
     /// event announcing the interface.
     static let defaultRetryDelays: [TimeInterval] = [1, 2, 4, 8]
 
-    /// A disconnect this soon, in seconds, after an attach attempt is VZ
-    /// reporting that attempt failed — a live attachment set reports failure
-    /// only asynchronously, through another disconnect callback — so it routes
-    /// through the retry ladder instead of reattaching immediately, which
-    /// would spin at VZ's failure cadence.
+    /// A disconnect this soon, in seconds, after an attach attempt is that
+    /// attempt failing — an install reports failure only asynchronously, as
+    /// another disconnect — so it routes through the retry ladder instead of
+    /// reattaching immediately, which would spin at the failure's cadence.
     static let disconnectBurstWindow: TimeInterval = 1
 
     /// Reattempt cadence, in seconds, after a failed vmnet materialization
@@ -175,7 +175,7 @@ package final class NetworkAttachmentCoordinator {
 
     /// `true` while the device is detached.
     var isPending: Bool {
-        guard case .detached? = reported else { return false }
+        guard case .detached? = current else { return false }
         return true
     }
 
@@ -239,18 +239,19 @@ package final class NetworkAttachmentCoordinator {
         vmnetMaterializationSelection = nil
     }
 
-    /// VZ's attachment-disconnect callback, which `VZVirtualMachineDelegate.h`
-    /// documents as the network interface failing to start: the framework
-    /// has nil'd the attachment. Never surfaced as a VM error; the answer is
+    /// The device's attachment is gone without recovery detaching it: VZ's
+    /// attachment-disconnect callback, which `VZVirtualMachineDelegate.h`
+    /// documents as the network interface failing to start, or an install
+    /// whose build found nothing. Never surfaced as a VM error; the answer is
     /// always to reattach.
     func attachmentWasDisconnected(error: any Error) {
         Self.logger.log(
             .warning,
             "Network attachment for '\(self.vmName, privacy: .public)' disconnected: \(error.localizedDescription, privacy: .public)"
         )
-        // Ahead of the guards: the framework already nil'd the attachment, and
-        // the device's mirror must say so even when this session isn't
-        // eligible to reattach right now.
+        // Ahead of the guards: the attachment is already gone, and the
+        // device's mirror must say so even when this session isn't eligible
+        // to reattach right now.
         device.attachmentWasDisconnected()
         guard isActive else { return }
         guard isEligible() else {

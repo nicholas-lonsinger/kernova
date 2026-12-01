@@ -3,7 +3,7 @@ import KernovaAgentHost
 
 // MARK: - Session Events
 
-/// A lifecycle event VZ delivered on a session's queue.
+/// A lifecycle event a session delivered on its queue.
 package enum VMSessionEvent: Sendable {
     case guestDidStop
     case didStopWithError(any Error)
@@ -12,6 +12,9 @@ package enum VMSessionEvent: Sendable {
     case stopDidComplete
     /// The session's own stop failed with the error Virtualization reported.
     case stopDidFail(any Error)
+    /// The network device's attachment is gone without Kernova detaching it:
+    /// VZ's attachment-disconnect callback, or the session's own install
+    /// finding nothing to build.
     case networkAttachmentDisconnected(any Error)
     /// A passthrough accessory's host device went away. VZ has already detached
     /// it, so the receiver only drops its own record of the attachment.
