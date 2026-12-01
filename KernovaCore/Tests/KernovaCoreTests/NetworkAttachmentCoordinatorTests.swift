@@ -22,6 +22,13 @@ struct NetworkAttachmentCoordinatorTests {
         init(_ choice: NetworkChoice?) { self.choice = choice }
     }
 
+    /// Whether the coordinator's `isEligible` closure answers yes, standing in
+    /// for whether an operation holds the session.
+    @MainActor
+    private final class EligibilityBox {
+        var eligible = true
+    }
+
     /// What the coordinator reported last — what the VM's surfaces read.
     @MainActor
     private final class ReportBox {
@@ -36,6 +43,7 @@ struct NetworkAttachmentCoordinatorTests {
         /// The VM the coordinator's session view is for.
         let owner: UUID
         let choiceBox: ChoiceBox
+        let eligibility: EligibilityBox
         let reports: ReportBox
         /// How many networks the harness stood up before the coordinator ran.
         let preMaterialized: Int
@@ -72,6 +80,7 @@ struct NetworkAttachmentCoordinatorTests {
         // In order: joining a network takes the VM off the one before it.
         for network in materialized { vmnet.join(network, through: sessionNetworks) }
         let choiceBox = ChoiceBox(choice)
+        let eligibility = EligibilityBox()
         let reports = ReportBox()
         let coordinator = NetworkAttachmentCoordinator(
             vmName: "Test VM",
@@ -83,12 +92,12 @@ struct NetworkAttachmentCoordinatorTests {
             retryDelays: retryDelays,
             vmnetRematerializeDelays: vmnetRematerializeDelays,
             clock: clock,
-            isEligible: { true },
+            isEligible: { eligibility.eligible },
             choice: { choiceBox.choice },
             onAttachmentChange: { reports.last = $0 })
         return Harness(
             coordinator: coordinator, device: device, provider: provider,
-            vmnet: vmnet, owner: owner, choiceBox: choiceBox, reports: reports,
+            vmnet: vmnet, owner: owner, choiceBox: choiceBox, eligibility: eligibility, reports: reports,
             preMaterialized: vmnet.operations.createdKinds.count)
     }
 
@@ -188,6 +197,40 @@ struct NetworkAttachmentCoordinatorTests {
         h.coordinator.reconnect()
         try await h.coordinator.vmnetMaterializationTaskForTesting?.joined()
         #expect(h.reports.last == .attached(.vmnet(.own(.hostOnly))))
+        h.coordinator.stop()
+    }
+
+    @Test("While an operation holds the session, a retry coming due and a disconnect still report the device")
+    func aHeldSessionStillReportsItsDevice() async throws {
+        let clock = GatedEngineClock()
+        let h = makeHarness(
+            choice: NetworkChoice(mode: .hostOnly, bridgedInterfaceIdentifier: nil, membership: .isolated),
+            entitled: true,
+            retryDelays: [1],
+            vmnetRematerializeDelays: [],
+            clock: clock)
+        h.vmnet.operations.setCreateNetworkError(TestFailure("the network can't be made"))
+        h.coordinator.activate()
+        try await h.coordinator.vmnetMaterializationTaskForTesting?.joined()
+        #expect(h.reports.last == .detached(retrying: true))
+
+        // The rung comes due while the session is held, so it is dropped and
+        // nothing is scheduled.
+        h.eligibility.eligible = false
+        let rung = try #require(clock.parked.first)
+        clock.release(rung)
+        await clock.completion(of: rung)
+        #expect(h.reports.last == .detached(retrying: false))
+
+        h.eligibility.eligible = true
+        h.vmnet.operations.setCreateNetworkError(nil)
+        h.coordinator.reconnect()
+        try await h.coordinator.vmnetMaterializationTaskForTesting?.joined()
+        #expect(h.reports.last == .attached(.vmnet(.own(.hostOnly))))
+
+        h.eligibility.eligible = false
+        h.coordinator.attachmentWasDisconnected(error: TestFailure("the interface failed to start"))
+        #expect(h.reports.last == .detached(retrying: false))
         h.coordinator.stop()
     }
 }
