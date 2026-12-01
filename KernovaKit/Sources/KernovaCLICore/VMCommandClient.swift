@@ -18,13 +18,9 @@ final class VMCommandClient {
     /// ``VMCommandResponse/Result/activate`` frame.
     private let activate: (pid_t) -> Void
 
-    /// The process on the other end, or `nil` when the kernel would not say.
-    ///
-    /// Read once at connect, because the answer is gone the moment the peer
-    /// exits — which is exactly when a caller wants it. A caller that gets
-    /// `nil` has no instance to name and must fall back to whatever it can
-    /// identify without one.
-    let peerProcessIdentifier: pid_t?
+    /// The process on the other end, read at connect, or `nil` when the kernel
+    /// would not say.
+    private let peerProcessIdentifier: pid_t?
 
     /// Connects to the socket at `path`; `activate` is what answers the app's
     /// request to be brought forward, handed the peer's pid.
