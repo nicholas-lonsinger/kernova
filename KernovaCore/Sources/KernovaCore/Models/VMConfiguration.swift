@@ -222,9 +222,9 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
     /// hub's session peer — last reported, or `nil` until the host has seen
     /// one.
     ///
-    /// Persisted, never reset on stop: it suppresses the sidebar install nudge
-    /// for stopped VMs, a session that has not met its agent yet reads as
-    /// connecting to it, and `MissingAgentRule` decides when it warns.
+    /// Persisted, and replaced as each run that sees an agent ends
+    /// (`VMInstance.lastSeenAgent(_:)`); `MissingAgentRule` decides from it
+    /// when the agent's absence warns.
     var lastSeenAgentVersion: String?
 
     /// The version the guest's system peer last reported, or `nil` until the

@@ -64,19 +64,15 @@ package final class MacOSInstallService {
             $0.machineIdentifierData = machineIDData
         }.get()
 
-        instance.beginSessionContext(context)
+        instance.beginSessionContext(context, agentsAtStart: .unavailable)
         let result = try await configBuilder.build(
             from: instance.effectiveConfiguration,
             bundleURL: context.operation.bundle.url
         )
 
-        instance.adoptBuildProducts(context, result.products)
-        guard let session = await instance.attachSession(context, from: result) else {
+        guard let session = await instance.bringUpSession(context, with: result) else {
             throw VirtualizationError.noVirtualMachine
         }
-        // Short of `bringUpSession`: an installer boot runs no vsock
-        // listeners, since no guest agent can be there to meet them.
-        instance.startSerialReading()
 
         try Task.checkCancellation()
 

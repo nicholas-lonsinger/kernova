@@ -255,12 +255,14 @@ package final class VMInstance {
     /// transport. The single read site for the UI and automation.
     package var agentPresentation: GuestAgentPresentation? {
         guard reachesGuestAgent else { return nil }
-        return GuestAgentPresentation(hub: agentHubSnapshot, awaited: awaitedAgentScopes, missing: warnedMissingAgents)
+        return GuestAgentPresentation(
+            hub: agentHubSnapshot, awaited: agentScopesWaitedFor, missing: warnedMissingAgents)
     }
 
     /// Whether this VM's session has a channel to the guest agents: once the
-    /// session attached the agent hub a transport. Admission, and through
-    /// ``agentPresentation`` every surface, decide the installer disk from it.
+    /// session attached the agent hub a transport, which a session whose guest
+    /// runs no agent never does. Admission, and through ``agentPresentation``
+    /// every surface, decide the installer disk from it.
     var reachesGuestAgent: Bool { sessionContext?.hasAgentTransport ?? false }
 
     // MARK: - Agent Hub
@@ -950,8 +952,9 @@ package final class VMInstance {
 
     // MARK: - Session Lifecycle
 
-    /// Opens the context one boot attempt's session state lives in, and takes
-    /// the security scopes its configuration build needs.
+    /// Opens the context one boot attempt's session state lives in, whose
+    /// guest runs its agents as `agentsAtStart` says, and takes the security
+    /// scopes its configuration build needs.
     ///
     /// Called at the top of every bring-up — including an install-time build,
     /// where a pre-install VM can already carry bookmarked external attachments
@@ -959,10 +962,10 @@ package final class VMInstance {
     /// hold it is a leak, and a context with no scopes cannot build.
     @discardableResult
     package func beginSessionContext(
-        _ bringUp: borrowing VMBringUpContext, bootedIntoRecovery: Bool = false
+        _ bringUp: borrowing VMBringUpContext, agentsAtStart: GuestAgentRunState
     ) -> VMSessionContext {
         let context = activity.beginSessionContext(bringUp) {
-            makeSessionContext(bootedIntoRecovery: bootedIntoRecovery)
+            makeSessionContext(agentsAtStart: agentsAtStart)
         }
         writeHeals(of: context, bringUp.operation.permit)
         return context
@@ -990,18 +993,18 @@ package final class VMInstance {
     }
 
     #if DEBUG
-    /// ``beginSessionContext(_:bootedIntoRecovery:)`` with no bring-up behind
-    /// it, replacing and releasing any prior context; tests only.
+    /// ``beginSessionContext(_:agentsAtStart:)`` with no bring-up behind it,
+    /// replacing and releasing any prior context; tests only.
     @discardableResult
-    func beginSessionContextForTesting(bootedIntoRecovery: Bool = false) -> VMSessionContext {
+    func beginSessionContextForTesting(agentsAtStart: GuestAgentRunState = .running) -> VMSessionContext {
         activity.installSessionContextForTesting {
-            makeSessionContext(bootedIntoRecovery: bootedIntoRecovery)
+            makeSessionContext(agentsAtStart: agentsAtStart)
         }
     }
     #endif
 
-    private func makeSessionContext(bootedIntoRecovery: Bool) -> VMSessionContext {
-        let context = VMSessionContext(bootedIntoRecovery: bootedIntoRecovery, agentHub: agentHub)
+    private func makeSessionContext(agentsAtStart: GuestAgentRunState) -> VMSessionContext {
+        let context = VMSessionContext(agentsAtStart: agentsAtStart, agentHub: agentHub, now: Self.agentAbsenceNow)
         openRuntimeFileAccess(into: context)
         return context
     }
@@ -1041,14 +1044,7 @@ package final class VMInstance {
             recordLastRun(at: now)
         }
         switch kind {
-        case .bringUp(.guestStart(.starting)), .resuming:
-            activateNetworkAttachment()
-            startAgentAbsenceWatch()
-        case .bringUp(.guestStart(.restoringSavedState)), .bringUp(.reverting):
-            // Starts no absence watch: a restore resumes whatever guest state
-            // was frozen, which may be a Recovery session that never runs the
-            // agent, and no host-side flag survives the save to say which.
-            // The first presence change — the hub publishing — starts it.
+        case .bringUp(.guestStart), .bringUp(.reverting), .resuming:
             activateNetworkAttachment()
         case .bringUp(.settingUp), .pausing, .saving, .capturingSnapshot, .deletingSnapshot,
             .attachingUSB, .detachingUSB, .reconcilingMedia, .forceStopping,
@@ -1140,21 +1136,24 @@ package final class VMInstance {
     // MARK: - Agent Transport Lifecycle
 
     /// Attaches the agent hub's transport on the live session's
-    /// `VZVirtioSocketDevice`; a no-op when the session has none. A transport
-    /// attached before is detached first.
+    /// `VZVirtioSocketDevice` (``attachAgentTransport(_:)``); a no-op when the
+    /// session has none. A transport attached before is detached first.
     package func attachSessionAgentTransport() {
         guard let transport = session?.makeAgentTransport() else { return }
         attachAgentTransport(transport)
     }
 
     /// Attaches `transport` to the hub for this session, with the policy and
-    /// log label current now.
+    /// log label current now — unless the session's guest runs no agent
+    /// (``GuestAgentRunState/unavailable``), which leaves the session with no
+    /// channel to one, so no surface shows the agents.
     func attachAgentTransport(_ transport: any GuestStreamTransport) {
-        guard let context = sessionContext else { return }
+        guard let context = sessionContext, context.agentsAtStart != .unavailable else { return }
         agentHub.attach(
             transport, policy: agentHubPolicy(for: configuration),
             republisher: GuestLogRepublisher(vmLabel: name))
         context.hasAgentTransport = true
+        agentPresenceChanged()
     }
 
     // MARK: - Agent Policy
@@ -1217,31 +1216,34 @@ package final class VMInstance {
     }
 
     /// The scopes the session waits for: ``MissingAgentRule``'s missing ones
-    /// it has not warned about yet — none in a session booted into Recovery,
-    /// which never runs an agent. The absence watchdog's deadlines and every
-    /// surface's "connecting" read this one list.
-    var awaitedAgentScopes: [AgentScopePresence] {
-        guard let context = sessionContext, !context.bootedIntoRecovery else { return [] }
+    /// it has not warned about yet, in a session with a channel to the agents
+    /// whose guest ran them as it began (``GuestAgentRunState/running``).
+    ///
+    /// Every surface's "connecting" and the absence watchdog's deadlines read
+    /// this one list, and each scope on it has a deadline
+    /// (``pendingAgentAbsences(_:)``), which the watchdog's timer waits for
+    /// whenever the guest runs.
+    var agentScopesWaitedFor: [AgentScopePresence] {
+        guard let context = sessionContext, context.hasAgentTransport, context.agentsAtStart == .running else {
+            return []
+        }
         return MissingAgentRule.missing(agentScopePresences).filter { !context.warnedAgentScopes.contains($0.scope) }
     }
 
-    /// The guest began running under the absence watchdog — a start or a hot
-    /// resume: no absence counts from before now, so every pending allowance
-    /// restarts here.
-    func startAgentAbsenceWatch() {
-        guard let context = sessionContext else { return }
-        context.agentAbsenceFloor = Self.agentAbsenceNow
-        agentPresenceChanged()
+    /// Whether this VM's guest runs its agents now, as a state saved from its
+    /// session records for the session that resumes it: running while an
+    /// agent is connected or relaunching into an update, and unavailable for
+    /// the whole of a session whose guest runs none.
+    var guestAgentRunState: GuestAgentRunState {
+        if sessionContext?.agentsAtStart == .unavailable { return .unavailable }
+        let snapshot = agentHubSnapshot
+        return snapshot.peers.isEmpty && !snapshot.away.contains(where: \.relaunching) ? .notRunning : .running
     }
 
     /// Reads the agents again: a scope ``MissingAgentRule`` no longer finds
     /// missing stops warning, the lapsed relaunches the hub no longer lists
     /// are dropped, and the absence watchdog is evaluated again
     /// (``evaluateAgentAbsenceWatch(_:)``).
-    ///
-    /// The first call the watchdog waits through in a session with no floor
-    /// yet — after a restore — sets the floor (``startAgentAbsenceWatch()``
-    /// sets it otherwise).
     func agentPresenceChanged() {
         guard let context = sessionContext else { return }
         let missing = Set(MissingAgentRule.missing(agentScopePresences).map(\.scope))
@@ -1250,19 +1252,17 @@ package final class VMInstance {
         if !context.lapsedRelaunches.isSubset(of: awayOrders) {
             context.lapsedRelaunches.formIntersection(awayOrders)
         }
-        if agentAbsenceWatchWaits(in: context), context.agentAbsenceFloor == nil {
-            context.agentAbsenceFloor = Self.agentAbsenceNow
-        }
         evaluateAgentAbsenceWatch(context)
     }
 
     /// Called by ``activity`` when the VM's status changes, which the absence
     /// watchdog waits on (``agentAbsenceWatchWaits(in:)``): leaving running
-    /// cancels it, before a timer already armed can fire. Sets no floor — a
-    /// guest coming back to running is watched from the floor its start,
-    /// resume or first presence change set.
+    /// cancels it, before a timer already armed can fire, and entering it —
+    /// however the guest came to run — restarts every allowance from now
+    /// (``VMSessionContext/agentAbsenceFloor``).
     func statusDidChange() {
         guard let context = sessionContext else { return }
+        if status == .running { context.agentAbsenceFloor = Self.agentAbsenceNow }
         evaluateAgentAbsenceWatch(context)
     }
 
@@ -1289,10 +1289,9 @@ package final class VMInstance {
 
     /// What the absence watchdog waits for in `context` now.
     private func pendingAgentAbsences(_ context: VMSessionContext) -> [AgentAbsence] {
-        guard let floor = context.agentAbsenceFloor else { return [] }
-        return AgentAbsenceDeadlines.pending(
-            awaited: awaitedAgentScopes.map(\.scope), away: publishedAgentHubSnapshot.away, floor: floor,
-            grace: agentAbsenceGrace, lapsed: context.lapsedRelaunches)
+        AgentAbsenceDeadlines.pending(
+            awaited: agentScopesWaitedFor.map(\.scope), away: publishedAgentHubSnapshot.away,
+            floor: context.agentAbsenceFloor, grace: agentAbsenceGrace, lapsed: context.lapsedRelaunches)
     }
 
     /// Arms the absence watchdog's one timer to fire at `deadline`, replacing

@@ -152,7 +152,7 @@ final class SidebarAgentStatusButtonView: NSView {
         case .waiting, .agent(.disconnected): "exclamationmark.circle.fill"
         case .agent(.outdated): "arrow.triangle.2.circlepath.circle.fill"
         case .agent(.updating): "arrow.triangle.2.circlepath.circle.fill"
-        case .agent(.connecting): "arrow.triangle.2.circlepath.circle.fill"
+        case .connecting: "arrow.triangle.2.circlepath.circle.fill"
         case .agent(.current), .agent(.connected): "checkmark.circle.fill"
         case .agent(.unresponsive): "wifi.exclamationmark"
         case .agent(.expectedMissing), .agent(.reinstallNeeded): "exclamationmark.triangle.fill"
@@ -164,7 +164,7 @@ final class SidebarAgentStatusButtonView: NSView {
         case .waiting, .agent(.disconnected): StatusColor.inactive
         case .agent(.outdated): StatusColor.warning
         case .agent(.updating): StatusColor.inactive
-        case .agent(.connecting): StatusColor.inactive
+        case .connecting: StatusColor.inactive
         case .agent(.current), .agent(.connected): StatusColor.running
         case .agent(.unresponsive): StatusColor.warning
         case .agent(.expectedMissing), .agent(.reinstallNeeded): StatusColor.warning
@@ -180,7 +180,7 @@ final class SidebarAgentStatusButtonView: NSView {
             case .agent(.outdated(let installed, let bundled)), .agent(.reinstallNeeded(let installed, let bundled, _)),
                 .agent(.updating(let installed, let bundled)):
                 "\(installed) → \(bundled)"
-            case .agent(.connecting(let expected)), .agent(.expectedMissing(let expected)): "was \(expected)"
+            case .connecting(let expected), .agent(.expectedMissing(let expected)): "was \(expected)"
             case .agent(.disconnected(let last)): "was \(last)"
             case .agent(.current(let version)), .agent(.connected(let version)), .agent(.unresponsive(let version)):
                 version

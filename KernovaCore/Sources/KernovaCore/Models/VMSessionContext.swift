@@ -49,15 +49,16 @@ package final class VMSessionContext {
     @ObservationIgnored let agentHub: AgentHub
 
     /// Whether this session attached the hub a transport: a channel to the
-    /// Kernova agents, which a session without a socket device never has.
+    /// Kernova agents, which a session without a socket device, or whose guest
+    /// runs no agent (``GuestAgentRunState/unavailable``), never has.
     var hasAgentTransport = false
 
     // MARK: - Guest Agent
 
-    /// `true` when this session cold-booted into macOS Recovery, which never
-    /// runs the guest agent — so agent silence is evidence of nothing for the
-    /// whole session, not just at the moment of boot.
-    let bootedIntoRecovery: Bool
+    /// Whether the guest ran its agents as this session began: whether the
+    /// session opens a channel to them, and whether it waits for those it
+    /// expects.
+    let agentsAtStart: GuestAgentRunState
 
     /// The agent scopes the absence watchdog has warned about: each joins when
     /// its absence outlasts its allowance, and leaves once ``MissingAgentRule``
@@ -82,11 +83,10 @@ package final class VMSessionContext {
     /// (`VMInstance.effectiveConfiguration`).
     @ObservationIgnored var heals: [ExternalReferenceHeal] = []
 
-    /// When the guest last began running under the absence watchdog — a start
-    /// or a hot resume, or after a restore the first presence change the
-    /// watchdog could act on. No absence counts from before it, so a pause
-    /// never counts against an agent; `nil` until then.
-    @ObservationIgnored var agentAbsenceFloor: CoreInstant?
+    /// When the guest last began running — the session's start until it first
+    /// does. No absence counts from before it, so neither a bring-up nor a
+    /// pause counts against an agent.
+    @ObservationIgnored var agentAbsenceFloor: CoreInstant
 
     /// The absence watchdog's timer, armed for ``agentAbsenceTimerDeadline``.
     @ObservationIgnored var agentAbsenceTimer: Task<Void, Never>?
@@ -138,9 +138,12 @@ package final class VMSessionContext {
 
     // MARK: - Initializer
 
-    init(bootedIntoRecovery: Bool, agentHub: AgentHub) {
-        self.bootedIntoRecovery = bootedIntoRecovery
+    /// A session beginning at `now`, whose guest ran its agents as
+    /// `agentsAtStart` says.
+    init(agentsAtStart: GuestAgentRunState, agentHub: AgentHub, now: CoreInstant) {
+        self.agentsAtStart = agentsAtStart
         self.agentHub = agentHub
+        agentAbsenceFloor = now
     }
 
     // MARK: - Teardown
@@ -157,7 +160,6 @@ package final class VMSessionContext {
         stopSerialReading()
         cancelAgentAbsenceWatchdog()
         lapsedRelaunches = []
-        agentAbsenceFloor = nil
         serialInputPipe = nil
         serialOutputPipe = nil
         liveRemovableMedia = []

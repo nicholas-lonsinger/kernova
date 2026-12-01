@@ -7,11 +7,12 @@ import Virtualization
 extension VMInstance {
     /// Brings a built configuration all the way up: adopts its pipes and media,
     /// creates the `VZVirtualMachine`, and starts the serial and
-    /// agent-transport plumbing that rides it.
+    /// agent-transport plumbing that rides it — the transport only where the
+    /// guest runs an agent (``attachSessionAgentTransport()``).
     ///
-    /// The whole of what a boot path does between building a configuration and
-    /// telling VZ to run, so a cold boot and a restore cannot drift apart. The
-    /// install path stops short of the agent transport and stays hand-wired.
+    /// The whole of what every boot path does between building a configuration
+    /// and telling VZ to run, so a cold boot, a restore and an install cannot
+    /// drift apart.
     ///
     /// `nil` for the same reason ``attachSession(_:from:)`` returns `nil`, and
     /// the caller must not proceed to start anything.

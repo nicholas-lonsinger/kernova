@@ -22,7 +22,8 @@ package struct AgentAbsence: Equatable, Sendable {
 /// so evaluating it again never moves a deadline.
 package enum AgentAbsenceDeadlines {
     /// The absences still waited for, each with its deadline: its effective start — its own start, never
-    /// earlier than `floor`, the moment the guest last began running under the watchdog — plus its allowance.
+    /// earlier than `floor`, the moment absences count from (``VMSessionContext/agentAbsenceFloor``) — plus its
+    /// allowance.
     ///
     /// - An away peer relaunching into an update, not in `lapsed`, starts at its ``AwayPeer/since``.
     /// - A scope in `awaited` starts at the `since` of the newest away peer of that scope, lapsed or not, and

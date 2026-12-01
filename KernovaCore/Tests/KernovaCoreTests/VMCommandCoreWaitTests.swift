@@ -291,11 +291,11 @@ struct VMCommandCoreWaitTests {
     func onlyACurrentAgentEndsTheAgentWait() {
         #expect(AgentStatus.agent(.current(version: "2.0")).endsAWaitForTheAgent)
         let others: [AgentStatus] = [
-            .waiting, .agent(.connected(version: "2.0")), .agent(.outdated(installed: "1.0", bundled: "2.0")),
+            .waiting, .connecting(expected: "2.0"), .agent(.connected(version: "2.0")),
+            .agent(.outdated(installed: "1.0", bundled: "2.0")),
             .agent(.reinstallNeeded(installed: "1.0", bundled: "2.0", reason: .launchRefused)),
             .agent(.updating(installed: "1.0", bundled: "2.0")), .agent(.unresponsive(version: "2.0")),
-            .agent(.expectedMissing(expected: "2.0")), .agent(.connecting(expected: "2.0")),
-            .agent(.disconnected(last: "2.0")),
+            .agent(.expectedMissing(expected: "2.0")), .agent(.disconnected(last: "2.0")),
         ]
         for status in others {
             #expect(!status.endsAWaitForTheAgent, "\(status)")
