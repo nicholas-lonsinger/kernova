@@ -141,7 +141,8 @@ extension RegisteredInstanceScope {
 /// keeps an exited instance in it for tens of milliseconds after the kernel
 /// reaps the process. An open aimed at one of those fails with an
 /// `NSWorkspace` error and macOS puts a "not open anymore" alert on screen, so
-/// anything that opens an app it may have just watched exit waits here first.
+/// anything that opens an app it may have just watched exit, or tells its own
+/// caller the app is free to open again, waits here first.
 public enum AppRegistryWait {
     /// How long a wait gives Launch Services before giving up, in seconds, for
     /// a caller with no budget of its own to spend.
