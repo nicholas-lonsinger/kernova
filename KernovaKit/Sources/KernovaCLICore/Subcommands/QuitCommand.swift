@@ -1,5 +1,6 @@
 import ArgumentParser
 import Foundation
+import KernovaAppRegistry
 import KernovaCommandModel
 
 extension KernovaCommand {
@@ -10,17 +11,17 @@ extension KernovaCommand {
             commandName: "quit",
             abstract: "Quit Kernova, saving any running virtual machines.",
             discussion: "Quitting a Kernova that is not running has already happened, so this is "
-                + "the one verb that never starts it. Returns once Kernova has exited. macOS can "
-                + "go on listing the app for a moment after that: another kernova command waits "
-                + "it out, but opening Kernova straight afterwards any other way, such as with "
-                + "`open -a`, can fail.")
+                + "the one verb that never starts it. Returns once Kernova has exited and macOS no "
+                + "longer lists it, so it can be opened again straight away by any means. The wait "
+                + "for macOS lasts at most \(Int(AppRegistryWait.defaultDeadline)) seconds after "
+                + "Kernova exits.")
 
         /// The options every subcommand carries. Quit acts on none of them; it
         /// carries the group so every verb accepts the same flags.
         @OptionGroup var options: GlobalOptions
 
-        /// Quits the app and returns once it has gone, or reports success when
-        /// there is none to quit.
+        /// Quits the app and returns once it has exited and Launch Services has
+        /// let it go, or reports success when there is none to quit.
         func run() throws {
             let app = try CommandConnection.enclosingApp()
             guard let client = try CommandConnection.openIfRunning(app) else { return }
@@ -33,6 +34,9 @@ extension KernovaCommand {
             // reach the dying instance, or spend the whole connect deadline
             // against one on its way out.
             if answer != nil { try Self.awaitExit(of: client) }
+            // An expired wait is still a successful quit: Kernova has exited,
+            // and only the reopen the wait clears the way for is not promised.
+            AppRegistryWait.awaitDeregistration(ofBundleAt: app, scope: .all)
         }
 
         /// Reads the answer a quit gets, treating end-of-stream as success.
