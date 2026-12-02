@@ -120,11 +120,13 @@ package protocol NetworkLinkObserving: AnyObject {
 /// interface is gone is on its own NAT network, never on another interface's
 /// network.
 ///
-/// Created by the bring-up alongside the `VZVirtualMachine`. `activate()` is
-/// deferred until the session first reaches `.running`, and reconciliation is
-/// gated to running and live-paused sessions through `isEligible` — Kernova's
-/// choice to keep attachment churn away from boot, restore, and state saves;
-/// runtime attachment swaps themselves carry no VZ state precondition.
+/// Created by the bring-up alongside the `VZVirtualMachine`, and activated on
+/// every edge where the session's guest begins executing. Reconciliation is
+/// gated through `isEligible` to a guest that executes with no stop pending —
+/// Kernova's choice to keep attachment churn away from a guest a boot, a
+/// restore, a pause or a state save holds still; runtime attachment swaps
+/// themselves carry no VZ state precondition. A trigger dropped while it is
+/// ineligible is answered by the next activation.
 @MainActor
 package final class NetworkAttachmentCoordinator {
     private static let logger = KernovaLogger(
@@ -220,7 +222,7 @@ package final class NetworkAttachmentCoordinator {
         self.onAttachmentChange = onAttachmentChange
     }
 
-    /// Starts link observation and reconciles once. Idempotent — a hot resume
+    /// Starts link observation and reconciles once. Idempotent — each resume
     /// re-activates the same session and just re-reconciles.
     func activate() {
         if !isActive {
@@ -291,8 +293,8 @@ package final class NetworkAttachmentCoordinator {
     private func reconcile(trigger: String, resetBackoff: Bool = true) {
         cancelRetry()
         defer { publish() }
-        // An operation holds the session: the trigger is dropped, and the next
-        // one — the session's activation among them — reconciles.
+        // The guest is not executing, or is being stopped: the trigger is
+        // dropped, and the next activation — or a later trigger — reconciles.
         guard isEligible() else { return }
         if resetBackoff { nextRetryIndex = 0 }
 

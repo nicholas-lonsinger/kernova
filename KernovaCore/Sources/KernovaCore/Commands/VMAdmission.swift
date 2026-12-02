@@ -176,14 +176,14 @@ package enum VMAdmission {
         /// is at rest here.
         var heldByAnotherCopy: Bool
         /// The live session's graceful stop request is being sent
-        /// (``VMActivity/isRequestingStop``).
+        /// (``VMLifecycle/Session/stopRequestInFlight``).
         var stopRequestInFlight: Bool
         /// The directory at the VM's bundle path is no longer the one it was
         /// read from (``VMBundle/isAtItsPath``) — supplied only to a commit,
         /// so an offer reads no file system.
         var bundleNotAtItsPath = false
         /// A restart is owed to the live session's end
-        /// (``VMActivity/restartPending``).
+        /// (``VMLifecycle/restartPending``).
         var restartPending = false
     }
 
@@ -671,12 +671,17 @@ package enum VMAdmission {
 
     // MARK: - Affordances
 
-    /// Affordances read what the VM presents rather than taking admission: an
-    /// operation that presents the phase it started from changes none of them.
+    /// Affordances read what holds for the VM now rather than taking
+    /// admission — whatever operation holds it, so none is ever busy: the
+    /// display while one is shown; popping it out while a session's display
+    /// is; the clipboard while the guest runs; the agents' status while the
+    /// session reaches them; and the installer disk as the hot-plug edit it
+    /// is, on such a session.
     private static func decideAffordance(
         _ affordance: VMAffordance, phase: VMLifecyclePhase, facts: Facts, posture: Posture
     ) -> Decision {
         if phase == .removed { return .refuse(.removed) }
+        let session = phase.liveSession
         let admitted: Bool
         switch affordance {
         case .inspect:
@@ -684,15 +689,14 @@ package enum VMAdmission {
         case .display:
             admitted = phase.hasActiveDisplay
         case .externalDisplay:
-            admitted = phase.hasLiveSession
+            admitted = session != nil && phase.hasActiveDisplay
         case .clipboard:
             // A paused guest answers nothing until it resumes.
-            admitted =
-                facts.guestOS.guestAgentSettings.contains(.clipboard) && phase.hasLiveSession && !phase.isLivePaused
+            admitted = facts.guestOS.guestAgentSettings.contains(.clipboard) && session?.guestRuns == true
         case .guestAgentStatus:
-            admitted = phase.hasLiveSession && facts.reachesGuestAgent
+            admitted = session != nil && facts.reachesGuestAgent
         case .guestAgentDisk:
-            guard phase.hasLiveSession, facts.reachesGuestAgent else { return .refuse(.invalidState) }
+            guard session != nil, facts.reachesGuestAgent else { return .refuse(.invalidState) }
             return decideOnTheVM(
                 .edit(.hotPlugMedia), posture: posture, phase: phase, facts: facts)
         }

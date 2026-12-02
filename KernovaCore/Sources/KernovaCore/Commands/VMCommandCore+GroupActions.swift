@@ -341,7 +341,7 @@ extension VMCommandCore {
         // A start until the drained turn decides otherwise: a follow-up that
         // ends before its turn is reported as the start it was.
         var turn = StartTurn.takes(verb: .start)
-        let followUp = VMFollowUp(scope: .vm, rank: .ordinary) { [weak self, weak instance] outcome in
+        let followUp = VMFollowUp(scope: .vm, rank: .ordinary, work: .start) { [weak self, weak instance] outcome in
             guard let self, let instance else { throw CancellationError() }
             turn = self.takeStartTurn(on: instance, in: set, resolving: outcome)
         }

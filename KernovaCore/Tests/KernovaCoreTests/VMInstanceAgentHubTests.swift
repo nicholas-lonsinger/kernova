@@ -130,9 +130,15 @@ struct VMInstanceAgentHubTests {
         try await Self.bringUp(instance, probe, row.entry, readings)
         if row.entry == .hotResume {
             Self.publishHistories(of: row, to: instance)
-            try await instance.activity.perform(.pausing) { _ in .rest(.live(.paused), ()) }
+            try await instance.activity.perform(.pausing) { context in
+                try await context.pauseGuest(MockSnapshotSession(guestState: .running))
+                return .rest(.live, ())
+            }
             readings.beforeRunning = instance.agentPresentation?.status.kind
-            try await instance.activity.perform(.resuming) { _ in .rest(.live(.running), ()) }
+            try await instance.activity.perform(.resuming) { context in
+                try await context.resumeGuest(MockSnapshotSession(guestState: .paused))
+                return .rest(.live, ())
+            }
         }
         let atRunning = instance.agentPresentation?.status.kind
 
@@ -167,31 +173,34 @@ struct VMInstanceAgentHubTests {
             instance.beginSessionContext(context, bootedWithoutAgents: recovery)
             try await context.operation.executingGuest { _ in context.bindSessionForTesting(UUID()) }
             instance.attachAgentTransport(probe)
+            // The hub's first snapshot under this transport, which a later
+            // one published here must not be overtaken by.
+            try await waitForChange { instance.agentHubSnapshot.attachment != nil }
             readings.beforeRunning = instance.agentPresentation?.status.kind
         }
         switch entry {
         case .boot(let recovery):
             try await instance.activity.launchStartGuest(.starting(recovery: recovery)) { context in
                 try await body(context.bringUp, recovery)
-                return .rest(.live(.running), ())
+                return .rest(.live, ())
             }.resolved()
         case .hotResume:
             try await instance.activity.launchStartGuest(.starting(recovery: false)) { context in
                 try await body(context.bringUp, false)
-                return .rest(.live(.running), ())
+                return .rest(.live, ())
             }.resolved()
         case .restore(revert: false):
             try VMInstanceFixture.writeSaveFile(for: instance)
             try await instance.activity.launchStartGuest(.restoringSavedState) { context in
                 try await body(context.bringUp, false)
-                return .rest(.live(.running), ())
+                return .rest(.live, ())
             }.resolved()
         case .restore(revert: true):
             try await instance.activity.launchRevert(to: Self.warmSnapshot, resumesAfter: true) { context in
                 // As the revert installs the snapshot's saved state before it resumes it.
                 try VMInstanceFixture.writeSaveFile(for: instance)
                 try await body(context.bringUp, false)
-                return .rest(.live(.running), ())
+                return .rest(.live, ())
             }.resolved()
         }
     }

@@ -100,8 +100,11 @@ public final class AgentHub: Sendable {
     /// Starts accepting through `transport` with `policy` current, admitting at most
     /// `GuestStreamAcceptor.connectionLimit` connections at once and republishing guest logs through
     /// `republisher`; a transport attached before is detached first. Once the hub is closed, does nothing.
+    ///
+    /// Every snapshot taken while `transport` is attached carries `tag` (``AgentHubSnapshot/attachment``), so a
+    /// reader can tell it from one taken under an attachment before or after.
     public func attach(
-        _ transport: any GuestStreamTransport, policy: PolicySnapshot, republisher: GuestLogRepublisher
+        _ transport: any GuestStreamTransport, policy: PolicySnapshot, republisher: GuestLogRepublisher, tag: UUID
     ) {
         setPolicy(policy)
         queue.async { [self] in
@@ -115,7 +118,7 @@ public final class AgentHub: Sendable {
             let acceptor = GuestStreamAcceptor(logger: logger) { [self] stream in accept(stream, attachment: generation)
             }
             detachTransport()
-            state.withLock { $0.attachment = (transport, acceptor) }
+            state.withLock { $0.attachment = (transport, acceptor, tag) }
             transport.start(admitting: acceptor)
             publishIfChanged()
         }
@@ -127,7 +130,7 @@ public final class AgentHub: Sendable {
         queue.async { [self] in detachTransport() }
     }
 
-    /// Tells every connection the guest is frozen (the VM is live-paused) or running again, so its
+    /// Tells every connection the guest is frozen (paused, its memory live) or running again, so its
     /// silence is not judged while it cannot run.
     public func setGuestFrozen(_ frozen: Bool) {
         queue.async { [self] in

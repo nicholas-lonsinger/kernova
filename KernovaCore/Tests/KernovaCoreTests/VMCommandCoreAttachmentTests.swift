@@ -632,7 +632,7 @@ struct VMCommandCoreAttachmentTests {
 
         #expect(instance.configuration.removableMedia?.map(\.id) == [keeper.id])
         #expect(instance.hasSaveFile)
-        #expect(instance.isSuspended)
+        #expect(instance.lifecycle.rest == .suspended)
         #expect(harness.virtualization.startCallCount == 0)
     }
 
@@ -653,7 +653,7 @@ struct VMCommandCoreAttachmentTests {
 
         #expect(instance.configuration.sharedDirectories?.map(\.id) == [keeper.id])
         #expect(instance.hasSaveFile)
-        #expect(instance.isSuspended)
+        #expect(instance.lifecycle.rest == .suspended)
     }
 
     @Test("A start-failed removal that refuses leaves the saved state alone")
@@ -677,7 +677,7 @@ struct VMCommandCoreAttachmentTests {
         // The refusal is raised before the discard, so the session survives a
         // removal that was never going to happen.
         #expect(instance.hasSaveFile)
-        #expect(instance.isSuspended)
+        #expect(instance.lifecycle.rest == .suspended)
     }
 
     /// The alert the recovery is confirmed from is window-modal, so every other
@@ -741,6 +741,6 @@ struct VMCommandCoreAttachmentTests {
         }
 
         #expect(instance.hasSaveFile)
-        #expect(instance.isSuspended)
+        #expect(instance.lifecycle.rest == .suspended)
     }
 }

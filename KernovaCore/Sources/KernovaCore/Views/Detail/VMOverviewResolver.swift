@@ -299,7 +299,7 @@ package final class VMOverviewResolver {
         let presence = images.filter { !$0.value.isInternal }.mapValues { fileMonitor.exists($0.path) }
         let key = AttachmentMeasureKey(
             images: images, presence: presence, phaseCommits: instance.activity.phaseCommits)
-        guard instance.status == .running || key != attachmentMeasureKey else { return }
+        guard instance.lifecycle.guestIsExecuting || key != attachmentMeasureKey else { return }
         attachmentMeasureKey = key
         attachmentSizeTask?.cancel()
         attachmentSizeTask = nil

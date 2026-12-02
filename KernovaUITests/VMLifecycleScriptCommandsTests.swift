@@ -62,6 +62,7 @@ struct VMLifecycleScriptCommandsTests {
         let virtualization = MockVirtualizationService()
         let wired = WiredCommandCore(virtualization: virtualization)
         let alpha = wired.register(name: "Alpha", phase: .running(sessionID: UUID()), guestOS: .macOS)
+        alpha.beginSessionContextForTesting()
         func command(confirmation: Bool) throws -> VMStopScriptCommand {
             try makeCommand(
                 VMStopScriptCommand.init(commandDescription:), code: "Stop",

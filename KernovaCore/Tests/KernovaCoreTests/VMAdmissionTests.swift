@@ -252,7 +252,7 @@ struct VMAdmissionTests {
             VMOperation(
                 kind: .reconcilingMedia, startedFrom: Self.live,
                 sessionState: .live(
-                    VMOperationSession(id: Self.session, guest: .running, stopping: VMOutcome())),
+                    VMOperationSession(id: Self.session, guest: .executing, stopping: VMOutcome())),
                 outcome: VMOutcome()))
         let phases: [VMLifecyclePhase] =
             VMLifecyclePhaseFixtures.all + [stoppingReconcile]
@@ -338,7 +338,7 @@ struct VMAdmissionTests {
         HeldRow(
             kind: .bringUp(.reverting(snapshotID: session, resumesAfter: true)),
             startedFrom: live,
-            expected: "III BBBBBB IIII BBI IIB IBBBABAAA BBII AAIIII"),
+            expected: "III BBBBBB IIII BBI IIB IBBBABAAA BBII AAAABA"),
         HeldRow(
             kind: .bringUp(.reverting(snapshotID: session, resumesAfter: false)),
             startedFrom: .stopped,
@@ -353,10 +353,10 @@ struct VMAdmissionTests {
             expected: "IIB IBBBBB IIII BBI IIB IAAAAAAAA AAII AAAIAA"),
         HeldRow(
             kind: .saving, startedFrom: live,
-            expected: "III BBBBBB IIII BBI IIB IBBBAAAAA BBII AAIIII"),
+            expected: "III BBBBBB IIII BBI IIB IBBBAAAAA BBII AAAABA"),
         HeldRow(
             kind: .capturingSnapshot(.live), startedFrom: live,
-            expected: "III BBBBBB IIII BBI IIB IBBBAAAAA BBII AAIIII"),
+            expected: "III BBBBBB IIII BBI IIB IBBBAAAAA BBII AAAABA"),
         HeldRow(
             kind: .capturingSnapshot(.stopped), startedFrom: .stopped,
             expected: "BBI IIIIII BIIB BBB BBB BBBBAAAAA IIIB AAIIII"),
@@ -378,11 +378,12 @@ struct VMAdmissionTests {
             kind: .reconcilingMedia, startedFrom: live,
             expected: "III BBBBJB IIII BBI IIB IAAAAAAAA AAII AAAAAA"),
         // Answered as the powered-off VM will answer, with a second Force Stop
-        // joining the first and presentation and metadata edits taken; nothing
-        // of the guest is presented, its display gone with the stop.
+        // joining the first and presentation and metadata edits taken; the
+        // session's display and agents stay until it ends, and its guest, being
+        // stopped, takes no clipboard.
         HeldRow(
             kind: .forceStopping, startedFrom: live,
-            expected: "BBI IIIIII BIIB BBB BBB BBBBAAAAA IJIB AIIIII"),
+            expected: "BBI IIIIII BIIB BBB BBB BBBBAAAAA IJIB AAAIBA"),
         HeldRow(
             kind: .discardingSavedState, startedFrom: .suspended, slot: true,
             expected: "BIB IIIIII IBBI BBB III IBIIBBBBB IIIB AAIIII"),
@@ -414,7 +415,7 @@ struct VMAdmissionTests {
         // A live copy pins the guest as a live capture does.
         HeldRow(
             kind: .copyingOut(.live), startedFrom: live,
-            expected: "III BBBBBB IIII BBI IIB IBBBAAAAA BBII AAIIII"),
+            expected: "III BBBBBB IIII BBI IIB IBBBAAAAA BBII AAAABA"),
 
         // Facts varied under a held operation.
 

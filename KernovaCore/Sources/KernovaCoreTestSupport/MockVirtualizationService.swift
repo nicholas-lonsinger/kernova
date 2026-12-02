@@ -103,7 +103,7 @@ final class MockVirtualizationService: VirtualizationProviding {
             context.bringUp.bindSessionForTesting(UUID())
             try await startGate?.pass()
         }
-        return .rest(.live(.running), route)
+        return .rest(.live, route)
     }
 
     /// Delivers the ACPI request; a guest that honors it powers off, which
@@ -128,14 +128,16 @@ final class MockVirtualizationService: VirtualizationProviding {
         _ instance: VMInstance, _ context: borrowing VMOperationContext
     ) async throws -> VMOperationEnding<Void> {
         pauseCallCount += 1
-        return .rest(.live(.paused), ())
+        try await context.pauseGuest(MockSnapshotSession(guestState: .running))
+        return .rest(.live, ())
     }
 
     func resume(
         _ instance: VMInstance, _ context: borrowing VMOperationContext
     ) async throws -> VMOperationEnding<Void> {
         resumeCallCount += 1
-        return .rest(.live(.running), ())
+        try await context.resumeGuest(MockSnapshotSession(guestState: .paused))
+        return .rest(.live, ())
     }
 
     func save(
@@ -197,13 +199,13 @@ final class MockVirtualizationService: VirtualizationProviding {
         prepare: () async throws -> Void,
         copy: () async throws -> Void
     ) async throws -> VMOperationEnding<Void> {
-        guard let sessionID = context.operation.sessionID else {
+        guard context.operation.sessionID != nil else {
             throw VirtualizationError.noVirtualMachine
         }
-        let foundPaused = instance.phase.operation?.startedFrom == .livePaused(sessionID: sessionID)
         let session =
             liveCopySession
-            ?? MockSnapshotSession(guestState: foundPaused ? .paused : .running, writesStateFile: true)
+            ?? MockSnapshotSession(
+                guestState: instance.lifecycle.guestIsPaused ? .paused : .running, writesStateFile: true)
         return await VMLiveStateCapture.captureWarm(
             instance, context, session: session, prepare: prepare,
             savingStateTo: { saveFileURL }, copy: copy)
@@ -264,6 +266,6 @@ final class MockVirtualizationService: VirtualizationProviding {
             return .failed(
                 .atRest(.stopped), VirtualizationError.revertResumeFailed(underlying: error))
         }
-        return .rest(.live(.running), ())
+        return .rest(.live, ())
     }
 }

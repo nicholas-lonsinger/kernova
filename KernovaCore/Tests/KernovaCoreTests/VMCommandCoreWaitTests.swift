@@ -368,7 +368,7 @@ struct VMCommandCoreWaitTests {
         let start = Task.immediate { @MainActor in
             try await harness.core.start(.id(vm.id), recovery: false, consent: .none)
         }
-        try #require(vm.activity.queuedFollowUpCountForTesting == 1)
+        try #require(vm.lifecycle.owed.map(\.work) == [.afterRestoration(.start(recovery: false))])
 
         harness.arpTable.setTable([
             .scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff", expiry: ARPEntry.freshExpiry)

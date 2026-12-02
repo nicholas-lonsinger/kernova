@@ -80,7 +80,7 @@ final class SuspendingMockVirtualizationService: VirtualizationProviding {
         try await context.bringUp.operation.executingGuest { _ in
             context.bringUp.bindSessionForTesting(UUID())
         }
-        return .rest(.live(.running), route)
+        return .rest(.live, route)
     }
 
     /// The guest honors the request and powers off, which reaches the VM as
@@ -101,13 +101,15 @@ final class SuspendingMockVirtualizationService: VirtualizationProviding {
         _ instance: VMInstance, _ context: borrowing VMOperationContext
     ) async throws -> VMOperationEnding<Void> {
         await suspendIfNeeded()
-        return .rest(.live(.paused), ())
+        try await context.pauseGuest(MockSnapshotSession(guestState: .running))
+        return .rest(.live, ())
     }
 
     func resume(
         _ instance: VMInstance, _ context: borrowing VMOperationContext
     ) async throws -> VMOperationEnding<Void> {
-        .rest(.live(.running), ())
+        try await context.resumeGuest(MockSnapshotSession(guestState: .paused))
+        return .rest(.live, ())
     }
 
     func save(

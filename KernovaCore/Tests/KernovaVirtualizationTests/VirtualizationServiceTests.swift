@@ -61,11 +61,11 @@ struct VirtualizationServiceTests {
         }
 
         try await instance.activity.launchStartGuest(.restoringSavedState) { context in
+            context.bringUp.bindSessionForTesting(UUID())
             try await VirtualizationService.restoreSavedState(
                 instance, context.bringUp.operation, session: session,
                 isProtectedDataAvailable: { true })
-            context.bringUp.bindSessionForTesting(UUID())
-            return .rest(.live(.running), ())
+            return .rest(.live, ())
         }.resolved()
 
         #expect(await session.restoredStateURLs == [original.saveFileURL])
@@ -103,11 +103,11 @@ struct VirtualizationServiceTests {
     /// VM admits, through the production restore.
     private func restore(_ instance: VMInstance, over session: MockSnapshotSession) async throws {
         try await instance.activity.launchStartGuest(.restoringSavedState) { context in
+            context.bringUp.bindSessionForTesting(UUID())
             try await VirtualizationService.restoreSavedState(
                 instance, context.bringUp.operation, session: session,
                 isProtectedDataAvailable: { true })
-            context.bringUp.bindSessionForTesting(UUID())
-            return .rest(.live(.running), ())
+            return .rest(.live, ())
         }.resolved()
     }
 

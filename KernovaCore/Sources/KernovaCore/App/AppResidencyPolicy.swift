@@ -140,15 +140,16 @@ package enum AppResidencyPolicy {
     ///   ``unhideOutcome(hasVisibleUserWindow:keepInMenuBar:)``. What *Continue
     ///   running in the menu bar* governs is the last close, not a hide.
     /// - **Work in flight.** Termination abandons the creates, clones and imports
-    ///   still writing (`abandonArrivalsForTermination()`) and hard-aborts a VM that is
-    ///   mid-save, mid-restore, mid-start or mid-install — `applicationShouldTerminate`
-    ///   only save-suspends VMs already settled at `.running` or `.paused`. An
+    ///   still writing (`abandonArrivalsForTermination()`) and interrupts the
+    ///   operations whose kind a quit does not wait out — a start, restore,
+    ///   install or Force Stop (``VMLifecycle/QuitStanding/interrupts``). An
     ///   ordinary window close must not destroy that work, so it keeps the Dock
     ///   icon (not headless — the app has to stay reachable to show progress)
     ///   until the work settles and the observation re-runs this.
     ///
-    /// A settled `.running` VM does *not* hold the quit back:
-    /// `applicationShouldTerminate` save-suspends it.
+    /// A live session nothing holds, or an operation a quit waits out, does
+    /// *not* hold the quit back: the quit save-suspends the one and waits for
+    /// the other.
     package static func residencyOutcome(
         hasVisibleUserWindow: Bool,
         isHidden: Bool,

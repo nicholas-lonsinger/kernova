@@ -335,12 +335,12 @@ private final class StopRecordingSession: VMSessionOperating, @unchecked Sendabl
     }
 
     func requestStop() async throws {}
-    func pause() async throws {}
     func attachMassStorage(url: URL, readOnly: Bool, uuid: UUID?) async throws -> UUID { UUID() }
     func makeAgentTransport() -> (any GuestStreamTransport)? { nil }
     func applyDirectoryShare(_ share: MacOSDirectoryShare, installed: @escaping @Sendable () -> Void) {}
-    func pauseIfRunning() async throws {}
-    func resumeIfPaused(_ execution: borrowing VMGuestExecution) async throws {}
+    func pause(_ grant: borrowing VMGuestPause) async throws {}
+    func pauseIfRunning(_ grant: borrowing VMGuestPause) async throws -> Bool { false }
+    func resumeIfPaused(_ execution: borrowing VMGuestExecution) async throws -> Bool { false }
     func saveMachineState(to url: URL, _ grant: VMLiveStateCapture.SaveGrant) async throws {}
     func restoreMachineState(from url: URL) async throws {}
     func resume(_ execution: borrowing VMGuestExecution) async throws {}

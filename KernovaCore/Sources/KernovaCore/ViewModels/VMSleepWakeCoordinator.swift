@@ -161,7 +161,7 @@ final class VMSleepWakeCoordinator {
 
     /// Follows a resume on the session `pause` paused.
     private func followResume(after pause: SleepPause, on instance: VMInstance) -> VMFollowUp {
-        let resume = VMFollowUp(scope: .session(pause.sessionID), rank: .ordinary) {
+        let resume = VMFollowUp(scope: .session(pause.sessionID), rank: .ordinary, work: .wakeResume) {
             [lifecycle, weak instance] outcome in
             guard let instance else { throw CancellationError() }
             try lifecycle.launchResume(instance, resolving: outcome)
@@ -174,7 +174,7 @@ final class VMSleepWakeCoordinator {
     /// has none.
     private func followPauseForSleep(_ instance: VMInstance) -> SleepPause? {
         guard let sessionID = instance.liveSessionID else { return nil }
-        let followUp = VMFollowUp(scope: .session(sessionID), rank: .ordinary) {
+        let followUp = VMFollowUp(scope: .session(sessionID), rank: .ordinary, work: .sleepPause) {
             [lifecycle, weak instance] outcome in
             guard let instance else { throw CancellationError() }
             try lifecycle.launchPause(instance, resolving: outcome)

@@ -3,9 +3,9 @@ import KernovaCommandModel
 
 // MARK: - Phase
 
-/// Where a VM is in its lifecycle — the one value ``VMActivity`` stores, and
-/// what its ``VMStatus``, its failure message and every liveness predicate
-/// project from.
+/// Where a VM is in its lifecycle — the one value ``VMActivity`` stores, which
+/// ``VMLifecycle`` reads every fact from and ``status`` projects what a
+/// surface shows from.
 ///
 /// Settled phases name where the VM rests or runs; ``operating(_:)`` names the
 /// one long operation that holds it. A live phase carries the session's
@@ -76,25 +76,31 @@ package enum VMLifecyclePhase: Sendable, Equatable {
     /// session an operation holds — or `nil`.
     ///
     /// A `VZVirtualMachine` is in memory exactly while this is non-`nil`.
-    package var sessionID: UUID? {
+    package var sessionID: UUID? { liveSession?.id }
+
+    /// The live session this phase holds — settled, or held by an operation —
+    /// what its guest is doing and the stop pending on it, or `nil`.
+    var liveSession: VMOperationSession? {
         switch self {
-        case .running(let id), .livePaused(let id): id
-        case .operating(let operation): operation.session?.id
+        case .running(let id): VMOperationSession(id: id, guest: .executing)
+        case .livePaused(let id): VMOperationSession(id: id, guest: .paused)
+        case .operating(let operation): operation.session
         case .stopped, .initialBoot, .failed, .suspended, .removed: nil
         }
     }
 
     // MARK: Presentation
 
-    /// The settled phase surfaces present: this phase, except for an operation
-    /// whose ``VMOperation/holder`` declares
-    /// ``VMOperationDeclaration/Status/base`` status, which presents the phase
-    /// it started from — so a USB attach or a media reconcile never changes
-    /// what the user sees.
+    /// The settled phase a surface shows — read by display code alone, never
+    /// by behavior, which reads ``VMLifecycle``: this phase, except for an
+    /// operation whose ``VMOperation/holder`` declares
+    /// ``VMOperationDeclaration/Status/base`` status, which shows the phase it
+    /// started from — so a USB attach or a media reconcile never changes what
+    /// the user sees.
     ///
-    /// Once that operation's session has ended it presents the at-rest phase
-    /// the end names. Whether a suspend slot outlived the session is a bundle
-    /// fact no phase holds, so the ending commit is what settles on it.
+    /// Once that operation's session has ended it shows the at-rest phase the
+    /// end names. Whether a suspend slot outlived the session is a bundle fact
+    /// no phase holds, so the ending commit is what settles on it.
     var presented: VMLifecyclePhase {
         guard case .operating(let operation) = self,
             operation.holder.declaration.status == .base
@@ -103,8 +109,10 @@ package enum VMLifecyclePhase: Sendable, Equatable {
         case .none:
             return operation.startedFrom
         case .live(let session):
+            // A base-status operation is admitted only on a settled session,
+            // whose guest has executed.
             switch session.guest {
-            case .running: return .running(sessionID: session.id)
+            case .notStarted, .executing: return .running(sessionID: session.id)
             case .paused: return .livePaused(sessionID: session.id)
             }
         case .ended(let end):
@@ -135,16 +143,6 @@ package enum VMLifecyclePhase: Sendable, Equatable {
         return message
     }
 
-    /// Whether a live session is presented as settled — the VMs a device can be
-    /// attached to, a display can pop out of, and a termination save-suspends.
-    var hasLiveSession: Bool { presented.isSettledLive }
-
-    /// Whether the presented phase is paused with the VM still in memory.
-    var isLivePaused: Bool {
-        if case .livePaused = presented { return true }
-        return false
-    }
-
     /// Whether the VM counts as holding its machine identity and MAC address
     /// against another VM's bring-up and a live network-mode switch.
     var holdsLiveIdentity: Bool {
@@ -160,23 +158,17 @@ package enum VMLifecyclePhase: Sendable, Equatable {
         }
     }
 
-    /// Whether the VM has a display session a backing view should present.
+    /// Whether the VM has a display session a backing view should present —
+    /// a display surface's own question, kept until the session ends.
     var hasActiveDisplay: Bool {
         switch self {
         case .running, .livePaused, .suspended: true
         case .stopped, .initialBoot, .failed, .removed: false
         case .operating(let operation):
-            // On macOS 27.2.1 the VM process was seen destroying the guest's
-            // display within 150 ms of a stop, so a session a stop is pending
-            // on has no display left to show.
-            if operation.session?.stop != nil {
-                false
-            } else {
-                switch operation.holder.declaration.display {
-                case .shown: true
-                case .hidden: false
-                case .base: presented.hasActiveDisplay
-                }
+            switch operation.holder.declaration.display {
+            case .shown: true
+            case .hidden: false
+            case .base: presented.hasActiveDisplay
             }
         }
     }
@@ -316,7 +308,7 @@ enum VMSessionChanges: Sendable, Equatable {
     /// A complete suspend slot holds the session, which is kept: settled.
     case parked
     /// The changes of a session that ended, passed unsettled to the bring-up
-    /// continuing it (``VMActivity/follow(_:continuing:)``) for the session it
+    /// continuing it (``VMFollowUp/Scope/afterSession(_:)``) for the session it
     /// brings up to carry forward.
     case carried
 
@@ -351,10 +343,13 @@ enum VMOperationSessionState: Sendable, Equatable {
     case ended(VMSessionEnd)
 }
 
-/// A session an operation holds, whether its guest is executing, and the stop
-/// sent to it while one is in flight.
+/// A session an operation holds, what its guest is doing as the completions
+/// Kernova awaited last reported it, and the stop sent to it while one is in
+/// flight.
 struct VMOperationSession: Sendable, Equatable {
     let id: UUID
+    /// Written only by ``VMOperationContext``'s calls that have the guest
+    /// execute, pause or resume, as each returns.
     var guest: VMGuestRunState
     var stop: VMSessionStop?
 
@@ -364,6 +359,11 @@ struct VMOperationSession: Sendable, Equatable {
         self.guest = guest
         self.stop = stopping.map(VMSessionStop.forceStop)
     }
+
+    /// Whether the guest executes with no stop pending on the session — what
+    /// a network reconcile, a drop, a guest drag and the clipboard each need
+    /// of it.
+    var guestRuns: Bool { guest == .executing && stop == nil }
 
     /// The outcome of the Force Stop terminating this session, while one is
     /// in flight; admission refuses new work on the session meanwhile.
@@ -377,11 +377,10 @@ struct VMOperationSession: Sendable, Equatable {
 /// ends — the stop's completion, or Virtualization ending it some other way
 /// first — or with the stop's error.
 ///
-/// Either way the VM process has been told to take the guest down, which it
-/// starts by destroying the guest's display: the session presents none, and a
+/// Either way the VM process has been told to take the guest down, so a
 /// session that ends meanwhile ended the way the stop asked, whichever
 /// callback reported it.
-enum VMSessionStop: Sendable, Equatable {
+package enum VMSessionStop: Sendable, Equatable {
     /// A Force Stop someone asked for, whose outcome every caller of it
     /// awaits; admission and every projection answer the VM as
     /// ``VMOperationKind/forceStopping`` meanwhile.
@@ -392,9 +391,16 @@ enum VMSessionStop: Sendable, Equatable {
     case byOperation(VMOutcome)
 }
 
-/// Whether a live guest is executing.
+/// What a live session's guest is doing, as the platform reported it to the
+/// calls Kernova awaited: the start or resume that first had it execute, and
+/// each pause and resume since.
 package enum VMGuestRunState: Sendable, Equatable {
-    case running
+    /// The session exists and no call has had its guest execute yet — a
+    /// bring-up before its start, restore or install has returned.
+    case notStarted
+    case executing
+    /// Paused after having executed, with its memory still live — whoever
+    /// paused it.
     case paused
 }
 
@@ -867,9 +873,10 @@ extension VMOperationKind {
                 joinedBy: [.reconcile])
         case .forceStopping:
             // A quit ends the VM process, which is what the stop waits for.
+            // The session is live until the stop lands, and so is its display.
             return .init(
                 status: .shows(.forceStopping), holdsIdentity: .viaSession, quit: .interrupt,
-                display: .hidden, toleratedSessionActions: [], edits: .only(.presentationAndMetadata),
+                display: .shown, toleratedSessionActions: [], edits: .only(.presentationAndMetadata),
                 joinedBy: [])
         case .discardingSavedState:
             return .init(

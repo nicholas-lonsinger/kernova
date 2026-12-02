@@ -51,6 +51,11 @@ package final class VMSessionContext {
     /// Kernova agents, which a session without a socket device never has.
     var hasAgentTransport = false
 
+    /// The tag this session's transport is attached to the hub under, which
+    /// every snapshot the hub takes while it is attached carries
+    /// (`AgentHubSnapshot.attachment`).
+    let agentAttachment = UUID()
+
     // MARK: - Guest Agent
 
     /// `true` when this session cold-booted a guest that runs no Kernova
@@ -85,7 +90,8 @@ package final class VMSessionContext {
 
     /// Keeps the live network attachment realizing the configured mode;
     /// created with the `VZVirtualMachine` for network-enabled VMs, activated
-    /// once the session reaches `.running`, torn down with the session.
+    /// on each edge where the guest begins executing, torn down with the
+    /// session.
     @ObservationIgnored package var networkAttachmentCoordinator: NetworkAttachmentCoordinator?
 
     /// The live network device as attachment recovery last reported it,

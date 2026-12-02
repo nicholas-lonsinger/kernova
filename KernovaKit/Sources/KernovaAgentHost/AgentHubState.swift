@@ -72,7 +72,7 @@ struct AgentHubState: Sendable {
     /// Every live connection, by its handle.
     var connections: [PeerHandle: ConnectionEntry] = [:]
     /// The attached transport, and the acceptor admitting its connections.
-    var attachment: (transport: any GuestStreamTransport, acceptor: GuestStreamAcceptor)?
+    var attachment: (transport: any GuestStreamTransport, acceptor: GuestStreamAcceptor, tag: UUID)?
     /// Counts attaches: which transport accepted a connection, so one an earlier attachment accepted, ending
     /// after a later one began, is never remembered as away from the later one.
     var attachmentGeneration: UInt64 = 0
@@ -180,7 +180,7 @@ struct AgentHubState: Sendable {
             routing: power.progress, consolePeers: consolePeers,
             inBandUpdatesWithheld: ordered.contains {
                 BundledPayload.bundle(from: bundles, for: $0.claim).map { $0.offered == nil } ?? false
-            })
+            }, attachment: attachment?.tag)
     }
 
     /// The merged POWER entry for a shutdown, without waiting for apps when `ignoringApps`: the first candidate

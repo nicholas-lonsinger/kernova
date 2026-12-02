@@ -274,7 +274,7 @@ extension VMCommandCore {
         let service = try requireUSBAccessoryService()
         let instance = try resolve(selector)
         try require(.editUSBAccessories, on: instance)
-        guard let sessionID = instance.attachableSessionID else { throw invalidState(instance) }
+        guard let sessionID = instance.liveSessionID else { throw invalidState(instance) }
         return (instance, sessionID, service)
     }
 

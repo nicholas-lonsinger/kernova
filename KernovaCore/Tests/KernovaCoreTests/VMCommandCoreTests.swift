@@ -845,7 +845,7 @@ struct VMCommandCoreTests {
         case .owed:
             let task = restart(.graceful, .none)
             try await virtualization.stopRequested.wait { virtualization.stopCallCount == 1 }
-            try await waitForChange { !instance.activity.isRequestingStop }
+            try await waitForChange { !(instance.lifecycle.session?.stopRequestInFlight ?? false) }
             return fixture(task, nil)
         }
     }
@@ -855,16 +855,16 @@ struct VMCommandCoreTests {
     private func cancelRestart(
         _ fixture: CancelRestartFixture, consent: Consent, _ label: String
     ) -> CancelRestartEnding {
-        let owed = fixture.instance.activity.restartPending
+        let owed = fixture.instance.lifecycle.restartPending
         do {
             try fixture.harness.core.cancelRestart(.id(fixture.instance.id), consent: consent)
         } catch {
-            #expect(fixture.instance.activity.restartPending == owed, "\(label)")
+            #expect(fixture.instance.lifecycle.restartPending == owed, "\(label)")
             guard let prompt = (error as? CommandError)?.confirmationPrompt else { return .refused }
             #expect(prompt.kind == .cancelRestart, "\(label)")
             return .confirmationRequired
         }
-        return fixture.instance.activity.restartPending ? .leftOwed : .withdrawn
+        return fixture.instance.lifecycle.restartPending ? .leftOwed : .withdrawn
     }
 
     @Test("Cancel Restart is refused while Kernova acts on the session, and asks first on an Ephemeral VM")

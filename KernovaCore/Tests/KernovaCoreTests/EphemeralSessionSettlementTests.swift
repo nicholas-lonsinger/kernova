@@ -306,14 +306,14 @@ struct EphemeralSessionSettlementTests {
             }
         }
         // Waiting behind the revert: queued, and nothing run.
-        #expect(instance.activity.queuedFollowUpCountForTesting == 1)
+        #expect(instance.lifecycle.owed.count == 1)
         #expect(instance.isHeldByRevert)
 
         virtualization.resumeSuspended()
         try await stop?.joined()
         try await asked.joined()
 
-        #expect(instance.activity.queuedFollowUpCountForTesting == 0)
+        #expect(instance.lifecycle.owed.isEmpty)
         switch request {
         case .start, .resume: #expect(instance.status == .running)
         case .takeSnapshot: #expect(instance.snapshotManifest.snapshots.count == 3)

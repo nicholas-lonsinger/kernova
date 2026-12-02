@@ -43,7 +43,10 @@ ones open in `AppResidencyController.registerAutomationFrontDoors`:
 
 `VMInstance` is the `@MainActor` runtime owner of one VM: it reads its state
 off its `VMBundle`, and its `VMActivity` holds at most one `VMSessionContext`,
-whose `VMSession` actor alone touches the `VZVirtualMachine`.
+whose `VMSession` actor alone touches the `VZVirtualMachine`. `VMActivity`
+stores the VM's `VMLifecyclePhase` and the `VMFollowUp`s owed to it, which
+every reader reads as one `VMLifecycle`; `VMStatus` is what a surface shows of
+the phase.
 
 `VMBundle` holds a library bundle's committed state. It writes the state files
 through `VMBundleFiles` over the `VMBundleFileAccessing` seam, the machine

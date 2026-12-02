@@ -48,8 +48,7 @@ package struct NetworkAttachmentNotice: Equatable, Sendable {
     package let offersReconnect: Bool
 }
 
-/// Presentation properties derived from a VM's status, shared by every
-/// surface that shows the VM.
+/// What every surface that shows a VM reads of it.
 extension VMInstance {
     /// Why the clipboard commands can't be invoked as far as the VM's settings
     /// and its guest agent decide, or `nil` when they take them. A surface says
@@ -71,13 +70,14 @@ extension VMInstance {
     /// decides the rest, so an agent that goes away mid-session downgrades to a
     /// refusal on the next observation tick.
     ///
-    /// A VM that is not running refuses too: pausing ends no connection, so the
-    /// hub keeps DROP's console peer while the guest is frozen and cannot answer.
+    /// A guest that does not run (``VMLifecycle/guestRuns``) refuses too:
+    /// pausing ends no connection, so the hub keeps DROP's console peer while
+    /// the guest is frozen and cannot answer.
     package var displayDropAvailability: DisplayDropAvailability {
         guard configuration.guestOS == .macOS, configuration.dropFilesEnabled,
             lastSeenAgentVersion != nil
         else { return .none }
-        guard status == .running, agentHubSnapshot.consolePeers[.drop] != nil else { return .disconnected }
+        guard lifecycle.guestRuns, agentHubSnapshot.consolePeers[.drop] != nil else { return .disconnected }
         return .available
     }
 
@@ -99,9 +99,10 @@ extension VMInstance {
     /// it holding the press, or `nil` when there is none it can.
     ///
     /// The setting gates it at once, ahead of the policy that tells the guest to
-    /// stop offering, and only a running guest can answer the take.
+    /// stop offering, and only a guest that runs (``VMLifecycle/guestRuns``)
+    /// can answer the take.
     package var displayGuestDrag: GuestDragOffer? {
-        guard configuration.dropFilesEnabled, status == .running else { return nil }
+        guard configuration.dropFilesEnabled, lifecycle.guestRuns else { return nil }
         return dragOut.offer
     }
 
@@ -113,24 +114,24 @@ extension VMInstance {
     /// Takes over ``displayGuestDrag`` for `display`, or returns `nil` when
     /// there is none to take.
     ///
-    /// The take holds only while the VM stays running: a paused guest cannot
-    /// answer the hand-off, and the press goes back to the guest at once.
+    /// The take holds only while the guest runs: a paused guest cannot answer
+    /// the hand-off, and the press goes back to the guest at once.
     package func takeGuestDrag(display: any GuestDragDisplay) -> (any GuestDragTaking)? {
         guard displayGuestDrag != nil else { return nil }
-        return dragOut.takeGuestDrag(display: display, while: { [weak self] in self?.status == .running })
+        return dragOut.takeGuestDrag(display: display, while: { [weak self] in self?.lifecycle.guestRuns == true })
     }
 
     /// What a person reads for this VM's status in the app: a running VM owed
-    /// a restart (``VMActivity/restartPending``) reads as that request, which
+    /// a restart (``VMLifecycle/restartPending``) reads as that request, which
     /// its guest has not taken.
     package var statusDisplayName: String {
         if isRunningWithRestartPending { return "Restart Requested" }
         return status.displayName(heldByAnotherCopy: heldByAnotherCopy)
     }
 
-    /// Whether this VM runs with a restart owed to its session's end.
+    /// Whether this VM shows Running with a restart owed to its session's end.
     package var isRunningWithRestartPending: Bool {
-        status == .running && activity.restartPending
+        status == .running && lifecycle.restartPending
     }
 
     /// The guest-reported OS version for display, or `nil` when no agent has
