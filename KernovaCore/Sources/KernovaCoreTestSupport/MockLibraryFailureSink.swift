@@ -2,8 +2,9 @@ import Foundation
 
 @testable import KernovaCore
 
-/// Records what `VMLibrary` hands to its `onFailure` hook, so tests can assert
-/// which alert the library asked for with no presenter in the picture.
+/// Records what `VMLibrary` hands to its `onFailure` and `onNotice` hooks, as
+/// the alerts they become, so tests can assert which alert the library asked
+/// for with no presenter in the picture.
 ///
 /// The mirror accessors match `MockVMLibraryPresenting`'s error side, so one
 /// assertion reads the same either side of the adapter.
@@ -23,7 +24,18 @@ final class MockLibraryFailureSink {
         checkRequests += 1
     }
 
-    /// Wire this to `VMLibrary.onFailure`.
+    /// Records every failure and notice `library` raises.
+    func listen(to library: VMLibrary) {
+        library.onFailure = { [weak self] error, action, subject in
+            self?.record(
+                title: action.heading(reporting: error), message: error.localizedDescription, subject: subject)
+        }
+        library.onNotice = { [weak self] title, message, subject in
+            self?.record(title: title, message: message, subject: subject)
+        }
+    }
+
+    /// Records one alert headed `title`.
     func record(title: String, message: String, subject: AlertSubject) {
         errors.append(message)
         errorTitles.append(title)

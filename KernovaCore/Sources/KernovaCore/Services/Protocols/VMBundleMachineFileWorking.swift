@@ -149,7 +149,7 @@ package protocol VMBundleMachineFileWorking: VMPlatformFileWriting {
 
 // MARK: - Errors
 
-package enum VMSnapshotError: LocalizedError {
+package enum VMSnapshotError: LocalizedError, StepNamingError {
     /// A file the snapshot should capture is not in the bundle.
     case captureSourceMissing(String)
     /// The snapshot holds no saved state to restore from.
@@ -177,6 +177,10 @@ package enum VMSnapshotError: LocalizedError {
         case .snapshotMissingFile(let path):
             "This snapshot doesn't include \u{201C}\(path)\u{201D}, so it can't be reverted to."
         }
+    }
+
+    package var offeredSteps: [ErrorAlertStep] {
+        if case .snapshotConfigurationUnreadable = self { [.checkConfigFiles] } else { [] }
     }
 }
 

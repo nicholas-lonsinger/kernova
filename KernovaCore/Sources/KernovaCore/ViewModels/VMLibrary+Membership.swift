@@ -758,7 +758,7 @@ extension VMLibrary {
             .error,
             "The bundle '\(instance.name, privacy: .public)' was read from is no longer at \(instance.bundleURL.lastPathComponent, privacy: .public) while its guest is live — writing nothing more there"
         )
-        surfaceError(
+        surfaceNotice(
             "The bundle Kernova read \u{201C}\(instance.name)\u{201D} from is no longer at "
                 + "\u{201C}\(instance.bundleURL.lastPathComponent)\u{201D} in the VMs folder. "
                 + "\u{201C}\(instance.name)\u{201D} stays as it is, but Kernova writes nothing to whatever is at "

@@ -34,7 +34,8 @@ final class MockVMLibraryPresenting: VMLibraryPresenting, LibraryWindowPresentin
     var confirmationAnswer: PresenterAnswer<ConfirmationAnswer> = .answered(.decline)
 
     func presentError(
-        _ message: String, title: String, about subject: AlertSubject, offering steps: [ErrorAlertStep]
+        _ message: String, title: String, failing action: FailedAction?, about subject: AlertSubject,
+        offering steps: [ErrorAlertStep]
     ) {
         errors.append(message)
         errorTitles.append(title)
@@ -47,14 +48,9 @@ final class MockVMLibraryPresenting: VMLibraryPresenting, LibraryWindowPresentin
         startFailedAttachments.append(failure)
     }
     /// Recorded as the error alert it is drawn as.
-    func presentStartFailure(
-        _ message: String, title: String, offering steps: [ErrorAlertStep], for instance: VMInstance
-    ) {
-        presentError(message, title: title, about: .vm(instance), offering: steps)
-    }
-    /// Recorded as the error alert it is drawn as.
     func presentStartSummary(title: String, undone: [VMGroupActionResult]) {
-        presentError(undone.undoneMessage(for: .start, in: .app), title: title, about: .library, offering: [])
+        presentError(
+            undone.undoneMessage(for: .start, in: .app), title: title, failing: nil, about: .library, offering: [])
     }
     func presentDeleteSheet(for instance: VMInstance, permanently: Bool) {}
     func presentTakeSnapshotSheet(for instance: VMInstance, purpose: TakeSnapshotPurpose) {}

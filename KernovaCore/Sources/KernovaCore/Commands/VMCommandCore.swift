@@ -577,17 +577,10 @@ package final class VMCommandCore {
         if let moved = error as? VMLibrary.PairingMoveRefused {
             return admissionRefusal(moved.refusal.refusal, on: moved.holder, verb: verb)
         }
-        return .failed(verb: verb, error: error, offering: Self.steps(namedBy: error, on: instance))
-    }
-
-    /// The steps `error`'s description names that the app can take on
-    /// `instance`.
-    private static func steps(namedBy error: any Error, on instance: VMInstance) -> [ErrorAlertStep] {
-        switch error {
-        case VMSnapshotError.snapshotConfigurationUnreadable: [.checkConfigFiles]
-        case VirtualizationError.revertResumeFailed: [.resume(instance)]
-        default: []
+        if case VirtualizationError.revertResumeFailed = error {
+            return .revertNotResumed(vm: summary(instance), message: error.localizedDescription)
         }
+        return .failed(verb: verb, error: error)
     }
 
     /// The agents ``GuestAgentPresentation`` lists for `instance`, as

@@ -9,19 +9,26 @@ import KernovaCommandModel
 package struct FailedAction: Sendable {
     /// "Couldn’t" and the action in title case, naming what it acts on.
     package let heading: String
+    /// Whether this is a VM's start, named by its start control: Start,
+    /// Install or Download. A failure of one waiting for a window to show it
+    /// is counted as a VM that didn't start.
+    package let isStart: Bool
 
-    private init(_ action: String) {
+    private init(_ action: String, isStart: Bool = false) {
         heading = "Couldn\u{2019}t \(action)"
+        self.isStart = isStart
     }
 
     /// The heading of the alert reporting `error`, which this action ended
     /// with: the error's own where the action ran and ended in something
     /// other than its failure — a shutdown the guest didn't carry out, a
-    /// removal that kept files — and this action's otherwise.
+    /// removal that kept files — a resume's where a revert landed and its
+    /// resume failed, and this action's otherwise.
     package func heading(reporting error: any Error) -> String {
         switch error as? CommandError {
         case .shutdownNotCarriedOut(let failure)?: failure.heading
         case .filesKept(let kept)?: kept.title
+        case .revertNotResumed(let vm, _)?: Self.resume(named: vm.name).heading
         default: heading
         }
     }
@@ -34,10 +41,13 @@ extension FailedAction {
     /// A start of `instance`, named by the operation its start control
     /// performs: Start, Install or Download.
     static func start(_ instance: VMInstance) -> Self {
-        Self("\(instance.startAction.operationName) \(quoted(instance.name))")
+        Self("\(instance.startAction.operationName) \(quoted(instance.name))", isStart: true)
     }
 
-    static func resume(_ instance: VMInstance) -> Self { Self("Resume \(quoted(instance.name))") }
+    static func resume(_ instance: VMInstance) -> Self { resume(named: instance.name) }
+
+    /// A resume of the VM named `vm`.
+    nonisolated static func resume(named vm: String) -> Self { Self("Resume \(quoted(vm))") }
 
     static func stop(_ instance: VMInstance) -> Self { Self("Stop \(quoted(instance.name))") }
 
@@ -111,6 +121,10 @@ extension FailedAction {
     static func showInFinder(_ instance: VMInstance) -> Self { Self("Show \(quoted(instance.name)) in Finder") }
 
     nonisolated static let readLibrary = Self("Read the VMs Folder")
+
+    /// An addition of what an import put in the library to the folder it was
+    /// dropped on.
+    nonisolated static let addToFolder = Self("Add to the Folder")
 
     /// `action` taken on every VM in the group named `group`.
     nonisolated static func groupAction(_ action: VMGroupAction, in group: String) -> Self {

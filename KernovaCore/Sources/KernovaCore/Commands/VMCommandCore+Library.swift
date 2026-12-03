@@ -737,8 +737,7 @@ extension VMCommandCore {
                 .error,
                 "Couldn't put \(members.count, privacy: .public) import(s) in a folder: \(error.localizedDescription, privacy: .public)"
             )
-            library.surfaceError(
-                error.localizedDescription, title: "Couldn\u{2019}t Add to the Folder", about: .library)
+            library.presentError(error, failing: .addToFolder, about: .library)
             return nil
         }
     }

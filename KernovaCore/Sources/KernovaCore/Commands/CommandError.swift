@@ -109,15 +109,22 @@ package enum CommandError: Error, Sendable, Equatable {
     /// on the restart is told; the app's own Restart, whose user asked for
     /// the withdrawal since, is not.
     case restartWithdrawn(vm: VMSummary, VMRestartWithdrawn)
+    /// A revert that put the snapshot's files in place and could not resume
+    /// `vm`'s guest from them, `message` saying how: the resume failed, not
+    /// the revert. It crosses a wire as the revert that ran and did not
+    /// complete.
+    case revertNotResumed(vm: VMSummary, message: String)
 }
 
 extension CommandError {
     /// `error` as a verb that ran and did not complete, told by its
-    /// description, which names `offering`.
+    /// description, offering the steps that names.
     static func failed(
-        verb: VMVerb, error: any Error, recovery: CommandRecovery? = nil, offering: [ErrorAlertStep] = []
+        verb: VMVerb, error: any Error, recovery: CommandRecovery? = nil
     ) -> CommandError {
-        .operationFailed(verb: verb, message: error.localizedDescription, recovery: recovery, offering: offering)
+        .operationFailed(
+            verb: verb, message: error.localizedDescription, recovery: recovery,
+            offering: (error as? any StepNamingError)?.offeredSteps ?? [])
     }
 
     /// The failure of `verb` on a config file Kernova can't read, told by
@@ -135,7 +142,7 @@ extension CommandError {
     /// before it started.
     var isOperationFailure: Bool {
         switch self {
-        case .operationFailed, .shutdownNotCarriedOut, .restartWithdrawn: true
+        case .operationFailed, .shutdownNotCarriedOut, .restartWithdrawn, .revertNotResumed: true
         default: false
         }
     }
@@ -147,10 +154,10 @@ extension CommandError {
         return message
     }
 
-    /// The steps this failure's message names that the app can take, as it
-    /// carries them; a conflict's and an unconfirmed shutdown's are read from
-    /// their data where they are presented.
-    var offeredSteps: [ErrorAlertStep] {
+    /// The steps this failure carries; a conflict's, a revert's resume and an
+    /// unconfirmed shutdown's are read from their data where they are
+    /// presented (``VMLibraryViewModel/steps(offeredBy:)``).
+    package var offeredSteps: [ErrorAlertStep] {
         switch self {
         case .stepRequired(_, let steps), .operationFailed(_, _, _, let steps): steps
         default: []
@@ -225,6 +232,8 @@ extension CommandError {
         case .restartWithdrawn(let vm, let withdrawal):
             .operationFailed(
                 verb: .restart, message: Self.restartWithdrawnMessage(vm.name, withdrawal), recovery: nil)
+        case .revertNotResumed(_, let message):
+            .operationFailed(verb: .revertToSnapshot, message: message, recovery: nil)
         }
     }
 
@@ -240,6 +249,8 @@ extension CommandError {
         }
     }
 }
+
+extension CommandError: StepNamingError {}
 
 /// What Foundation's `localizedDescription` reads, in the app's own words: it
 /// takes no parameter to say which surface is speaking, and every other

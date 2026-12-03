@@ -11,9 +11,10 @@ import KernovaLogging
 /// the sheet if one is owed, call the core with explicit consent, and route
 /// whatever ``CommandError`` comes back through ``present(_:failing:about:)``.
 ///
-/// Owns the library and the core, routes ``VMLibrary/onFailure`` and the core's
-/// own failures to the presenter, and forwards the library's reads so a view
-/// controller holding a view model still sees one surface.
+/// Owns the library and the core, routes ``VMLibrary/onFailure``,
+/// ``VMLibrary/onNotice`` and the core's own failures to the presenter, and
+/// forwards the library's reads so a view controller holding a view model
+/// still sees one surface.
 @MainActor
 @Observable
 package final class VMLibraryViewModel {
@@ -885,8 +886,11 @@ package final class VMLibraryViewModel {
         )
         self.commandsLeavingEditsOpen = commands
 
-        library.onFailure = { [weak self] title, message, subject in
-            self?.surfaceError(message, title: title, about: subject)
+        library.onFailure = { [weak self] error, action, subject in
+            self?.present(error, failing: action, about: subject)
+        }
+        library.onNotice = { [weak self] title, message, subject in
+            self?.presenter?.presentError(message, title: title, failing: nil, about: subject, offering: [])
         }
         library.onUnreadableFilesFound = { [weak self] in
             guard let self else { return }
@@ -1984,49 +1988,55 @@ package final class VMLibraryViewModel {
     /// A consent refusal opens the sheet that gathers it; a failure carrying a
     /// recovery opens the alert that offers it; a shutdown the guest didn't
     /// carry out is about the session it was asked of, and offers the force
-    /// stop its message names; everything else is an error alert offering
-    /// the steps its message names (``steps(offeredBy:)``). Each is headed as
+    /// stop its message names; everything else is an error alert reporting
+    /// `action`, offering the steps its message names
+    /// (``steps(offeredBy:)``). Each is headed as
     /// ``FailedAction/heading(reporting:)`` heads it.
     func present(_ error: any Error, failing action: FailedAction, about subject: AlertSubject) {
         let title = action.heading(reporting: error)
-        guard let command = error as? CommandError else {
-            surfaceError(error.localizedDescription, title: title, about: subject)
-            return
-        }
-        switch (command, subject) {
-        case (.confirmationRequired(let prompt), .vm(let instance)):
-            presentConfirmation(prompt, titled: title, for: instance)
-        case (.confirmationRequired(let prompt), .library):
+        switch (error as? CommandError, subject) {
+        case (.confirmationRequired(let prompt)?, .vm(let instance)):
+            presentConfirmation(prompt, failing: action, for: instance)
+        case (.confirmationRequired(let prompt)?, .library):
             Self.logger.log(
                 .debug,
                 "No sheet to raise for an unconsented \(prompt.kind.rawValue, privacy: .public) about no VM"
             )
-        case (.operationFailed(_, _, .removeStartFailedAttachment(let failure)?, _), .vm(let instance)):
+        case (.operationFailed(_, _, .removeStartFailedAttachment(let failure)?, _)?, .vm(let instance)):
             presenter?.presentStartFailedAttachment(failure, title: title, for: instance)
-        case (.operationFailed(.start, let message, _, let steps), .vm(let instance)):
-            presenter?.presentStartFailure(message, title: title, offering: steps, for: instance)
-        case (.shutdownNotCarriedOut(let failure), .vm(let instance)):
+        case (.shutdownNotCarriedOut(let failure)?, .vm(let instance)):
             presenter?.presentError(
-                command.message(in: .app), title: title, about: .session(instance, failure.session),
+                error.localizedDescription, title: title, failing: action,
+                about: .session(instance, failure.session),
                 offering: failure.offersForceStop ? [.forceStop(instance)] : [])
-        case (.operationFailed(_, let message, _, let steps), _):
-            presenter?.presentError(message, title: title, about: subject, offering: steps)
         default:
             presenter?.presentError(
-                command.message(in: .app), title: title, about: subject, offering: steps(offeredBy: command))
+                error.localizedDescription, title: title, failing: action, about: subject,
+                offering: steps(offeredBy: error))
         }
     }
 
-    /// The steps `command`'s message names that the app can take: those it
-    /// carries, and a conflict's, read from the VM and setting it names — a
-    /// Stop only of a VM the library still lists.
-    private func steps(offeredBy command: CommandError) -> [ErrorAlertStep] {
-        guard case .conflict(_, let other, _) = command else { return command.offeredSteps }
-        return command.dto.conflictSteps.compactMap { step in
-            switch step {
-            case .stopOther: instances.first { $0.id == other.id }.map(ErrorAlertStep.stop)
-            case .offerToStartAnyway: .openSettings(.pane(.advanced))
+    /// The steps `error`'s message names that the app can take: those it
+    /// carries, and those its data names — a conflict's, and the resume a
+    /// revert that landed could not take — each on a VM only while the library
+    /// still lists it.
+    package func steps(offeredBy error: any Error) -> [ErrorAlertStep] {
+        func listed(_ vm: VMSummary) -> VMInstance? { instances.first { $0.id == vm.id } }
+        guard let command = error as? CommandError else {
+            return (error as? any StepNamingError)?.offeredSteps ?? []
+        }
+        switch command {
+        case .conflict(_, let other, _):
+            return command.dto.conflictSteps.compactMap { step in
+                switch step {
+                case .stopOther: listed(other).map(ErrorAlertStep.stop)
+                case .offerToStartAnyway: .openSettings(.pane(.advanced))
+                }
             }
+        case .revertNotResumed(let vm, _):
+            return listed(vm).map { [.resume($0)] } ?? []
+        default:
+            return command.offeredSteps
         }
     }
 
@@ -2035,13 +2045,13 @@ package final class VMLibraryViewModel {
     /// A Stop the user asked for that only the core can tell is destructive
     /// opens one: a suspended VM whose stop discards its saved state. A start
     /// beside a VM sharing its machine identity arrives here only when it
-    /// could not be asked (``runAsking(_:on:then:_:)``), and is shown, headed
-    /// `title`, as the refusal it stands for. Every other confirmation is
+    /// could not be asked (``runAsking(_:on:then:_:)``), and is shown as the
+    /// refusal of `action` it stands for. Every other confirmation is
     /// raised by the `request…` method that opens its own sheet and knows the
     /// arguments — which VM, which snapshot, Trash or immediate — that the
     /// prompt alone does not carry.
     private func presentConfirmation(
-        _ prompt: ConfirmationPrompt, titled title: String, for instance: VMInstance
+        _ prompt: ConfirmationPrompt, failing action: FailedAction, for instance: VMInstance
     ) {
         switch prompt.kind {
         case .forceStop:
@@ -2050,19 +2060,13 @@ package final class VMLibraryViewModel {
             presenter?.presentCancelRestart(prompt, for: instance)
         case .startBesideSharedMachineIdentity:
             // Raised where it could not be asked: the refusal it stands for.
-            surfaceError(prompt.message, title: title, about: .vm(instance))
+            presenter?.presentError(
+                prompt.message, title: action.heading, failing: action, about: .vm(instance), offering: [])
         default:
             Self.logger.log(
                 .debug,
                 "No sheet to raise for an unconsented \(prompt.kind.rawValue, privacy: .public)"
             )
         }
-    }
-
-    /// Routes an error message composed upstream, headed `title`, to the
-    /// presenter; an `Error` goes through ``present(_:failing:about:)``
-    /// instead.
-    func surfaceError(_ message: String, title: String, about subject: AlertSubject) {
-        presenter?.presentError(message, title: title, about: subject, offering: [])
     }
 }

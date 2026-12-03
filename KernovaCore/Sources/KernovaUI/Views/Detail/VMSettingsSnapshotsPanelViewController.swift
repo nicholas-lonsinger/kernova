@@ -153,6 +153,7 @@ extension VMSettingsSnapshotsPanelViewController {
             let instance = self.instance
             showingRefusal(
                 "Couldn\u{2019}t Rename the Snapshot", in: self.view.window, logger: Self.logger,
+                offeringStepsThrough: self.viewModel,
                 retry: { [weak self] in
                     guard let self, self.instance === instance else { return }
                     self.snapshotSection?.beginRename(snapshot.id, holding: newName)

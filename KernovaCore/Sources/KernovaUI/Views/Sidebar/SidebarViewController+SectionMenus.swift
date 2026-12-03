@@ -250,8 +250,9 @@ extension SidebarViewController {
 
     /// Runs `change`, showing what it was refused with under `title`, then
     /// `retry` once that alert is dismissed
-    /// (``showingRefusal(_:in:logger:retry:_:)``).
+    /// (``showingRefusal(_:in:logger:offeringStepsThrough:retry:_:)``).
     func attempt(_ title: String, retry: (() -> Void)? = nil, _ change: () throws -> Void) {
-        showingRefusal(title, in: view.window, logger: Self.logger, retry: retry, change)
+        showingRefusal(
+            title, in: view.window, logger: Self.logger, offeringStepsThrough: viewModel, retry: retry, change)
     }
 }

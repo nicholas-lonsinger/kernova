@@ -25,9 +25,7 @@ struct VMLibraryReadWaitTests {
             machineFiles: VMBundleMachineFiles(fileSystem: fileSystem, platform: FakePlatformFiles()),
             lifecycle: makeTestLifecycle(fileSystem: fileSystem),
             fileSystem: fileSystem, preferences: preferences)
-        library.onFailure = { [failures] title, message, subject in
-            failures.record(title: title, message: message, subject: subject)
-        }
+        failures.listen(to: library)
         return library
     }
 

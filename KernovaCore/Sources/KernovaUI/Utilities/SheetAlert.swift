@@ -163,9 +163,14 @@ func dispatchAction(for response: NSApplication.ModalResponse, buttons: [AlertBu
 /// under `title`, such as "Couldn’t Rename the Folder", then `retry` once that
 /// sheet is dismissed: for a rename, opening the edit again holding the text
 /// it was committed with.
+///
+/// The sheet offers the steps the refusal names
+/// (``VMLibraryViewModel/steps(offeredBy:)``) through `viewModel`; a pane
+/// showing those steps itself passes none.
 @MainActor
 func showingRefusal(
-    _ title: String, in window: NSWindow?, logger: KernovaLogger, retry: (() -> Void)? = nil,
+    _ title: String, in window: NSWindow?, logger: KernovaLogger,
+    offeringStepsThrough viewModel: VMLibraryViewModel?, retry: (() -> Void)? = nil,
     _ change: () throws -> Void
 ) {
     do {
@@ -174,6 +179,11 @@ func showingRefusal(
         let message = error.localizedDescription
         logger.log(.notice, "\(title, privacy: .public): \(message, privacy: .public)")
         guard let window else { return }
-        presentSheetAlert(.acknowledgement(title: title, message: message), in: window, completion: retry)
+        presentSheetAlert(
+            viewModel.map {
+                AppAlertConfigurations(viewModel: $0).errorConfig(
+                    title: title, message: message, offering: $0.steps(offeredBy: error))
+            } ?? .acknowledgement(title: title, message: message),
+            in: window, completion: retry)
     }
 }

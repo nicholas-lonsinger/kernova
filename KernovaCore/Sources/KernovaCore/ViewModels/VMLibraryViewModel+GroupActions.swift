@@ -34,6 +34,7 @@ extension VMLibraryViewModel {
             return
         }
         guard !report.undone.isEmpty else { return }
-        surfaceError(report.undoneMessage(in: .app), title: failing.heading, about: .library)
+        presenter?.presentError(
+            report.undoneMessage(in: .app), title: failing.heading, failing: failing, about: .library, offering: [])
     }
 }

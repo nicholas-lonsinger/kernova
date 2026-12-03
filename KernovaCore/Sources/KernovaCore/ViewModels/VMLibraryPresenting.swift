@@ -195,6 +195,13 @@ package enum ErrorAlertStep: Equatable, Sendable {
     }
 }
 
+/// An error whose description names steps the app can take — declared beside
+/// the description, so the two name the same steps.
+package protocol StepNamingError: Error {
+    /// The steps the description names that the app can take.
+    var offeredSteps: [ErrorAlertStep] { get }
+}
+
 /// The routes a refusal a verb the user started raised names, put to the
 /// user while that verb waits for the answer.
 package struct StepRouteRequest {
@@ -223,19 +230,18 @@ package struct StepRouteRequest {
 @MainActor
 package protocol VMLibraryPresenting: AnyObject {
     /// Show an error alert about `subject`, headed `title` with `message`,
-    /// offering `steps` beside OK — as one about no VM when `subject` names a
-    /// VM the library no longer lists, such as the one a delete just removed.
+    /// reporting `action` — `nil` for an alert reporting something that
+    /// happened rather than an action that failed — and offering `steps`
+    /// beside OK; as one about no VM when `subject` names a VM the library no
+    /// longer lists, such as the one a delete just removed.
     func presentError(
-        _ message: String, title: String, about subject: AlertSubject, offering steps: [ErrorAlertStep])
+        _ message: String, title: String, failing action: FailedAction?, about subject: AlertSubject,
+        offering steps: [ErrorAlertStep])
     /// Show the start-failed alert headed `title` for an attachment that
     /// couldn't be opened, offering to remove it from the configuration and
     /// start again.
     func presentStartFailedAttachment(
         _ failure: StartFailedAttachment, title: String, for instance: VMInstance)
-    /// Show a start of `instance` that failed with only a message to give,
-    /// offering `steps` beside OK.
-    func presentStartFailure(
-        _ message: String, title: String, offering steps: [ErrorAlertStep], for instance: VMInstance)
     /// Show the launch pass's one account of the `undone` VMs it did not start.
     /// A VM that leaves the library before the account is shown drops out of
     /// it.

@@ -49,9 +49,7 @@ struct EphemeralSessionSettlementTests {
     /// What records each failure alert `harness`'s library raises.
     private func recordingAlerts(of harness: WiredCommandCore) -> MockLibraryFailureSink {
         let alerts = MockLibraryFailureSink()
-        harness.library.onFailure = { [alerts] title, message, subject in
-            alerts.record(title: title, message: message, subject: subject)
-        }
+        alerts.listen(to: harness.library)
         return alerts
     }
 
