@@ -8,66 +8,10 @@ import KernovaCommandModel
 ///
 /// Suspension is not among them: a VM rests suspended exactly while its
 /// bundle's suspend slot is on disk, which ``rest(slotOnDisk:)`` reads.
-package enum VMRestPhase: Sendable, Equatable {
+package enum VMRestWithoutSlot: Sendable, Equatable {
     case stopped
     case initialBoot
     case failed(message: String)
-}
-
-// MARK: - Operation
-
-/// The one long operation holding a VM.
-package struct VMOperation: Sendable, Equatable {
-    let kind: VMOperationKind
-
-    /// Where the VM stood when the operation was admitted — what a request
-    /// during it is classified against while its session stands
-    /// (``VMLifecycle/settledBasis(slotOnDisk:)``), and where an ending
-    /// ``VMOperationRest/asStarted`` returns it.
-    let admittedFrom: VMLifecycle.Settled
-
-    /// The operation's session where ``VMLifecycle/standing`` does not hold
-    /// it, or `nil` while the standing holds the operation's session or it
-    /// has none.
-    var sessionOffStanding: SessionOffStanding?
-
-    /// What a caller joining the operation awaits.
-    let outcome: VMOutcome
-
-    /// Whether this is a revert to the VM's Ephemeral baseline, however it was
-    /// asked for — what a request carrying the guest's files forward waits out
-    /// rather than being refused as busy.
-    let restoresEphemeralBaseline: Bool
-
-    /// What the operation has done to its VM's session changes so far, which
-    /// its ending settles (``VMHostState/hasUnsettledSession``).
-    var sessionChanges: VMSessionChanges = .untouched
-
-    /// The operation's session where the VM's standing does not show it.
-    enum SessionOffStanding: Sendable, Equatable {
-        /// A bring-up's session, bound before its guest has executed: it moves
-        /// to the standing at the guest's first execution.
-        case unstarted(UUID)
-        /// The operation's session ended mid-operation, and how.
-        case ended(VMSessionEnd)
-    }
-
-    init(
-        kind: VMOperationKind, admittedFrom: VMLifecycle.Settled, outcome: VMOutcome,
-        restoresEphemeralBaseline: Bool = false, sessionChanges: VMSessionChanges = .untouched
-    ) {
-        self.kind = kind
-        self.admittedFrom = admittedFrom
-        self.outcome = outcome
-        self.restoresEphemeralBaseline = restoresEphemeralBaseline
-        self.sessionChanges = sessionChanges
-    }
-
-    /// How the operation's session ended, once it has.
-    var sessionEnd: VMSessionEnd? {
-        guard case .ended(let end)? = sessionOffStanding else { return nil }
-        return end
-    }
 }
 
 /// What an operation has done to the changes a guest session makes to its
@@ -134,6 +78,19 @@ enum VMSessionStop: Sendable, Equatable {
     /// teardown, the installer's VM — whose body awaits the outcome and then
     /// ends the session.
     case byOperation(VMOutcome)
+
+    /// What whoever sent the stop awaits.
+    var outcome: VMOutcome {
+        switch self {
+        case .forceStop(let outcome), .byOperation(let outcome): outcome
+        }
+    }
+
+    /// The Force Stop's outcome, when this is one.
+    var forceStopOutcome: VMOutcome? {
+        guard case .forceStop(let outcome) = self else { return nil }
+        return outcome
+    }
 }
 
 /// How an operation's session ended.
@@ -146,7 +103,7 @@ package enum VMSessionEnd: Sendable, Equatable {
     case endedByOperation
 
     /// Where a VM rests once a session that ended this way is gone.
-    var rest: VMRestPhase {
+    var rest: VMRestWithoutSlot {
         guard case .stoppedWithError(let message) = self else { return .stopped }
         return .failed(message: message)
     }
@@ -271,24 +228,6 @@ package enum VMOperationKind: Sendable, Equatable {
         }
     }
 
-    /// The end of the live session it is admitted on that this operation is
-    /// someone's request for, and `nil` for one that keeps that session or
-    /// begins from rest — read by the one operation admission step
-    /// (``VMActivity/admit(_:origin:identity:outcome:)``), which a Force Stop
-    /// does not take: ``VMActivity/forceStop(_:)`` commits
-    /// ``forceStopping`` itself.
-    var sessionEndRequest: VMSessionEndRequest? {
-        switch self {
-        case .saving: .suspend
-        case .bringUp(.reverting): .revert
-        case .bringUp(.guestStart), .bringUp(.settingUp), .pausing, .resuming, .capturingSnapshot,
-            .deletingSnapshot, .attachingUSB, .detachingUSB, .reconcilingMedia, .forceStopping,
-            .discardingSavedState, .deleting, .creatingStorageDisk, .removingStorageDisk,
-            .creatingRemovableMedia, .copyingOut:
-            nil
-        }
-    }
-
     /// Whether this operation, admitted at rest, carries the guest's files
     /// forward as the bundle holds them — boots them, captures them, or copies
     /// them out — rather than replacing them, discarding them, or leaving them
@@ -344,6 +283,33 @@ enum VMNonBringUpKind: Sendable, Equatable {
         case .removingStorageDisk: .removingStorageDisk
         case .creatingRemovableMedia: .creatingRemovableMedia
         case .copyingOut(let mode): .copyingOut(mode)
+        }
+    }
+}
+
+/// An operation with a body of its own: every kind but
+/// ``VMOperationKind/forceStopping``, whose session's end is its end — the
+/// kinds the one operation admission step
+/// (``VMActivity/admit(_:origin:identity:outcome:)``) commits.
+enum VMBodyKind: Sendable, Equatable {
+    case bringUp(VMBringUpKind)
+    case nonBringUp(VMNonBringUpKind)
+
+    var operationKind: VMOperationKind {
+        switch self {
+        case .bringUp(let kind): .bringUp(kind)
+        case .nonBringUp(let kind): kind.operationKind
+        }
+    }
+
+    /// The end of the live session it is admitted on that this operation is
+    /// someone's request for, and `nil` for one that keeps that session or
+    /// begins from rest.
+    var sessionEndRequest: VMSessionEndRequest? {
+        switch self {
+        case .nonBringUp(.saving): .suspend
+        case .bringUp(.reverting): .revert
+        case .bringUp(.guestStart), .bringUp(.settingUp), .nonBringUp: nil
         }
     }
 }
@@ -529,8 +495,8 @@ struct VMOperationDeclaration: Sendable, Equatable {
 
     /// A request that joins the operation instead of being refused as busy.
     ///
-    /// A Force Stop joins the one in flight through the session's
-    /// ``VMLifecycle/Session/stopping`` mark, whatever operation holds it.
+    /// A Force Stop joins the one in flight on the session
+    /// (``VMLifecycle/pendingForceStop``), whatever operation holds it.
     enum Join: Sendable, Equatable {
         case start
         case resume

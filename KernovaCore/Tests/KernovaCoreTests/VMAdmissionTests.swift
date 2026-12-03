@@ -165,7 +165,7 @@ struct VMAdmissionTests {
     @Test(
         "A settled lifecycle decides as the table states under every fact varied",
         arguments: settledFactTable.indices)
-    func settledPhaseDecisionsUnderFacts(row: Int) {
+    func settledDecisionsUnderFacts(row: Int) {
         let (variant, request, expected) = Self.settledFactTable[row]
         #expect(Self.settledCells(request, variant) == expected, "\(request) \(variant)")
     }

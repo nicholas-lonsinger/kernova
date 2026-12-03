@@ -82,7 +82,7 @@ struct VMLifecycleStateTableTests {
             beforeExecuting: Expected? = nil, afterExecuting: Expected? = nil
         ) throws -> VMOutcome {
             try instance.activity.launchStartGuest(kind, resolving: outcome) { [self] context in
-                instance.beginSessionContext(context.bringUp, bootedWithoutAgents: false)
+                _ = instance.beginSessionContext(context.bringUp, bootedWithoutAgents: false)
                 context.bringUp.bindSessionForTesting(UUID())
                 instance.attachAgentTransport(probe)
                 device = MockNetworkDeviceControl()

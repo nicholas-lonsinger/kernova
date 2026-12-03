@@ -43,12 +43,12 @@ struct VMRunLockTests {
 
     /// The invariant: this copy holds the lock exactly while the VM is neither
     /// at rest nor removed, and the store agrees.
-    private func expectLockFollowsPhase(
+    private func expectLockFollowsLifecycle(
         _ instance: VMInstance, _ store: InMemoryVMBundleFiles,
         sourceLocation: SourceLocation = #_sourceLocation
     ) {
         let lifecycle = instance.lifecycle
-        let expected = !lifecycle.isAtRest && lifecycle != .removed
+        let expected = !lifecycle.isAtRest && !lifecycle.isRemoved
         #expect(instance.activity.holdsRunLock == expected, "\(lifecycle)", sourceLocation: sourceLocation)
         #expect(
             store.isLockedByThisCopy(instance.bundleURL) == expected, "\(lifecycle)",
@@ -169,16 +169,16 @@ struct VMRunLockTests {
         #expect(!recorder.bodyRan)
         #expect(instance.lifecycle == attempt.lifecycle)
         #expect(instance.activity.heldByAnotherCopy)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
     }
 
     // MARK: - Invariant
 
     @Test("The lock is held exactly while the VM is neither at rest nor removed, after every commit and ending")
-    func lockFollowsThePhaseThroughEveryTransition() async throws {
+    func lockFollowsTheLifecycleThroughEveryTransition() async throws {
         let (instance, store) = makeInstance()
         let recorder = Recorder()
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A bring-up: held in the body, and while the guest runs.
         try await instance.activity.launchStartGuest(.starting(recovery: false)) { context in
@@ -189,25 +189,25 @@ struct VMRunLockTests {
             return .rest(.live, ())
         }.resolved()
         #expect(recorder.heldInBody == true)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // Live operations keep it.
         try await instance.activity.perform(.pausing) { context in
             try await context.pauseGuest(MockSnapshotSession(guestState: .running))
             return .rest(.live, ())
         }
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
         try await instance.activity.perform(.resuming) { context in
             try await context.resumeGuest(MockSnapshotSession(guestState: .paused))
             return .rest(.live, ())
         }
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A session ending rests the VM and lets it go.
         let sessionID = try #require(instance.liveSessionID)
         instance.activity.deliverSessionEvent(.guestDidStop, from: sessionID)
         #expect(instance.lifecycle == .stopped)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A Force Stop's ending.
         try await startLive(instance)
@@ -216,12 +216,12 @@ struct VMRunLockTests {
         instance.activity.deliverSessionEvent(.stopDidComplete, from: stopped)
         try await stop.resolved()
         #expect(instance.lifecycle == .stopped)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A suspend that ends at rest.
         try await startLive(instance)
         try await instance.activity.perform(.saving) { _ in .rest(.atRest(.stopped), ()) }
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A re-read that fails after the lock is taken lets it go.
         let config = VMBundleLayout.configRelativePath
@@ -230,7 +230,7 @@ struct VMRunLockTests {
             try await instance.activity.perform(.deletingSnapshot) { _ in .rest(.asStarted, ()) }
         }
         store.setUnreadable(false, relativePath: config, at: instance.bundleURL)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A lock attempt that throws takes nothing.
         store.setLockError(Errno.noSuchFileOrDirectory, at: instance.bundleURL)
@@ -238,7 +238,7 @@ struct VMRunLockTests {
             try await instance.activity.perform(.deletingSnapshot) { _ in .rest(.asStarted, ()) }
         }
         store.setLockError(nil, at: instance.bundleURL)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A body that throws.
         await #expect(throws: Probe.self) {
@@ -246,7 +246,7 @@ struct VMRunLockTests {
                 (_: borrowing VMOperationContext) throws -> VMOperationEnding<Void> in throw Probe()
             }
         }
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A bring-up that fails before binding a session.
         await #expect(throws: Probe.self) {
@@ -254,7 +254,7 @@ struct VMRunLockTests {
                 (_: borrowing VMGuestStartContext) throws -> VMOperationEnding<Void> in throw Probe()
             }.resolved()
         }
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A launched operation, held across its whole body.
         let gate = GatedStep()
@@ -263,21 +263,21 @@ struct VMRunLockTests {
             return .rest(.asStarted, ())
         }
         try await gate.waitUntilEntered()
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
         gate.release()
         try await outcome.resolved()
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A refused admission keeps nothing.
         await #expect(throws: VMAdmissionRefusal.self) {
             try await instance.activity.perform(.pausing) { _ in .rest(.asStarted, ()) }
         }
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A delete removes the VM and lets it go.
         try await instance.activity.delete { _ in }
         #expect(instance.lifecycle == .removed)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
     }
 
     // MARK: - Re-read before the decision
@@ -300,7 +300,7 @@ struct VMRunLockTests {
         #expect(recorder.admittedFrom == .rests(.stopped))
         #expect(recorder.pendingSetupInBody == false)
         #expect(instance.lifecycle == .stopped)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
     }
 
     @Test("A save file another copy left re-derives the VM as suspended, and refuses a cold boot over it")
@@ -318,7 +318,7 @@ struct VMRunLockTests {
 
         #expect(!recorder.bodyRan)
         #expect(instance.lifecycle == .suspended)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
     }
 
     // MARK: - Launch sweep

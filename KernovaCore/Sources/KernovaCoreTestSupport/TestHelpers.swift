@@ -412,44 +412,41 @@ extension VMLifecycle {
     nonisolated static var initialBoot: VMLifecycle { VMLifecycle(rest: .initialBoot) }
     nonisolated static var suspended: VMLifecycle { VMLifecycle(rest: .suspended) }
     nonisolated static func failed(message: String) -> VMLifecycle { VMLifecycle(rest: .failed(message: message)) }
-    nonisolated static var removed: VMLifecycle { VMLifecycle(standing: .removed, operation: nil) }
+    nonisolated static var removed: VMLifecycle { VMLifecycle(state: .removed) }
 
     /// A VM settled on session `sessionID`, its guest executing.
     nonisolated static func running(sessionID: UUID) -> VMLifecycle {
-        VMLifecycle(standing: .live(Session(placedForTesting: sessionID, guest: .executing)), operation: nil)
+        VMLifecycle(state: .settled(.live(Session(placedForTesting: sessionID, guest: .executing))))
     }
 
     /// A VM settled on session `sessionID`, its guest paused.
     nonisolated static func livePaused(sessionID: UUID) -> VMLifecycle {
-        VMLifecycle(standing: .live(Session(placedForTesting: sessionID, guest: .paused)), operation: nil)
+        VMLifecycle(state: .settled(.live(Session(placedForTesting: sessionID, guest: .paused))))
     }
 
-    /// An operation of `kind` holding a VM admitted from where `admittedFrom`
-    /// stands — what ``VMActivity`` commits, for a test to place.
+    /// An operation of `kind` holding a VM admitted where `admittedFrom` is
+    /// settled, through the transitions ``VMActivity`` commits — for a test to
+    /// place.
     ///
     /// The operation holds the session `admittedFrom` holds, or the session
     /// `boundSession` names once a bring-up bound one, its guest not yet
     /// started; none once `sessionEnd` says the session ended. A
-    /// ``VMOperationKind/forceStopping`` session is stopping under the
-    /// operation's own outcome, as every one ``VMActivity`` commits is.
+    /// ``VMOperationKind/forceStopping`` is the Force Stop of `admittedFrom`'s
+    /// session.
     @MainActor
     static func operating(
         _ kind: VMOperationKind, from admittedFrom: VMLifecycle,
         boundSession: UUID? = nil, sessionEnd: VMSessionEnd? = nil
     ) -> VMLifecycle {
-        let outcome = VMOutcome()
-        var standing = admittedFrom.standing
-        var operation = VMOperation(kind: kind, admittedFrom: admittedFrom.standingSettled, outcome: outcome)
-        if kind == .forceStopping, case .live(var session) = standing {
-            session.stop = .forceStop(outcome)
-            standing = .live(session)
+        var lifecycle = admittedFrom
+        if let body = VMBodyKind(kind) {
+            lifecycle.begin(body, outcome: VMOutcome())
+        } else {
+            lifecycle.forceStop(VMOutcome())
         }
-        if let boundSession { operation.sessionOffStanding = .unstarted(boundSession) }
-        if let sessionEnd {
-            standing = .rests(sessionEnd.rest.rest(slotOnDisk: false))
-            operation.sessionOffStanding = .ended(sessionEnd)
-        }
-        return VMLifecycle(standing: standing, operation: operation)
+        if let boundSession { lifecycle.bind(boundSession) }
+        if let sessionEnd { lifecycle.endSession(sessionEnd) }
+        return lifecycle
     }
 }
 
@@ -458,10 +455,8 @@ extension VMLifecycle {
     /// operation that tolerates one holds it.
     @MainActor
     func forceStopPending() -> VMLifecycle {
-        guard case .live(var session) = standing else { return self }
         var stopping = self
-        session.stop = .forceStop(VMOutcome())
-        stopping.standing = .live(session)
+        stopping.forceStop(VMOutcome())
         return stopping
     }
 }
@@ -541,6 +536,19 @@ extension VMNonBringUpKind {
         case .removingStorageDisk: self = .removingStorageDisk
         case .creatingRemovableMedia: self = .creatingRemovableMedia
         case .copyingOut(let mode): self = .copyingOut(mode)
+        }
+    }
+}
+
+extension VMBodyKind {
+    /// `kind`, unless it is a Force Stop's.
+    init?(_ kind: VMOperationKind) {
+        if case .bringUp(let bringUp) = kind {
+            self = .bringUp(bringUp)
+        } else if let nonBringUp = VMNonBringUpKind(kind) {
+            self = .nonBringUp(nonBringUp)
+        } else {
+            return nil
         }
     }
 }

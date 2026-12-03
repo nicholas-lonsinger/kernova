@@ -15,7 +15,7 @@ struct VMInstanceTests {
     // MARK: - The suspend slot
 
     @Test("A suspend slot only counts while nothing is live")
-    func holdsSuspendedSessionNeedsAnAtRestPhase() throws {
+    func holdsSuspendedSessionNeedsTheVMAtRest() throws {
         let instance = VMInstanceFixture.make(lifecycle: .suspended)
         #expect(!instance.holdsSuspendedSession)
 

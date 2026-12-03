@@ -237,13 +237,13 @@ struct VMCommandCoreTests {
     /// A running VM and a stopped twin sharing its machine identity under
     /// different MAC addresses.
     private func machineIdentityTwins(
-        in harness: Harness, twinPhase: VMLifecycle = .stopped
+        in harness: Harness, twinLifecycle: VMLifecycle = .stopped
     ) -> (live: VMInstance, twin: VMInstance) {
         let identity = Data([4, 5, 6])
         let live = makeInstance(in: harness, name: "Live", lifecycle: .running(sessionID: UUID())) {
             $0.genericMachineIdentifierData = identity
         }
-        let twin = makeInstance(in: harness, name: "Twin", lifecycle: twinPhase) {
+        let twin = makeInstance(in: harness, name: "Twin", lifecycle: twinLifecycle) {
             $0.genericMachineIdentifierData = identity
         }
         return (live, twin)
@@ -280,7 +280,7 @@ struct VMCommandCoreTests {
     func duplicateMachineIDAsksAtAColdResume() async throws {
         let harness = makeHarness()
         preferences.allowsDuplicateMachineIDOverride = true
-        let (_, twin) = machineIdentityTwins(in: harness, twinPhase: .suspended)
+        let (_, twin) = machineIdentityTwins(in: harness, twinLifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: twin)
 
         let error = try await #require(throws: CommandError.self) {

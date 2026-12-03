@@ -736,22 +736,22 @@ package final class VMInstance {
     }
 
     package func adoptBuildProducts(
-        _ bringUp: borrowing VMBringUpContext, _ products: VMSessionBuildProducts
+        _ attempt: borrowing VMSessionAttempt, _ products: VMSessionBuildProducts
     ) {
-        activity.adoptBuildProducts(bringUp, products)
+        activity.adoptBuildProducts(attempt, products)
     }
 
     package func makeSessionEvents() -> VMSessionEvents {
         activity.makeSessionEvents()
     }
 
-    /// Binds `session` to the bring-up holding this VM
+    /// Binds `session` to the bring-up holding this VM through `attempt`
     /// (``VMActivity/beginSession(_:_:)``), answering the context that now
     /// holds it.
     package func beginSession(
-        _ bringUp: borrowing VMBringUpContext, _ session: any VMSessionOperating
-    ) -> VMSessionContext? {
-        activity.beginSession(bringUp, session)
+        _ attempt: consuming VMSessionAttempt, _ session: any VMSessionOperating
+    ) -> VMSessionContext {
+        activity.beginSession(attempt, session)
     }
 
     // MARK: - Admission Facts
@@ -925,21 +925,21 @@ package final class VMInstance {
     /// Opens the context one boot attempt's session state lives in — one
     /// that cold-boots a guest running no Kernova agent when
     /// `bootedWithoutAgents` (``VMSessionContext/bootedWithoutAgents``) — and
-    /// takes the security scopes its configuration build needs.
+    /// takes the security scopes its configuration build needs, answering the
+    /// attempt its build fills and its session binds through.
     ///
     /// Called at the top of every bring-up — including an install-time build,
     /// where a pre-install VM can already carry bookmarked external attachments
     /// from settings. The two are one call because a scope with no context to
     /// hold it is a leak, and a context with no scopes cannot build.
-    @discardableResult
     package func beginSessionContext(
         _ bringUp: borrowing VMBringUpContext, bootedWithoutAgents: Bool
-    ) -> VMSessionContext {
-        let context = activity.beginSessionContext(bringUp) {
+    ) -> VMSessionAttempt {
+        let attempt = activity.beginSessionContext(bringUp) {
             makeSessionContext(bootedWithoutAgents: bootedWithoutAgents)
         }
-        writeHeals(of: context, bringUp.operation.permit)
-        return context
+        writeHeals(of: attempt.context, bringUp.operation.permit)
+        return attempt
     }
 
     /// The configuration a cold boot builds: this VM's under the current

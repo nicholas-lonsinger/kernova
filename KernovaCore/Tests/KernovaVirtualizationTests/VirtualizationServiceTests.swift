@@ -357,7 +357,7 @@ struct VirtualizationServiceTests {
                         NSError(
                             domain: "test", code: 1,
                             userInfo: [NSLocalizedDescriptionKey: "The guest stopped."])))
-                whileCapturing.end = instance.lifecycle.operation?.sessionEnd
+                whileCapturing.end = instance.lifecycle.sessionEnd
             }
         }
 
@@ -564,7 +564,7 @@ struct VirtualizationServiceTests {
     @Test(
         "A suspended-state capture takes any VM resting on a slot, whatever lifecycle it rests at",
         arguments: [VMLifecycle.stopped, .failed(message: "Restore failed.")])
-    func suspendedCaptureFollowsTheSlotNotThePhase(lifecycle: VMLifecycle) async throws {
+    func suspendedCaptureFollowsTheSlotNotTheRest(lifecycle: VMLifecycle) async throws {
         let fixture = try makeRevertFixture(lifecycle: lifecycle)
         try Data("bundle-suspend-slot".utf8).write(to: fixture.instance.bundleLayout.saveFileURL)
         #expect(fixture.instance.snapshotCaptureMode == .suspended)
@@ -640,7 +640,7 @@ struct VirtualizationServiceTests {
         withExtendedLifetime(library) {}
     }
 
-    // MARK: - Resting Phases
+    // MARK: - Rests After a Failed Bring-up
 
     /// Fails a bring-up of `kind` on `instance` with `error`, answering where
     /// the VM rests.

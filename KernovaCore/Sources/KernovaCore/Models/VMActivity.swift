@@ -5,11 +5,11 @@ import KernovaLogging
 /// Where a VM is in its lifecycle, the live session it holds, and the one
 /// place any request on it is admitted and committed.
 ///
-/// The only writer of ``lifecycle`` and ``sessionContext``. The lifecycle
-/// moves only at an operation's admission commit, at its ending, at a Force
-/// Stop's admission, and on a session event — a stop's completion among them;
-/// each of those is one synchronous step, so no decision can read a lifecycle
-/// another request is about to replace.
+/// The only writer of ``lifecycle`` and ``sessionContext``, each write one
+/// synchronous step, so no decision can read a lifecycle another request is
+/// about to replace. Where the VM is and what holds it move only through
+/// ``commit(_:)``; what the VM is owed and a stop request's mark are written
+/// beside it, and move the VM nowhere.
 ///
 /// Also the only holder of the VM's bundle run lock, which it holds exactly
 /// while the VM is neither at rest nor removed: ``admit(_:origin:identity:outcome:)``
@@ -368,9 +368,9 @@ package final class VMActivity {
     var hasActiveDisplay: Bool { lifecycle.hasActiveDisplay }
 
     /// Where this VM rests once nothing is live: suspended while its suspend
-    /// slot is on disk, `fallback` once it is not.
-    func restingRest(withoutSlot fallback: VMRestPhase) -> VMLifecycle.Rest {
-        fallback.rest(slotOnDisk: owner?.hasSaveFile == true)
+    /// slot is on disk, `withoutSlot` once it is not.
+    func rest(withoutSlot: VMRestWithoutSlot) -> VMLifecycle.Rest {
+        withoutSlot.rest(slotOnDisk: owner?.hasSaveFile == true)
     }
 
     // MARK: - Admission
@@ -445,7 +445,7 @@ package final class VMActivity {
         var facts = owner.admissionFacts
         facts.hasSaveFile = landing.holdsSaveFile
         var landed = lifecycle
-        if landed.isAtRest { landed.standing = .rests(landing.rest) }
+        if landed.isAtRest { landed.state = .settled(.rests(landing.rest)) }
         return VMAdmission.decide(request, posture: posture, lifecycle: landed, facts: facts)
     }
 
@@ -493,12 +493,12 @@ package final class VMActivity {
     /// where the body leaves the VM — the whole of one operation.
     ///
     /// A body that throws rests the VM where its kind's
-    /// ``VMOperationKind/restAfterFailure(_:)`` says.
+    /// ``VMBodyKind/restAfterFailure(_:)`` says.
     func perform<T>(
         _ kind: VMNonBringUpKind, origin: VMRequestOrigin = .newWork,
         _ body: (borrowing VMOperationContext) async throws -> VMOperationEnding<T>
     ) async throws -> T {
-        try await run(kind.operationKind, origin: origin, { $0 }, body)
+        try await run(.nonBringUp(kind), origin: origin, { $0 }, body)
     }
 
     /// ``perform(_:origin:_:)`` for the attach of the accessory `registryID`
@@ -509,7 +509,8 @@ package final class VMActivity {
         _ body: (borrowing VMUSBAttachContext) async throws -> VMOperationEnding<T>
     ) async throws -> T {
         try await run(
-            .attachingUSB(registryID: registryID), { Self.usbAttachContext(registryID, $0) }, body)
+            .nonBringUp(.attachingUSB(registryID: registryID)), { Self.usbAttachContext(registryID, $0) },
+            body)
     }
 
     /// The attach context for `registryID` over `operation`, whose admission
@@ -526,7 +527,7 @@ package final class VMActivity {
     /// Admits `kind`, commits it, runs `body` under the context `makeContext`
     /// builds from the operation's, and commits where the body leaves the VM.
     private func run<Context: ~Copyable, T>(
-        _ kind: VMOperationKind, origin: VMRequestOrigin = .newWork,
+        _ kind: VMBodyKind, origin: VMRequestOrigin = .newWork,
         _ makeContext: (consuming VMOperationContext) -> Context,
         _ body: (borrowing Context) async throws -> VMOperationEnding<T>
     ) async throws -> T {
@@ -558,7 +559,7 @@ package final class VMActivity {
         _ body: @escaping @MainActor (borrowing VMOperationContext) async throws -> VMOperationEnding<Void>
     ) throws -> VMOutcome {
         try launchRun(
-            kind.operationKind, origin: origin, outcome: outcome, whenEnded: whenEnded, { $0 }, body)
+            .nonBringUp(kind), origin: origin, outcome: outcome, whenEnded: whenEnded, { $0 }, body)
     }
 
     /// ``launch(_:origin:resolving:whenEnded:_:)`` for a bring-up that starts
@@ -614,7 +615,7 @@ package final class VMActivity {
         _ body: @escaping @MainActor (borrowing VMCaptureContext) async throws -> VMOperationEnding<Void>
     ) throws -> VMOutcome {
         try launchRun(
-            .capturingSnapshot(mode), outcome: outcome, whenEnded: nil,
+            .nonBringUp(.capturingSnapshot(mode)), outcome: outcome, whenEnded: nil,
             { VMCaptureContext(operation: $0, mode: mode) }, body)
     }
 
@@ -627,7 +628,7 @@ package final class VMActivity {
         _ body: @escaping @MainActor (borrowing VMCaptureContext) async throws -> VMOperationEnding<Void>
     ) throws -> VMOutcome {
         try launchRun(
-            .copyingOut(mode), outcome: outcome, whenEnded: nil,
+            .nonBringUp(.copyingOut(mode)), outcome: outcome, whenEnded: nil,
             { VMCaptureContext(operation: $0, mode: mode) }, body)
     }
 
@@ -640,13 +641,13 @@ package final class VMActivity {
         _ body: @escaping @MainActor (borrowing VMUSBAttachContext) async throws -> VMOperationEnding<Void>
     ) throws -> VMOutcome {
         try launchRun(
-            .attachingUSB(registryID: registryID), outcome: outcome, whenEnded: nil,
+            .nonBringUp(.attachingUSB(registryID: registryID)), outcome: outcome, whenEnded: nil,
             { Self.usbAttachContext(registryID, $0) }, body)
     }
 
     /// ``run(_:origin:_:_:)`` in a task the operation owns.
     private func launchRun<Context: ~Copyable>(
-        _ kind: VMOperationKind, origin: VMRequestOrigin = .newWork,
+        _ kind: VMBodyKind, origin: VMRequestOrigin = .newWork,
         identity: VMIdentityOverride = .unavailable, outcome: VMOutcome,
         whenEnded: WhenEnded?,
         _ makeContext: (consuming VMOperationContext) -> Context,
@@ -670,7 +671,7 @@ package final class VMActivity {
         _ nonBringUp: VMNonBringUpKind,
         _ body: (borrowing VMOperationContext) throws -> VMOperationEnding<T>
     ) throws -> T {
-        let kind = nonBringUp.operationKind
+        let kind = VMBodyKind.nonBringUp(nonBringUp)
         let outcome = VMOutcome()
         let context = try admit(kind, origin: .newWork, outcome: outcome)
         let ending: VMOperationEnding<T>
@@ -684,20 +685,20 @@ package final class VMActivity {
 
     /// Deletes the VM: admits and commits ``VMOperationKind/deleting``, runs
     /// `body` under its context, and moves the VM to
-    /// ``VMLifecycle/Standing/removed`` once the body returns — the only ending
+    /// ``VMLifecycle/State/removed`` once the body returns — the only ending
     /// that removes a VM — answering what the body returned.
     ///
     /// A body that throws rests the VM where the kind's
-    /// ``VMOperationKind/restAfterFailure(_:)`` says.
+    /// ``VMBodyKind/restAfterFailure(_:)`` says.
     func delete<T>(_ body: (borrowing VMOperationContext) async throws -> T) async throws -> T {
+        let kind = VMBodyKind.nonBringUp(.deleting)
         let outcome = VMOutcome()
-        let context = try admit(.deleting, origin: .newWork, outcome: outcome)
+        let context = try admit(kind, origin: .newWork, outcome: outcome)
         let value: T
         do {
             value = try await body(context)
         } catch {
-            let ending = VMOperationEnding<T>.failed(
-                VMOperationKind.deleting.restAfterFailure(error), error)
+            let ending = VMOperationEnding<T>.failed(kind.restAfterFailure(error), error)
             return try finish(ending, outcome: outcome).get()
         }
         guard endingOperation(outcome) != nil else { return value }
@@ -714,7 +715,7 @@ package final class VMActivity {
     /// queueing the baseline revert it owes when `kind` carries the guest's
     /// files forward — decides against what that left, reserves what `kind`
     /// claims beyond this VM, withdraws the restarts owed to the live session
-    /// when `kind` ends it (``VMOperationKind/sessionEndRequest``), and
+    /// when `kind` ends it (``VMBodyKind/sessionEndRequest``), and
     /// commits — answering the context the committed operation's body acts
     /// with.
     ///
@@ -727,23 +728,24 @@ package final class VMActivity {
     /// and as ``VMAwaitsRestoration`` when the request waits out the
     /// restoration holding the VM.
     private func admit(
-        _ kind: VMOperationKind, origin: VMRequestOrigin,
+        _ kind: VMBodyKind, origin: VMRequestOrigin,
         identity: VMIdentityOverride = .unavailable, outcome: VMOutcome
     ) throws -> VMOperationContext {
-        let request = VMAdmission.Request.operation(kind)
+        let request = VMAdmission.Request.operation(kind.operationKind)
         guard let owner else { throw VMAdmissionRefusal(refusal: .invalidState) }
+        let carriesGuestFilesForward = kind.operationKind.carriesGuestFilesForward
         // A continuation of a session that ended carries that session's
         // changes into the one it brings up rather than settling them
         // (``VMFollowUp/Scope/afterSession(_:)``).
-        let carries = kind.carriesGuestFilesForward && continuesEndedSession(outcome)
+        let carries = carriesGuestFilesForward && continuesEndedSession(outcome)
         let tookLock = try takeRunLock(on: owner)
         do {
-            try runSettlement(restoring: kind.carriesGuestFilesForward && !carries)
+            try runSettlement(restoring: carriesGuestFilesForward && !carries)
             // The lock attempt just made is read rather than probed again: a
             // hold that ended since would admit a VM this copy does not hold.
             try requireAdmitted(
                 request, origin: origin, identity: identity, probingOtherCopies: false)
-            try reserve(for: kind, on: owner)
+            try reserve(for: kind.operationKind, on: owner)
         } catch {
             if tookLock, lifecycle.isAtRest { setHold(.none) }
             throw error
@@ -753,7 +755,7 @@ package final class VMActivity {
         }
         commitOperation(kind, outcome: outcome, sessionChanges: carries ? .carried : .untouched)
         if carries { lifecycle.owed.removeAll { $0.outcome === outcome } }
-        return VMOperationContext(activity: self, kind: kind, owner: owner)
+        return VMOperationContext(activity: self, kind: kind.operationKind, owner: owner)
     }
 
     /// Takes the run lock of a VM at rest that holds none, then re-reads its
@@ -872,11 +874,12 @@ package final class VMActivity {
         recordSessionChanges(.filesChanging)
     }
 
-    /// The session of the operation holding the VM, once its guest has
-    /// executed in it — under its mark, which a session whose guest executed
-    /// always holds — or `nil`.
+    /// The session of the operation with a body holding the VM, once its
+    /// guest has executed in it — under its mark, which a session whose guest
+    /// executed always holds — or `nil`.
     fileprivate var executedOperationSessionID: UUID? {
-        lifecycle.operation == nil ? nil : lifecycle.session?.id
+        guard case .operating(_, .live(let session, _)) = lifecycle.state else { return nil }
+        return session.id
     }
 
     /// Records the guest of the operation's session executing, as the call
@@ -903,7 +906,7 @@ package final class VMActivity {
     /// Records what the operation holding the VM has done to its session's
     /// changes, for its ending to settle.
     fileprivate func recordSessionChanges(_ changes: VMSessionChanges) {
-        commit { $0.operation?.sessionChanges = changes }
+        commit { $0.recordSessionChanges(changes) }
     }
 
     /// Takes the run lock of a VM at rest that no copy holds and settles a
@@ -1102,16 +1105,16 @@ package final class VMActivity {
     /// The admission commit: the operation holds the VM from here until
     /// ``finish(_:outcome:whenEnded:)``, and resolves `outcome` there.
     private func commitOperation(
-        _ kind: VMOperationKind, outcome: VMOutcome, sessionChanges: VMSessionChanges = .untouched
+        _ kind: VMBodyKind, outcome: VMOutcome, sessionChanges: VMSessionChanges = .untouched
     ) {
         var restoresEphemeralBaseline = false
         if case .bringUp(.reverting(let snapshotID, _)) = kind {
             restoresEphemeralBaseline = owner?.ephemeralBaselineSnapshot?.id == snapshotID
         }
         commit {
-            $0.operation = VMOperation(
-                kind: kind, admittedFrom: $0.standingSettled, outcome: outcome,
-                restoresEphemeralBaseline: restoresEphemeralBaseline, sessionChanges: sessionChanges)
+            $0.begin(
+                kind, outcome: outcome, restoresEphemeralBaseline: restoresEphemeralBaseline,
+                sessionChanges: sessionChanges)
         }
     }
 
@@ -1164,24 +1167,19 @@ package final class VMActivity {
         if let marker = operation.sessionChanges.markerAtEnding {
             settleMarker(marker, as: .operation(operation.kind))
         }
-        if let session = lifecycle.session, let stop = session.stopping {
-            commit {
-                $0.operation = VMOperation(
-                    kind: .forceStopping, admittedFrom: .live(session.guest), outcome: stop)
-            }
+        if case .operating(_, .live(let session, .forceStop(let stop))) = lifecycle.state {
+            commit { $0.state = .forceStopping(session, stop) }
             enqueue(whenEnded?(result.map { _ in () }) ?? [])
             outcome.resolve(result.map { _ in () })
             return result
         }
-        let resting = resolve(rest, for: operation)
+        let sessionEnd = lifecycle.sessionEnd
+        let place = resolve(rest, for: operation)
         // A bring-up that failed before it bound a session — or before its
         // guest executed — still holds the context it opened, with that
         // context's pipes and security scopes.
-        if case .rests = resting, sessionContext != nil { releaseSession() }
-        commit {
-            $0.operation = nil
-            $0.standing = resting
-        }
+        if case .rests = place, sessionContext != nil { releaseSession() }
+        commit { $0.state = .settled(place) }
         if lifecycle.guestIsExecuting { owner?.sessionDidSettleRunning() }
         enqueue(whenEnded?(result.map { _ in () }) ?? [])
         outcome.resolve(result.map { _ in () })
@@ -1192,10 +1190,10 @@ package final class VMActivity {
         // executing on them are settled here, as the end they were carried
         // from would have settled them.
         let sessionEnded =
-            (operation.sessionEnd != nil || rest == .poweredOff)
+            (sessionEnd != nil || rest == .poweredOff)
             && operation.sessionChanges != .parked && !operation.kind.isRevert
         settled(
-            poweredOff: operation.sessionEnd == .poweredOff || rest == .poweredOff,
+            poweredOff: sessionEnd == .poweredOff || rest == .poweredOff,
             sessionEnded: sessionEnded || operation.sessionChanges.holdsCarriedChanges)
         return result
     }
@@ -1217,32 +1215,31 @@ package final class VMActivity {
     }
 
     /// Where `rest` settles the VM `operation` holds.
-    private func resolve(_ rest: VMOperationRest, for operation: VMOperation) -> VMLifecycle.Standing {
+    private func resolve(_ rest: VMOperationRest, for operation: VMOperation) -> VMLifecycle.Place {
         switch rest {
         case .live:
-            // The standing holds only a session whose guest has executed.
-            if case .live(let session) = lifecycle.standing { return .live(session) }
-            return .rests(restAfterSessionEnd(of: operation))
-        case .atRest(let fallback):
-            return .rests(restingRest(withoutSlot: fallback))
+            if let session = lifecycle.session { return .live(session) }
+            return .rests(restAfterSessionEnd)
+        case .atRest(let withoutSlot):
+            return .rests(self.rest(withoutSlot: withoutSlot))
         case .asStarted:
             switch operation.admittedFrom {
             case .live: return resolve(.live, for: operation)
-            case .rests(.initialBoot): return .rests(restingRest(withoutSlot: .initialBoot))
-            case .rests(.failed(let message)): return .rests(restingRest(withoutSlot: .failed(message: message)))
-            case .rests(.stopped), .rests(.suspended), .removed: return .rests(restingRest(withoutSlot: .stopped))
+            case .rests(.initialBoot): return .rests(self.rest(withoutSlot: .initialBoot))
+            case .rests(.failed(let message)): return .rests(self.rest(withoutSlot: .failed(message: message)))
+            case .rests(.stopped), .rests(.suspended), .removed: return .rests(self.rest(withoutSlot: .stopped))
             }
         case .afterSessionEnd:
-            return .rests(restAfterSessionEnd(of: operation))
+            return .rests(restAfterSessionEnd)
         case .poweredOff:
-            return .rests(restingRest(withoutSlot: .stopped))
+            return .rests(self.rest(withoutSlot: .stopped))
         }
     }
 
-    /// Where `operation`'s session end rests the VM, read against the slot as
-    /// the operation leaves it.
-    private func restAfterSessionEnd(of operation: VMOperation) -> VMLifecycle.Rest {
-        restingRest(withoutSlot: operation.sessionEnd?.rest ?? .stopped)
+    /// Where the operation's session end rests the VM, read against the slot
+    /// as the operation leaves it.
+    private var restAfterSessionEnd: VMLifecycle.Rest {
+        rest(withoutSlot: lifecycle.sessionEnd?.rest ?? .stopped)
     }
 
     // MARK: - Session Actions
@@ -1300,9 +1297,7 @@ package final class VMActivity {
     /// Marks whether a graceful stop request is being sent to session
     /// `sessionID`, while that session is the one in memory.
     private func markStopRequest(_ inFlight: Bool, on sessionID: UUID) {
-        guard case .live(var session) = lifecycle.standing, session.id == sessionID else { return }
-        session.stopRequestInFlight = inFlight
-        lifecycle.standing = .live(session)
+        lifecycle.markStopRequest(inFlight, on: sessionID)
     }
 
     /// Force Stop: marks the live session *stopping* at admission — on a
@@ -1362,18 +1357,11 @@ package final class VMActivity {
         case .admit:
             // Admitted only on a settled live VM, or on the live session of an
             // operation that tolerates the stop.
-            guard case .live(var session) = lifecycle.standing else {
+            guard let session = lifecycle.session else {
                 throw VMAdmissionRefusal(refusal: .invalidState)
             }
             sessionID = session.id
-            session.stop = .forceStop(stop)
-            commit {
-                if $0.operation == nil {
-                    $0.operation = VMOperation(
-                        kind: .forceStopping, admittedFrom: $0.standingSettled, outcome: stop)
-                }
-                $0.standing = .live(session)
-            }
+            commit { $0.forceStop(stop) }
             if let boot {
                 oweBoot(boot, toEndOf: sessionID)
             } else {
@@ -1390,31 +1378,31 @@ package final class VMActivity {
 
     /// The outcome of the Force Stop terminating the live session, while one
     /// is in flight.
-    var pendingForceStop: VMOutcome? { lifecycle.session?.stopping }
+    var pendingForceStop: VMOutcome? { lifecycle.pendingForceStop }
 
     /// Whether a stop has been sent to the live session — a Force Stop, or the
     /// operation's own — and the session has not ended.
-    var liveSessionIsStopping: Bool { lifecycle.session?.stop != nil }
+    var liveSessionIsStopping: Bool { lifecycle.pendingStop != nil }
 
     /// The Force Stop terminating session `sessionID` failed with `error`: the
     /// session is live and no longer stopping, and every caller of the stop is
     /// handed the error. A ``VMOperationKind/forceStopping`` holding the
     /// session ends back where it started.
     private func forceStopFailed(on sessionID: UUID, _ error: any Error) {
-        guard let operation = lifecycle.operation, case .live(var session) = lifecycle.standing,
-            session.id == sessionID, let stop = session.stopping
-        else { return }
+        guard lifecycle.session?.id == sessionID, let stop = lifecycle.pendingForceStop else { return }
         logger.log(
             .error,
             "Failed to force-stop VM '\(self.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
         )
-        session.stop = nil
-        commit { $0.standing = .live(session) }
-        guard operation.kind == .forceStopping else {
+        switch lifecycle.state {
+        case .forceStopping:
+            _ = finish(VMOperationEnding<Void>.failed(.asStarted, error), outcome: stop)
+        case .operating:
+            commit { $0.setOperationStop(nil) }
             stop.resolve(.failure(error))
-            return
+        case .settled, .removed:
+            break
         }
-        _ = finish(VMOperationEnding<Void>.failed(.asStarted, error), outcome: operation.outcome)
     }
 
     /// Cancels the operation of `family` holding the VM, whose own task
@@ -1435,20 +1423,20 @@ package final class VMActivity {
     /// (``VMLifecycle/Rest/derived(for:layout:)``), keeping a failure's
     /// message.
     func reconcileRest() {
-        guard lifecycle.isAtRest, let owner, case .rests(let rest) = lifecycle.standing else { return }
+        guard let owner, case .settled(.rests(let rest)) = lifecycle.state else { return }
         if case .failed = rest { return }
         let derived = VMLifecycle.Rest.derived(for: owner.configuration, layout: owner.bundleLayout)
         guard derived != rest else { return }
-        commit { $0.standing = .rests(derived) }
+        commit { $0.state = .settled(.rests(derived)) }
     }
 
     #if DEBUG
-    /// Puts the VM straight where `placed` stands, under the operation it
-    /// holds, bypassing every rule a transition obeys — the run lock's among
-    /// them, which it neither takes nor releases; tests only, and the one way a
-    /// test places a VM. What the VM is owed is kept. Only an operation's own
-    /// ending may move the VM out of it, so a test awaits the outcome of an
-    /// operation whose body is running before placing a VM.
+    /// Puts the VM straight where `placed` is, under what holds it, bypassing
+    /// every rule a transition obeys — the run lock's among them, which it
+    /// neither takes nor releases; tests only, and the one way a test places a
+    /// VM. What the VM is owed is kept. Only an operation's own ending may
+    /// move the VM out of it, so a test awaits the outcome of an operation
+    /// whose body is running before placing a VM.
     ///
     /// The run lock follows the placement as an operation's admission and
     /// ending move it — held while the VM is neither at rest nor removed — and
@@ -1456,10 +1444,7 @@ package final class VMActivity {
     /// leaves one: its changes unsettled (``VMHostState/hasUnsettledSession``).
     /// A bundle another copy holds is left to that copy.
     func placeForTesting(_ placed: VMLifecycle) {
-        commit {
-            $0.standing = placed.standing
-            $0.operation = placed.operation
-        }
+        commit { $0.state = placed.state }
         if placed.isAtRest || placed.isRemoved {
             if hold.isThisCopy { setHold(.none) }
         } else {
@@ -1492,23 +1477,27 @@ package final class VMActivity {
     }
     #endif
 
-    /// The one write of where the VM stands and what holds it after
+    /// The one write of where the VM is and what holds it after
     /// construction, so every edge of a session's guest is noticed wherever
     /// the transition came from — its pause starting and ending, its beginning
-    /// to run, and a session's first execution, which is when it enters the
-    /// standing and whose follow-ups are queued for the step's drain.
+    /// to run, and a session's first execution, which is when its guest first
+    /// executes and whose follow-ups are queued for the step's drain. A
+    /// mutation that leaves the lifecycle as it was commits nothing.
     ///
     /// What the VM is owed, and a stop request's send, are written apart: no
     /// edge reads them, and neither moves the VM.
     private func commit(_ mutate: (inout VMLifecycle) -> Void) {
         let before = lifecycle
-        mutate(&lifecycle)
+        var after = lifecycle
+        mutate(&after)
+        guard after != before else { return }
+        lifecycle = after
         stateCommits &+= 1
         if before.guestIsPaused != lifecycle.guestIsPaused { owner?.guestPauseDidChange(lifecycle.guestIsPaused) }
-        guard let after = lifecycle.session else { return }
-        let sameSession = before.session?.id == after.id
+        guard let session = lifecycle.session else { return }
+        let sameSession = before.session?.id == session.id
         if lifecycle.guestRuns, !sameSession || !before.guestRuns { owner?.guestBeganRunning() }
-        if !sameSession, after.guest == .executing { enqueue(onSessionStarted?() ?? []) }
+        if !sameSession, session.guest == .executing { enqueue(onSessionStarted?() ?? []) }
     }
 
     // MARK: - Session Events
@@ -1584,61 +1573,45 @@ package final class VMActivity {
     /// pending stop's instruction tells the user to: powered off for a Force
     /// Stop, and ended by the operation for the operation's own stop.
     private func sessionEnded(_ reported: VMSessionEnd, from sessionID: UUID) {
-        let pending = liveSessionID == sessionID ? lifecycle.session?.stop : nil
+        guard liveSessionID == sessionID else { return }
+        let pending = lifecycle.pendingStop
         let end: VMSessionEnd =
             switch pending {
             case .forceStop: .poweredOff
             case .byOperation: .endedByOperation
             case nil: reported
             }
-        if let operation = lifecycle.operation {
-            guard let ended = endOperationSession(sessionID, end) else { return }
-            if ended.stopping != nil {
-                logger.log(.notice, "Force-stopped VM '\(self.name, privacy: .public)'")
-            }
-            if operation.kind == .forceStopping {
-                _ = finish(VMOperationEnding<Void>.rest(.afterSessionEnd, ()), outcome: operation.outcome)
-            } else {
-                ended.stopping?.resolve(.success(()))
-            }
-        } else {
-            guard lifecycle.session?.id == sessionID else { return }
+        if pending?.forceStopOutcome != nil {
+            logger.log(.notice, "Force-stopped VM '\(self.name, privacy: .public)'")
+        }
+        switch lifecycle.state {
+        case .forceStopping(_, let stop):
             releaseSession()
-            commit { $0.standing = .rests(restingRest(withoutSlot: end.rest)) }
+            _ = finish(VMOperationEnding<Void>.rest(.poweredOff, ()), outcome: stop)
+        case .operating:
+            endOperationSession(end)
+        case .settled:
+            releaseSession()
+            commit { $0.state = .settled(.rests(rest(withoutSlot: end.rest))) }
             settled(poweredOff: end == .poweredOff, sessionEnded: true)
+        case .removed:
+            return
         }
         guard case .stoppedWithError(let message) = end else { return }
         lastFailure = VMFailure(cause: .sessionStoppedWithError(message: message))
         onSessionStoppedWithError?(message)
     }
 
-    /// Marks the operation's session `sessionID` ended, keeping the operation,
-    /// and answers the stop that was pending on it — `nil` when the operation
-    /// holds no such session. A stop the operation sent that session
-    /// (``stopOperationSession()``) is answered: the session it was meant to
-    /// end has ended.
-    private func endOperationSession(_ sessionID: UUID, _ end: VMSessionEnd) -> EndedSession? {
-        guard lifecycle.operation != nil, lifecycle.sessionID == sessionID else { return nil }
-        let stop = lifecycle.session?.stop
+    /// Marks the session of the operation with a body holding the VM ended
+    /// the way `end` says, keeping the operation, and answers the stop that
+    /// was pending on it — a Force Stop, or the operation's own
+    /// (``stopOperationSession(_:)``): the session it was meant to end has
+    /// ended.
+    private func endOperationSession(_ end: VMSessionEnd) {
+        let stop = lifecycle.pendingStop
         releaseSession()
-        commit {
-            $0.standing = .rests(end.rest.rest(slotOnDisk: false))
-            $0.operation?.sessionOffStanding = .ended(end)
-        }
-        if case .byOperation(let stop) = stop { stop.resolve(.success(())) }
-        return EndedSession(stop: stop)
-    }
-
-    /// A session an operation held that has just ended, and the stop that was
-    /// pending on it.
-    private struct EndedSession {
-        let stop: VMSessionStop?
-
-        /// The Force Stop that was terminating it, if one was.
-        var stopping: VMOutcome? {
-            guard case .forceStop(let outcome) = stop else { return nil }
-            return outcome
-        }
+        commit { $0.endSession(end) }
+        stop?.outcome.resolve(.success(()))
     }
 
     /// Releases the session context, if one is open, every accessory the
@@ -1691,16 +1664,16 @@ package final class VMActivity {
     /// Installs the context `make` opens as the session context of the
     /// bring-up holding the VM, ending whatever attempt that bring-up had open
     /// first — so an attempt's pipes and security scopes are always released
-    /// before the next attempt's are taken.
-    @discardableResult
+    /// before the next attempt's are taken — and answers the attempt the
+    /// configuration build fills and the session is bound to.
     func beginSessionContext(
         _ bringUp: borrowing VMBringUpContext, _ make: () -> VMSessionContext
-    ) -> VMSessionContext {
+    ) -> VMSessionAttempt {
         endOperationSessionItself()
         let context = make()
         sessionContext = context
         hasBegunSession = true
-        return context
+        return VMSessionAttempt(context: context)
     }
 
     #if DEBUG
@@ -1715,49 +1688,27 @@ package final class VMActivity {
     }
     #endif
 
-    // periphery:ignore:parameters bringUp - an access token: its type admits the caller
     /// Takes the pipes, cold-attached removable media and directory share a
-    /// configuration build produced into the bring-up's open session context.
-    func adoptBuildProducts(
-        _ bringUp: borrowing VMBringUpContext, _ result: VMSessionBuildProducts
-    ) {
-        guard let sessionContext else {
-            logger.log(
-                .fault,
-                "No session context to adopt a build result for '\(self.name, privacy: .public)'")
-            assertionFailure("adoptBuildProducts without beginSessionContext for '\(name)'")
-            return
-        }
-        sessionContext.serialInputPipe = result.serialInputPipe
-        sessionContext.serialOutputPipe = result.serialOutputPipe
-        sessionContext.liveRemovableMedia = result.coldRemovableMedia
-        sessionContext.directoryShare = result.directoryShare
-        sessionContext.vmnetNetworks = result.vmnetNetworks
+    /// configuration build produced into `attempt`'s session context.
+    func adoptBuildProducts(_ attempt: borrowing VMSessionAttempt, _ result: VMSessionBuildProducts) {
+        let context = attempt.context
+        context.serialInputPipe = result.serialInputPipe
+        context.serialOutputPipe = result.serialOutputPipe
+        context.liveRemovableMedia = result.coldRemovableMedia
+        context.directoryShare = result.directoryShare
+        context.vmnetNetworks = result.vmnetNetworks
     }
 
-    // periphery:ignore:parameters context - an access token: its type admits the caller
     /// Stores `session`, which the engine just made delivering into
-    /// ``makeSessionEvents()``, and binds it to the bring-up that holds the VM,
-    /// answering the context that now holds it.
-    ///
-    /// `nil` when no session context is open — a programming error, since every
-    /// bring-up opens one before building the configuration the session was
-    /// made from. The caller then drops the session rather than handing it
-    /// on: a session this instance does not hold is one nothing can stop.
+    /// ``makeSessionEvents()``, in `attempt`'s session context, and binds it to
+    /// the bring-up that holds the VM, answering that context.
     func beginSession(
-        _ context: borrowing VMBringUpContext, _ session: any VMSessionOperating
-    ) -> VMSessionContext? {
-        guard let sessionContext else {
-            logger.log(
-                .fault,
-                "No session context to attach a session to for '\(self.name, privacy: .public)'"
-            )
-            assertionFailure("beginSession before the bring-up holding '\(name)' opened a session context")
-            return nil
-        }
-        sessionContext.session = session
-        commit { $0.operation?.sessionOffStanding = .unstarted(session.id) }
-        return sessionContext
+        _ attempt: consuming VMSessionAttempt, _ session: any VMSessionOperating
+    ) -> VMSessionContext {
+        let context = attempt.context
+        context.session = session
+        commit { $0.bind(session.id) }
+        return context
     }
 
     #if DEBUG
@@ -1765,15 +1716,19 @@ package final class VMActivity {
     /// bring-up holding the VM — what ``VMBringUpContext/bindSessionForTesting(_:)``
     /// does.
     fileprivate func bindSession(withoutMachine sessionID: UUID) {
-        commit { $0.operation?.sessionOffStanding = .unstarted(sessionID) }
+        commit { $0.bind(sessionID) }
     }
     #endif
 
     // MARK: - Context Reads
 
-    fileprivate var operationSessionID: UUID? { lifecycle.operation == nil ? nil : lifecycle.sessionID }
+    /// The session in memory of the operation with a body holding the VM.
+    fileprivate var operationSessionID: UUID? {
+        guard case .operating = lifecycle.state else { return nil }
+        return lifecycle.sessionID
+    }
 
-    fileprivate var operationSessionEnd: VMSessionEnd? { lifecycle.operation?.sessionEnd }
+    fileprivate var operationSessionEnd: VMSessionEnd? { lifecycle.sessionEnd }
 
     // periphery:ignore:parameters bringUp - an access token: its type admits the caller
     /// Sends the bring-up's session a stop, marked on the session
@@ -1786,11 +1741,9 @@ package final class VMActivity {
     /// No other stop can be pending: a bring-up tolerates no session action
     /// (``VMOperationKind/declaration``), and its body awaits this one.
     fileprivate func stopOperationSession(_ bringUp: borrowing VMBringUpContext) async throws {
-        guard lifecycle.operation != nil, case .live(var live) = lifecycle.standing, let session
-        else { return }
+        guard executedOperationSessionID != nil, let session else { return }
         let stop = VMOutcome()
-        live.stop = .byOperation(stop)
-        commit { $0.standing = .live(live) }
+        commit { $0.setOperationStop(.byOperation(stop)) }
         session.stop()
         try await stop.value()
     }
@@ -1798,19 +1751,17 @@ package final class VMActivity {
     /// Clears the operation's own stop of session `sessionID`, answering the
     /// outcome its body awaits — `nil` when none is pending.
     private func takeOperationStop(of sessionID: UUID) -> VMOutcome? {
-        guard lifecycle.operation != nil, case .live(var live) = lifecycle.standing, live.id == sessionID,
-            case .byOperation(let stop) = live.stop
+        guard case .operating(_, .live(let live, .byOperation(let stop))) = lifecycle.state, live.id == sessionID
         else { return nil }
-        live.stop = nil
-        commit { $0.standing = .live(live) }
+        commit { $0.setOperationStop(nil) }
         return stop
     }
 
     /// Ends the operation's session — before or after its guest executed — or,
     /// before a bring-up bound one, releases the context it opened.
     fileprivate func endOperationSessionItself() {
-        if let sessionID = operationSessionID {
-            endOperationSession(sessionID, .endedByOperation)?.stopping?.resolve(.success(()))
+        if operationSessionID != nil {
+            endOperationSession(.endedByOperation)
         } else if sessionContext != nil {
             releaseSession()
         }
@@ -2066,9 +2017,9 @@ struct AccessoryHoldersKey {
 }
 
 /// The authority a bring-up's body acts with — the only one
-/// ``VMActivity/beginSessionContext(_:_:)``, ``VMActivity/adoptBuildProducts(_:_:)``
-/// and ``VMActivity/beginSession(_:_:)`` take, so only a bring-up, admitted
-/// past the identity check, can open and fill a session.
+/// ``VMActivity/beginSessionContext(_:_:)`` takes, so only a bring-up,
+/// admitted past the identity check, opens a session attempt
+/// (``VMSessionAttempt``) to fill and bind a session to.
 package struct VMBringUpContext: ~Copyable, Sendable {
     package let operation: VMOperationContext
 
@@ -2093,6 +2044,21 @@ package struct VMBringUpContext: ~Copyable, Sendable {
         operation.activityForTesting.bindSession(withoutMachine: sessionID)
     }
     #endif
+}
+
+/// One boot attempt's open session context: what
+/// ``VMActivity/beginSessionContext(_:_:)`` answers once it has ended the
+/// bring-up's attempt before it, the configuration build's products go into
+/// (``VMActivity/adoptBuildProducts(_:_:)``), and the session is bound through
+/// (``VMActivity/beginSession(_:_:)``), which consumes it: no session is bound
+/// to a bring-up but through a context opened for it after the one before it
+/// ended.
+package struct VMSessionAttempt: ~Copyable, Sendable {
+    let context: VMSessionContext
+
+    fileprivate init(context: VMSessionContext) {
+        self.context = context
+    }
 }
 
 /// The authority a guest start's body acts with: a bring-up admitted as
@@ -2270,7 +2236,7 @@ package enum VMOperationRest: Sendable, Equatable {
     /// operation's session end rests the VM.
     case live
     /// At rest: suspended while the slot is on disk, this rest otherwise.
-    case atRest(VMRestPhase)
+    case atRest(VMRestWithoutSlot)
     /// Back where the operation started.
     case asStarted
     /// Where the operation's session ending rests the VM.
@@ -2328,7 +2294,9 @@ extension VMOperationKind {
             nil
         }
     }
+}
 
+extension VMBodyKind {
     /// Where a body that threw leaves the VM.
     func restAfterFailure(_ error: any Error) -> VMOperationRest {
         let transient = VirtualizationFailure.isTransientStartError(error)
@@ -2340,11 +2308,9 @@ extension VMOperationKind {
             return .atRest(.failed(message: error.localizedDescription))
         case .bringUp(.reverting):
             return .atRest(.stopped)
-        case .saving:
+        case .nonBringUp(.saving):
             return .atRest(.failed(message: error.localizedDescription))
-        case .pausing, .resuming, .capturingSnapshot, .deletingSnapshot, .attachingUSB,
-            .detachingUSB, .reconcilingMedia, .forceStopping, .discardingSavedState, .deleting,
-            .creatingStorageDisk, .removingStorageDisk, .creatingRemovableMedia, .copyingOut:
+        case .nonBringUp:
             return .asStarted
         }
     }

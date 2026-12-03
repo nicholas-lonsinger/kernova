@@ -306,7 +306,7 @@ struct VMActivityTests {
             #expect(operation.kind == kind)
             #expect(operation.outcome === outcome, "\(kind)")
             #expect(instance.lifecycle.session == nil, "\(kind)")
-            #expect(operation.sessionEnd == .poweredOff, "\(kind)")
+            #expect(instance.lifecycle.sessionEnd == .poweredOff, "\(kind)")
             #expect(recorder.settled == 0, "\(kind)")
 
             gate.release()

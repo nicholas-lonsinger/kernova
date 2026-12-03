@@ -164,12 +164,10 @@ package final class VirtualizationService {
     ) async throws {
         // Per attempt, not once per start: the lock-contention retry loop ends
         // the session between attempts, taking this context's scopes with it.
-        instance.beginSessionContext(context, bootedWithoutAgents: bootIntoRecovery)
+        let attempt = instance.beginSessionContext(context, bootedWithoutAgents: bootIntoRecovery)
         let result = try await buildConfiguration(
             try instance.coldBootConfiguration(context), context.operation)
-        guard let session = await instance.bringUpSession(context, with: result) else {
-            throw VirtualizationError.noVirtualMachine
-        }
+        let session = await instance.bringUpSession(attempt, with: result)
         try await context.operation.executingGuest { execution in
             // Made here, so the options are sent to the session from the one
             // region that holds them.
@@ -669,11 +667,9 @@ package final class VirtualizationService {
     private func restoreFromSaveFileAttempt(
         _ instance: VMInstance, _ context: borrowing VMBringUpContext
     ) async throws {
-        instance.beginSessionContext(context, bootedWithoutAgents: false)
+        let attempt = instance.beginSessionContext(context, bootedWithoutAgents: false)
         let result = try await buildConfiguration(instance.effectiveConfiguration, context.operation)
-        guard let session = await instance.bringUpSession(context, with: result) else {
-            throw VirtualizationError.noVirtualMachine
-        }
+        let session = await instance.bringUpSession(attempt, with: result)
         try await Self.restoreSavedState(
             instance, context.operation, session: session,
             isProtectedDataAvailable: isProtectedDataAvailable)

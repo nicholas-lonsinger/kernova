@@ -75,7 +75,7 @@ struct VMRemovableMediaReconcilerTests {
     }
 
     @Test("A media edit is admitted only where a pass can drive it, and a machine-key edit never live")
-    func mediaEditAdmissionTracksThePhase() {
+    func mediaEditAdmissionTracksTheLifecycle() {
         let sessionID = UUID()
         let live = VMLifecycle.running(sessionID: sessionID)
         let unattachable: [VMLifecycle] = [

@@ -287,12 +287,13 @@ package enum VMAdmission {
         if case .affordance(let affordance) = request {
             return decideAffordance(affordance, lifecycle: lifecycle, facts: facts, posture: posture)
         }
-        guard let operation = lifecycle.operation else {
+        guard let operation = lifecycle.operation, let holder = lifecycle.holder else {
             return decideSettled(
                 request, posture: posture, settled: lifecycle.standingSettled, lifecycle: lifecycle,
                 facts: facts)
         }
-        return decideDuring(operation, request, posture: posture, lifecycle: lifecycle, facts: facts)
+        return decideDuring(
+            operation, holder: holder, request, posture: posture, lifecycle: lifecycle, facts: facts)
     }
 
     /// Cancel Restart is taken while a restart is owed to the live session,
@@ -462,13 +463,6 @@ package enum VMAdmission {
         facts: Facts
     ) -> Decision {
         if settled == .removed { return .refuse(.removed) }
-        let atRest: Bool
-        let live: Bool
-        switch settled {
-        case .rests: (atRest, live) = (true, false)
-        case .live: (atRest, live) = (false, true)
-        case .removed: (atRest, live) = (false, false)
-        }
         switch request {
         case .start, .resume, .operation:
             guard let kind = operationKind(for: request, settled: settled, facts: facts) else {
@@ -491,13 +485,13 @@ package enum VMAdmission {
             }
             return .admit
         case .sessionAction:
-            return live ? .admit : .refuse(.invalidState)
+            return settled.isLive ? .admit : .refuse(.invalidState)
         case .cancel:
             return .refuse(.invalidState)
         case .cancelRestart:
             return decideCancelRestart(restartPending: lifecycle.restartPending, stopPendingUnder: nil)
         case .evict:
-            return atRest ? .admit : .refuse(.invalidState)
+            return settled.isAtRest ? .admit : .refuse(.invalidState)
         case .affordance(let affordance):
             return decideAffordance(affordance, lifecycle: lifecycle, facts: facts, posture: posture)
         }
@@ -506,13 +500,8 @@ package enum VMAdmission {
     private static func decideSettledOperation(
         _ kind: VMOperationKind, settled: VMLifecycle.Settled, facts: Facts
     ) -> Decision {
-        let atRest: Bool
-        let live: Bool
-        switch settled {
-        case .rests: (atRest, live) = (true, false)
-        case .live: (atRest, live) = (false, true)
-        case .removed: (atRest, live) = (false, false)
-        }
+        let atRest = settled.isAtRest
+        let live = settled.isLive
         let slot = atRest && facts.hasSaveFile
         let admitted: Bool
         switch kind {
@@ -594,19 +583,19 @@ package enum VMAdmission {
 
     // MARK: - During an Operation
 
+    /// One answer per request while `operation` holds the VM, as `holder` —
+    /// its kind, or a Force Stop's (``VMLifecycle/holder``) — declares.
     private static func decideDuring(
-        _ operation: VMOperation, _ request: Request, posture: Posture, lifecycle: VMLifecycle,
-        facts: Facts
+        _ operation: VMOperation, holder: VMOperationKind, _ request: Request, posture: Posture,
+        lifecycle: VMLifecycle, facts: Facts
     ) -> Decision {
         let basis = lifecycle.settledBasis(slotOnDisk: facts.hasSaveFile)
-        let stopping = lifecycle.session?.stopping
         // A session a Force Stop is terminating is held as `.forceStopping`: a
         // second Force Stop joins the first — offered, it reads as busy, like
         // every join — and the rest is answered as that kind declares.
-        if let stopping, request == .sessionAction(.forceStop) {
+        if let stopping = lifecycle.pendingForceStop, request == .sessionAction(.forceStop) {
             return posture == .commit ? .join(stopping) : .refuse(.busy(.forceStopping))
         }
-        let holder = stopping == nil ? operation.kind : .forceStopping
         let declaration = holder.declaration
         if posture == .commit, joins(request, holder) {
             return .join(operation.outcome)
@@ -633,7 +622,7 @@ package enum VMAdmission {
         case .cancelRestart:
             return decideCancelRestart(
                 restartPending: lifecycle.restartPending,
-                stopPendingUnder: lifecycle.session?.stop != nil ? holder : nil)
+                stopPendingUnder: lifecycle.pendingStop != nil ? holder : nil)
         case .start, .resume, .operation, .evict, .affordance:
             break
         }

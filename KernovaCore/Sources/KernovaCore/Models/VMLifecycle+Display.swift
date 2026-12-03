@@ -3,9 +3,9 @@ import KernovaCommandModel
 
 /// What a surface shows of a VM — its status word, the pane its detail
 /// routes to, whether a display is shown, its coarse state — as one pure
-/// projection of the stored ``VMLifecycle``. Behavior reads the facts on
-/// ``VMLifecycle``, never these; admission reads ``hasActiveDisplay`` only
-/// for the affordances that open a shown display.
+/// projection of the stored ``VMLifecycle``. Admission decides on the facts,
+/// and reads ``hasActiveDisplay`` only for the affordances that open a shown
+/// display.
 extension VMLifecycle {
     /// What a surface shows the VM as.
     package enum Shown: Equatable {
@@ -41,7 +41,7 @@ extension VMLifecycle {
 
     /// The permanent-failure message of a VM settled failed, or `nil`.
     package var errorMessage: String? {
-        guard operation == nil, case .rests(.failed(let message)) = standing else { return nil }
+        guard case .settled(.rests(.failed(let message))) = state else { return nil }
         return message
     }
 

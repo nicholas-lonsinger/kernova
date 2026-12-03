@@ -171,7 +171,7 @@ struct VMInstanceAgentHubTests {
         _ instance: VMInstance, _ probe: AgentHubProbe, _ entry: Entry, _ readings: Readings
     ) async throws {
         let body: @MainActor (borrowing VMBringUpContext, Bool) async throws -> Void = { context, recovery in
-            instance.beginSessionContext(context, bootedWithoutAgents: recovery)
+            _ = instance.beginSessionContext(context, bootedWithoutAgents: recovery)
             try await context.operation.executingGuest { _ in context.bindSessionForTesting(UUID()) }
             instance.attachAgentTransport(probe)
             // The hub's first snapshot under this transport, which a later
