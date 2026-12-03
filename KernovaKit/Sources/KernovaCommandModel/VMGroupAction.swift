@@ -27,7 +27,7 @@ public enum VMGroupAction: String, Codable, Sendable, Hashable, CaseIterable {
     }
 
     /// Whether the action takes a deadline: each member's own verb then waits
-    /// for its guest to power off within it, as that verb does for one VM.
+    /// up to it for its VM's session to end, as that verb does for one VM.
     public var takesTimeout: Bool {
         switch self {
         case .stop, .restart: true
@@ -38,17 +38,18 @@ public enum VMGroupAction: String, Codable, Sendable, Hashable, CaseIterable {
     /// Whether the action takes every member at once rather than one after
     /// another.
     ///
-    /// A restart waits for its guest to power off, which a guest can hold for
-    /// as long as it likes — an unsaved document's prompt, a desktop that
-    /// ignores the power button with nobody at its screen — so one guest's
-    /// wait must not hold back the next. The reasons the others go in turn do
-    /// not reach it: each guest it boots already held its memory and its
-    /// place under the platform's cap, and its identity was live before the
-    /// restart began.
+    /// A restart, and a stop given a deadline, wait for their guest's session
+    /// to end, which a guest can hold off for as long as it likes — an
+    /// unsaved document's prompt, a desktop that ignores the power button with
+    /// nobody at its screen — so one guest's wait must not hold back the next,
+    /// and the deadline bounds the whole action. The reasons the others go in
+    /// turn do not reach either: a stop brings nothing up, and each guest a
+    /// restart boots already held its memory and its place under the
+    /// platform's cap, and its identity was live before the restart began.
     public var takesMembersAtOnce: Bool {
         switch self {
-        case .restart: true
-        case .start, .suspend, .stop: false
+        case .stop, .restart: true
+        case .start, .suspend: false
         }
     }
 }
@@ -145,7 +146,7 @@ public struct VMGroupActionResult: Codable, Sendable, Hashable {
         case .done(.suspend):
             return "Suspended \(name)"
         case .done(.stop):
-            return "\(name) is off"
+            return "\(name)\u{2019}s session ended"
         case .done(.restart):
             return "Restarted \(name)"
         case .done:

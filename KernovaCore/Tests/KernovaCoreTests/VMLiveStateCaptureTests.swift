@@ -28,41 +28,36 @@ struct VMLiveStateCaptureTests {
         var count = 0
     }
 
-    @Test("A suspend that completes its slot parks the session, settling it with no session-end rule")
-    func completeSuspendParksTheSession() async throws {
-        let instance = VMInstanceFixture.make(lifecycle: .running(sessionID: UUID()))
+    @Test(
+        "A suspend whose save returned keeps its slot and parks the session, settling it with no session-end rule — also when Virtualization stopped the session with an error since",
+        arguments: [false, true])
+    func completeSuspendParksTheSession(sessionStoppedWithError: Bool) async throws {
+        let sessionID = UUID()
+        let instance = VMInstanceFixture.make(lifecycle: .running(sessionID: sessionID))
         let settlements = Settlements()
+        // The rule an Ephemeral VM answers with its baseline revert.
         instance.activity.onUnsettledSession = {
             settlements.count += 1
             return []
         }
         let session = MockSnapshotSession(guestState: .running, writesStateFile: true)
+        if sessionStoppedWithError {
+            // `didStopWithError`'s main-actor hop landing before the save's
+            // continuation: the platform reported the save complete first.
+            await session.setAfterSave {
+                await MainActor.run {
+                    instance.activity.deliverSessionEvent(
+                        .didStopWithError(NSError(domain: "VZErrorDomain", code: 1)), from: sessionID)
+                }
+            }
+        }
 
         try await suspend(instance, over: session)
 
+        #expect(instance.hasSaveFile)
         #expect(instance.lifecycle == .suspended)
         #expect(!instance.hostState.hasUnsettledSession)
         #expect(settlements.count == 0)
-    }
-
-    @Test("A suspend whose guest goes away mid-write parks nothing: its session's end is settled by the rule")
-    func suspendLosingItsGuestParksNothing() async throws {
-        let instance = VMInstanceFixture.make(lifecycle: .running(sessionID: UUID()))
-        let settlements = Settlements()
-        instance.activity.onUnsettledSession = {
-            settlements.count += 1
-            return []
-        }
-        let session = MockSnapshotSession(guestState: .running, writesStateFile: true)
-        await session.setAfterSave {
-            await MainActor.run { instance.activity.handleSessionEvent(.guestDidStop) }
-        }
-
-        await #expect(throws: VirtualizationError.self) { try await suspend(instance, over: session) }
-
-        #expect(instance.lifecycle == .stopped)
-        #expect(!instance.hasSaveFile)
-        #expect(settlements.count == 1)
     }
 
     // MARK: - Detaching passthrough accessories before a save

@@ -49,13 +49,13 @@ package enum VMLiveStateCapture {
     /// the bundle's suspend slot (``suspendState(_:session:to:)``), and the
     /// session ended, parked on that slot.
     ///
-    /// The slot is kept only when the write returned with the session still
-    /// live. A write that threw, or one whose session ended before it
-    /// returned, leaves the slot however far the write got — which a relaunch
-    /// would offer as a resumable session that cannot restore — so the slot
-    /// is dropped and the suspend fails: nothing was saved. A session that
-    /// ended rests the VM where its end says, since a failure written over
-    /// that end would report a state the save did not produce.
+    /// A write that returned is a complete slot, kept and parked on even when
+    /// Virtualization has ended the session since. A write that threw leaves
+    /// the slot however far it got — which a relaunch would offer as a
+    /// resumable session that cannot restore — so the slot is dropped and the
+    /// suspend fails; a session that ended rests the VM where its end says,
+    /// since a failure written over that end would report a state the save
+    /// did not produce.
     package static func suspend(
         _ instance: VMInstance, _ context: borrowing VMOperationContext,
         session: any VMSnapshotSessionOperating
@@ -73,14 +73,6 @@ package enum VMLiveStateCapture {
                 context.sessionEnd == nil
                 ? .atRest(.failed(message: error.localizedDescription)) : .afterSessionEnd
             return .failed(rest, error)
-        }
-        guard context.sessionEnd == nil else {
-            context.bundle.removeSaveFile()
-            logger.log(
-                .notice,
-                "VM '\(instance.name, privacy: .public)' lost its session mid-suspend — its partial saved state was dropped"
-            )
-            return .failed(.afterSessionEnd, VirtualizationError.sessionEndedBeforeSave)
         }
         // No sidecar metadata is needed beside the save file: removable media
         // carry stable UUIDs and storage disks stable virtio block identifiers

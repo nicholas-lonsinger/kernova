@@ -126,6 +126,34 @@ struct VMCommandCoreGroupActionTests {
         }
     }
 
+    @Test("Restart All reports a member whose restart Cancel Restart withdrew as withdrawn, leaving nothing undone")
+    func restartAllWithAWithdrawnMember() async throws {
+        let virtualization = MockVirtualizationService()
+        virtualization.guestIgnoresShutdownRequest = true
+        let harness = makeHarness(virtualization: virtualization)
+        let running = makeInstance(in: harness, name: "Running", lifecycle: .running(sessionID: UUID()))
+        let folder = try harness.library.organization.createFolder(named: "Lab", members: [running.id])
+        let restartAll = Task {
+            try await harness.core.groupAction(
+                .restart, on: VMGroupReference(.folder, named: folder.id.uuidString), timeout: nil,
+                catchingUp: true)
+        }
+        try await virtualization.stopRequested.wait { virtualization.stopCallCount == 1 }
+        try await waitForChange { !(running.lifecycle.session?.stopRequestInFlight ?? false) }
+
+        try harness.core.cancelRestart(.id(running.id), consent: .none)
+        let report = try await restartAll.value
+
+        // Left undone, it exits 10 and errors in AppleScript and Shortcuts,
+        // though only someone's own Cancel Restart stopped it.
+        let outcome = try #require(report.results.first?.outcome)
+        guard case .withdrawn(.restart, _) = outcome else {
+            Issue.record("Expected the member withdrawn, got \(outcome)")
+            return
+        }
+        #expect(report.undone.isEmpty)
+    }
+
     // MARK: - What it reports
 
     @Test("A VM whose start asks to confirm a shared machine ID is skipped and listed; the rest start")

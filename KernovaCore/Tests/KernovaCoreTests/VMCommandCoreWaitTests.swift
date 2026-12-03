@@ -343,6 +343,23 @@ struct VMCommandCoreWaitTests {
         }
     }
 
+    @Test("The address of a VM another copy of Kernova holds reads as held there, not as not running")
+    func anAddressReadOfAHeldVMSaysItIsHeld() async throws {
+        let harness = makeHarness(clock: GatedEngineClock())
+        harness.vmnet.join(.common(.nat), on: "192.168.64.0")
+        let vm = harness.wired.register(name: "Elsewhere") {
+            $0.networkEnabled = true
+            $0.networkMode = .nat
+            $0.macAddress = "aa:bb:cc:dd:ee:ff"
+        }
+        harness.wired.storage.files.holdElsewhere(vm.bundleURL)
+        await harness.wired.library.catchUp(vm)
+
+        // Read as not running, `kernova ip` exits 5 for a VM that may be
+        // running in the other copy, where 6 says it is in use there.
+        #expect(try harness.core.ipAddress(of: .id(vm.id)) == .heldByAnotherCopy)
+    }
+
     @Test("Waiting for an address through a start queued behind the Ephemeral revert ends on its guest")
     func anAddressWaitWaitsThroughAStartQueuedBehindARevert() async throws {
         let clock = GatedEngineClock()

@@ -139,9 +139,9 @@ extension KernovaCommand {
                 + "\n\n--anyway takes a macOS guest whose Kernova agent is installed \u{201C}For "
                 + "everyone\u{201D} and connected; any other guest refuses it."
                 + "\n\nWith --smart-group or --folder, stops each running guest in the group this "
-                + "way, --timeout included, one after another, and prints a line for each: that it "
-                + "was asked to shut down, or with --timeout, that it is off or did not power off "
-                + "in time. A paused or suspended virtual machine is skipped, since a paused one "
+                + "way, --timeout included, all at once, and prints a line for each: that it "
+                + "was asked to shut down, or with --timeout, that its session ended or that it did "
+                + "not power off in time. A paused or suspended virtual machine is skipped, since a paused one "
                 + "takes a resume first and a suspended one\u{2019}s stop discards its saved state, "
                 + "and a group stop exits 10 when it leaves any it could act on undone, one still "
                 + "up at its timeout included.")
@@ -159,9 +159,9 @@ extension KernovaCommand {
         @Flag(exclusivity: .exclusive)
         var method: StopMethod = .normal
 
-        /// How long to wait for the guest to power off, or `nil` to return
+        /// How long to wait for the session to end, or `nil` to return
         /// without waiting.
-        @Option(name: .long, help: "Seconds to wait for the guest to power off before giving up.")
+        @Option(name: .long, help: "Seconds to wait for its session to end before giving up.")
         var timeout: Double?
 
         /// The options every subcommand carries.
@@ -329,9 +329,9 @@ extension KernovaCommand {
         @Flag(exclusivity: .exclusive)
         var method: StopMethod = .normal
 
-        /// How long to wait for the guest to power off, or `nil` to wait as
-        /// long as it takes.
-        @Option(name: .long, help: "Seconds to wait for the guest to shut down before giving up.")
+        /// How long to wait for the session to end, or `nil` to wait as long
+        /// as it takes.
+        @Option(name: .long, help: "Seconds to wait for its session to end before giving up.")
         var timeout: Double?
 
         /// The options every subcommand carries.
