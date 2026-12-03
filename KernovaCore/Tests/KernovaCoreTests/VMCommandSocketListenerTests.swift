@@ -42,7 +42,7 @@ struct VMCommandSocketListenerTests {
         let claim = try makeClaim()
         let listener = VMCommandSocketListener(
             router: VMCommandEnvelopeRouter(commands: wired.core),
-            authorizer: MockPeerAuthorizer(authorization),
+            makeAuthorizer: { MockPeerAuthorizer(authorization) },
             copyClaim: .success(claim),
             awaitReady: {},
             prepareToSurface: {})
@@ -70,7 +70,7 @@ struct VMCommandSocketListenerTests {
     )
     func refusedPeerIsToldWhichRefusal(_ c: (refusal: PeerRefusal, sentence: String)) async throws {
         let harness = try makeHarness(authorization: .refused(c.refusal))
-        harness.listener.start()
+        await harness.listener.start()
         defer { harness.listener.stopForTesting() }
 
         let client = try TestCommandClient(connectingTo: harness.path)
