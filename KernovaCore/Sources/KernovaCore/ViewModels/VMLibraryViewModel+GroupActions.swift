@@ -25,17 +25,15 @@ extension VMLibraryViewModel {
     /// a group action selects and focuses nothing, and raises no question
     /// per VM — the VMs whose own verb would ask are in that one account.
     package func performGroupAction(_ action: VMGroupAction, on group: VMGroupReference) async {
+        let failing = FailedAction.groupAction(action, in: group.name)
         let report: VMGroupActionReport
         do {
             report = try await verbs().groupAction(action, on: group, timeout: nil, catchingUp: false)
-        } catch let failure as CommandError {
-            surfaceUnawaitedFailure(failure)
-            return
         } catch {
-            present(error, about: .library)
+            present(error, failing: failing, about: .library)
             return
         }
         guard !report.undone.isEmpty else { return }
-        surfaceError(report.undoneMessage(in: .app), title: report.undoneTitle, about: .library)
+        surfaceError(report.undoneMessage(in: .app), title: failing.heading, about: .library)
     }
 }

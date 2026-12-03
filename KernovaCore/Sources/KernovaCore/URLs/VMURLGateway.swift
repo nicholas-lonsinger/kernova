@@ -31,15 +31,15 @@ package final class VMURLGateway {
     private let prepareToSurface: @MainActor @Sendable () -> Void
     /// Puts the library window on screen, which is where an alert is shown.
     private let summonLibrary: @MainActor () -> Void
-    /// Shows the user what a link was refused for.
-    private let present: @MainActor (CommandError) -> Void
+    /// Shows the user what a link was refused for, and what it asked.
+    private let present: @MainActor (CommandError, FailedAction) -> Void
 
     package init(
         commands: VMCommandCore,
         readiness: LibraryReadiness,
         prepareToSurface: @escaping @MainActor @Sendable () -> Void,
         summonLibrary: @escaping @MainActor () -> Void,
-        present: @escaping @MainActor (CommandError) -> Void
+        present: @escaping @MainActor (CommandError, FailedAction) -> Void
     ) {
         self.commands = commands
         self.readiness = readiness
@@ -65,7 +65,7 @@ package final class VMURLGateway {
             assertionFailure("A URL carrying no Kernova link reached the link front door: \(url)")
         case .refused(let refusal):
             Self.logger.log(.notice, "Refused a Kernova link: \(refusal.message, privacy: .public)")
-            surface(.invalidArgument(refusal.message))
+            surface(.invalidArgument(refusal.message), failing: .openLink)
         case .route(let route):
             Self.logger.log(
                 .notice,
@@ -90,22 +90,32 @@ package final class VMURLGateway {
             case .reveal(let selector): try commands.reveal(selector)
             }
         } catch let refusal as CommandError {
-            surface(refusal)
+            surface(refusal, failing: action(of: route))
         } catch {
-            surface(.failed(verb: route.verb, error: error))
+            surface(.failed(verb: route.verb, error: error), failing: action(of: route))
         }
     }
 
-    /// Puts a refusal where the person who clicked can read it.
+    /// What `route` was asking, naming its VM by the name the library knows
+    /// it by, or by what the link said where no VM answers.
+    private func action(of route: VMURLRoute) -> FailedAction {
+        let name = (try? commands.resolveEntry(route.selector).name) ?? route.selector.displayText
+        return switch route {
+        case .open: .open(name)
+        case .reveal: .reveal(name)
+        }
+    }
+
+    /// Puts a refusal of `action` where the person who clicked can read it.
     ///
     /// The library comes up first because that is what an alert is shown in:
     /// the app answers a link in every state it can be in — headless with only
     /// the status item up, or launching with no window built yet — and in both
     /// the refusal would otherwise wait, buffered, for a window the person has
     /// no reason to open, arriving stale whenever they next did.
-    private func surface(_ refusal: CommandError) {
+    private func surface(_ refusal: CommandError, failing action: FailedAction) {
         prepareToSurface()
         summonLibrary()
-        present(refusal)
+        present(refusal, action)
     }
 }

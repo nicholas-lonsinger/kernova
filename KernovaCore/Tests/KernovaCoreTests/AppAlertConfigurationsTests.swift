@@ -46,9 +46,9 @@ struct AppAlertConfigurationsTests {
 
         let media = configurations.startFailedAttachmentConfig(
             makeStartFailure(.notFound, message: "gone", verb: .resume, kind: .removableMedia),
-            vm)
+            title: "", vm)
         let disk = configurations.startFailedAttachmentConfig(
-            makeStartFailure(.notFound, message: "gone", verb: .resume), vm)
+            makeStartFailure(.notFound, message: "gone", verb: .resume), title: "", vm)
 
         #expect(media.buttons.map(\.title) == ["Remove and Resume", "Cancel"])
         #expect(disk.buttons.map(\.title) == ["Remove and Start", "Cancel"])

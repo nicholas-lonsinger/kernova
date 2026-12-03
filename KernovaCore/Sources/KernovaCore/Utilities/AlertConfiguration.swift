@@ -88,12 +88,12 @@ package struct AlertConfiguration {
             buttons: Self.buttons(actions, dismissTitle: prompt.dismissTitle, dismiss: dismiss))
     }
 
-    /// Draws the routes a step refusal names, each button reading the route
-    /// and then the request it ends with, laid out by the rule
-    /// ``init(confirming:confirm:alternative:dismiss:)`` states: a route that
-    /// discards a saved state never takes Return.
+    /// Draws the routes a step refusal names under `title`, each button
+    /// reading the route and then the request it ends with, laid out by the
+    /// rule ``init(confirming:confirm:alternative:dismiss:)`` states: a route
+    /// that discards a saved state never takes Return.
     package init(
-        offering requirement: StepRequirement, then verbTitle: String?,
+        offering requirement: StepRequirement, titled title: String, then verbTitle: String?,
         choose: @escaping (StepRoute) -> Void,
         dismiss: @escaping () -> Void = {}
     ) {
@@ -104,7 +104,7 @@ package struct AlertConfiguration {
             )
         }
         self.init(
-            title: requirement.title, message: requirement.message,
+            title: title, message: requirement.message,
             buttons: Self.buttons(actions, dismissTitle: "Cancel", dismiss: dismiss))
     }
 

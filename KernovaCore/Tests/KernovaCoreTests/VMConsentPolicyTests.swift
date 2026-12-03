@@ -63,7 +63,7 @@ struct VMConsentPolicyTests {
 
     private func requirement(routes: Int = 2) -> StepRequirement {
         StepRequirement(
-            title: "Duplicate MAC Address", message: "Change its network first.",
+            message: "Change its network first.",
             routes: (0..<routes).map { index in
                 StepRoute(
                     title: "Route \(index)",

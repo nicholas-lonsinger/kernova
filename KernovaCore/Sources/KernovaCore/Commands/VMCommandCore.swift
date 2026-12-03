@@ -118,8 +118,9 @@ package final class VMCommandCore {
     ///
     /// Typed rather than flattened to a title and a message, so a failure that
     /// reaches a user this way offers the same recovery it would have offered a
-    /// caller — the removable attachment a start failure names, above all.
-    var onFailure: ((_ failure: CommandError, _ instance: VMInstance?) -> Void)?
+    /// caller — the removable attachment a start failure names, above all —
+    /// beside the action it was a failure of.
+    var onFailure: ((_ failure: CommandError, _ action: FailedAction, _ instance: VMInstance?) -> Void)?
 
     /// Gets this sandboxed process read access to a path an out-of-process
     /// client named.
@@ -380,24 +381,14 @@ package final class VMCommandCore {
         case .guestPaused:
             .stepRequired(pausedStopRefusal(instance))
         case .ephemeralBaselineUnreadable:
-            .operationFailed(
-                verb: verb ?? .start, title: Self.bringUpFailureTitle(verb, on: instance),
-                message: Self.ephemeralBaselineUnreadableMessage)
+            .operationFailed(verb: verb ?? .start, message: Self.ephemeralBaselineUnreadableMessage)
         case .symbolicLinkInBundle(let link):
-            .operationFailed(
-                verb: verb ?? .start, title: Self.bringUpFailureTitle(verb, on: instance),
-                message: link.statement(below: instance.bundleURL))
+            .operationFailed(verb: verb ?? .start, message: link.statement(below: instance.bundleURL))
         case .bundleNotAtItsPath:
             .operationFailed(
                 verb: verb ?? .setConfiguration,
                 message: VMBundleNotAtItsPath(url: instance.bundleURL).errorDescription ?? "")
         }
-    }
-
-    /// The heading a bring-up `verb` of `instance` that admission refused is
-    /// reported under.
-    private static func bringUpFailureTitle(_ verb: VMVerb?, on instance: VMInstance) -> String {
-        "Couldn\u{2019}t \(bringUpTitle(verb)) \u{201C}\(instance.name)\u{201D}"
     }
 
     /// Why a bring-up of an Ephemeral Mode VM whose baseline's settings can't
@@ -817,10 +808,10 @@ package final class VMCommandCore {
 
     // MARK: - Failure Surfacing
 
-    /// Hands a failure that no command call is waiting on to ``onFailure`` —
-    /// except a refusal the app's own termination raised, which nobody is
-    /// told about: the app is on its way out.
-    func report(_ failure: CommandError, on instance: VMInstance?) {
+    /// Hands a failure of `action` that no command call is waiting on to
+    /// ``onFailure`` — except a refusal the app's own termination raised,
+    /// which nobody is told about: the app is on its way out.
+    func report(_ failure: CommandError, failing action: FailedAction, on instance: VMInstance?) {
         guard failure != .terminating else {
             logger.log(
                 .notice,
@@ -828,7 +819,7 @@ package final class VMCommandCore {
             )
             return
         }
-        onFailure?(failure, instance)
+        onFailure?(failure, action, instance)
     }
 
     /// Reports the failure of an arrival nobody awaits, unless the config
@@ -838,7 +829,7 @@ package final class VMCommandCore {
         guard !arrival.isAwaited, !VMArrival.isReportedByTheCheck(error),
             let failure = arrival.failure(for: error)
         else { return }
-        report(failure, on: nil)
+        report(failure, failing: .arrival(arrival), on: nil)
     }
 }
 

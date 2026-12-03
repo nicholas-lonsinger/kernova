@@ -41,6 +41,10 @@ extension StopDisposition {
     public static let forceLossSentence = "Anything in the guest that isn\u{2019}t saved to disk will be lost."
     /// The same, as the object of a clause: "…, which loses \(forceLoss)."
     public static let forceLoss = "anything in the guest that isn\u{2019}t saved to disk"
+    /// What a force stop does for a guest that has not gone down, and what it
+    /// loses, naming no surface's control for it.
+    public static let forceStopRemedy =
+        "A force stop terminates a guest that will not shut down, losing \(forceLoss)."
 }
 
 /// What a clone is of its source.

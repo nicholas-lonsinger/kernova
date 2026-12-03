@@ -9,7 +9,7 @@ import KernovaLogging
 ///
 /// It runs no verb itself. Each method here does three things and stops: show
 /// the sheet if one is owed, call the core with explicit consent, and route
-/// whatever ``CommandError`` comes back through ``present(_:about:)``.
+/// whatever ``CommandError`` comes back through ``present(_:failing:about:)``.
 ///
 /// Owns the library and the core, routes ``VMLibrary/onFailure`` and the core's
 /// own failures to the presenter, and forwards the library's reads so a view
@@ -178,12 +178,12 @@ package final class VMLibraryViewModel {
             return .applied
         } catch let error as CommandError {
             guard let requirement = error.stepRequirement, !requirement.routes.isEmpty else {
-                return route(error, ofEditOn: instance)
+                return route(error, ofEditOn: instance, failing: .changeSettings(of: instance))
             }
             offerRoute(through: requirement, thenSetting: assignments, on: instance, consent: consent)
             return .refused
         } catch {
-            return route(error, ofEditOn: instance)
+            return route(error, ofEditOn: instance, failing: .changeSettings(of: instance))
         }
     }
 
@@ -198,13 +198,14 @@ package final class VMLibraryViewModel {
         on instance: VMInstance, consent: Consent
     ) {
         Task {
+            let action = FailedAction.changeSettings(of: instance)
             do {
-                let route = try await askForRoute(through: requirement, then: nil, about: instance)
+                let route = try await askForRoute(through: requirement, then: nil, failing: action, about: instance)
                 for step in route.steps { try await verbs().take(step) }
             } catch is ConfirmationDeclined {
                 return
             } catch {
-                present(error, about: .vm(instance))
+                present(error, failing: action, about: .vm(instance))
                 return
             }
             setConfiguration(assignments, on: instance, consent: consent)
@@ -345,17 +346,19 @@ package final class VMLibraryViewModel {
     // arrive pre-confirmed; a share removal destroys nothing and asks none.
 
     package func attachStorageDisks(_ files: [PickedFile], to instance: VMInstance) {
-        runEdit(on: instance) { try self.verbs().attachStorageDisks(.id(instance.id), paths: files) }
+        runEdit(.changeSettings(of: instance), on: instance) {
+            try self.verbs().attachStorageDisks(.id(instance.id), paths: files)
+        }
     }
 
     package func createStorageDisk(for instance: VMInstance, sizeInGB: Int) async {
-        await run(on: instance) {
+        await run(.createDisk(for: instance), on: instance) {
             try await self.verbs().createStorageDisk(.id(instance.id), sizeInGB: sizeInGB)
         }
     }
 
     package func removeStorageDisk(_ disk: UUID, from instance: VMInstance, trashFile: Bool) async {
-        await runEdit(on: instance) {
+        await runEdit(.changeSettings(of: instance), on: instance) {
             try await self.verbs().removeStorageDisk(
                 .id(instance.id), disk: disk, trashFile: trashFile,
                 consent: Consent([.removeAttachment]))
@@ -373,26 +376,26 @@ package final class VMLibraryViewModel {
     }
 
     package func setStorageDiskNotes(_ disk: UUID, notes: String, on instance: VMInstance) {
-        runEdit(on: instance) {
+        runEdit(.changeSettings(of: instance), on: instance) {
             try self.verbs().setStorageDiskNotes(.id(instance.id), disk: disk, notes: notes)
         }
     }
 
     package func setStorageDiskReadOnly(_ disk: UUID, readOnly: Bool, on instance: VMInstance) {
-        runEdit(on: instance) {
+        runEdit(.changeSettings(of: instance), on: instance) {
             try self.verbs().setStorageDiskReadOnly(
                 .id(instance.id), disk: disk, readOnly: readOnly)
         }
     }
 
     package func reorderStorageDisks(_ order: [UUID], on instance: VMInstance) {
-        runEdit(on: instance) {
+        runEdit(.changeSettings(of: instance), on: instance) {
             try self.verbs().reorderStorageDisks(.id(instance.id), order: order)
         }
     }
 
     package func attachRemovableMedia(_ files: [PickedFile], to instance: VMInstance) {
-        runEdit(on: instance) {
+        runEdit(.changeSettings(of: instance), on: instance) {
             try self.verbs().attachRemovableMedia(.id(instance.id), paths: files)
         }
     }
@@ -400,14 +403,14 @@ package final class VMLibraryViewModel {
     package func createRemovableMedia(
         for instance: VMInstance, sizeInGB: Int, destinationURL: URL
     ) async {
-        await run(on: instance) {
+        await run(.createDisk(for: instance), on: instance) {
             try await self.verbs().createRemovableMedia(
                 .id(instance.id), sizeInGB: sizeInGB, destinationURL: destinationURL)
         }
     }
 
     package func removeRemovableMedia(_ item: UUID, from instance: VMInstance, trashFile: Bool) async {
-        await runEdit(on: instance) {
+        await runEdit(.changeSettings(of: instance), on: instance) {
             try await self.verbs().removeRemovableMedia(
                 .id(instance.id), item: item, trashFile: trashFile,
                 consent: Consent([.removeAttachment]))
@@ -415,7 +418,9 @@ package final class VMLibraryViewModel {
     }
 
     package func ejectRemovableMedia(_ item: UUID, from instance: VMInstance) {
-        runEdit(on: instance) { try self.verbs().ejectRemovableMedia(.id(instance.id), item: item) }
+        runEdit(.changeSettings(of: instance), on: instance) {
+            try self.verbs().ejectRemovableMedia(.id(instance.id), item: item)
+        }
     }
 
     /// Renames a removable medium; an empty label is a no-op, as a storage
@@ -429,13 +434,13 @@ package final class VMLibraryViewModel {
     }
 
     package func setRemovableMediaNotes(_ item: UUID, notes: String, on instance: VMInstance) {
-        runEdit(on: instance) {
+        runEdit(.changeSettings(of: instance), on: instance) {
             try self.verbs().setRemovableMediaNotes(.id(instance.id), item: item, notes: notes)
         }
     }
 
     package func setRemovableMediaReadOnly(_ item: UUID, readOnly: Bool, on instance: VMInstance) {
-        runEdit(on: instance) {
+        runEdit(.changeSettings(of: instance), on: instance) {
             try self.verbs().setRemovableMediaReadOnly(
                 .id(instance.id), item: item, readOnly: readOnly)
         }
@@ -451,19 +456,19 @@ package final class VMLibraryViewModel {
     }
 
     package func addSharedDirectories(_ files: [PickedFile], to instance: VMInstance) {
-        runEdit(on: instance) {
+        runEdit(.changeSettings(of: instance), on: instance) {
             try self.verbs().addSharedDirectories(.id(instance.id), paths: files)
         }
     }
 
     package func removeSharedDirectory(_ directory: UUID, from instance: VMInstance) {
-        runEdit(on: instance) {
+        runEdit(.changeSettings(of: instance), on: instance) {
             try self.verbs().removeSharedDirectory(.id(instance.id), directory: directory)
         }
     }
 
     package func setSharedDirectoryReadOnly(_ directory: UUID, readOnly: Bool, on instance: VMInstance) {
-        runEdit(on: instance) {
+        runEdit(.changeSettings(of: instance), on: instance) {
             try self.verbs().setSharedDirectoryReadOnly(
                 .id(instance.id), directory: directory, readOnly: readOnly)
         }
@@ -482,7 +487,7 @@ package final class VMLibraryViewModel {
                 "Nothing to cancel for '\(instance.name, privacy: .public)': \(error.message(in: .log), privacy: .public)"
             )
         } catch {
-            present(error, about: .vm(instance))
+            present(error, failing: .cancelSetup(instance), about: .vm(instance))
         }
     }
 
@@ -746,8 +751,9 @@ package final class VMLibraryViewModel {
                 .error,
                 "Couldn't move \(bundle.bundleURL.lastPathComponent, privacy: .public) to the Trash: \(error.localizedDescription, privacy: .public)"
             )
-            surfaceError(
-                error.localizedDescription, title: "Couldn\u{2019}t Move to Trash", about: .library)
+            present(
+                error, failing: .delete(bundle.bundleURL.lastPathComponent, permanently: false),
+                about: .library)
         }
     }
 
@@ -888,13 +894,13 @@ package final class VMLibraryViewModel {
             self.onShowConfigCheck?(.automatic)
         }
         // Each of its failures names every VM it is about.
-        sleepWake.onFailure = { [weak self] error in
-            self?.present(error, about: .library)
+        sleepWake.onFailure = { [weak self] action, error in
+            self?.present(error, failing: action, about: .library)
         }
         // The same routing a call site gets, so a failure nobody awaited still
         // reaches the sheet or the recovery alert its type asks for.
-        commands.onFailure = { [weak self] failure, instance in
-            self?.present(failure, about: instance.map(AlertSubject.vm) ?? .library)
+        commands.onFailure = { [weak self] failure, action, instance in
+            self?.present(failure, failing: action, about: instance.map(AlertSubject.vm) ?? .library)
         }
         commands.surfaceDisplay = { [weak self] instance in
             self?.surfaceDisplay(for: instance)
@@ -955,7 +961,7 @@ package final class VMLibraryViewModel {
     /// Drops one remembered accessory from `instance`, so it stays with the Mac
     /// next time it is plugged in.
     ///
-    /// Not through ``runEdit(on:_:)``: that logs an operation failure and says
+    /// Not through ``runEdit(_:on:_:)``: that logs an operation failure and says
     /// nothing, which is right for an attachment edit a live guest refused and
     /// wrong here. A write that did not reach the bundle takes the row off the
     /// list while the rule stays on disk, so the accessory goes back to this VM
@@ -964,7 +970,7 @@ package final class VMLibraryViewModel {
         do {
             try verbs().forgetUSBPairing(.id(instance.id), key: key)
         } catch {
-            present(error, about: .vm(instance))
+            present(error, failing: .changeSettings(of: instance), about: .vm(instance))
         }
     }
 
@@ -1048,7 +1054,7 @@ package final class VMLibraryViewModel {
     /// anywhere else goes through ``VMCommandCore`` and moves nothing.
     package func start(_ instance: VMInstance, bootIntoRecovery: Bool = false) async {
         focusInlineDisplay(for: instance)
-        await runAsking(on: instance, then: .start) { consent in
+        await runAsking(.start(instance), on: instance, then: .start) { consent in
             try await self.verbs().start(
                 .id(instance.id), recovery: bootIntoRecovery, consent: consent)
         }
@@ -1076,7 +1082,7 @@ package final class VMLibraryViewModel {
             try await verbs().removeStartFailedAttachment(
                 .id(instance.id), attachment: failure)
         } catch {
-            present(error, about: .vm(instance))
+            present(error, failing: .removeAttachment(failure.label, from: instance), about: .vm(instance))
             return
         }
         await start(instance)
@@ -1089,7 +1095,7 @@ package final class VMLibraryViewModel {
     /// What a user declining a confirmation raises, for the same reason.
     private struct ConfirmationDeclined: Error {}
 
-    /// Runs a bring-up through
+    /// Runs `verb`, taking `action` on `instance`, through
     /// ``VMConsentPolicy/run(prompting:choosingRoute:taking:_:)`` and, inside
     /// it, ``VMConsentPolicy/runGatheringGuestAccount(prompting:_:)``, asking
     /// on screen for each consent, the route through a step refusal — each
@@ -1110,13 +1116,15 @@ package final class VMLibraryViewModel {
     /// Answers whether the verb ran.
     @discardableResult
     private func runAsking(
-        on instance: VMInstance, then refused: VMVerb?,
+        _ action: FailedAction, on instance: VMInstance, then refused: VMVerb?,
         _ verb: (Consent) async throws -> Void
     ) async -> Bool {
         do {
             try await VMConsentPolicy.run(
                 prompting: { try await self.askToConfirm($0, about: instance) },
-                choosingRoute: { try await self.askForRoute(through: $0, then: refused, about: instance) },
+                choosingRoute: {
+                    try await self.askForRoute(through: $0, then: refused, failing: action, about: instance)
+                },
                 taking: { try await self.verbs().take($0) }
             ) { consent, ending in
                 try await VMConsentPolicy.runGatheringGuestAccount(
@@ -1142,7 +1150,7 @@ package final class VMLibraryViewModel {
                 "'\(instance.name, privacy: .public)': the user declined the confirmation it asked for"
             )
         } catch {
-            present(error, about: .vm(instance))
+            present(error, failing: action, about: .vm(instance))
         }
         return false
     }
@@ -1171,19 +1179,21 @@ package final class VMLibraryViewModel {
         }
     }
 
-    /// Puts the routes a step refusal a verb on `instance` raised names on
-    /// screen and waits for the user's choice.
+    /// Puts the routes a step refusal a verb taking `action` on `instance`
+    /// raised names on screen, headed as `action`, and waits for the user's
+    /// choice.
     ///
     /// - Throws: ``ConfirmationDeclined`` when the user walked away, and the
     ///   refusal itself when it could not be asked.
     private func askForRoute(
-        through requirement: StepRequirement, then refused: VMVerb?, about instance: VMInstance
+        through requirement: StepRequirement, then refused: VMVerb?, failing action: FailedAction,
+        about instance: VMInstance
     ) async throws -> StepRoute {
         guard let presenter else { throw CommandError.stepRequired(requirement) }
         let answer = await withCheckedContinuation { continuation in
             presenter.presentStepRoutes(
                 StepRouteRequest(
-                    instance: instance, requirement: requirement,
+                    instance: instance, title: action.heading, requirement: requirement,
                     verbTitle: refused.flatMap(VMVerbVocabulary.app.name(of:)),
                     answer: { continuation.resume(returning: $0) }))
         }
@@ -1228,7 +1238,7 @@ package final class VMLibraryViewModel {
             presenter?.presentStopPaused(for: instance)
             return
         }
-        await run(on: instance) {
+        await run(.stop(instance), on: instance) {
             try await self.verbs().stop(
                 .id(instance.id), disposition: .graceful, consent: .none, timeout: nil)
         }
@@ -1238,11 +1248,11 @@ package final class VMLibraryViewModel {
     /// sheet's default action, as two verbs. The resume asks what any resume
     /// asks, and a resume that does not happen stops nothing.
     package func resumeAndStop(_ instance: VMInstance) async {
-        let resumed = await runAsking(on: instance, then: .resume) { consent in
+        let resumed = await runAsking(.resume(instance), on: instance, then: .resume) { consent in
             try await self.verbs().resume(.id(instance.id), consent: consent)
         }
         guard resumed else { return }
-        await run(on: instance) {
+        await run(.stop(instance), on: instance) {
             try await self.verbs().stop(
                 .id(instance.id), disposition: .graceful, consent: .none, timeout: nil)
         }
@@ -1272,7 +1282,7 @@ package final class VMLibraryViewModel {
     /// Restart — so the VM is where they last asked it to be, and the
     /// withdrawal is in the log (``VMActivity``'s withdrawal).
     private func restart(_ instance: VMInstance, disposition: StopDisposition) async {
-        await runAsking(on: instance, then: .restart) { consent in
+        await runAsking(.restart(instance), on: instance, then: .restart) { consent in
             do {
                 try await self.verbs().restart(
                     .id(instance.id), disposition: disposition, timeout: nil, consent: consent)
@@ -1286,7 +1296,7 @@ package final class VMLibraryViewModel {
     /// guest nothing, putting on screen first the confirmation an Ephemeral
     /// Mode VM asks.
     package func cancelRestart(_ instance: VMInstance) async {
-        await runAsking(on: instance, then: nil) { consent in
+        await runAsking(.cancelRestart(instance), on: instance, then: nil) { consent in
             try self.verbs().cancelRestart(.id(instance.id), consent: consent)
         }
     }
@@ -1294,13 +1304,13 @@ package final class VMLibraryViewModel {
     /// Cancel Restart with its confirmation given — the queued question's
     /// answer (``VMLibraryPresenting/presentCancelRestart(_:for:)``).
     package func cancelRestartConfirmed(_ instance: VMInstance) {
-        runSync(on: instance) {
+        runSync(.cancelRestart(instance), on: instance) {
             try self.verbs().cancelRestart(.id(instance.id), consent: Consent([.cancelRestart]))
         }
     }
 
     package func forceStop(_ instance: VMInstance) async {
-        await run(on: instance) {
+        await run(.stop(instance), on: instance) {
             try await self.verbs().stop(
                 .id(instance.id), disposition: .force, consent: Consent([.forceStop]), timeout: nil)
         }
@@ -1309,7 +1319,7 @@ package final class VMLibraryViewModel {
     /// Shuts the guest down without waiting for apps, putting the confirmation
     /// the verb asks on every use on screen first.
     package func stopAnyway(_ instance: VMInstance) async {
-        await runAsking(on: instance, then: nil) { consent in
+        await runAsking(.stop(instance), on: instance, then: nil) { consent in
             try await self.verbs().stop(
                 .id(instance.id), disposition: .anyway, consent: consent, timeout: nil)
         }
@@ -1327,20 +1337,20 @@ package final class VMLibraryViewModel {
     }
 
     package func pause(_ instance: VMInstance) async {
-        await run(on: instance) { try await self.verbs().pause(.id(instance.id)) }
+        await run(.pause(instance), on: instance) { try await self.verbs().pause(.id(instance.id)) }
     }
 
     /// The resume half of the in-app door, surfacing what ``start(_:bootIntoRecovery:)``
     /// surfaces for the same reason.
     package func resume(_ instance: VMInstance) async {
         focusInlineDisplay(for: instance)
-        await runAsking(on: instance, then: .resume) { consent in
+        await runAsking(.resume(instance), on: instance, then: .resume) { consent in
             try await self.verbs().resume(.id(instance.id), consent: consent)
         }
     }
 
     package func save(_ instance: VMInstance) async {
-        await run(on: instance) { try await self.verbs().suspend(.id(instance.id)) }
+        await run(.suspend(instance), on: instance) { try await self.verbs().suspend(.id(instance.id)) }
     }
 
     /// Suspends a VM for the termination save pass, throwing on failure.
@@ -1374,7 +1384,7 @@ package final class VMLibraryViewModel {
     ) -> Task<Void, Never> {
         Task { [weak self] in
             guard let self else { return }
-            await self.run(on: instance) {
+            await self.run(.takeSnapshot(of: instance), on: instance) {
                 _ = try await self.verbs().takeSnapshot(
                     .id(instance.id), name: name, notes: notes,
                     asEphemeralBaseline: purpose == .ephemeralBaseline)
@@ -1396,7 +1406,7 @@ package final class VMLibraryViewModel {
     package func attachUSBAccessory(_ registryID: UInt64, to instance: VMInstance) {
         guard capabilities.isAvailable(.editUSBAccessories, on: instance) else { return }
         Task {
-            await run(on: instance) {
+            await run(.attachUSBAccessory(to: instance), on: instance) {
                 try await self.verbs().attachUSBAccessory(
                     .id(instance.id), accessory: registryID)
             }
@@ -1407,7 +1417,7 @@ package final class VMLibraryViewModel {
     package func detachUSBAccessory(deviceID: UUID, from instance: VMInstance) {
         guard capabilities.isAvailable(.editUSBAccessories, on: instance) else { return }
         Task {
-            await run(on: instance) {
+            await run(.detachUSBAccessory(from: instance), on: instance) {
                 try await self.verbs().detachUSBAccessory(.id(instance.id), device: deviceID)
             }
         }
@@ -1427,11 +1437,11 @@ package final class VMLibraryViewModel {
             do {
                 try await verbs().takeSnapshot(.id(instance.id), name: "", notes: "", asEphemeralBaseline: false)
             } catch {
-                present(error, about: .vm(instance))
+                present(error, failing: .takeSnapshot(of: instance), about: .vm(instance))
                 return
             }
         }
-        await runAsking(on: instance, then: nil) { consent in
+        await runAsking(.revert(instance, to: snapshot.name), on: instance, then: nil) { consent in
             try await self.verbs().revertToSnapshot(
                 .id(instance.id), snapshot: snapshot.id,
                 consent: consent.adding(.revertToSnapshot))
@@ -1478,7 +1488,7 @@ package final class VMLibraryViewModel {
                     .id(instance.id), snapshot: snapshot.id, consent: Consent([.deleteSnapshot]))
             } catch {
                 guard instance.isEphemeralBaseline(snapshot) else {
-                    self.present(error, about: .vm(instance))
+                    self.present(error, failing: .deleteSnapshot(snapshot.name), about: .vm(instance))
                     return
                 }
                 self.presenter?.presentDeleteSnapshot(snapshot, for: instance)
@@ -1498,7 +1508,7 @@ package final class VMLibraryViewModel {
 
     /// Replaces a snapshot's note; an unchanged value is a no-op.
     package func setSnapshotNotes(_ snapshot: VMSnapshot, notes: String, on instance: VMInstance) {
-        runSync(on: instance) {
+        runSync(.changeSnapshot(snapshot.name), on: instance) {
             try self.verbs().setSnapshotNotes(
                 .id(instance.id), snapshot: snapshot.id, notes: notes)
         }
@@ -1535,10 +1545,10 @@ package final class VMLibraryViewModel {
                     "Refusing delete of '\(instance.name, privacy: .public)': \(error.message(in: .log), privacy: .public)"
                 )
             default:
-                present(error, about: .vm(instance))
+                present(error, failing: .delete(instance.name, permanently: permanently), about: .vm(instance))
             }
         } catch {
-            present(error, about: .vm(instance))
+            present(error, failing: .delete(instance.name, permanently: permanently), about: .vm(instance))
         }
     }
 
@@ -1568,7 +1578,7 @@ package final class VMLibraryViewModel {
 
     /// Selects the VM's bundle in the Finder.
     package func showVMInFinder(_ instance: VMInstance) {
-        runSync(on: instance) { try self.verbs().showInFinder(.id(instance.id)) }
+        runSync(.showInFinder(instance), on: instance) { try self.verbs().showInFinder(.id(instance.id)) }
     }
 
     // MARK: - Clone
@@ -1593,10 +1603,10 @@ package final class VMLibraryViewModel {
                     "Clone skipped for '\(instance.name, privacy: .public)': its state does not allow it"
                 )
             } else {
-                present(error, about: .vm(instance))
+                present(error, failing: .clone(instance), about: .vm(instance))
             }
         } catch {
-            present(error, about: .vm(instance))
+            present(error, failing: .clone(instance), about: .vm(instance))
         }
     }
 
@@ -1619,7 +1629,7 @@ package final class VMLibraryViewModel {
                 "Nothing to cancel for '\(arrival.name, privacy: .public)': \(error.message(in: .log), privacy: .public)"
             )
         } catch {
-            present(error, about: .library)
+            present(error, failing: .cancelArrival(arrival), about: .library)
         }
     }
 
@@ -1777,7 +1787,9 @@ package final class VMLibraryViewModel {
     package func toggleGuestAgentDisk(on instance: VMInstance) async {
         switch GuestAgentDiskControl.model(for: instance, in: capabilities).action {
         case .eject:
-            runEdit(on: instance) { try self.verbs().unmountGuestAgentDisk(.id(instance.id)) }
+            runEdit(.ejectGuestAgentMedia(from: instance), on: instance) {
+                try self.verbs().unmountGuestAgentDisk(.id(instance.id))
+            }
         case .mount(let purpose):
             let guestOS = instance.configuration.guestOS
             if purpose == .install, guestOS == .linux {
@@ -1786,7 +1798,7 @@ package final class VMLibraryViewModel {
                 return
             }
             let awaited = purpose == .install ? guestOS.installedAgentScopes : []
-            await runEdit(on: instance) {
+            await runEdit(.attachGuestAgentMedia(to: instance), on: instance) {
                 let outcome = try await self.verbs().mountGuestAgentDisk(.id(instance.id), awaiting: awaited)
                 self.presenter?.presentInstallerMounted(
                     for: instance, purpose: purpose, delivery: outcome.delivery)
@@ -1798,7 +1810,7 @@ package final class VMLibraryViewModel {
     /// `choice` installs: the answer to the question an install asks. The
     /// question showed the command, so no alert follows.
     package func installLinuxGuestAgent(on instance: VMInstance, choice: LinuxAgentInstallChoice) async {
-        await runEdit(on: instance) {
+        await runEdit(.attachGuestAgentMedia(to: instance), on: instance) {
             _ = try await self.verbs().mountGuestAgentDisk(.id(instance.id), awaiting: choice.scopes)
         }
     }
@@ -1877,60 +1889,67 @@ package final class VMLibraryViewModel {
 
     // MARK: - Error Handling
 
-    /// Runs one verb, routing whatever it refuses with to the right surface.
-    private func run(on instance: VMInstance, _ verb: () async throws -> Void) async {
+    /// Runs one verb taking `action` on `instance`, routing whatever it
+    /// refuses with to the right surface.
+    private func run(
+        _ action: FailedAction, on instance: VMInstance, _ verb: () async throws -> Void
+    ) async {
         do {
             try await verb()
         } catch {
-            present(error, about: .vm(instance))
+            present(error, failing: action, about: .vm(instance))
         }
     }
 
-    /// The synchronous counterpart of ``run(on:_:)``.
-    private func runSync(on instance: VMInstance, _ verb: () throws -> Void) {
+    /// The synchronous counterpart of ``run(_:on:_:)``.
+    private func runSync(_ action: FailedAction, on instance: VMInstance, _ verb: () throws -> Void) {
         do {
             try verb()
         } catch {
-            present(error, about: .vm(instance))
+            present(error, failing: action, about: .vm(instance))
         }
     }
 
-    /// Runs one edit, routing refusals as ``runSync(on:_:)`` does but logging
-    /// the failure a race raises instead of alerting on it, and handing a
-    /// consent refusal back to the caller that gathers it.
+    /// Runs one edit, routing refusals as ``runSync(_:on:_:)`` does but
+    /// logging the failure a race raises instead of alerting on it, and
+    /// handing a consent refusal back to the caller that gathers it.
     ///
     /// Two things reach here as
-    /// ``CommandError/operationFailed(verb:title:message:recovery:)``: an edit
+    /// ``CommandError/operationFailed(verb:message:recovery:)``: an edit
     /// naming an attachment the list no longer carries — a note field
     /// committing after its row went, a second alert for a disk the first
     /// already removed — and a settings write the library has already told the
     /// user about. Both were silent before there was a verb to refuse them,
     /// and the verb throws so a wire client hears about it.
     @discardableResult
-    private func runEdit(on instance: VMInstance, _ verb: () throws -> Void) -> EditOutcome {
+    private func runEdit(
+        _ action: FailedAction, on instance: VMInstance, _ verb: () throws -> Void
+    ) -> EditOutcome {
         do {
             try verb()
             return .applied
         } catch {
-            return route(error, ofEditOn: instance)
+            return route(error, ofEditOn: instance, failing: action)
         }
     }
 
-    /// The asynchronous counterpart of ``runEdit(on:_:)``.
+    /// The asynchronous counterpart of ``runEdit(_:on:_:)``.
     @discardableResult
-    private func runEdit(on instance: VMInstance, _ verb: () async throws -> Void) async
-        -> EditOutcome
-    {
+    private func runEdit(
+        _ action: FailedAction, on instance: VMInstance, _ verb: () async throws -> Void
+    ) async -> EditOutcome {
         do {
             try await verb()
             return .applied
         } catch {
-            return route(error, ofEditOn: instance)
+            return route(error, ofEditOn: instance, failing: action)
         }
     }
 
-    /// Where ``runEdit(on:_:)`` sends what an edit threw.
-    private func route(_ error: any Error, ofEditOn instance: VMInstance) -> EditOutcome {
+    /// Where ``runEdit(_:on:_:)`` sends what an edit taking `action` threw.
+    private func route(
+        _ error: any Error, ofEditOn instance: VMInstance, failing action: FailedAction
+    ) -> EditOutcome {
         if let command = error as? CommandError {
             if let prompt = command.confirmationPrompt { return .consentRequired(prompt) }
             if command.isOperationFailure {
@@ -1941,72 +1960,74 @@ package final class VMLibraryViewModel {
                 return .refused
             }
         }
-        present(error, about: .vm(instance))
+        present(error, failing: action, about: .vm(instance))
         return .refused
     }
 
-    /// Shows a refusal nobody is waiting for.
+    /// Shows a refusal of `action` nobody is waiting for.
     ///
     /// A `kernova:` link has no caller to answer to, so the app is where its
     /// refusal lands — through the same routing every in-app refusal takes, so
     /// a refusal raised before any window can show it waits for one.
-    package func surfaceUnawaitedFailure(_ failure: CommandError) {
-        present(failure, about: .library)
+    package func surfaceUnawaitedFailure(_ failure: CommandError, failing action: FailedAction) {
+        present(failure, failing: action, about: .library)
     }
 
-    /// The single place an error about `subject` becomes something on screen.
+    /// The single place an error about `subject`, which `action` ended with,
+    /// becomes something on screen.
     ///
     /// A consent refusal opens the sheet that gathers it; a failure carrying a
     /// recovery opens the alert that offers it; a shutdown the guest didn't
-    /// carry out is about the session it was asked of; a shared machine ID
-    /// refused while the setting that would ask is off offers that setting;
-    /// everything else is an
-    /// error alert headed by the refusal's own title — a ``TitledError``'s, or
-    /// "Error".
-    func present(_ error: Error, about subject: AlertSubject) {
+    /// carry out is about the session it was asked of, and offers the force
+    /// stop its message names; a shared machine ID refused while the setting
+    /// that would ask is off offers that setting; everything else is an error
+    /// alert. Each is headed as ``FailedAction/heading(reporting:)`` heads it.
+    func present(_ error: any Error, failing action: FailedAction, about subject: AlertSubject) {
+        let title = action.heading(reporting: error)
         guard let command = error as? CommandError else {
-            surfaceError(
-                error.localizedDescription, title: (error as? any TitledError)?.alertTitle ?? "Error",
-                about: subject)
+            surfaceError(error.localizedDescription, title: title, about: subject)
             return
         }
         switch (command, subject) {
         case (.confirmationRequired(let prompt), .vm(let instance)):
-            presentConfirmation(prompt, for: instance)
+            presentConfirmation(prompt, titled: title, for: instance)
         case (.confirmationRequired(let prompt), .library):
             Self.logger.log(
                 .debug,
                 "No sheet to raise for an unconsented \(prompt.kind.rawValue, privacy: .public) about no VM"
             )
-        case (.operationFailed(_, _, _, .removeStartFailedAttachment(let failure)?), .vm(let instance)):
-            presenter?.presentStartFailedAttachment(failure, for: instance)
-        case (.operationFailed(.start, _, let message, _), .vm(let instance)):
-            presenter?.presentStartFailure(message, title: command.alertTitle, for: instance)
+        case (.operationFailed(_, _, .removeStartFailedAttachment(let failure)?), .vm(let instance)):
+            presenter?.presentStartFailedAttachment(failure, title: title, for: instance)
+        case (.operationFailed(.start, let message, _), .vm(let instance)):
+            presenter?.presentStartFailure(message, title: title, for: instance)
         case (.shutdownNotCarriedOut(let failure), .vm(let instance)):
-            surfaceError(
-                command.message(in: .app), title: command.alertTitle,
-                about: .session(instance, failure.session))
-        case (.operationFailed(_, _, let message, _), _):
-            surfaceError(message, title: command.alertTitle, about: subject)
+            presenter?.presentError(
+                command.message(in: .app), title: title, about: .session(instance, failure.session),
+                offering: failure.offersForceStop ? .forceStop(instance) : nil)
+        case (.operationFailed(_, let message, _), _):
+            surfaceError(message, title: title, about: subject)
         case (.conflict(_, _, .machineIdentity(overrideSettingOn: false)), _):
             presenter?.presentError(
-                command.message(in: .app), title: command.alertTitle, about: subject,
-                openingSettingsAt: .pane(.advanced))
+                command.message(in: .app), title: title, about: subject,
+                offering: .openSettings(.pane(.advanced)))
         default:
-            surfaceError(command.message(in: .app), title: command.alertTitle, about: subject)
+            surfaceError(command.message(in: .app), title: title, about: subject)
         }
     }
 
     /// Opens the sheet that gathers the consent a refusal is asking for.
     ///
     /// A Stop the user asked for that only the core can tell is destructive
-    /// opens one: a suspended VM whose stop discards its saved state. A start beside a VM sharing its machine identity
-    /// arrives here only when it could not be asked (``runAsking(on:then:_:)``),
-    /// and is shown as the refusal it stands for. Every other confirmation is
+    /// opens one: a suspended VM whose stop discards its saved state. A start
+    /// beside a VM sharing its machine identity arrives here only when it
+    /// could not be asked (``runAsking(_:on:then:_:)``), and is shown, headed
+    /// `title`, as the refusal it stands for. Every other confirmation is
     /// raised by the `request…` method that opens its own sheet and knows the
     /// arguments — which VM, which snapshot, Trash or immediate — that the
     /// prompt alone does not carry.
-    private func presentConfirmation(_ prompt: ConfirmationPrompt, for instance: VMInstance) {
+    private func presentConfirmation(
+        _ prompt: ConfirmationPrompt, titled title: String, for instance: VMInstance
+    ) {
         switch prompt.kind {
         case .forceStop:
             presenter?.presentForceStop(for: instance)
@@ -2014,9 +2035,7 @@ package final class VMLibraryViewModel {
             presenter?.presentCancelRestart(prompt, for: instance)
         case .startBesideSharedMachineIdentity:
             // Raised where it could not be asked: the refusal it stands for.
-            surfaceError(
-                prompt.message, title: ConflictReason.machineIdentity(overrideSettingOn: true).title,
-                about: .vm(instance))
+            surfaceError(prompt.message, title: title, about: .vm(instance))
         default:
             Self.logger.log(
                 .debug,
@@ -2025,9 +2044,10 @@ package final class VMLibraryViewModel {
         }
     }
 
-    /// Routes an error message composed upstream to the presenter; an `Error`
-    /// goes through ``present(_:about:)`` instead.
+    /// Routes an error message composed upstream, headed `title`, to the
+    /// presenter; an `Error` goes through ``present(_:failing:about:)``
+    /// instead.
     func surfaceError(_ message: String, title: String, about subject: AlertSubject) {
-        presenter?.presentError(message, title: title, about: subject)
+        presenter?.presentError(message, title: title, about: subject, offering: nil)
     }
 }

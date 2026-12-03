@@ -281,7 +281,6 @@ struct VMLibraryViewModelTests {
 
         // Refused at admission, before the service was reached.
         #expect(virtService.startCallCount == 0)
-        #expect(presenter.errorTitle == "Duplicate Machine ID")
         #expect(presenter.errorMessage?.hasSuffix(" You can change this in Settings \u{25B8} Advanced.") == true)
         #expect(presenter.errorSettingsDestination == .pane(.advanced))
         #expect(starting.status == .stopped)
@@ -300,7 +299,6 @@ struct VMLibraryViewModelTests {
 
         #expect(presenter.confirmationRequests.count == 1)
         #expect(virtService.startCallCount == 0)
-        #expect(presenter.errorTitle == "Duplicate Machine ID")
         #expect(presenter.errorSubject?.vm === starting)
         // The setting is on, so the refusal offers no way to it.
         #expect(presenter.errorSettingsDestination == nil)

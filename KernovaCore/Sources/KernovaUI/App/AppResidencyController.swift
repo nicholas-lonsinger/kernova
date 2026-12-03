@@ -134,8 +134,8 @@ final class AppResidencyController: WindowResidencyHosting {
             readiness: readiness,
             prepareToSurface: { [weak self] in self?.prepareForExternalSurface() },
             summonLibrary: { [weak self] in self?.presentSummonedInterface() },
-            present: { [weak self] refusal in
-                self?.viewModel.surfaceUnawaitedFailure(refusal)
+            present: { [weak self] refusal, action in
+                self?.viewModel.surfaceUnawaitedFailure(refusal, failing: action)
             })
 
         scriptingGateway = VMScriptingGateway(

@@ -88,7 +88,6 @@ extension VMCommandCore {
             let stopOther = heldElsewhere ? "" : " Stop \(other) first, or"
             let stopThis = heldElsewhere ? " Stop \(vm)" : " stop \(vm)"
             return StepRequirement(
-                title: ConflictReason.macAddress.title,
                 message: shared + stopOther + stopThis
                     + " and then revert it: it comes back suspended, and its network can be changed before it resumes."
             )
@@ -135,7 +134,7 @@ extension VMCommandCore {
         }
         let summary = summary(instance)
         return StepRequirement(
-            title: ConflictReason.macAddress.title, message: sentences.joined(separator: " "),
+            message: sentences.joined(separator: " "),
             routes: changes.offered.map { change, discard, ending in
                 StepRoute(
                     title: change.title,
@@ -235,7 +234,6 @@ extension VMCommandCore {
         }
         return .stepRequired(
             StepRequirement(
-                title: ConflictReason.macAddress.title,
                 message: CommandErrorDTO.sharedMACAddressSentences(
                     vm: instance.name, other: conflict.other.name,
                     otherHeldByAnotherCopy: conflict.other.heldByAnotherCopy)

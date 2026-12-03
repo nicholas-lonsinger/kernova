@@ -633,7 +633,7 @@ package final class VMLibrary: VMAdmissionPeers {
             self?.settleRemovableMedia(permit, toLive: media)
         }
         removableMedia.onFailure = { [weak self] error, instance in
-            self?.presentError(error, about: .vm(instance))
+            self?.presentError(error, failing: .changeSettings(of: instance), about: .vm(instance))
         }
         macAddresses.roster = self
         liveIdentities.roster = self
@@ -1202,7 +1202,7 @@ package final class VMLibrary: VMAdmissionPeers {
             )
             let failure = SettingsWriteFailure(
                 vmName: instance.name, failed: .configuration, landed: [], underlying: error)
-            presentError(failure, about: .vm(instance))
+            presentError(failure, failing: .saveSettings(of: instance.name), about: .vm(instance))
             return .stopped(.notSaved(failure))
         }
         guard let moved else { return .committed(wrote: false) }
@@ -1279,7 +1279,7 @@ package final class VMLibrary: VMAdmissionPeers {
             )
             let failure = SettingsWriteFailure(
                 vmName: instance.name, failed: .hostState, landed: landed, underlying: error)
-            presentError(failure, about: .vm(instance))
+            presentError(failure, failing: .saveSettings(of: instance.name), about: .vm(instance))
             return .notSaved(failure)
         }
         return .saved
@@ -1306,7 +1306,7 @@ package final class VMLibrary: VMAdmissionPeers {
                 .error,
                 "Failed to settle the removable media config for '\(instance.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
             )
-            presentError(error, about: .vm(instance))
+            presentError(error, failing: .saveSettings(of: instance.name), about: .vm(instance))
             return
         }
         guard instance.bundle.configuration.removableMedia != old else { return }
@@ -1381,12 +1381,13 @@ package final class VMLibrary: VMAdmissionPeers {
 
     // MARK: - Error Handling
 
-    func presentError(_ error: Error, about subject: AlertSubject) {
-        surfaceError(error.localizedDescription, about: subject)
+    /// Hands `error`, which `action` ended with, to ``onFailure``.
+    func presentError(_ error: any Error, failing action: FailedAction, about subject: AlertSubject) {
+        surfaceError(error.localizedDescription, title: action.heading(reporting: error), about: subject)
     }
 
-    /// Hands an error message to ``onFailure``.
-    func surfaceError(_ message: String, title: String = "Error", about subject: AlertSubject) {
+    /// Hands an error message to ``onFailure``, headed `title`.
+    func surfaceError(_ message: String, title: String, about subject: AlertSubject) {
         onFailure?(title, message, subject)
     }
 }

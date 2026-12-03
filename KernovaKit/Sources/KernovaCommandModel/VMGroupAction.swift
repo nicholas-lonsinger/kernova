@@ -93,18 +93,6 @@ public struct VMGroupActionReport: Codable, Sendable, Hashable {
         }
     }
 
-    /// What a surface heads its account of ``undone`` with.
-    public var undoneTitle: String {
-        let verb =
-            switch action {
-            case .start: "Start"
-            case .suspend: "Suspend"
-            case .stop: "Stop"
-            case .restart: "Restart"
-            }
-        return "Couldn\u{2019}t \(verb) Every VM in \u{201C}\(groupName)\u{201D}"
-    }
-
     /// One line per VM in ``undone``, saying why, naming verbs in
     /// `vocabulary`.
     public func undoneMessage(in vocabulary: VMVerbVocabulary) -> String {

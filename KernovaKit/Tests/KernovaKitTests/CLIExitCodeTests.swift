@@ -70,7 +70,7 @@ struct CLIExitCodeTests {
             ),
             (.waitEnded(vm: vm, condition: .address, ending: .notRunning), .refusedByState),
             (
-                .operationFailed(verb: .start, title: nil, message: "no disk", recovery: nil),
+                .operationFailed(verb: .start, message: "no disk", recovery: nil),
                 .operationFailed
             ),
             // The removal happened and a file it was asked to take stayed: the

@@ -85,10 +85,9 @@ final class AppAlertPresenter {
     /// What a queued alert shows, held as what it is so it can be routed and
     /// re-checked when it comes up rather than when it was raised.
     private enum Request {
-        /// `settings` is where an Open Settings button beside OK leads, `nil`
-        /// for none.
-        case error(title: String, message: String, subject: AlertSubject, settings: SettingsDestination?)
-        case startFailedAttachment(StartFailedAttachment, VMInstance)
+        /// `step` is what a button beside OK does, `nil` for none.
+        case error(title: String, message: String, subject: AlertSubject, step: ErrorAlertStep?)
+        case startFailedAttachment(StartFailedAttachment, title: String, VMInstance)
         case startFailure(title: String, message: String, VMInstance)
         case startSummary(title: String, undone: [VMGroupActionResult])
         case deleteSheet(DeleteRequest)
@@ -254,7 +253,7 @@ final class AppAlertPresenter {
         case .error(_, _, .vm(let instance), _), .error(_, _, .session(let instance, _), _): instance
         case .error(_, _, .library, _), .startSummary, .cancelPreparing: nil
         case .deleteSheet(let delete): delete.instance
-        case .startFailedAttachment(_, let instance), .startFailure(_, _, let instance),
+        case .startFailedAttachment(_, _, let instance), .startFailure(_, _, let instance),
             .takeSnapshot(let instance, _), .revertSnapshot(_, let instance),
             .deleteSnapshot(_, let instance), .forceStop(let instance), .recoveryBoot(let instance),
             .stopPaused(let instance), .installerMounted(let instance, _, _, _),
@@ -284,10 +283,10 @@ final class AppAlertPresenter {
     /// acts on its VM keeps it, and ``stillHolds(_:)`` drops it.
     private func settled(_ request: Request) -> Request {
         switch request {
-        case .error(let title, let message, .vm(let instance), let settings) where !lists(instance):
-            .error(title: title, message: message, subject: .library, settings: settings)
+        case .error(let title, let message, .vm(let instance), let step) where !lists(instance):
+            .error(title: title, message: message, subject: .library, step: step)
         case .startFailure(let title, let message, let instance) where !lists(instance):
-            .error(title: title, message: message, subject: .library, settings: nil)
+            .error(title: title, message: message, subject: .library, step: nil)
         default:
             request
         }
@@ -345,7 +344,7 @@ final class AppAlertPresenter {
 
     private func heldAlert(for request: Request) -> HeldAlerts.Alert {
         switch request {
-        case .startFailedAttachment(_, let instance), .startFailure(_, _, let instance):
+        case .startFailedAttachment(_, _, let instance), .startFailure(_, _, let instance):
             .startReport(vmIDs: [instance.id])
         case .startSummary(_, let undone):
             .startReport(vmIDs: undone.map(\.vm.id))
@@ -414,11 +413,10 @@ final class AppAlertPresenter {
 
     private func show(_ entry: AlertQueue<Request, NSWindow>.Entry, on window: NSWindow) {
         switch entry.request {
-        case .error(let title, let message, let subject, let settings):
+        case .error(let title, let message, let subject, let step):
             let shown = showAlert(
-                settings.map {
-                    configurations.errorConfig(title: title, message: message, openingSettingsAt: $0)
-                } ?? .acknowledgement(title: title, message: message),
+                step.map { configurations.errorConfig(title: title, message: message, offering: $0) }
+                    ?? .acknowledgement(title: title, message: message),
                 on: window, onWindowClose: .requeue(entry))
             if case .session = subject, let premise = premise(of: entry.request) {
                 watch(shown, on: window, while: premise)
@@ -427,9 +425,9 @@ final class AppAlertPresenter {
             showAlert(
                 .acknowledgement(title: title, message: message), on: window,
                 onWindowClose: .requeue(entry))
-        case .startFailedAttachment(let failure, let instance):
+        case .startFailedAttachment(let failure, let title, let instance):
             showAlert(
-                configurations.startFailedAttachmentConfig(failure, instance), on: window,
+                configurations.startFailedAttachmentConfig(failure, title: title, instance), on: window,
                 onWindowClose: .requeue(entry))
         case .startSummary(let title, let undone):
             showAlert(
@@ -590,19 +588,16 @@ final class AppAlertPresenter {
 
     // MARK: - Imperative presentation
 
-    func presentError(_ message: String, title: String, about subject: AlertSubject) {
-        enqueue(.error(title: title, message: message, subject: subject, settings: nil))
-    }
-
     func presentError(
-        _ message: String, title: String, about subject: AlertSubject,
-        openingSettingsAt destination: SettingsDestination
+        _ message: String, title: String, about subject: AlertSubject, offering step: ErrorAlertStep?
     ) {
-        enqueue(.error(title: title, message: message, subject: subject, settings: destination))
+        enqueue(.error(title: title, message: message, subject: subject, step: step))
     }
 
-    func presentStartFailedAttachment(_ failure: StartFailedAttachment, for instance: VMInstance) {
-        enqueue(.startFailedAttachment(failure, instance))
+    func presentStartFailedAttachment(
+        _ failure: StartFailedAttachment, title: String, for instance: VMInstance
+    ) {
+        enqueue(.startFailedAttachment(failure, title: title, instance))
     }
 
     func presentStartFailure(_ message: String, title: String, for instance: VMInstance) {
@@ -811,13 +806,13 @@ final class AppAlertPresenter {
         guard let window = askableWindow(about: request.instance.id) else {
             Self.logger.log(
                 .notice,
-                "Nowhere to ask '\(request.requirement.title, privacy: .public)'; leaving its refusal standing")
+                "Nowhere to ask '\(request.title, privacy: .public)'; leaving its refusal standing")
             choice(.unasked)
             return
         }
         showAlert(
             AlertConfiguration(
-                offering: request.requirement, then: request.verbTitle,
+                offering: request.requirement, titled: request.title, then: request.verbTitle,
                 choose: { choice(.answered($0)) }, dismiss: { choice(.answered(nil)) }),
             on: window, onWindowClose: .unask { choice(.unasked) })
     }

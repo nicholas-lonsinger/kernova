@@ -42,12 +42,10 @@ struct VMLibraryIntentTests {
             hostState: VMHostState(), snapshots: VMSnapshotManifest(),
             pairings: USBAccessoryPairingSet(), at: source)
 
-        let thrown = await #expect(throws: CommandError.self) {
+        await #expect(throws: CommandError.self) {
             _ = try await makeGateway(wired).importVM(from: source)
         }
 
-        let failure = try #require(thrown)
-        #expect(failure.alertTitle == "Couldn\u{2019}t Import \u{201C}Vanished\u{201D}")
         // Thrown to the caller that waited, and reported nowhere else.
         #expect(wired.failures.isEmpty)
         #expect(wired.library.entries.isEmpty)

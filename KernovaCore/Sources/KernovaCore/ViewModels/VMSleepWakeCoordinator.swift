@@ -23,7 +23,7 @@ final class VMSleepWakeCoordinator {
     private let roster: any VMInstanceRoster
 
     /// Receives every failure the pass needs a user to see.
-    var onFailure: ((any Error) -> Void)?
+    var onFailure: ((_ action: FailedAction, _ error: any Error) -> Void)?
 
     /// A pause the sleep pass followed on one VM's session.
     private struct SleepPause {
@@ -95,7 +95,7 @@ final class VMSleepWakeCoordinator {
                 }
             }
             if !failedNames.isEmpty {
-                self?.onFailure?(SleepWakeError.pauseFailed(vmNames: failedNames))
+                self?.onFailure?(.pauseForSleep, SleepWakeError.pauseFailed(vmNames: failedNames))
             }
             Self.logger.log(.notice, "Every sleep pause has ended — allowing sleep")
             allowSleep()
@@ -132,7 +132,7 @@ final class VMSleepWakeCoordinator {
             resumes.append((pause.name, followResume(after: pause, on: instance)))
         }
         if !notPausedNames.isEmpty {
-            onFailure?(SleepWakeError.notPausedBeforeSleep(vmNames: notPausedNames))
+            onFailure?(.pauseForSleep, SleepWakeError.notPausedBeforeSleep(vmNames: notPausedNames))
         }
         if !resumes.isEmpty {
             Self.logger.log(
@@ -154,7 +154,7 @@ final class VMSleepWakeCoordinator {
                 }
             }
             if !failedNames.isEmpty {
-                self?.onFailure?(SleepWakeError.resumeFailed(vmNames: failedNames))
+                self?.onFailure?(.resumeAfterWake, SleepWakeError.resumeFailed(vmNames: failedNames))
             }
         }
     }

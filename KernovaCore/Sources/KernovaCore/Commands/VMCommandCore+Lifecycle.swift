@@ -185,7 +185,8 @@ extension VMCommandCore {
         }
         .reportingFailure { [weak self, weak instance] error in
             guard let self, let instance else { return }
-            self.report(self.bringUpFailure(error, verb: .start, on: instance), on: instance)
+            self.report(
+                self.bringUpFailure(error, verb: .start, on: instance), failing: .start(instance), on: instance)
         }
     }
 
@@ -471,8 +472,7 @@ extension VMCommandCore {
             return .failed(verb: verb, error: error, recovery: .removeStartFailedAttachment(failure))
         }
         if let explained = instance.explainedFailure(of: error, verb: verb) {
-            return .operationFailed(
-                verb: verb, title: explained.title, message: explained.message)
+            return .operationFailed(verb: verb, message: explained)
         }
         return .failed(verb: verb, error: error)
     }
@@ -555,14 +555,11 @@ extension VMCommandCore {
             )
             return []
         case .failure(let error):
-            if let explained = instance.explainedFailure(of: error, verb: .start) {
-                report(
-                    .operationFailed(
-                        verb: .start, title: explained.title, message: explained.message),
-                    on: instance)
-            } else {
-                report(failure(error, verb: .start, on: instance), on: instance)
-            }
+            report(
+                instance.explainedFailure(of: error, verb: .start)
+                    .map { .operationFailed(verb: .start, message: $0) }
+                    ?? failure(error, verb: .start, on: instance),
+                failing: .start(instance), on: instance)
             return []
         case .success:
             break
@@ -574,9 +571,7 @@ extension VMCommandCore {
         do {
             try dropGuestAccountBelowProvisioningFloor(on: instance)
         } catch {
-            report(
-                .failed(verb: .start, error: error),
-                on: instance)
+            report(.failed(verb: .start, error: error), failing: .start(instance), on: instance)
             return []
         }
         return [startFollowUp(instance, identity: bootIdentity)]
@@ -790,7 +785,7 @@ extension VMCommandCore {
             do {
                 try await lifecycle.requestStopIgnoringApps(instance)
             } catch is ShutdownIgnoringAppsUntaken {
-                throw CommandError.stepRequired(Self.stopAnywayUnavailable(instance, verb: .stop))
+                throw CommandError.stepRequired(Self.stopAnywayUnavailable(instance))
             } catch {
                 throw failure(error, verb: .stop, on: instance)
             }
@@ -808,7 +803,7 @@ extension VMCommandCore {
         if instance.lifecycle.guestIsPaused {
             throw CommandError.stepRequired(pausedStopRefusal(instance))
         }
-        throw CommandError.stepRequired(Self.stopAnywayUnavailable(instance, verb: verb))
+        throw CommandError.stepRequired(Self.stopAnywayUnavailable(instance))
     }
 
     /// What macOS does at a shutdown that does not wait for apps, and no
@@ -880,12 +875,11 @@ extension VMCommandCore {
             + "\u{201C}\(baseline.name)\u{201D}."
     }
 
-    /// The refusal of a Stop Anyway or Restart Anyway, `verb`, no agent of the
-    /// guest offers: only a macOS guest's agent installed "For everyone",
-    /// connected, runs it.
-    static func stopAnywayUnavailable(_ instance: VMInstance, verb: VMVerb) -> StepRequirement {
+    /// The refusal of a Stop Anyway or Restart Anyway no agent of the guest
+    /// offers: only a macOS guest's agent installed "For everyone", connected,
+    /// runs it.
+    static func stopAnywayUnavailable(_ instance: VMInstance) -> StepRequirement {
         StepRequirement(
-            title: verb == .restart ? "Can\u{2019}t Restart Anyway" : "Can\u{2019}t Stop Anyway",
             message:
                 "\u{201C}\(instance.name)\u{201D} can\u{2019}t shut down without waiting for apps. That takes a "
                 + "macOS guest with the Kernova agent installed \u{201C}For everyone\u{201D} and connected.")
@@ -1322,7 +1316,7 @@ extension VMCommandCore {
                 forceStop = try lifecycle.forceStop(instance, continuingWith: boot)
             }
         } catch is ShutdownIgnoringAppsUntaken {
-            throw CommandError.stepRequired(Self.stopAnywayUnavailable(instance, verb: .restart))
+            throw CommandError.stepRequired(Self.stopAnywayUnavailable(instance))
         } catch {
             throw failure(error, verb: .stop, on: instance)
         }

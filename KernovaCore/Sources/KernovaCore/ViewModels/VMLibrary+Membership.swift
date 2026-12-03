@@ -490,7 +490,7 @@ extension VMLibrary {
                 .sorted(by: Self.bundleNameOrder)
         } catch {
             logger.log(.error, "Failed to load VM library: \(error.localizedDescription, privacy: .public)")
-            presentError(error, about: .library)
+            presentError(error, failing: .readLibrary, about: .library)
             hasLoadedLibrary = true
             return nil
         }
@@ -632,7 +632,7 @@ extension VMLibrary {
         } catch {
             logger.log(
                 .error, "Directory reconciliation failed: \(error.localizedDescription, privacy: .public)")
-            presentError(error, about: .library)
+            presentError(error, failing: .readLibrary, about: .library)
             return ReconcilePass(reads: [])
         }
         // Keyed on the directories listed rather than on what was read, so a

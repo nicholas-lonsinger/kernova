@@ -88,10 +88,9 @@ package enum CommandError: Error, Sendable, Equatable {
         vm: VMSummary, verb: VMVerb, seconds: TimeInterval, processEnd: VMProcessEndInstruction? = nil)
     /// A wait for `condition` ended, as `ending` says, without `vm` meeting it.
     case waitEnded(vm: VMSummary, condition: WaitCondition, ending: WaitEnding)
-    /// The verb ran and did not complete. `title` is the alert heading when the
-    /// failure names its own; `recovery` is what the caller can do about it.
-    case operationFailed(
-        verb: VMVerb, title: String? = nil, message: String, recovery: CommandRecovery? = nil)
+    /// The verb ran and did not complete; `recovery` is what the caller can do
+    /// about it.
+    case operationFailed(verb: VMVerb, message: String, recovery: CommandRecovery? = nil)
     /// The verb removed what it was mainly asked to, and the files it names
     /// stayed.
     case filesKept(FilesKept)
@@ -109,30 +108,14 @@ package enum CommandError: Error, Sendable, Equatable {
     case restartWithdrawn(vm: VMSummary, VMRestartWithdrawn)
 }
 
-/// An error that names the heading a surface shows it under — carried onto
-/// the ``CommandError/operationFailed(verb:title:message:recovery:)`` it
-/// becomes by ``CommandError/failed(verb:error:recovery:)``.
-protocol TitledError: Error {
-    /// The heading, `nil` for a case that names none of its own.
-    var alertTitle: String? { get }
-}
-
 extension CommandError {
-    /// `error` as a verb that ran and did not complete: its description, and
-    /// the heading it names for itself (``TitledError``).
+    /// `error` as a verb that ran and did not complete, told by its
+    /// description.
     static func failed(
         verb: VMVerb, error: any Error, recovery: CommandRecovery? = nil
     ) -> CommandError {
-        .operationFailed(
-            verb: verb, title: (error as? any TitledError)?.alertTitle,
-            message: error.localizedDescription, recovery: recovery)
+        .operationFailed(verb: verb, message: error.localizedDescription, recovery: recovery)
     }
-
-    /// The heading a surface shows this refusal under.
-    ///
-    /// Rendered from ``dto``, so an alert and a wire client cannot word the
-    /// same refusal differently.
-    var alertTitle: String { dto.title }
 
     /// What a surface tells the user, in one sentence per fact, naming verbs
     /// in `vocabulary` — the surface's own.
@@ -150,7 +133,7 @@ extension CommandError {
     /// What a verb that ran and did not complete says about it, in the words
     /// the failure carries, which name no verb; `nil` for a refusal.
     var operationFailureMessage: String? {
-        guard case .operationFailed(_, _, let message, _) = dto else { return nil }
+        guard case .operationFailed(_, let message, _) = dto else { return nil }
         return message
     }
 
@@ -213,18 +196,15 @@ extension CommandError {
             .timedOut(vm: vm, verb: verb, seconds: seconds, processEnd: processEnd)
         case .waitEnded(let vm, let condition, let ending):
             .waitEnded(vm: vm, condition: condition, ending: ending)
-        case .operationFailed(let verb, let title, let message, let recovery):
-            .operationFailed(
-                verb: verb, title: title, message: message, recovery: recovery?.dto)
+        case .operationFailed(let verb, let message, let recovery):
+            .operationFailed(verb: verb, message: message, recovery: recovery?.dto)
         case .filesKept(let kept):
             .filesKept(kept)
         case .shutdownNotCarriedOut(let failure):
-            .operationFailed(
-                verb: .stop, title: failure.alertTitle, message: failure.errorDescription ?? "", recovery: nil)
+            .operationFailed(verb: .stop, message: failure.errorDescription ?? "", recovery: nil)
         case .restartWithdrawn(let vm, let withdrawal):
             .operationFailed(
-                verb: .restart, title: nil, message: Self.restartWithdrawnMessage(vm.name, withdrawal),
-                recovery: nil)
+                verb: .restart, message: Self.restartWithdrawnMessage(vm.name, withdrawal), recovery: nil)
         }
     }
 

@@ -123,19 +123,26 @@ package struct AppAlertConfigurations {
             })
     }
 
-    /// An error alert with Open Settings beside OK, which shows Kernova's
-    /// Settings window on `destination`: a refusal a setting can lift.
+    /// An error alert with `step` beside OK: Open Settings, which shows
+    /// Kernova's Settings window on its destination, for a refusal a setting
+    /// can lift; Force Stop…, which asks to force stop its VM, for a guest
+    /// that may not go down otherwise.
     package func errorConfig(
-        title: String, message: String, openingSettingsAt destination: SettingsDestination
+        title: String, message: String, offering step: ErrorAlertStep
     ) -> AlertConfiguration {
-        AlertConfiguration(
-            title: title, message: message,
-            buttons: [
-                AlertButton("OK", role: .default),
+        let button =
+            switch step {
+            case .openSettings(let destination):
                 AlertButton("Open Settings") { [weak viewModel] in
                     viewModel?.showSettings(at: destination)
-                },
-            ])
+                }
+            case .forceStop(let vm):
+                AlertButton("Force Stop\u{2026}") { [weak viewModel] in
+                    viewModel?.requestForceStop(vm)
+                }
+            }
+        return AlertConfiguration(
+            title: title, message: message, buttons: [AlertButton("OK", role: .default), button])
     }
 
     package func recoveryBootConfig(_ vm: VMInstance) -> AlertConfiguration {
@@ -183,13 +190,13 @@ package struct AppAlertConfigurations {
             ])
     }
 
+    /// The start-failed alert for `failure`, headed `title`.
     package func startFailedAttachmentConfig(
-        _ failure: StartFailedAttachment, _ vm: VMInstance
+        _ failure: StartFailedAttachment, title: String, _ vm: VMInstance
     ) -> AlertConfiguration {
-        // The heading names the bring-up that failed; the button names what the
-        // recovery does: a resume where the saved state survives the removal,
-        // and otherwise a start — a resume's saved state is discarded along
-        // with a storage disk or a shared folder.
+        // The button names what the recovery does: a resume where the saved
+        // state survives the removal, and otherwise a start — a resume's saved
+        // state is discarded along with a storage disk or a shared folder.
         //
         // Laid out as ``AlertConfiguration/init(confirming:confirm:alternative:dismiss:)``
         // lays a destructive confirmation out: the action on the trailing edge
@@ -197,7 +204,7 @@ package struct AppAlertConfigurations {
         // configuration and, taking a storage disk or a shared folder from a VM
         // holding one, destroys a saved state — so no keystroke performs it.
         AlertConfiguration(
-            title: "Couldn't \(failure.verb == .resume ? "Resume" : "Start") “\(vm.name)”",
+            title: title,
             message: Self.startFailedAttachmentMessage(
                 failure, holdsSavedState: vm.hasSaveFile),
             buttons: [

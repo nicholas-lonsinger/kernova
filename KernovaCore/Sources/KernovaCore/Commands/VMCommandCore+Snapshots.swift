@@ -356,7 +356,9 @@ extension VMCommandCore {
         }
         .reportingFailure { [weak self] error in
             guard let self else { return }
-            self.report(self.failure(error, verb: .revertToSnapshot, on: instance), on: instance)
+            self.report(
+                self.failure(error, verb: .revertToSnapshot, on: instance),
+                failing: .revert(instance, to: baseline.name), on: instance)
         }
     }
 

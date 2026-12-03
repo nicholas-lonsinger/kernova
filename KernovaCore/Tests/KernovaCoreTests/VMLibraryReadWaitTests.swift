@@ -35,8 +35,9 @@ struct VMLibraryReadWaitTests {
         let core = VMCommandCore(
             library: library, lifecycle: library.lifecycle, storageService: storage,
             diskImageService: MockDiskImageService(), fileSystem: fileSystem, preferences: preferences)
-        core.onFailure = { [failures] failure, _ in
-            failures.record(title: failure.alertTitle, message: failure.message(in: .app), subject: .library)
+        core.onFailure = { [failures] failure, action, _ in
+            failures.record(
+                title: action.heading(reporting: failure), message: failure.message(in: .app), subject: .library)
         }
         return core
     }
