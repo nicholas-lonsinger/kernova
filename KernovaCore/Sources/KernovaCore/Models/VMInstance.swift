@@ -449,7 +449,7 @@ package final class VMInstance {
     /// A VM whose bundle is on disk, and whose clipboard publishes to and polls
     /// `hostPasteboard` and stages under `stagingRoot`.
     init(
-        bundle: VMBundle, phase: VMLifecyclePhase, preferences: AppPreferences,
+        bundle: VMBundle, rest: VMLifecycle.Rest, preferences: AppPreferences,
         hostPasteboard: any ClipboardPasteboard, bundleProducts: AppBundleProducts,
         agentConnector: (any HostConnectionMaking)? = nil,
         stagingRoot: ProcessStagingRoot = ClipboardFileStaging.processRoot
@@ -457,7 +457,7 @@ package final class VMInstance {
         self.bundleProducts = bundleProducts
         self.instanceID = bundle.configuration.id
         self.bundle = bundle
-        self.activity = VMActivity(phase: phase)
+        self.activity = VMActivity(rest: rest)
         self.preferences = preferences
         let snapshots = AgentHubSnapshotRelay()
         let payloads = BundledGuestAgentPayloads(bundleProducts.guestAgents, guestOS: bundle.configuration.guestOS)
@@ -675,7 +675,6 @@ package final class VMInstance {
 
     // Forwarded to ``activity``, which documents each.
 
-    package var phase: VMLifecyclePhase { activity.phase }
     package var lifecycle: VMLifecycle { activity.lifecycle }
     package var status: VMStatus { activity.status }
     var errorMessage: String? { activity.errorMessage }
@@ -737,22 +736,22 @@ package final class VMInstance {
     }
 
     package func adoptBuildProducts(
-        _ bringUp: borrowing VMBringUpContext, _ products: VMSessionBuildProducts
+        _ attempt: borrowing VMSessionAttempt, _ products: VMSessionBuildProducts
     ) {
-        activity.adoptBuildProducts(bringUp, products)
+        activity.adoptBuildProducts(attempt, products)
     }
 
     package func makeSessionEvents() -> VMSessionEvents {
         activity.makeSessionEvents()
     }
 
-    /// Binds `session` to the bring-up holding this VM
+    /// Binds `session` to the bring-up holding this VM through `attempt`
     /// (``VMActivity/beginSession(_:_:)``), answering the context that now
     /// holds it.
     package func beginSession(
-        _ bringUp: borrowing VMBringUpContext, _ session: any VMSessionOperating
-    ) -> VMSessionContext? {
-        activity.beginSession(bringUp, session)
+        _ attempt: consuming VMSessionAttempt, _ session: any VMSessionOperating
+    ) -> VMSessionContext {
+        activity.beginSession(attempt, session)
     }
 
     // MARK: - Admission Facts
@@ -777,9 +776,7 @@ package final class VMInstance {
             identityConflict: nil,
             accessoryHolder: nil,
             terminating: peers?.isTerminating ?? false,
-            heldByAnotherCopy: heldByAnotherCopy,
-            stopRequestInFlight: lifecycle.session?.stopRequestInFlight ?? false,
-            restartPending: lifecycle.restartPending)
+            heldByAnotherCopy: heldByAnotherCopy)
     }
 
     /// The VM claiming the identity (``claimsIdentity``) that bringing this
@@ -818,10 +815,10 @@ package final class VMInstance {
     }
 
     /// `true` when the bundle holds a saved state and nothing is live — the VM
-    /// a Resume restores and a Discard Saved State empties, whatever phase it
-    /// rests at.
+    /// a Resume restores and a Discard Saved State empties, wherever it
+    /// rests.
     ///
-    /// The file rather than the phase, because the two can disagree: a
+    /// The file rather than the rest, because the two can disagree: a
     /// bring-up that gives up before the restore leaves the slot exactly as it
     /// found it, however that failure was classified.
     var holdsSuspendedSession: Bool { isAtRest && hasSaveFile }
@@ -883,10 +880,10 @@ package final class VMInstance {
     /// state — the state a revert produces, so reverting again changes nothing.
     ///
     /// Read as a computed value rather than tracked: the bundle's suspend slot
-    /// only changes as the VM changes phase — a suspend writes it, a discard
-    /// removes it, a revert clones the baseline's in — so an observer tracking
-    /// `phase` through the guard below re-reads this at every moment it can
-    /// differ.
+    /// only changes as the VM's lifecycle moves — a suspend writes it, a
+    /// discard removes it, a revert clones the baseline's in — so an observer
+    /// tracking `lifecycle` through the guard below re-reads this at every
+    /// moment it can differ.
     package var isRestingAtEphemeralBaseline: Bool {
         guard holdsSuspendedSession, let baseline = ephemeralBaselineSnapshot else { return false }
         return bundleLayout.saveFileIsCopyOfSnapshot(id: baseline.id)
@@ -928,21 +925,21 @@ package final class VMInstance {
     /// Opens the context one boot attempt's session state lives in — one
     /// that cold-boots a guest running no Kernova agent when
     /// `bootedWithoutAgents` (``VMSessionContext/bootedWithoutAgents``) — and
-    /// takes the security scopes its configuration build needs.
+    /// takes the security scopes its configuration build needs, answering the
+    /// attempt its build fills and its session binds through.
     ///
     /// Called at the top of every bring-up — including an install-time build,
     /// where a pre-install VM can already carry bookmarked external attachments
     /// from settings. The two are one call because a scope with no context to
     /// hold it is a leak, and a context with no scopes cannot build.
-    @discardableResult
     package func beginSessionContext(
         _ bringUp: borrowing VMBringUpContext, bootedWithoutAgents: Bool
-    ) -> VMSessionContext {
-        let context = activity.beginSessionContext(bringUp) {
+    ) -> VMSessionAttempt {
+        let attempt = activity.beginSessionContext(bringUp) {
             makeSessionContext(bootedWithoutAgents: bootedWithoutAgents)
         }
-        writeHeals(of: context, bringUp.operation.permit)
-        return context
+        writeHeals(of: attempt.context, bringUp.operation.permit)
+        return attempt
     }
 
     /// The configuration a cold boot builds: this VM's under the current
@@ -1218,9 +1215,9 @@ enum VMSavedStateDiscard: Equatable {
     /// baseline holds it: the session's changes to its disks go too.
     case revertsToBaseline(VMSnapshot)
 
-    /// The phase the VM rests at once the discard lands, and whether it holds
-    /// a saved state there — a warm baseline's own.
-    var landing: (phase: VMLifecyclePhase, holdsSaveFile: Bool) {
+    /// Where the VM rests once the discard lands, and whether it holds a saved
+    /// state there — a warm baseline's own.
+    var landing: (rest: VMLifecycle.Rest, holdsSaveFile: Bool) {
         switch self {
         case .deletesSaveFile: (.stopped, false)
         case .revertsToBaseline(let baseline):

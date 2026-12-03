@@ -171,7 +171,7 @@ extension VMLibrary {
                     .scanned(
                         ScannedBundle(
                             read: read,
-                            phase: .atRest(for: read.configuration, layout: VMBundleLayout(bundleURL: url))))
+                            rest: .derived(for: read.configuration, layout: VMBundleLayout(bundleURL: url))))
                 case .refused(let file, _, let vmID):
                     .unreadable(UnreadableBundle(url: url, file: file, vmID: vmID))
                 }

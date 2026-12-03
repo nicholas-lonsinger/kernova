@@ -39,7 +39,7 @@ struct VMSharingScriptingTests {
     /// A running VM, with the session an accessory attaches to.
     @discardableResult
     private func registerRunning(_ name: String, in wired: WiredCommandCore) -> VMInstance {
-        let instance = wired.register(name: name, phase: .running(sessionID: UUID()))
+        let instance = wired.register(name: name, lifecycle: .running(sessionID: UUID()))
         instance.beginSessionContextForTesting()
         return instance
     }

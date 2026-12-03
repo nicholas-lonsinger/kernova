@@ -123,7 +123,7 @@ struct VMScriptingGatewayTests {
         let baseline = VMSnapshot(name: "Baseline", createdAt: Date(timeIntervalSince1970: 1), macAddress: nil)
         let later = VMSnapshot(name: "Later", createdAt: Date(timeIntervalSince1970: 2), macAddress: nil)
         let alpha = wired.register(
-            name: "Alpha", phase: .running(sessionID: UUID()), guestOS: .macOS, snapshots: [baseline, later],
+            name: "Alpha", lifecycle: .running(sessionID: UUID()), guestOS: .macOS, snapshots: [baseline, later],
             hostState: VMHostState(ephemeralModeEnabled: true, ephemeralBaselineSnapshotID: baseline.id)
         ) {
             $0.cpuCount = 6
@@ -133,7 +133,7 @@ struct VMScriptingGatewayTests {
             $0.macAddress = "aa:bb:cc:dd:ee:ff"
         }
         alpha.beginSessionContextForTesting().hasAgentTransport = true
-        let beta = wired.register(name: "Beta", phase: .suspended)
+        let beta = wired.register(name: "Beta", lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: beta)
         try SavedStateVersion.record("0.10.0 (412)", at: beta.bundleLayout.saveFileURL)
         let gamma = wired.register(name: "Gamma") {
@@ -200,7 +200,7 @@ struct VMScriptingGatewayTests {
     @Test("Every guest agent of a VM answers each field of its line through the reference a script is handed")
     func guestAgentsAnswerThroughTheirReferences() async throws {
         let wired = WiredCommandCore()
-        let alpha = wired.register(name: "Alpha", phase: .running(sessionID: UUID()))
+        let alpha = wired.register(name: "Alpha", lifecycle: .running(sessionID: UUID()))
         alpha.beginSessionContextForTesting().hasAgentTransport = true
         let session = PeerSummary(
             handle: PeerHandle(rawValue: 1), role: .sessionPeer, scope: .user, os: .linux, sessionID: "2",
@@ -264,9 +264,9 @@ struct VMScriptingGatewayTests {
     func eachStopMethodReachesTheCore(verb: String) async throws {
         let virtualization = MockVirtualizationService()
         let wired = WiredCommandCore(virtualization: virtualization)
-        let normal = wired.register(name: "Normal", phase: .running(sessionID: UUID()))
-        let anyway = wired.register(name: "Anyway", phase: .running(sessionID: UUID()), guestOS: .macOS)
-        let forced = wired.register(name: "Forced", phase: .running(sessionID: UUID()))
+        let normal = wired.register(name: "Normal", lifecycle: .running(sessionID: UUID()))
+        let anyway = wired.register(name: "Anyway", lifecycle: .running(sessionID: UUID()), guestOS: .macOS)
+        let forced = wired.register(name: "Forced", lifecycle: .running(sessionID: UUID()))
         let host = ScriptHost()
         let gateway = await makeLandedGateway(wired, runtime: host.runtime)
         let restarts = verb == "Rstr"
@@ -491,11 +491,11 @@ struct VMScriptingGatewayTests {
         let wired = WiredCommandCore()
         let installer = StorageDisk(path: "/Volumes/Media/installer.iso", readOnly: true, label: "Installer")
         let main = StorageDisk(path: "Disk.asif", label: "Main Disk", isInternal: true, kind: .virtio)
-        let alpha = wired.register(name: "Alpha", phase: .running(sessionID: UUID())) {
+        let alpha = wired.register(name: "Alpha", lifecycle: .running(sessionID: UUID())) {
             $0.storageDisks = [installer, main]
         }
         // Its one disk is the main disk its bundle holds.
-        let beta = wired.register(name: "Beta", phase: .running(sessionID: UUID()))
+        let beta = wired.register(name: "Beta", lifecycle: .running(sessionID: UUID()))
         let host = ScriptHost()
         let gateway = await makeLandedGateway(wired, runtime: host.runtime)
 

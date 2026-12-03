@@ -11,7 +11,7 @@ import KernovaTestSupport
 
 /// A `VMInstance` whose bundle is read from `files`, with nothing wired into a
 /// library, and the bundle a library builds its own fixture VMs from —
-/// ``VMLibrary/admitFixture(name:guestOS:phase:preferences:hostState:snapshots:pairings:files:mutate:)``.
+/// ``VMLibrary/admitFixture(name:guestOS:lifecycle:preferences:hostState:snapshots:pairings:files:mutate:)``.
 @MainActor
 enum VMInstanceFixture {
     /// The bundle URL is derived from the configuration `mutate` leaves behind,
@@ -26,7 +26,7 @@ enum VMInstanceFixture {
     static func make(
         name: String = "Test VM",
         guestOS: VMGuestOS = .linux,
-        phase: VMLifecyclePhase = .stopped,
+        lifecycle: VMLifecycle = .stopped,
         preferences: AppPreferences = makeTestPreferences(),
         hostState: VMHostState = VMHostState(),
         snapshots: VMSnapshotManifest = VMSnapshotManifest(),
@@ -40,24 +40,23 @@ enum VMInstanceFixture {
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
         let read = seed(
-            name: name, guestOS: guestOS, hostState: Self.hostState(hostState, placedAt: phase),
+            name: name, guestOS: guestOS, hostState: Self.hostState(hostState, placedAt: lifecycle),
             snapshots: snapshots, pairings: pairings, files: files, mutate: mutate)
         let instance = VMInstance(
             bundle: (bundleFactory ?? VMBundle.Factory(machineFiles: MockVMBundleMachineFiles(files: files)))
                 .make(read, identity: nil),
-            phase: phase, preferences: preferences,
+            rest: .stopped, preferences: preferences,
             hostPasteboard: hostPasteboard, bundleProducts: bundleProducts,
             agentConnector: agentConnector, stagingRoot: stagingRoot)
-        // A VM neither at rest nor removed holds its run lock.
-        if !phase.isAtRest, phase != .removed { instance.activity.takeRunLockForTesting() }
+        if lifecycle != .stopped { instance.activity.placeForTesting(lifecycle) }
         return instance
     }
 
-    /// `hostState` as a VM placed at `phase` holds it: a phase holding a
-    /// session is one a bring-up began, which left that session unsettled
+    /// `hostState` as a VM placed at `lifecycle` holds it: a session in memory
+    /// is one a bring-up began, which left that session unsettled
     /// (``VMHostState/hasUnsettledSession``).
-    static func hostState(_ hostState: VMHostState, placedAt phase: VMLifecyclePhase) -> VMHostState {
-        guard phase.sessionID != nil else { return hostState }
+    static func hostState(_ hostState: VMHostState, placedAt lifecycle: VMLifecycle) -> VMHostState {
+        guard lifecycle.sessionID != nil else { return hostState }
         var placed = hostState
         placed.hasUnsettledSession = true
         return placed
@@ -73,7 +72,7 @@ enum VMInstanceFixture {
     }
 
     /// Seeds a fixture bundle's files into `files` and reads it back as a load
-    /// would — what ``make(name:guestOS:phase:preferences:hostState:snapshots:pairings:files:bundleFactory:bundleProducts:agentConnector:stagingRoot:hostPasteboard:mutate:)``
+    /// would — what ``make(name:guestOS:lifecycle:preferences:hostState:snapshots:pairings:files:bundleFactory:bundleProducts:agentConnector:stagingRoot:hostPasteboard:mutate:)``
     /// and a library's fixture admission build their bundle from.
     static func seed(
         name: String, guestOS: VMGuestOS, hostState: VMHostState, snapshots: VMSnapshotManifest,

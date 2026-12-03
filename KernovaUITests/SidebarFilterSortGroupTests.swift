@@ -45,7 +45,7 @@ struct SidebarFilterSortGroupTests {
     @Test("VMInfo reports the state bucket by liveness, and the Shortcuts entity reads it")
     func infoCarriesStateBucket() throws {
         let viewModel = makeViewModel()
-        let capturing = viewModel.library.admitFixture(name: "Capturing", phase: .stopped)
+        let capturing = viewModel.library.admitFixture(name: "Capturing", lifecycle: .stopped)
         capturing.activity.placeForTesting(.operating(.capturingSnapshot(.stopped), from: .stopped))
 
         let info = try viewModel.commandsLeavingEditsOpen.heldInfo(.id(capturing.id))

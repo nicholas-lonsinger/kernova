@@ -35,7 +35,7 @@ struct VMLiveIdentitiesTests {
         }
         #expect(conflict.other === first)
         #expect(conflict.reason == .machineIdentity(overrideSettingOn: false))
-        #expect(second.phase == .stopped)
+        #expect(second.lifecycle == .stopped)
         withExtendedLifetime(library) {}
     }
 
@@ -107,7 +107,7 @@ struct VMLiveIdentitiesTests {
         let identity = Data([2, 7, 1, 8])
         let library = makeWiredLibrary(preferences: preferences)
         let live = library.registerFixture(
-            name: "Live", phase: .running(sessionID: UUID()), preferences: preferences
+            name: "Live", lifecycle: .running(sessionID: UUID()), preferences: preferences
         ) {
             $0.genericMachineIdentifierData = identity
             $0.networkEnabled = true

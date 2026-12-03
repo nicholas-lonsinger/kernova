@@ -1121,7 +1121,7 @@ extension VMCommandCore {
             break
         }
         // A restore readies the display as every start does.
-        if VMAdmission.resumeWork(phase: instance.phase) == .hot { readyDisplay?(instance, policy.presence) }
+        if VMAdmission.resumeWork(instance.lifecycle.settled) == .hot { readyDisplay?(instance, policy.presence) }
         try launchResumeOrRestore(instance, policy: policy, resolving: outcome)
     }
 
@@ -1132,7 +1132,7 @@ extension VMCommandCore {
     private func launchResumeOrRestore(
         _ instance: VMInstance, policy: StartPolicy, resolving outcome: VMOutcome = VMOutcome()
     ) throws -> VMOutcome {
-        switch VMAdmission.resumeWork(phase: instance.phase) {
+        switch VMAdmission.resumeWork(instance.lifecycle.settled) {
         case .restore:
             return try startNow(instance, recovery: false, policy: policy, resolving: outcome)
         case .hot:

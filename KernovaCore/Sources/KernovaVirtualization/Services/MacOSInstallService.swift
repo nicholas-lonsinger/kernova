@@ -64,15 +64,13 @@ package final class MacOSInstallService {
             $0.machineIdentifierData = machineIDData
         }.get()
 
-        instance.beginSessionContext(context, bootedWithoutAgents: true)
+        let attempt = instance.beginSessionContext(context, bootedWithoutAgents: true)
         let result = try await configBuilder.build(
             from: instance.effectiveConfiguration,
             bundleURL: context.operation.bundle.url
         )
 
-        guard let session = await instance.bringUpSession(context, with: result) else {
-            throw VirtualizationError.noVirtualMachine
-        }
+        let session = await instance.bringUpSession(attempt, with: result)
 
         try Task.checkCancellation()
 
@@ -95,7 +93,7 @@ package final class MacOSInstallService {
         var stopped = false
         if await session.canStop {
             do {
-                try await context.operation.stopSession()
+                try await context.stopSession()
                 stopped = true
             } catch let error as NSError
                 where error.domain == VZError.errorDomain

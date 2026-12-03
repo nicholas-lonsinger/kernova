@@ -123,7 +123,8 @@ struct VMInstanceAgentHubTests {
     @Test("Every surface reads each row of the state table as the rule works it out", arguments: rows)
     func stateTable(_ row: Row) async throws {
         let (instance, probe) = Self.instance(
-            guestOS: row.guestOS, phase: row.entry.restingPhase, session: row.login == .earlierRun ? "0.9" : nil,
+            guestOS: row.guestOS, lifecycle: row.entry.restingLifecycle,
+            session: row.login == .earlierRun ? "0.9" : nil,
             system: row.system == .earlierRun ? "0.9" : nil)
         let readings = Readings()
 
@@ -170,7 +171,7 @@ struct VMInstanceAgentHubTests {
         _ instance: VMInstance, _ probe: AgentHubProbe, _ entry: Entry, _ readings: Readings
     ) async throws {
         let body: @MainActor (borrowing VMBringUpContext, Bool) async throws -> Void = { context, recovery in
-            instance.beginSessionContext(context, bootedWithoutAgents: recovery)
+            _ = instance.beginSessionContext(context, bootedWithoutAgents: recovery)
             try await context.operation.executingGuest { _ in context.bindSessionForTesting(UUID()) }
             instance.attachAgentTransport(probe)
             // The hub's first snapshot under this transport, which a later
@@ -243,14 +244,14 @@ struct VMInstanceAgentHubTests {
         AgentHubSnapshot(peers: peers, features: FeatureStatus.merge([]), away: away)
     }
 
-    /// A `guestOS` instance at `phase`, holding the warm snapshot a revert resumes, whose configuration
+    /// A `guestOS` instance placed at `lifecycle`, holding the warm snapshot a revert resumes, whose configuration
     /// remembers `session` and `system` agent versions, and the probe that stands in for its agent transport.
     private static func instance(
-        guestOS: VMGuestOS, phase: VMLifecyclePhase, session: String? = nil, system: String? = nil
+        guestOS: VMGuestOS, lifecycle: VMLifecycle, session: String? = nil, system: String? = nil
     ) -> (VMInstance, AgentHubProbe) {
         let probe = AgentHubProbe()
         let instance = VMInstanceFixture.make(
-            guestOS: guestOS, phase: phase, snapshots: VMSnapshotManifest(snapshots: [warmSnapshot]),
+            guestOS: guestOS, lifecycle: lifecycle, snapshots: VMSnapshotManifest(snapshots: [warmSnapshot]),
             agentConnector: probe
         ) { config in
             config.lastSeenAgentVersion = session
@@ -263,7 +264,7 @@ struct VMInstanceAgentHubTests {
 
     @Test("The window and `kernova info` list the same agents in the same order, each with its wire status")
     func windowAndInfoAgree() {
-        let (instance, probe) = Self.instance(guestOS: .linux, phase: .running(sessionID: UUID()))
+        let (instance, probe) = Self.instance(guestOS: .linux, lifecycle: .running(sessionID: UUID()))
         instance.beginSessionContextForTesting()
         instance.attachAgentTransport(probe)
 
@@ -301,5 +302,5 @@ extension VMInstanceAgentHubTests.Entry: Equatable {}
 extension VMInstanceAgentHubTests.Entry {
     /// Where the VM rests before the bring-up: suspended for a Start or Resume of a saved state, stopped
     /// otherwise.
-    var restingPhase: VMLifecyclePhase { self == .restore(revert: false) ? .suspended : .stopped }
+    var restingLifecycle: VMLifecycle { self == .restore(revert: false) ? .suspended : .stopped }
 }

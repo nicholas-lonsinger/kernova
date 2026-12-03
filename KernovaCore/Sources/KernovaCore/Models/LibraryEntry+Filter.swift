@@ -1,31 +1,10 @@
 import Foundation
 import KernovaCommandModel
 
-extension VMLifecyclePhase {
-    /// The coarse state this phase is in: running while a session is live,
-    /// otherwise wherever the VM rests.
-    ///
-    /// Liveness rather than ``status``: a status names an operation, and a
-    /// cold snapshot capture or a revert that does not resume shows its own
-    /// while no session is live.
-    var stateBucket: VMStateBucket {
-        if sessionID != nil { return .running }
-        switch self {
-        case .suspended: return .suspended
-        case .stopped, .initialBoot, .failed, .removed: return .stopped
-        case .running, .livePaused: return .running
-        case .operating(let operation):
-            // A suspend slot outliving an ended session is a bundle fact no
-            // phase holds — as for `presented`, the ending commit settles it.
-            return operation.settledBasis(slotOnDisk: false).stateBucket
-        }
-    }
-}
-
 extension VMInstance {
     /// The coarse state this VM is in, as this copy sees it.
     var stateBucket: VMStateBucket {
-        heldByAnotherCopy ? .heldByAnotherCopy : phase.stateBucket
+        heldByAnotherCopy ? .heldByAnotherCopy : lifecycle.stateBucket
     }
 
     /// What a ``VMLibraryFilter`` reads of this VM, with `networks` the

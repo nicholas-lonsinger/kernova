@@ -38,7 +38,7 @@ struct VMIntentGatewayTests {
     func consentRetriesAForceStopThatOffersShutDown() async throws {
         let virtualization = MockVirtualizationService()
         let harness = WiredCommandCore(virtualization: virtualization)
-        let vm = harness.register(name: "Hung", phase: .running(sessionID: UUID()))
+        let vm = harness.register(name: "Hung", lifecycle: .running(sessionID: UUID()))
         let gateway = makeGateway(over: harness)
         var asked: [ConfirmationPrompt] = []
 
@@ -65,7 +65,7 @@ struct VMIntentGatewayTests {
         virtualization.guestIgnoresShutdownRequest = true
         let clock = GatedEngineClock()
         let harness = WiredCommandCore(virtualization: virtualization, clock: clock)
-        let vm = harness.register(name: "Stubborn", phase: .running(sessionID: UUID()))
+        let vm = harness.register(name: "Stubborn", lifecycle: .running(sessionID: UUID()))
         let gateway = makeGateway(over: harness)
 
         let stop = Task {

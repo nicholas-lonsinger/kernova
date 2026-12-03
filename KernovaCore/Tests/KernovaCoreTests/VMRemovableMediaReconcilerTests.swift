@@ -59,7 +59,7 @@ struct VMRemovableMediaReconcilerTests {
 
     /// Whether a removable-media reconcile holds `instance`.
     private func isReconciling(_ instance: VMInstance) -> Bool {
-        instance.phase.operation?.kind == .reconcilingMedia
+        instance.lifecycle.operation?.kind == .reconcilingMedia
     }
 
     /// Helper: build a config with a single removable media item.
@@ -75,25 +75,25 @@ struct VMRemovableMediaReconcilerTests {
     }
 
     @Test("A media edit is admitted only where a pass can drive it, and a machine-key edit never live")
-    func mediaEditAdmissionTracksThePhase() {
+    func mediaEditAdmissionTracksTheLifecycle() {
         let sessionID = UUID()
-        let live = VMLifecyclePhase.running(sessionID: sessionID)
-        let unattachable: [VMLifecyclePhase] = [
+        let live = VMLifecycle.running(sessionID: sessionID)
+        let unattachable: [VMLifecycle] = [
             .operating(.saving, from: live), .operating(.capturingSnapshot(.live), from: live),
         ]
-        let admitting: [VMLifecyclePhase] = [
+        let admitting: [VMLifecycle] = [
             .running(sessionID: sessionID), .livePaused(sessionID: sessionID), .stopped, .suspended,
         ]
 
-        for phase in unattachable + admitting {
+        for lifecycle in unattachable + admitting {
             let instance = VMInstanceFixture.make()
-            instance.activity.placeForTesting(phase)
+            instance.activity.placeForTesting(lifecycle)
 
             let takesMedia = (try? instance.activity.edit(.hotPlugMedia) { _ in }) != nil
             let takesMachineKeys = (try? instance.activity.edit(.machineKeys) { _ in }) != nil
 
-            #expect(takesMedia == admitting.contains(phase), "\(phase)")
-            #expect(takesMachineKeys == instance.phase.isAtRest, "\(phase)")
+            #expect(takesMedia == admitting.contains(lifecycle), "\(lifecycle)")
+            #expect(takesMachineKeys == instance.lifecycle.isAtRest, "\(lifecycle)")
         }
     }
 
@@ -161,7 +161,7 @@ struct VMRemovableMediaReconcilerTests {
 
         mock.resumeSuspended()
         try await mock.operationCompleted.wait { mock.completedOperationCount == 1 }
-        try await waitForChange { instance.phase.operation == nil }
+        try await waitForChange { instance.lifecycle.operation == nil }
 
         #expect(!failures.showError)
         #expect(failures.errorMessage == nil)

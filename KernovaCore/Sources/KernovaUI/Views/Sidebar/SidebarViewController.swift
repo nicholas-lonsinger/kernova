@@ -790,7 +790,7 @@ extension SidebarViewController: NSOutlineViewDelegate {
                     on: instance)
             },
             isBusy: { [weak instance] in
-                instance?.phase.operation != nil
+                instance?.lifecycle.operation != nil
             },
             detail: rowDetail { [weak instance] in instance.map(LibraryEntry.vm) },
             tags: { [weak self, weak instance] in

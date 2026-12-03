@@ -65,7 +65,7 @@ package final class VMOverviewResolver {
     /// new enumeration only when the choice moves, or the Mode picker opens.
     private var interfaceEnumeration: InterfaceEnumeration?
 
-    /// The attachments, their files' presence and the lifecycle phase the
+    /// The attachments, their files' presence and the lifecycle commit the
     /// attachment sizes were last measured under; a stopped VM's sizes move
     /// only when one of them does.
     private var attachmentMeasureKey: AttachmentMeasureKey?
@@ -76,7 +76,7 @@ package final class VMOverviewResolver {
     /// The VM state the snapshot sizes were last measured in. A size is a
     /// measurement of shared blocks at one moment — a revert, a capture, a
     /// delete, or the guest writing until it stops all move it without touching
-    /// the snapshot — so any change to the manifest or the lifecycle phase
+    /// the snapshot — so any change to the manifest or a lifecycle commit
     /// measures again.
     private var snapshotMeasureKey: SnapshotMeasureKey?
     private var snapshotSizeTask: Task<Void, Never>?
@@ -85,14 +85,14 @@ package final class VMOverviewResolver {
 
     private struct SnapshotMeasureKey: Equatable {
         let manifest: VMSnapshotManifest
-        let phaseCommits: Int
+        let stateCommits: Int
     }
 
     private struct AttachmentMeasureKey: Equatable {
         let images: [UUID: DiskImageReference]
         /// Whether ``fileMonitor`` reports each out-of-bundle image's file present.
         let presence: [UUID: Bool]
-        let phaseCommits: Int
+        let stateCommits: Int
     }
 
     package init(
@@ -285,7 +285,7 @@ package final class VMOverviewResolver {
     /// Measures every storage disk's and removable medium's sizes off the main
     /// actor: on every pass while the guest is running and writing to its
     /// disks, and otherwise whenever the attachments, their files' presence, or
-    /// the lifecycle phase moved (``attachmentMeasureKey``) — a stopped VM's
+    /// the lifecycle moved (``attachmentMeasureKey``) — a stopped VM's
     /// sizes cannot move on their own.
     private func refreshAttachmentSizes() {
         var images = Dictionary(
@@ -298,7 +298,7 @@ package final class VMOverviewResolver {
         values.attachmentSizes = values.attachmentSizes.filter { images[$0.key] != nil }
         let presence = images.filter { !$0.value.isInternal }.mapValues { fileMonitor.exists($0.path) }
         let key = AttachmentMeasureKey(
-            images: images, presence: presence, phaseCommits: instance.activity.phaseCommits)
+            images: images, presence: presence, stateCommits: instance.activity.stateCommits)
         guard instance.lifecycle.guestIsExecuting || key != attachmentMeasureKey else { return }
         attachmentMeasureKey = key
         attachmentSizeTask?.cancel()
@@ -326,8 +326,8 @@ package final class VMOverviewResolver {
         // blanking every row for the length of the walk.
         let kept = Set(manifest.ordered.map(\.id))
         values.snapshotSizes = values.snapshotSizes.filter { kept.contains($0.key) }
-        guard instance.phase.isSettled else { return }
-        let key = SnapshotMeasureKey(manifest: manifest, phaseCommits: instance.activity.phaseCommits)
+        guard instance.lifecycle.isSettled else { return }
+        let key = SnapshotMeasureKey(manifest: manifest, stateCommits: instance.activity.stateCommits)
         guard key != snapshotMeasureKey else { return }
         snapshotMeasureKey = key
         snapshotSizeTask?.cancel()

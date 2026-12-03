@@ -158,15 +158,14 @@ package final class VMLibrary: VMAdmissionPeers {
     /// `agentConnector` when one is given.
     @discardableResult
     func admitForTesting(
-        _ read: VMBundleRead, phase: VMLifecyclePhase, preferences: AppPreferences,
+        _ read: VMBundleRead, placedAt placement: VMLifecycle, preferences: AppPreferences,
         agentConnector: (any HostConnectionMaking)? = nil
     ) -> VMInstance {
         let instance = VMInstance(
             bundle: bundleFactory.make(read, identity: storageService.bundleIdentity(at: read.files.url)),
-            phase: phase, preferences: preferences, hostPasteboard: hostPasteboard, bundleProducts: bundleProducts,
-            agentConnector: agentConnector)
-        // A VM neither at rest nor removed holds its run lock.
-        if !phase.isAtRest, phase != .removed { instance.activity.takeRunLockForTesting() }
+            rest: .stopped, preferences: preferences, hostPasteboard: hostPasteboard,
+            bundleProducts: bundleProducts, agentConnector: agentConnector)
+        if placement != VMLifecycle(rest: .stopped) { instance.activity.placeForTesting(placement) }
         entries.append(.vm(instance))
         return instance
     }
@@ -654,7 +653,7 @@ package final class VMLibrary: VMAdmissionPeers {
     /// to be separable: this is what crosses back from the reading task.
     struct ScannedBundle: Sendable {
         let read: VMBundleRead
-        let phase: VMLifecyclePhase
+        let rest: VMLifecycle.Rest
 
         var url: URL { read.files.url }
     }
@@ -804,7 +803,7 @@ package final class VMLibrary: VMAdmissionPeers {
     /// (``AppPreferences/vmBundleFileNumbers``).
     private func makeInstance(_ scanned: ScannedBundle, identity: VMBundleIdentity?) -> VMInstance {
         let instance = VMInstance(
-            bundle: bundleFactory.make(scanned.read, identity: identity), phase: scanned.phase,
+            bundle: bundleFactory.make(scanned.read, identity: identity), rest: scanned.rest,
             preferences: preferences, hostPasteboard: hostPasteboard, bundleProducts: bundleProducts)
         wireHooks(for: instance)
         recordUnreadable(of: scanned.read)

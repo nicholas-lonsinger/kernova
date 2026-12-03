@@ -96,9 +96,6 @@ struct VMFollowUp {
             scope: scope, rank: rank, work: work, request: request, outcome: outcome, admit: admit)
     }
 
-    /// This follow-up as a read of what the VM owes.
-    var owed: VMOwedWork { VMOwedWork(work: work, scope: scope, outcome: outcome) }
-
     /// Hands `report` how the follow-up failed once its outcome resolves —
     /// the one filter every owner reports through, each over its own
     /// channel.

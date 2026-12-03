@@ -68,7 +68,7 @@ func makeTestLifecycle(
 /// A real `VMLibrary` over mocks: the test target's one construction of a
 /// library, and what a test changes a VM's configuration through once the VM
 /// exists, since only the library writes it. Its VMs come from
-/// ``VMLibrary/registerFixture(name:guestOS:phase:preferences:hostState:snapshots:pairings:files:agentConnector:mutate:)``.
+/// ``VMLibrary/registerFixture(name:guestOS:lifecycle:preferences:hostState:snapshots:pairings:files:agentConnector:mutate:)``.
 ///
 /// The caller keeps the library alive for as long as it edits: each instance
 /// reaches it weakly.
@@ -132,7 +132,7 @@ extension VMLibrary {
     /// Whether any VM is held by a revert.
     var hasRevertInFlight: Bool {
         instances.contains {
-            guard case .bringUp(.reverting)? = $0.phase.operation?.kind else { return false }
+            guard case .bringUp(.reverting)? = $0.lifecycle.operation?.kind else { return false }
             return true
         }
     }
@@ -148,12 +148,12 @@ extension VMLibrary {
     /// store of its own — a test's stand-in for a VM a load would have
     /// adopted.
     ///
-    /// The parameters are ``VMInstanceFixture/make(name:guestOS:phase:preferences:hostState:snapshots:pairings:files:bundleFactory:agentConnector:mutate:)``'s.
+    /// The parameters are ``VMInstanceFixture/make(name:guestOS:lifecycle:preferences:hostState:snapshots:pairings:files:bundleFactory:agentConnector:mutate:)``'s.
     @discardableResult
     func admitFixture(
         name: String = "Test VM",
         guestOS: VMGuestOS = .linux,
-        phase: VMLifecyclePhase = .stopped,
+        lifecycle: VMLifecycle = .stopped,
         preferences: AppPreferences = makeTestPreferences(),
         hostState: VMHostState = VMHostState(),
         snapshots: VMSnapshotManifest = VMSnapshotManifest(),
@@ -164,12 +164,12 @@ extension VMLibrary {
         admitForTesting(
             VMInstanceFixture.seed(
                 name: name, guestOS: guestOS,
-                hostState: VMInstanceFixture.hostState(hostState, placedAt: phase),
+                hostState: VMInstanceFixture.hostState(hostState, placedAt: lifecycle),
                 snapshots: snapshots, pairings: pairings, files: files, mutate: mutate),
-            phase: phase, preferences: preferences)
+            placedAt: lifecycle, preferences: preferences)
     }
 
-    /// ``admitFixture(name:guestOS:phase:preferences:hostState:snapshots:pairings:files:mutate:)``,
+    /// ``admitFixture(name:guestOS:lifecycle:preferences:hostState:snapshots:pairings:files:mutate:)``,
     /// wired as a load would have left it and with its bundle's files in this
     /// library's storage: a `files` the test passes hands what it holds to
     /// that storage and writes through it from then on.
@@ -177,7 +177,7 @@ extension VMLibrary {
     func registerFixture(
         name: String = "Test VM",
         guestOS: VMGuestOS = .linux,
-        phase: VMLifecyclePhase = .stopped,
+        lifecycle: VMLifecycle = .stopped,
         preferences: AppPreferences = makeTestPreferences(),
         hostState: VMHostState = VMHostState(),
         snapshots: VMSnapshotManifest = VMSnapshotManifest(),
@@ -191,10 +191,11 @@ extension VMLibrary {
         }
         let read = VMInstanceFixture.seed(
             name: name, guestOS: guestOS,
-            hostState: VMInstanceFixture.hostState(hostState, placedAt: phase),
+            hostState: VMInstanceFixture.hostState(hostState, placedAt: lifecycle),
             snapshots: snapshots, pairings: pairings, files: files, mutate: mutate)
         files.forward(to: storage.files)
-        let instance = admitForTesting(read, phase: phase, preferences: preferences, agentConnector: agentConnector)
+        let instance = admitForTesting(
+            read, placedAt: lifecycle, preferences: preferences, agentConnector: agentConnector)
         wireHooks(for: instance)
         return instance
     }
@@ -207,7 +208,7 @@ extension VMLibrary {
     func registerOnDiskFixture(
         name: String = "Test VM",
         guestOS: VMGuestOS = .linux,
-        phase: VMLifecyclePhase = .stopped,
+        lifecycle: VMLifecycle = .stopped,
         preferences: AppPreferences = makeTestPreferences(),
         snapshots: VMSnapshotManifest = VMSnapshotManifest(),
         mutate: (inout VMConfiguration) -> Void = { _ in }
@@ -215,7 +216,7 @@ extension VMLibrary {
         let instance = admitForTesting(
             try VMInstanceFixture.seedOnDisk(
                 name: name, guestOS: guestOS, snapshots: snapshots, mutate: mutate),
-            phase: phase, preferences: preferences)
+            placedAt: lifecycle, preferences: preferences)
         wireHooks(for: instance)
         return instance
     }
@@ -342,7 +343,7 @@ extension VMInstance {
 
     /// A commit that changes nothing reads the file and publishes what it
     /// holds, which is how a seeded file reaches memory — made under a
-    /// ``VMEditClasses/observations`` permit, which every phase a fixture
+    /// ``VMEditClasses/observations`` permit, which every lifecycle a fixture
     /// seeds in admits.
     private func refreshBundle(_ commit: (borrowing VMEditPermit) throws -> Void) {
         do {
@@ -403,66 +404,84 @@ func makeVZErrorChain(depth: Int, around error: NSError) -> NSError {
     return wrapped
 }
 
-// MARK: - Operation phases
+// MARK: - Lifecycle placements
 
-extension VMLifecyclePhase {
-    /// An operation of `kind` holding a VM admitted from `startedFrom` — the
-    /// phase ``VMActivity`` commits, for a test to place.
+extension VMLifecycle {
+    /// A VM settled at rest at `rest`.
+    nonisolated static var stopped: VMLifecycle { VMLifecycle(rest: .stopped) }
+    nonisolated static var initialBoot: VMLifecycle { VMLifecycle(rest: .initialBoot) }
+    nonisolated static var suspended: VMLifecycle { VMLifecycle(rest: .suspended) }
+    nonisolated static func failed(message: String) -> VMLifecycle { VMLifecycle(rest: .failed(message: message)) }
+    nonisolated static var removed: VMLifecycle { VMLifecycle(state: .removed) }
+
+    /// A VM settled on session `sessionID`, its guest executing.
+    nonisolated static func running(sessionID: UUID) -> VMLifecycle {
+        VMLifecycle(state: .settled(.live(Session(placedForTesting: sessionID, guest: .executing))))
+    }
+
+    /// A VM settled on session `sessionID`, its guest paused.
+    nonisolated static func livePaused(sessionID: UUID) -> VMLifecycle {
+        VMLifecycle(state: .settled(.live(Session(placedForTesting: sessionID, guest: .paused))))
+    }
+
+    /// An operation of `kind` holding a VM admitted where `admittedFrom` is
+    /// settled, through the transitions ``VMActivity`` commits — for a test to
+    /// place.
     ///
-    /// The operation holds the settled live session `startedFrom` names, or the
-    /// session `boundSession` names once a bring-up bound one, its guest not
-    /// yet started; none once `sessionEnd` says the session ended. A ``VMOperationKind/forceStopping``
-    /// session is stopping under the operation's own outcome, as every one
-    /// ``VMActivity`` commits is.
+    /// The operation holds the session `admittedFrom` holds, or the session
+    /// `boundSession` names once a bring-up bound one, its guest not yet
+    /// started; none once `sessionEnd` says the session ended. A
+    /// ``VMOperationKind/forceStopping`` is the Force Stop of `admittedFrom`'s
+    /// session.
     @MainActor
     static func operating(
-        _ kind: VMOperationKind, from startedFrom: VMLifecyclePhase,
+        _ kind: VMOperationKind, from admittedFrom: VMLifecycle,
         boundSession: UUID? = nil, sessionEnd: VMSessionEnd? = nil
-    ) -> VMLifecyclePhase {
-        let outcome = VMOutcome()
-        let stopping = kind == .forceStopping ? outcome : nil
-        let sessionState: VMOperationSessionState
-        if let sessionEnd {
-            sessionState = .ended(sessionEnd)
-        } else if let boundSession {
-            sessionState = .live(VMOperationSession(id: boundSession, guest: .notStarted))
+    ) -> VMLifecycle {
+        var lifecycle = admittedFrom
+        if let body = VMBodyKind(kind) {
+            lifecycle.begin(body, outcome: VMOutcome())
         } else {
-            switch startedFrom {
-            case .running(let id):
-                sessionState = .live(VMOperationSession(id: id, guest: .executing, stopping: stopping))
-            case .livePaused(let id):
-                sessionState = .live(VMOperationSession(id: id, guest: .paused, stopping: stopping))
-            default:
-                sessionState = .none
-            }
+            lifecycle.forceStop(VMOutcome())
         }
-        return .operating(
-            VMOperation(
-                kind: kind, startedFrom: startedFrom, sessionState: sessionState, outcome: outcome))
+        if let boundSession { lifecycle.bind(boundSession) }
+        if let sessionEnd { lifecycle.endSession(sessionEnd) }
+        return lifecycle
     }
 }
 
-/// A phase a parameterized test places, described without the ``VMOutcome``
-/// an operation carries — so an argument list, which is built off the main
-/// actor, can name an operation.
-enum PhaseFixture: Sendable, CustomTestStringConvertible {
-    case settled(VMLifecyclePhase)
-    case operating(VMOperationKind, from: VMLifecyclePhase, boundSession: UUID? = nil)
+extension VMLifecycle {
+    /// This lifecycle with a Force Stop in flight on its session, as an
+    /// operation that tolerates one holds it.
+    @MainActor
+    func forceStopPending() -> VMLifecycle {
+        var stopping = self
+        stopping.forceStop(VMOutcome())
+        return stopping
+    }
+}
+
+/// A lifecycle a parameterized test places, described without the
+/// ``VMOutcome`` an operation carries — so an argument list, which is built
+/// off the main actor, can name an operation.
+enum LifecycleFixture: Sendable, CustomTestStringConvertible {
+    case settled(VMLifecycle)
+    case operating(VMOperationKind, from: VMLifecycle, boundSession: UUID? = nil)
 
     @MainActor
-    var phase: VMLifecyclePhase {
+    var lifecycle: VMLifecycle {
         switch self {
-        case .settled(let phase):
-            phase
-        case .operating(let kind, let startedFrom, let boundSession):
-            .operating(kind, from: startedFrom, boundSession: boundSession)
+        case .settled(let lifecycle):
+            lifecycle
+        case .operating(let kind, let admittedFrom, let boundSession):
+            .operating(kind, from: admittedFrom, boundSession: boundSession)
         }
     }
 
     var testDescription: String {
         switch self {
-        case .settled(let phase): "\(phase)"
-        case .operating(let kind, let startedFrom, _): "\(kind) from \(startedFrom)"
+        case .settled(let lifecycle): "\(lifecycle.standing)"
+        case .operating(let kind, let admittedFrom, _): "\(kind) from \(admittedFrom.standing)"
         }
     }
 }
@@ -521,6 +540,19 @@ extension VMNonBringUpKind {
     }
 }
 
+extension VMBodyKind {
+    /// `kind`, unless it is a Force Stop's.
+    init?(_ kind: VMOperationKind) {
+        if case .bringUp(let bringUp) = kind {
+            self = .bringUp(bringUp)
+        } else if let nonBringUp = VMNonBringUpKind(kind) {
+            self = .nonBringUp(nonBringUp)
+        } else {
+            return nil
+        }
+    }
+}
+
 extension VMNonStartBringUpKind {
     /// `kind`, unless it is a guest start.
     init?(_ kind: VMBringUpKind) {
@@ -541,7 +573,7 @@ func withOperation<T>(
     on bundle: VMBundle, _ body: (borrowing VMOperationContext) async throws -> T
 ) async throws -> T {
     let instance = VMInstance(
-        bundle: bundle, phase: .stopped, preferences: makeTestPreferences(), hostPasteboard: FakePasteboard(),
+        bundle: bundle, rest: .stopped, preferences: makeTestPreferences(), hostPasteboard: FakePasteboard(),
         bundleProducts: .testing)
     return try await withOperation(on: instance, .deletingSnapshot, body)
 }
@@ -573,14 +605,14 @@ func withOperationNow<T>(
 extension VMInstance {
     /// Whether a revert holds the VM.
     var isHeldByRevert: Bool {
-        guard case .bringUp(.reverting)? = phase.operation?.kind else { return false }
+        guard case .bringUp(.reverting)? = lifecycle.operation?.kind else { return false }
         return true
     }
 
     /// The task the guest setup holding the VM runs in, or `nil` when none
     /// holds it — what a test cancels and waits out so nothing outlives it.
     var setupOperationTask: Task<Void, Never>? {
-        guard let operation = phase.operation, operation.kind.belongs(to: .guestSetup) else {
+        guard let operation = lifecycle.operation, operation.kind.belongs(to: .guestSetup) else {
             return nil
         }
         return operation.outcome.task
@@ -612,7 +644,7 @@ extension VMInstance {
     /// Whether this VM holds no operation — which leaves nothing it is free
     /// for owed: a settled VM drains each such follow-up in the step that
     /// settles it.
-    var isIdle: Bool { phase.isSettled }
+    var isIdle: Bool { lifecycle.isSettled }
 
     /// Waits until ``isIdle``, so every follow-up this VM was handed has run.
     func waitUntilIdle() async throws {

@@ -29,10 +29,19 @@ struct VMLifecycleStateTableTests {
         case rests, savesTheSession, waitsOut, interrupts
     }
 
+    /// What the guest of the session in memory is doing.
+    private enum Guest: Equatable {
+        /// The session is a bring-up's, its guest not yet executed.
+        case notStarted
+        case executing
+        case paused
+    }
+
     /// What a step leaves true, as the script states it.
     private struct Expected {
-        /// What the live session's guest is doing; `nil` with no session.
-        var guest: VMGuestRunState?
+        /// What the guest of the session in memory is doing; `nil` with no
+        /// session.
+        var guest: Guest?
         var stopPending = false
         var operation: VMOperationKind?
         var owed: [VMFollowUp.Work] = []
@@ -73,7 +82,7 @@ struct VMLifecycleStateTableTests {
             beforeExecuting: Expected? = nil, afterExecuting: Expected? = nil
         ) throws -> VMOutcome {
             try instance.activity.launchStartGuest(kind, resolving: outcome) { [self] context in
-                instance.beginSessionContext(context.bringUp, bootedWithoutAgents: false)
+                _ = instance.beginSessionContext(context.bringUp, bootedWithoutAgents: false)
                 context.bringUp.bindSessionForTesting(UUID())
                 instance.attachAgentTransport(probe)
                 device = MockNetworkDeviceControl()
@@ -129,11 +138,19 @@ struct VMLifecycleStateTableTests {
             _ expected: Expected, _ step: String, sourceLocation: SourceLocation = #_sourceLocation
         ) async throws {
             let lifecycle = instance.lifecycle
-            #expect(lifecycle.session?.guest == expected.guest, "\(step): guest", sourceLocation: sourceLocation)
+            let guest: Guest? =
+                switch (lifecycle.sessionID, lifecycle.session?.guest) {
+                case (nil, _): nil
+                case (_, nil): .notStarted
+                case (_, .executing?): .executing
+                case (_, .paused?): .paused
+                }
+            #expect(guest == expected.guest, "\(step): guest", sourceLocation: sourceLocation)
             #expect(
                 instance.activity.liveSessionIsStopping == expected.stopPending, "\(step): stop",
                 sourceLocation: sourceLocation)
-            #expect(lifecycle.operation == expected.operation, "\(step): operation", sourceLocation: sourceLocation)
+            #expect(
+                lifecycle.operation?.kind == expected.operation, "\(step): operation", sourceLocation: sourceLocation)
             #expect(lifecycle.owed.map(\.work) == expected.owed, "\(step): owed", sourceLocation: sourceLocation)
 
             #expect(

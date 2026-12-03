@@ -86,13 +86,13 @@ func makeSettingsPane(
 @MainActor
 func makeSettingsController(
     guestOS: VMGuestOS, isReadOnly: Bool, category: VMSettingsCategory? = nil,
-    phase: VMLifecyclePhase = .stopped, holdsSavedState: Bool = false,
+    lifecycle: VMLifecycle = .stopped, holdsSavedState: Bool = false,
     preferences: AppPreferences
 ) -> (VMSettingsViewController, VMInstance, VMLibraryViewModel) {
     let viewModel = makeSettingsViewModel(preferences: preferences)
     // In the library, which is what lets the command verbs a panel's controls
     // call resolve it by id.
-    let instance = viewModel.library.registerFixture(guestOS: guestOS, phase: phase)
+    let instance = viewModel.library.registerFixture(guestOS: guestOS, lifecycle: lifecycle)
     if holdsSavedState { try? VMInstanceFixture.writeSaveFile(for: instance) }
     let vc = makeSettingsPane(
         instance: instance, viewModel: viewModel, isReadOnly: isReadOnly)

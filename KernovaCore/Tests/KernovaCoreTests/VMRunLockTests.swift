@@ -22,7 +22,7 @@ struct VMRunLockTests {
     private final class Recorder {
         var bodyRan = false
         var heldInBody: Bool?
-        var startedFrom: VMLifecyclePhase?
+        var admittedFrom: VMLifecycle.Settled?
         var pendingSetupInBody: Bool?
     }
 
@@ -31,27 +31,27 @@ struct VMRunLockTests {
     /// A VM whose bundle lives in `store`, which the test reads and marks as
     /// held elsewhere.
     private func makeInstance(
-        _ phase: VMLifecyclePhase = .stopped,
+        _ lifecycle: VMLifecycle = .stopped,
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> (VMInstance, InMemoryVMBundleFiles) {
         let store = InMemoryVMBundleFiles()
         let instance = VMInstanceFixture.make(
-            phase: phase, snapshots: VMSnapshotManifest(snapshots: [Self.baseline]), files: store,
+            lifecycle: lifecycle, snapshots: VMSnapshotManifest(snapshots: [Self.baseline]), files: store,
             mutate: mutate)
         return (instance, store)
     }
 
     /// The invariant: this copy holds the lock exactly while the VM is neither
     /// at rest nor removed, and the store agrees.
-    private func expectLockFollowsPhase(
+    private func expectLockFollowsLifecycle(
         _ instance: VMInstance, _ store: InMemoryVMBundleFiles,
         sourceLocation: SourceLocation = #_sourceLocation
     ) {
-        let phase = instance.phase
-        let expected = !phase.isAtRest && phase != .removed
-        #expect(instance.activity.holdsRunLock == expected, "\(phase)", sourceLocation: sourceLocation)
+        let lifecycle = instance.lifecycle
+        let expected = !lifecycle.isAtRest && !lifecycle.isRemoved
+        #expect(instance.activity.holdsRunLock == expected, "\(lifecycle)", sourceLocation: sourceLocation)
         #expect(
-            store.isLockedByThisCopy(instance.bundleURL) == expected, "\(phase)",
+            store.isLockedByThisCopy(instance.bundleURL) == expected, "\(lifecycle)",
             sourceLocation: sourceLocation)
     }
 
@@ -67,83 +67,83 @@ struct VMRunLockTests {
 
     // MARK: - Refusal
 
-    /// One operation entry point, begun from the phase it is admitted from.
+    /// One operation entry point, begun from where it is admitted.
     private struct Attempt: Sendable, CustomStringConvertible {
         let description: String
-        let phase: VMLifecyclePhase
+        let lifecycle: VMLifecycle
         var slot = false
         var pendingSetup = false
         let run: @MainActor @Sendable (VMInstance, Recorder) async throws -> Void
     }
 
     nonisolated private static let attempts: [Attempt] = [
-        Attempt(description: "start", phase: .stopped) { instance, recorder in
+        Attempt(description: "start", lifecycle: .stopped) { instance, recorder in
             try await instance.activity.launchStartGuest(.starting(recovery: false)) { _ in
                 recorder.bodyRan = true
                 return .rest(.asStarted, ())
             }.resolved()
         },
-        Attempt(description: "restore", phase: .suspended, slot: true) { instance, recorder in
+        Attempt(description: "restore", lifecycle: .suspended, slot: true) { instance, recorder in
             try await instance.activity.launchStartGuest(.restoringSavedState) { _ in
                 recorder.bodyRan = true
                 return .rest(.asStarted, ())
             }.resolved()
         },
-        Attempt(description: "setup", phase: .initialBoot, pendingSetup: true) { instance, recorder in
+        Attempt(description: "setup", lifecycle: .initialBoot, pendingSetup: true) { instance, recorder in
             try instance.activity.launchBringUp(.settingUp(.linuxImageDownload)) { _ in
                 recorder.bodyRan = true
                 return .rest(.asStarted, ())
             }
         },
-        Attempt(description: "revert", phase: .stopped) { instance, recorder in
+        Attempt(description: "revert", lifecycle: .stopped) { instance, recorder in
             try instance.activity.launchRevert(to: VMRunLockTests.baseline, resumesAfter: false) { _ in
                 recorder.bodyRan = true
                 return .rest(.asStarted, ())
             }
         },
-        Attempt(description: "capture", phase: .stopped) { instance, recorder in
+        Attempt(description: "capture", lifecycle: .stopped) { instance, recorder in
             try await instance.activity.launchedCapture(.stopped) { _ in
                 recorder.bodyRan = true
                 return .rest(.asStarted, ())
             }
         },
-        Attempt(description: "snapshot delete", phase: .stopped) { instance, recorder in
+        Attempt(description: "snapshot delete", lifecycle: .stopped) { instance, recorder in
             try await instance.activity.perform(.deletingSnapshot) { _ in
                 recorder.bodyRan = true
                 return .rest(.asStarted, ())
             }
         },
-        Attempt(description: "discard saved state", phase: .suspended, slot: true) { instance, recorder in
+        Attempt(description: "discard saved state", lifecycle: .suspended, slot: true) { instance, recorder in
             try instance.activity.performNow(.discardingSavedState) { _ in
                 recorder.bodyRan = true
                 return .rest(.asStarted, ())
             }
         },
-        Attempt(description: "disk create", phase: .stopped) { instance, recorder in
+        Attempt(description: "disk create", lifecycle: .stopped) { instance, recorder in
             try await instance.activity.perform(.creatingStorageDisk) { _ in
                 recorder.bodyRan = true
                 return .rest(.asStarted, ())
             }
         },
-        Attempt(description: "disk remove", phase: .stopped) { instance, recorder in
+        Attempt(description: "disk remove", lifecycle: .stopped) { instance, recorder in
             try await instance.activity.perform(.removingStorageDisk) { _ in
                 recorder.bodyRan = true
                 return .rest(.asStarted, ())
             }
         },
-        Attempt(description: "media create", phase: .stopped) { instance, recorder in
+        Attempt(description: "media create", lifecycle: .stopped) { instance, recorder in
             try await instance.activity.perform(.creatingRemovableMedia) { _ in
                 recorder.bodyRan = true
                 return .rest(.asStarted, ())
             }
         },
-        Attempt(description: "copy-out", phase: .stopped) { instance, recorder in
+        Attempt(description: "copy-out", lifecycle: .stopped) { instance, recorder in
             try instance.activity.launch(.copyingOut(.stopped)) { _ in
                 recorder.bodyRan = true
                 return .rest(.asStarted, ())
             }
         },
-        Attempt(description: "delete", phase: .stopped) { instance, recorder in
+        Attempt(description: "delete", lifecycle: .stopped) { instance, recorder in
             try await instance.activity.delete { _ in recorder.bodyRan = true }
         },
     ]
@@ -153,7 +153,7 @@ struct VMRunLockTests {
         arguments: attempts.indices)
     func everyOperationIsRefusedWhileHeldElsewhere(index: Int) async throws {
         let attempt = Self.attempts[index]
-        let (instance, store) = makeInstance(attempt.phase) {
+        let (instance, store) = makeInstance(attempt.lifecycle) {
             if attempt.pendingSetup {
                 $0.linuxInstallContext = LinuxInstallContext(source: .catalogEntry(makeLinuxCatalogEntry()))
             }
@@ -167,18 +167,18 @@ struct VMRunLockTests {
         }
 
         #expect(!recorder.bodyRan)
-        #expect(instance.phase == attempt.phase)
+        #expect(instance.lifecycle == attempt.lifecycle)
         #expect(instance.activity.heldByAnotherCopy)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
     }
 
     // MARK: - Invariant
 
     @Test("The lock is held exactly while the VM is neither at rest nor removed, after every commit and ending")
-    func lockFollowsThePhaseThroughEveryTransition() async throws {
+    func lockFollowsTheLifecycleThroughEveryTransition() async throws {
         let (instance, store) = makeInstance()
         let recorder = Recorder()
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A bring-up: held in the body, and while the guest runs.
         try await instance.activity.launchStartGuest(.starting(recovery: false)) { context in
@@ -189,25 +189,25 @@ struct VMRunLockTests {
             return .rest(.live, ())
         }.resolved()
         #expect(recorder.heldInBody == true)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // Live operations keep it.
         try await instance.activity.perform(.pausing) { context in
             try await context.pauseGuest(MockSnapshotSession(guestState: .running))
             return .rest(.live, ())
         }
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
         try await instance.activity.perform(.resuming) { context in
             try await context.resumeGuest(MockSnapshotSession(guestState: .paused))
             return .rest(.live, ())
         }
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A session ending rests the VM and lets it go.
         let sessionID = try #require(instance.liveSessionID)
         instance.activity.deliverSessionEvent(.guestDidStop, from: sessionID)
-        #expect(instance.phase == .stopped)
-        expectLockFollowsPhase(instance, store)
+        #expect(instance.lifecycle == .stopped)
+        expectLockFollowsLifecycle(instance, store)
 
         // A Force Stop's ending.
         try await startLive(instance)
@@ -215,13 +215,13 @@ struct VMRunLockTests {
         let stop = try instance.activity.forceStop {}
         instance.activity.deliverSessionEvent(.stopDidComplete, from: stopped)
         try await stop.resolved()
-        #expect(instance.phase == .stopped)
-        expectLockFollowsPhase(instance, store)
+        #expect(instance.lifecycle == .stopped)
+        expectLockFollowsLifecycle(instance, store)
 
         // A suspend that ends at rest.
         try await startLive(instance)
         try await instance.activity.perform(.saving) { _ in .rest(.atRest(.stopped), ()) }
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A re-read that fails after the lock is taken lets it go.
         let config = VMBundleLayout.configRelativePath
@@ -230,7 +230,7 @@ struct VMRunLockTests {
             try await instance.activity.perform(.deletingSnapshot) { _ in .rest(.asStarted, ()) }
         }
         store.setUnreadable(false, relativePath: config, at: instance.bundleURL)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A lock attempt that throws takes nothing.
         store.setLockError(Errno.noSuchFileOrDirectory, at: instance.bundleURL)
@@ -238,7 +238,7 @@ struct VMRunLockTests {
             try await instance.activity.perform(.deletingSnapshot) { _ in .rest(.asStarted, ()) }
         }
         store.setLockError(nil, at: instance.bundleURL)
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A body that throws.
         await #expect(throws: Probe.self) {
@@ -246,7 +246,7 @@ struct VMRunLockTests {
                 (_: borrowing VMOperationContext) throws -> VMOperationEnding<Void> in throw Probe()
             }
         }
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A bring-up that fails before binding a session.
         await #expect(throws: Probe.self) {
@@ -254,7 +254,7 @@ struct VMRunLockTests {
                 (_: borrowing VMGuestStartContext) throws -> VMOperationEnding<Void> in throw Probe()
             }.resolved()
         }
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A launched operation, held across its whole body.
         let gate = GatedStep()
@@ -263,21 +263,21 @@ struct VMRunLockTests {
             return .rest(.asStarted, ())
         }
         try await gate.waitUntilEntered()
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
         gate.release()
         try await outcome.resolved()
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A refused admission keeps nothing.
         await #expect(throws: VMAdmissionRefusal.self) {
             try await instance.activity.perform(.pausing) { _ in .rest(.asStarted, ()) }
         }
-        expectLockFollowsPhase(instance, store)
+        expectLockFollowsLifecycle(instance, store)
 
         // A delete removes the VM and lets it go.
         try await instance.activity.delete { _ in }
-        #expect(instance.phase == .removed)
-        expectLockFollowsPhase(instance, store)
+        #expect(instance.lifecycle == .removed)
+        expectLockFollowsLifecycle(instance, store)
     }
 
     // MARK: - Re-read before the decision
@@ -292,15 +292,15 @@ struct VMRunLockTests {
         let recorder = Recorder()
 
         try await instance.activity.launchStartGuest(.starting(recovery: false)) { _ in
-            recorder.startedFrom = instance.phase.operation?.startedFrom
+            recorder.admittedFrom = instance.lifecycle.operation?.admittedFrom
             recorder.pendingSetupInBody = instance.configuration.pendingGuestSetup != nil
             return .rest(.asStarted, ())
         }.resolved()
 
-        #expect(recorder.startedFrom == .stopped)
+        #expect(recorder.admittedFrom == .rests(.stopped))
         #expect(recorder.pendingSetupInBody == false)
-        #expect(instance.phase == .stopped)
-        expectLockFollowsPhase(instance, store)
+        #expect(instance.lifecycle == .stopped)
+        expectLockFollowsLifecycle(instance, store)
     }
 
     @Test("A save file another copy left re-derives the VM as suspended, and refuses a cold boot over it")
@@ -317,8 +317,8 @@ struct VMRunLockTests {
         }
 
         #expect(!recorder.bodyRan)
-        #expect(instance.phase == .suspended)
-        expectLockFollowsPhase(instance, store)
+        #expect(instance.lifecycle == .suspended)
+        expectLockFollowsLifecycle(instance, store)
     }
 
     // MARK: - Launch sweep

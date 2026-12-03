@@ -22,7 +22,7 @@ struct ForceRestartTests {
     @Test("The intent gateway's restart is refused for Force Restart's consent without one, and restarts with one")
     func intentGatewayRoute() async throws {
         let harness = makeHarness()
-        let instance = harness.wired.register(name: "Shortcut", phase: .running(sessionID: UUID()))
+        let instance = harness.wired.register(name: "Shortcut", lifecycle: .running(sessionID: UUID()))
         let gateway = VMIntentGateway(
             commands: harness.core, readiness: LibraryReadiness(awaitReady: {}), index: MockVMEntityIndex(),
             record: makeTestIndexRecord())

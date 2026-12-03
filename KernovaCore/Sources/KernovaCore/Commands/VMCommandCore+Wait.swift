@@ -126,7 +126,7 @@ extension VMCommandCore {
             // Not `status`: an operation holding the VM presents Stopped once
             // the guest powers off under it, before the revert or boot it
             // owes is admitted.
-            return instance.phase == .stopped ? .met : .unmet
+            return instance.lifecycle.settled == .rests(.stopped) ? .met : .unmet
         case (.agent, .vm(let instance)):
             return instance.agentPresentation?.status.endsAWaitForTheAgent == true ? .met : .unmet
         case (.address, .vm(let instance)):

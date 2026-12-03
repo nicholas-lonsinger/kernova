@@ -80,7 +80,7 @@ struct VMBundleTests {
         let library = makeWiredLibrary(
             machineFiles: VMBundleMachineFiles(fileSystem: fileSystem, platform: FakePlatformFiles()))
         let instance = library.admitForTesting(
-            try files(url, access).read(), phase: .stopped, preferences: makeTestPreferences())
+            try files(url, access).read(), placedAt: .stopped, preferences: makeTestPreferences())
         library.wireHooks(for: instance)
         return (library, instance)
     }
@@ -393,7 +393,7 @@ extension VMBundle {
     /// the bundle's files rather than a verb or the field classes.
     fileprivate func permitted(_ commit: (borrowing VMEditPermit) throws -> Void) throws {
         let instance = VMInstance(
-            bundle: self, phase: .stopped, preferences: makeTestPreferences(), hostPasteboard: FakePasteboard(),
+            bundle: self, rest: .stopped, preferences: makeTestPreferences(), hostPasteboard: FakePasteboard(),
             bundleProducts: .testing)
         try instance.activity.performNow(.creatingStorageDisk) { context in
             try commit(context.permit)

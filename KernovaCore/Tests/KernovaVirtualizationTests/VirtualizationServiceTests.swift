@@ -31,15 +31,15 @@ struct VirtualizationServiceTests {
 
     // MARK: - A bundle that moves under an operation
 
-    /// A VM in `phase` holding a suspend slot, and the place its bundle moves
+    /// A VM placed at `lifecycle` holding a suspend slot, and the place its bundle moves
     /// to — where the library follows it once a listing finds it there —
     /// holding one too, standing in for the slot the move carried along.
     private func vmWithMovedBundle(
-        phase: VMLifecyclePhase
+        lifecycle: VMLifecycle
     ) throws -> (instance: VMInstance, moved: URL) {
         let files = InMemoryVMBundleFiles()
         let factory = VMBundle.Factory(machineFiles: MockVMBundleMachineFiles(files: files))
-        let instance = VMInstanceFixture.make(phase: phase, files: files, bundleFactory: factory)
+        let instance = VMInstanceFixture.make(lifecycle: lifecycle, files: files, bundleFactory: factory)
         let movedURL = scratch.url
             .appendingPathComponent("Moved.kernova", isDirectory: true)
         files.seed(instance.configuration, at: movedURL)
@@ -52,7 +52,7 @@ struct VirtualizationServiceTests {
 
     @Test("A restore whose bundle moves mid-restore drops the slot where the bundle now is")
     func restoreWhoseBundleMovesMidRestoreFollowsTheBundle() async throws {
-        let (instance, moved) = try vmWithMovedBundle(phase: .suspended)
+        let (instance, moved) = try vmWithMovedBundle(lifecycle: .suspended)
         let original = instance.bundleLayout
         let movedLayout = VMBundleLayout(bundleURL: moved)
         let session = MockSnapshotSession(guestState: .paused)
@@ -113,7 +113,7 @@ struct VirtualizationServiceTests {
 
     @Test("A spend the file system refuses keeps the guest from executing")
     func refusedSpendKeepsTheGuestFromExecuting() async throws {
-        let instance = VMInstanceFixture.make(phase: .suspended)
+        let instance = VMInstanceFixture.make(lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: instance)
         let session = MockSnapshotSession(guestState: .paused)
         let unlock = try Self.lockBundleDirectory(of: instance)
@@ -124,12 +124,12 @@ struct VirtualizationServiceTests {
         #expect(!(await session.calls).contains("resume"))
         #expect(instance.hasSaveFile)
         #expect(!instance.hostState.hasUnsettledSession)
-        #expect(instance.phase == .suspended)
+        #expect(instance.lifecycle == .suspended)
     }
 
     @Test("A restore whose bundle Finder moved away, unfollowed, runs no guest and leaves the slot with the bundle")
     func restoreAfterAnUnfollowedMoveRunsNoGuest() async throws {
-        let instance = VMInstanceFixture.make(phase: .suspended)
+        let instance = VMInstanceFixture.make(lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: instance)
         let bundleURL = instance.bundleURL
         let moved = bundleURL.deletingLastPathComponent()
@@ -156,7 +156,7 @@ struct VirtualizationServiceTests {
 
     @Test("A session resumed from a slot rests stopped at its end even when the spent slot's removal is refused")
     func refusedSpentSlotRemovalStillRestsStopped() async throws {
-        let instance = VMInstanceFixture.make(phase: .suspended)
+        let instance = VMInstanceFixture.make(lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: instance)
         let session = MockSnapshotSession(guestState: .paused)
         let unlock = UnlockBox()
@@ -169,7 +169,7 @@ struct VirtualizationServiceTests {
         unlock.run()
         instance.activity.handleSessionEvent(.guestDidStop)
 
-        #expect(instance.phase == .stopped)
+        #expect(instance.lifecycle == .stopped)
         #expect(!instance.hasSaveFile)
         // Left for the launch pass.
         #expect(holdsSpentSlot(instance.bundleLayout))
@@ -188,7 +188,7 @@ struct VirtualizationServiceTests {
 
     @Test("A restore VZ refuses fails before any mark, keeping the slot and the marker as they were")
     func refusedRestoreLeavesTheMarkerAndSlot() async throws {
-        let instance = VMInstanceFixture.make(phase: .suspended)
+        let instance = VMInstanceFixture.make(lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: instance)
         let session = MockSnapshotSession(guestState: .paused)
         await session.setRestoreError(Probe())
@@ -202,7 +202,7 @@ struct VirtualizationServiceTests {
 
     @Test("A resume that fails after the mark retracts it, keeping the slot")
     func failedResumeRetractsTheMark() async throws {
-        let instance = VMInstanceFixture.make(phase: .suspended)
+        let instance = VMInstanceFixture.make(lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: instance)
         let session = MockSnapshotSession(guestState: .paused)
         await session.setResumeError(Probe())
@@ -217,7 +217,7 @@ struct VirtualizationServiceTests {
     @Test("A mark the guest never executed under is retracted to the value it replaced")
     func retractionRestoresThePriorMarker() async throws {
         // Live, so its session is already marked.
-        let instance = VMInstanceFixture.make(phase: .livePaused(sessionID: UUID()))
+        let instance = VMInstanceFixture.make(lifecycle: .livePaused(sessionID: UUID()))
         #expect(instance.hostState.hasUnsettledSession)
 
         await #expect(throws: Probe.self) {
@@ -261,7 +261,7 @@ struct VirtualizationServiceTests {
         let (service, products, cache) = try linuxAgentProducts()
         let path = cache.url.path(percentEncoded: false)
         let item = RemovableMediaItem(path: path, readOnly: true)
-        let instance = VMInstanceFixture.make(phase: .suspended, bundleProducts: products) {
+        let instance = VMInstanceFixture.make(lifecycle: .suspended, bundleProducts: products) {
             $0.removableMedia = [item]
         }
         try VMInstanceFixture.writeSaveFile(for: instance)
@@ -283,7 +283,7 @@ struct VirtualizationServiceTests {
 
     @Test("A suspend that completes its slot parks the session, settling it with no session-end rule")
     func completeSuspendParksTheSession() async throws {
-        let instance = VMInstanceFixture.make(phase: .running(sessionID: UUID()))
+        let instance = VMInstanceFixture.make(lifecycle: .running(sessionID: UUID()))
         let record = MarkerRecord()
         instance.activity.onUnsettledSession = {
             record.settlements += 1
@@ -293,14 +293,14 @@ struct VirtualizationServiceTests {
 
         try await suspend(instance, over: session)
 
-        #expect(instance.phase == .suspended)
+        #expect(instance.lifecycle == .suspended)
         #expect(!instance.hostState.hasUnsettledSession)
         #expect(record.settlements == 0)
     }
 
     @Test("A suspend whose guest goes away mid-write parks nothing: its session's end is settled by the rule")
     func suspendLosingItsGuestParksNothing() async throws {
-        let instance = VMInstanceFixture.make(phase: .running(sessionID: UUID()))
+        let instance = VMInstanceFixture.make(lifecycle: .running(sessionID: UUID()))
         let record = MarkerRecord()
         instance.activity.onUnsettledSession = {
             record.settlements += 1
@@ -313,7 +313,7 @@ struct VirtualizationServiceTests {
 
         try await suspend(instance, over: session)
 
-        #expect(instance.phase == .stopped)
+        #expect(instance.lifecycle == .stopped)
         #expect(record.settlements == 1)
     }
 
@@ -342,7 +342,7 @@ struct VirtualizationServiceTests {
         let sessionID = UUID()
         let store = MockVMBundleMachineFiles()
         let instance = VMInstanceFixture.make(
-            phase: .running(sessionID: sessionID), bundleFactory: VMBundle.Factory(machineFiles: store))
+            lifecycle: .running(sessionID: sessionID), bundleFactory: VMBundle.Factory(machineFiles: store))
         let session = MockSnapshotSession(guestState: .running)
         let snapshot = VMSnapshotCaptureRequest(name: "Before the update")
         let whileCapturing = SessionEndRecord()
@@ -357,7 +357,7 @@ struct VirtualizationServiceTests {
                         NSError(
                             domain: "test", code: 1,
                             userInfo: [NSLocalizedDescriptionKey: "The guest stopped."])))
-                whileCapturing.end = instance.phase.operation?.sessionEnd
+                whileCapturing.end = instance.lifecycle.sessionEnd
             }
         }
 
@@ -383,7 +383,7 @@ struct VirtualizationServiceTests {
         let sessionID = UUID()
         let path = try #require(BundledGuestAgents.testing.macOSInstallerDiskImageURL).path(percentEncoded: false)
         let installer = RemovableMediaItem(path: path, readOnly: true)
-        let instance = library.registerFixture(guestOS: .macOS, phase: .running(sessionID: sessionID)) {
+        let instance = library.registerFixture(guestOS: .macOS, lifecycle: .running(sessionID: sessionID)) {
             $0.removableMedia = [installer]
         }
         instance.beginSessionContextForTesting()
@@ -412,12 +412,12 @@ struct VirtualizationServiceTests {
         let library: VMLibrary
     }
 
-    private func makeRevertFixture(phase: VMLifecyclePhase = .stopped) throws -> RevertFixture {
+    private func makeRevertFixture(lifecycle: VMLifecycle = .stopped) throws -> RevertFixture {
         let snapshot = VMSnapshot(name: "Before the update", kind: .warm, macAddress: nil)
         let library = makeWiredLibrary(
             machineFiles: VMBundleMachineFiles(fileSystem: MockFileSystem(), platform: FakePlatformFiles()))
         let instance = try library.registerOnDiskFixture(
-            name: "Revert VM", phase: phase, snapshots: VMSnapshotManifest(snapshots: [snapshot])
+            name: "Revert VM", lifecycle: lifecycle, snapshots: VMSnapshotManifest(snapshots: [snapshot])
         ) {
             $0.memorySizeInGB = .gibibytes(16)
         }
@@ -499,7 +499,7 @@ struct VirtualizationServiceTests {
 
     @Test("An incomplete snapshot is refused before the live VM is torn down")
     func revertRefusesBeforeTearingTheVMDown() async throws {
-        let fixture = try makeRevertFixture(phase: .running(sessionID: UUID()))
+        let fixture = try makeRevertFixture(lifecycle: .running(sessionID: UUID()))
         // The snapshot loses the file its own configuration names, so the
         // pre-flight refuses.
         let snapshotLayout = fixture.instance.bundleLayout.snapshotLayout(id: fixture.snapshot.id)
@@ -523,7 +523,7 @@ struct VirtualizationServiceTests {
 
     @Test("A revert whose configuration commit fails leaves the disks and suspend slot untouched")
     func revertWhoseCommitFailsTouchesNoFile() async throws {
-        let fixture = try makeRevertFixture(phase: .suspended)
+        let fixture = try makeRevertFixture(lifecycle: .suspended)
         let layout = fixture.instance.bundleLayout
         try Data("own-suspend-slot".utf8).write(to: layout.saveFileURL)
         struct CommitFailed: Error {}
@@ -536,7 +536,7 @@ struct VirtualizationServiceTests {
         #expect(contents(of: layout.saveFileURL) == "own-suspend-slot")
         #expect(fixture.instance.configuration.memorySizeInGB == .gibibytes(16))
         #expect(!FileManager.default.fileExists(atPath: layout.restoreStagingURL.path(percentEncoded: false)))
-        #expect(fixture.instance.phase == .suspended)
+        #expect(fixture.instance.lifecycle == .suspended)
     }
 
     // MARK: - Cold snapshots
@@ -558,14 +558,14 @@ struct VirtualizationServiceTests {
     // MARK: - Suspended-state snapshots
 
     /// The capture is offered by ``VMInstance/snapshotCaptureMode``, which reads
-    /// the slot rather than the phase, so the capture itself has to take every
+    /// the slot rather than the rest, so the capture itself has to take every
     /// VM that offer admits — otherwise Take Snapshot is offered, confirmed and
     /// then refused for the state it was offered in.
     @Test(
-        "A suspended-state capture takes any VM resting on a slot, whatever phase it rests at",
-        arguments: [VMLifecyclePhase.stopped, .failed(message: "Restore failed.")])
-    func suspendedCaptureFollowsTheSlotNotThePhase(phase: VMLifecyclePhase) async throws {
-        let fixture = try makeRevertFixture(phase: phase)
+        "A suspended-state capture takes any VM resting on a slot, whatever lifecycle it rests at",
+        arguments: [VMLifecycle.stopped, .failed(message: "Restore failed.")])
+    func suspendedCaptureFollowsTheSlotNotTheRest(lifecycle: VMLifecycle) async throws {
+        let fixture = try makeRevertFixture(lifecycle: lifecycle)
         try Data("bundle-suspend-slot".utf8).write(to: fixture.instance.bundleLayout.saveFileURL)
         #expect(fixture.instance.snapshotCaptureMode == .suspended)
         let snapshot = VMSnapshotCaptureRequest(name: "Suspended")
@@ -578,7 +578,7 @@ struct VirtualizationServiceTests {
         // The slot is still there, so the VM keeps offering the session it
         // names — the capture consumed nothing and moved nothing.
         #expect(fixture.instance.hasSaveFile)
-        #expect(fixture.instance.phase == .suspended)
+        #expect(fixture.instance.lifecycle == .suspended)
     }
 
     // MARK: - Start
@@ -603,14 +603,14 @@ struct VirtualizationServiceTests {
     /// Two VMs on one MAC address and network, in one wired library, with the
     /// first live — the refusal the bring-up test below expects.
     private func makeLiveMACPair(
-        restingAt phase: VMLifecyclePhase
+        restingAt lifecycle: VMLifecycle
     ) -> (library: VMLibrary, resting: VMInstance, live: VMInstance) {
         let library = makeWiredLibrary()
-        let resting = library.registerFixture(name: "Resting", phase: phase) {
+        let resting = library.registerFixture(name: "Resting", lifecycle: lifecycle) {
             $0.networkEnabled = true
             $0.macAddress = "aa:bb:cc:dd:ee:40"
         }
-        let live = library.registerFixture(name: "Live", phase: .running(sessionID: UUID())) {
+        let live = library.registerFixture(name: "Live", lifecycle: .running(sessionID: UUID())) {
             $0.networkEnabled = true
             $0.macAddress = "aa:bb:cc:dd:ee:40"
         }
@@ -634,28 +634,28 @@ struct VirtualizationServiceTests {
         }
 
         #expect(identityConflict(in: refusal)?.other === live)
-        #expect(resting.phase == .suspended)
+        #expect(resting.lifecycle == .suspended)
         #expect(resting.hasSaveFile)
         #expect(resting.sessionContext == nil)
         withExtendedLifetime(library) {}
     }
 
-    // MARK: - Resting Phases
+    // MARK: - Rests After a Failed Bring-up
 
     /// Fails a bring-up of `kind` on `instance` with `error`, answering where
     /// the VM rests.
     private func restAfterFailedBringUp(
         _ kind: VMBringUpKind, on instance: VMInstance, with error: any Error
-    ) async throws -> VMLifecyclePhase {
+    ) async throws -> VMLifecycle {
         _ = try await instance.activity.launchAnyBringUp(kind) {
             (_: borrowing VMBringUpContext) -> VMOperationEnding<Void> in
             throw error
         }.resolution()
-        return instance.phase
+        return instance.lifecycle
     }
 
     @Test("Every bring-up failure over a kept suspend slot rests suspended, whatever it failed on")
-    func restingPhaseAfterLifecycleFailureFollowsTheSaveFile() async throws {
+    func restAfterLifecycleFailureFollowsTheSaveFile() async throws {
         // One builder failure, one raw VZ error, one transient error, and the
         // restore failure itself: the slot decides all four.
         let failures: [(label: String, error: any Error)] = [
@@ -684,7 +684,7 @@ struct VirtualizationServiceTests {
             ("restore", VirtualizationError.restoreFailed(underlying: NSError(domain: "t", code: 1))),
         ]
         for failure in failures {
-            let instance = VMInstanceFixture.make(phase: .suspended)
+            let instance = VMInstanceFixture.make(lifecycle: .suspended)
             try VMInstanceFixture.writeSaveFile(for: instance)
             #expect(
                 try await restAfterFailedBringUp(.guestStart(.restoringSavedState), on: instance, with: failure.error)
@@ -698,7 +698,7 @@ struct VirtualizationServiceTests {
     func coldBootRefusesAnUnrecordedShape() async throws {
         let storage = MockVMStorageService()
         let library = makeWiredLibrary(storage: storage)
-        let instance = library.registerFixture(phase: .stopped) {
+        let instance = library.registerFixture(lifecycle: .stopped) {
             $0.deviceShape = Self.noSocketDevice
         }
         defer { withExtendedLifetime(library) {} }

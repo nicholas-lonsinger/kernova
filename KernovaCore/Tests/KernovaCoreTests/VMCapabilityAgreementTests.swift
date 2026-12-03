@@ -173,22 +173,22 @@ struct VMCapabilityAgreementTests {
         "During every held operation, the catalog accepts exactly what admission lets the verb do",
         arguments: VMGuestOS.allCases)
     func catalogAndVerbAgreeDuringEveryOperation(guestOS: VMGuestOS) async throws {
-        for phase in VMLifecyclePhaseFixtures.operations {
-            let operation = try #require(phase.operation)
+        for lifecycle in VMLifecycleFixtures.operations {
+            let operation = try #require(lifecycle.operation)
             for capability in VMCapability.allCases {
                 guard let gates = gates(of: capability) else { continue }
                 let harness = makeHarness()
                 let snapshot = VMSnapshot(name: "Kept", macAddress: nil)
                 let instance = RegisteredVMInstanceFixture.register(
-                    name: "Agreeing", phase: .stopped, guestOS: guestOS, snapshots: [snapshot],
+                    name: "Agreeing", lifecycle: .stopped, guestOS: guestOS, snapshots: [snapshot],
                     library: harness.library, preferences: preferences, mutate: Self.twoShares)
                 harness.machineFiles.setCapturedConfiguration(instance.configuration, for: snapshot.id)
                 // The slot the operation started from is a file, as every
                 // predicate reads it.
-                if operation.startedFrom == .suspended {
+                if operation.admittedFrom == .rests(.suspended) {
                     try VMInstanceFixture.writeSaveFile(for: instance)
                 }
-                instance.activity.placeForTesting(phase)
+                instance.activity.placeForTesting(lifecycle)
                 // A verb that joins the placed operation awaits its outcome,
                 // which no body is running to resolve.
                 operation.outcome.resolve(.success(()))
@@ -204,7 +204,7 @@ struct VMCapabilityAgreementTests {
                 }
                 #expect(
                     accepted == (refusal == nil),
-                    "\(capability) during \(operation.kind) from \(operation.startedFrom) on \(guestOS): accepted \(accepted), refusal \(String(describing: refusal))"
+                    "\(capability) during \(operation.kind) from \(operation.admittedFrom) on \(guestOS): accepted \(accepted), refusal \(String(describing: refusal))"
                 )
             }
         }
