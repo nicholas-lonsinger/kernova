@@ -180,7 +180,9 @@ package final class VMLibraryViewModel {
             guard let requirement = error.stepRequirement, !requirement.routes.isEmpty else {
                 return route(error, ofEditOn: instance, failing: .changeSettings(of: instance))
             }
-            offerRoute(through: requirement, thenSetting: assignments, on: instance, consent: consent)
+            offerRoute(
+                through: requirement, offering: error.offeredSteps, thenSetting: assignments, on: instance,
+                consent: consent)
             return .refused
         } catch {
             return route(error, ofEditOn: instance, failing: .changeSettings(of: instance))
@@ -194,13 +196,14 @@ package final class VMLibraryViewModel {
     /// Asked after the refusal returns, since the edit that raised it answers
     /// synchronously; a refusal that could not be asked takes the error path.
     private func offerRoute(
-        through requirement: StepRequirement, thenSetting assignments: [ConfigurationEntry],
-        on instance: VMInstance, consent: Consent
+        through requirement: StepRequirement, offering steps: [ErrorAlertStep],
+        thenSetting assignments: [ConfigurationEntry], on instance: VMInstance, consent: Consent
     ) {
         Task {
             let action = FailedAction.changeSettings(of: instance)
             do {
-                let route = try await askForRoute(through: requirement, then: nil, failing: action, about: instance)
+                let route = try await askForRoute(
+                    through: requirement, offering: steps, then: nil, failing: action, about: instance)
                 for step in route.steps { try await verbs().take(step) }
             } catch is ConfirmationDeclined {
                 return
@@ -1123,7 +1126,8 @@ package final class VMLibraryViewModel {
             try await VMConsentPolicy.run(
                 prompting: { try await self.askToConfirm($0, about: instance) },
                 choosingRoute: {
-                    try await self.askForRoute(through: $0, then: refused, failing: action, about: instance)
+                    try await self.askForRoute(
+                        through: $0, offering: $1, then: refused, failing: action, about: instance)
                 },
                 taking: { try await self.verbs().take($0) }
             ) { consent, ending in
@@ -1180,27 +1184,28 @@ package final class VMLibraryViewModel {
     }
 
     /// Puts the routes a step refusal a verb taking `action` on `instance`
-    /// raised names on screen, headed as `action`, and waits for the user's
-    /// choice.
+    /// raised names on screen, with the `steps` it offers besides them,
+    /// headed as `action`, and waits for the user's choice.
     ///
-    /// - Throws: ``ConfirmationDeclined`` when the user walked away, and the
-    ///   refusal itself when it could not be asked.
+    /// - Throws: ``ConfirmationDeclined`` when the user walked away — a step
+    ///   taken instead included — and the refusal itself when it could not be
+    ///   asked.
     private func askForRoute(
-        through requirement: StepRequirement, then refused: VMVerb?, failing action: FailedAction,
-        about instance: VMInstance
+        through requirement: StepRequirement, offering steps: [ErrorAlertStep], then refused: VMVerb?,
+        failing action: FailedAction, about instance: VMInstance
     ) async throws -> StepRoute {
-        guard let presenter else { throw CommandError.stepRequired(requirement) }
+        guard let presenter else { throw CommandError.stepRequired(requirement, offering: steps) }
         let answer = await withCheckedContinuation { continuation in
             presenter.presentStepRoutes(
                 StepRouteRequest(
-                    instance: instance, title: action.heading, requirement: requirement,
+                    instance: instance, title: action.heading, requirement: requirement, steps: steps,
                     verbTitle: refused.flatMap(VMVerbVocabulary.app.name(of:)),
                     answer: { continuation.resume(returning: $0) }))
         }
         switch answer {
         case .answered(let route?): return route
         case .answered(nil): throw ConfirmationDeclined()
-        case .unasked: throw CommandError.stepRequired(requirement)
+        case .unasked: throw CommandError.stepRequired(requirement, offering: steps)
         }
     }
 
@@ -1915,7 +1920,7 @@ package final class VMLibraryViewModel {
     /// handing a consent refusal back to the caller that gathers it.
     ///
     /// Two things reach here as
-    /// ``CommandError/operationFailed(verb:message:recovery:)``: an edit
+    /// ``CommandError/operationFailed(verb:message:recovery:offering:)``: an edit
     /// naming an attachment the list no longer carries — a note field
     /// committing after its row went, a second alert for a disk the first
     /// already removed — and a settings write the library has already told the
@@ -1979,9 +1984,9 @@ package final class VMLibraryViewModel {
     /// A consent refusal opens the sheet that gathers it; a failure carrying a
     /// recovery opens the alert that offers it; a shutdown the guest didn't
     /// carry out is about the session it was asked of, and offers the force
-    /// stop its message names; a shared machine ID refused while the setting
-    /// that would ask is off offers that setting; everything else is an error
-    /// alert. Each is headed as ``FailedAction/heading(reporting:)`` heads it.
+    /// stop its message names; everything else is an error alert offering
+    /// the steps its message names (``steps(offeredBy:)``). Each is headed as
+    /// ``FailedAction/heading(reporting:)`` heads it.
     func present(_ error: any Error, failing action: FailedAction, about subject: AlertSubject) {
         let title = action.heading(reporting: error)
         guard let command = error as? CommandError else {
@@ -1996,22 +2001,32 @@ package final class VMLibraryViewModel {
                 .debug,
                 "No sheet to raise for an unconsented \(prompt.kind.rawValue, privacy: .public) about no VM"
             )
-        case (.operationFailed(_, _, .removeStartFailedAttachment(let failure)?), .vm(let instance)):
+        case (.operationFailed(_, _, .removeStartFailedAttachment(let failure)?, _), .vm(let instance)):
             presenter?.presentStartFailedAttachment(failure, title: title, for: instance)
-        case (.operationFailed(.start, let message, _), .vm(let instance)):
-            presenter?.presentStartFailure(message, title: title, for: instance)
+        case (.operationFailed(.start, let message, _, let steps), .vm(let instance)):
+            presenter?.presentStartFailure(message, title: title, offering: steps, for: instance)
         case (.shutdownNotCarriedOut(let failure), .vm(let instance)):
             presenter?.presentError(
                 command.message(in: .app), title: title, about: .session(instance, failure.session),
-                offering: failure.offersForceStop ? .forceStop(instance) : nil)
-        case (.operationFailed(_, let message, _), _):
-            surfaceError(message, title: title, about: subject)
-        case (.conflict(_, _, .machineIdentity(overrideSettingOn: false)), _):
-            presenter?.presentError(
-                command.message(in: .app), title: title, about: subject,
-                offering: .openSettings(.pane(.advanced)))
+                offering: failure.offersForceStop ? [.forceStop(instance)] : [])
+        case (.operationFailed(_, let message, _, let steps), _):
+            presenter?.presentError(message, title: title, about: subject, offering: steps)
         default:
-            surfaceError(command.message(in: .app), title: title, about: subject)
+            presenter?.presentError(
+                command.message(in: .app), title: title, about: subject, offering: steps(offeredBy: command))
+        }
+    }
+
+    /// The steps `command`'s message names that the app can take: those it
+    /// carries, and a conflict's, read from the VM and setting it names — a
+    /// Stop only of a VM the library still lists.
+    private func steps(offeredBy command: CommandError) -> [ErrorAlertStep] {
+        guard case .conflict(_, let other, _) = command else { return command.offeredSteps }
+        return command.dto.conflictSteps.compactMap { step in
+            switch step {
+            case .stopOther: instances.first { $0.id == other.id }.map(ErrorAlertStep.stop)
+            case .offerToStartAnyway: .openSettings(.pane(.advanced))
+            }
         }
     }
 
@@ -2048,6 +2063,6 @@ package final class VMLibraryViewModel {
     /// presenter; an `Error` goes through ``present(_:failing:about:)``
     /// instead.
     func surfaceError(_ message: String, title: String, about subject: AlertSubject) {
-        presenter?.presentError(message, title: title, about: subject, offering: nil)
+        presenter?.presentError(message, title: title, about: subject, offering: [])
     }
 }

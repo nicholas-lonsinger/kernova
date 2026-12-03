@@ -74,7 +74,7 @@ extension VMCommandCore {
     ///
     /// Refuses while a VM is set to join it: with the VM's own refusal when a
     /// member's state takes no change of membership, else with
-    /// ``CommandError/stepRequired(_:)``, routing each VM to a network of its
+    /// ``CommandError/stepRequired(_:offering:)``, routing each VM to a network of its
     /// own, which narrows what it reaches and widens nothing
     /// (docs/NETWORKING.md). An inert VM whose state takes no such change, and
     /// a snapshot taken on the network, keep naming it, unlisted.

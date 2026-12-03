@@ -13,7 +13,7 @@ extension VMCommandCore {
     ///
     /// Ends without the condition:
     /// - when the VM fails, with
-    ///   ``CommandError/operationFailed(verb:message:recovery:)``
+    ///   ``CommandError/operationFailed(verb:message:recovery:offering:)``
     ///   carrying the message the failure was told in — a create, clone or
     ///   import's included. A failure recorded before the wait began does not
     ///   end it: the VM can be started again from where it left it. Nor does

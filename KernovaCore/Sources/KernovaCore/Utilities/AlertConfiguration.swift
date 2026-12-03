@@ -91,9 +91,12 @@ package struct AlertConfiguration {
     /// Draws the routes a step refusal names under `title`, each button
     /// reading the route and then the request it ends with, laid out by the
     /// rule ``init(confirming:confirm:alternative:dismiss:)`` states: a route
-    /// that discards a saved state never takes Return.
+    /// that discards a saved state never takes Return. `steps`, the buttons
+    /// taking what the refusal names besides its routes, follow the routes
+    /// that take a key, and never take one themselves.
     package init(
         offering requirement: StepRequirement, titled title: String, then verbTitle: String?,
+        also steps: [AlertButton] = [],
         choose: @escaping (StepRoute) -> Void,
         dismiss: @escaping () -> Void = {}
     ) {
@@ -105,7 +108,7 @@ package struct AlertConfiguration {
         }
         self.init(
             title: title, message: requirement.message,
-            buttons: Self.buttons(actions, dismissTitle: "Cancel", dismiss: dismiss))
+            buttons: Self.buttons(actions, steps: steps, dismissTitle: "Cancel", dismiss: dismiss))
     }
 
     /// `route`'s button: its title, then the request it ends with — a start it
@@ -117,11 +120,11 @@ package struct AlertConfiguration {
         }
     }
 
-    /// `actions` and the dismiss, in the order and roles the two initializers
-    /// above describe.
+    /// `actions`, `steps` and the dismiss, in the order and roles the two
+    /// initializers above describe.
     private static func buttons(
         _ actions: [(title: String, isDestructive: Bool, action: () -> Void)],
-        dismissTitle: String, dismiss: @escaping () -> Void
+        steps: [AlertButton] = [], dismissTitle: String, dismiss: @escaping () -> Void
     ) -> [AlertButton] {
         let safe = actions.filter { !$0.isDestructive }
         var destructive = actions.filter(\.isDestructive)
@@ -139,6 +142,7 @@ package struct AlertConfiguration {
                         action: action.action))
             }
         }
+        buttons += steps.map { AlertButton($0.title, role: .standard, action: $0.action) }
         buttons.append(AlertButton(dismissTitle, role: .cancel, action: dismiss))
         buttons += destructive.map {
             AlertButton($0.title, role: .destructive, action: $0.action)

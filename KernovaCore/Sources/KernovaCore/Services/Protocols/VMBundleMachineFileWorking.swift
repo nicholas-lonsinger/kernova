@@ -172,7 +172,8 @@ package enum VMSnapshotError: LocalizedError {
         case .snapshotMissingConfiguration:
             "This snapshot has no record of the virtual machine's settings, so it can't be reverted to."
         case .snapshotConfigurationUnreadable:
-            "Kernova can\u{2019}t read this snapshot\u{2019}s settings. Choose File > Check Config Files\u{2026} to review it."
+            "Kernova can\u{2019}t read this snapshot\u{2019}s settings. "
+                + UnreadableConfigFile.reviewPrompt(fileCount: 1)
         case .snapshotMissingFile(let path):
             "This snapshot doesn't include \u{201C}\(path)\u{201D}, so it can't be reverted to."
         }

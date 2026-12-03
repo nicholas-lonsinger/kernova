@@ -1075,37 +1075,48 @@ extension CommandErrorDTO {
     /// words itself identically.
     ///
     /// `otherHeldByAnotherCopy` names a claim another running copy of Kernova
-    /// makes, which this copy can neither see into nor stop.
+    /// makes, which this copy can neither see into nor stop. The steps it
+    /// names are ``ConflictReason/steps(otherHeldByAnotherCopy:)``.
     public static func conflictMessage(
         vm: String, other: String, otherHeldByAnotherCopy: Bool, reason: ConflictReason
     ) -> String {
+        let steps = reason.steps(otherHeldByAnotherCopy: otherHeldByAnotherCopy)
+        let stopsOther = steps.contains(.stopOther)
         switch reason {
         case .macAddressInUse(let address, let holding, let otherHolders):
-            macAddressInUseMessage(
+            return macAddressInUseMessage(
                 address, vm: vm, holder: other, holding: holding, otherHolders: otherHolders)
-        case .machineIdentity(let overrideSettingOn):
-            sharedMachineIdentitySentence((vm, other), otherHeldByAnotherCopy: otherHeldByAnotherCopy)
+        case .machineIdentity:
+            return sharedMachineIdentitySentence((vm, other), otherHeldByAnotherCopy: otherHeldByAnotherCopy)
                 + " Two virtual machines with the same machine ID must not run at once."
-                + (otherHeldByAnotherCopy ? "" : " Stop \u{201C}\(other)\u{201D} first.")
-                + (overrideSettingOn ? "" : " You can change this in Settings \u{25B8} Advanced.")
+                + (stopsOther ? " Stop \u{201C}\(other)\u{201D} first." : "")
+                + (steps.contains(.offerToStartAnyway) ? " You can change this in Settings \u{25B8} Advanced." : "")
         case .macAddress:
-            sharedMACAddressSentences(
+            return sharedMACAddressSentences(
                 vm: vm, other: other, otherHeldByAnotherCopy: otherHeldByAnotherCopy) + " "
-                + (otherHeldByAnotherCopy
-                    ? "Change \u{201C}\(vm)\u{201D}\u{2019}s network or MAC address in Network settings."
-                    : "Stop \u{201C}\(other)\u{201D} first, or change \u{201C}\(vm)\u{201D}\u{2019}s network or MAC address in Network settings.")
+                + (stopsOther
+                    ? "Stop \u{201C}\(other)\u{201D} first, or change \u{201C}\(vm)\u{201D}\u{2019}s network or MAC address in Network settings."
+                    : "Change \u{201C}\(vm)\u{201D}\u{2019}s network or MAC address in Network settings.")
         case .diskImage(let label, let writableThere):
-            diskImageMessage(
+            return diskImageMessage(
                 label: label, vm: vm, other: other, otherHeldByAnotherCopy: otherHeldByAnotherCopy,
-                writableThere: writableThere)
+                writableThere: writableThere, stopsOther: stopsOther)
         }
+    }
+
+    /// The steps a ``conflict(vm:with:reason:)`` refusal names, as its
+    /// message names them; none for any other refusal.
+    public var conflictSteps: [ConflictStep] {
+        guard case .conflict(_, let other, let reason) = self else { return [] }
+        return reason.steps(otherHeldByAnotherCopy: other.state.status == .heldByAnotherCopy)
     }
 
     /// What ``ConflictReason/diskImage(label:writableThere:)`` tells the
     /// user: who uses the image and who would write to it, the rule, and —
-    /// only when this copy runs `other` — stopping it.
+    /// when `stopsOther` — stopping `other`.
     private static func diskImageMessage(
-        label: String, vm: String, other: String, otherHeldByAnotherCopy: Bool, writableThere: Bool
+        label: String, vm: String, other: String, otherHeldByAnotherCopy: Bool, writableThere: Bool,
+        stopsOther: Bool
     ) -> String {
         let (label, vm, other) = ("\u{201C}\(label)\u{201D}", "\u{201C}\(vm)\u{201D}", "\u{201C}\(other)\u{201D}")
         let holder = otherHeldByAnotherCopy ? "which another copy of Kernova is using" : "which is active"
@@ -1117,7 +1128,7 @@ extension CommandErrorDTO {
             }
         return fact
             + " A disk image can be in use by two virtual machines at once only when neither can write to it."
-            + (otherHeldByAnotherCopy ? "" : " Stop \(other) first.")
+            + (stopsOther ? " Stop \(other) first." : "")
     }
 
     /// The sentences naming the VM `vm` shares its MAC address with on one

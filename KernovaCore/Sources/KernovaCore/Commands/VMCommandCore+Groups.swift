@@ -191,7 +191,7 @@ extension VMCommandCore {
                     + "Name that network by its identifier, \(named.id.uuidString).")
         case (nil, nil):
             if library.networks.state.unreadable != nil {
-                throw CommandError.operationFailed(verb: verb, message: VMNetworkDirectory.unreadableMessage)
+                throw CommandError.unreadableConfigFile(verb: verb, message: VMNetworkDirectory.unreadableMessage)
             }
             throw CommandError.itemNotFoundOnHost(item: "network named \u{201C}\(text)\u{201D}")
         }
@@ -241,7 +241,7 @@ extension VMCommandCore {
         case .listed(let organization):
             return organization
         case .unreadable:
-            throw CommandError.operationFailed(verb: verb, message: VMOrganizationDirectory.unreadableMessage)
+            throw CommandError.unreadableConfigFile(verb: verb, message: VMOrganizationDirectory.unreadableMessage)
         }
     }
 }

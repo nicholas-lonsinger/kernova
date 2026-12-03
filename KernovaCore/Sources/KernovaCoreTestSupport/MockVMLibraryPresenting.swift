@@ -19,9 +19,8 @@ final class MockVMLibraryPresenting: VMLibraryPresenting, LibraryWindowPresentin
     private(set) var errorTitles: [String] = []
     /// Parallel to `errors`: what each alert was about.
     private(set) var errorSubjects: [AlertSubject] = []
-    /// Parallel to `errors`: the step each alert offered beside OK, `nil` for
-    /// an alert offering none.
-    private(set) var errorSteps: [ErrorAlertStep?] = []
+    /// Parallel to `errors`: the steps each alert offered beside OK.
+    private(set) var errorSteps: [[ErrorAlertStep]] = []
     private(set) var startFailedAttachments: [StartFailedAttachment] = []
     private(set) var revertSnapshots: [VMSnapshot] = []
     private(set) var deleteSnapshots: [VMSnapshot] = []
@@ -35,12 +34,12 @@ final class MockVMLibraryPresenting: VMLibraryPresenting, LibraryWindowPresentin
     var confirmationAnswer: PresenterAnswer<ConfirmationAnswer> = .answered(.decline)
 
     func presentError(
-        _ message: String, title: String, about subject: AlertSubject, offering step: ErrorAlertStep?
+        _ message: String, title: String, about subject: AlertSubject, offering steps: [ErrorAlertStep]
     ) {
         errors.append(message)
         errorTitles.append(title)
         errorSubjects.append(subject)
-        errorSteps.append(step)
+        errorSteps.append(steps)
     }
     func presentStartFailedAttachment(
         _ failure: StartFailedAttachment, title: String, for instance: VMInstance
@@ -48,12 +47,14 @@ final class MockVMLibraryPresenting: VMLibraryPresenting, LibraryWindowPresentin
         startFailedAttachments.append(failure)
     }
     /// Recorded as the error alert it is drawn as.
-    func presentStartFailure(_ message: String, title: String, for instance: VMInstance) {
-        presentError(message, title: title, about: .vm(instance), offering: nil)
+    func presentStartFailure(
+        _ message: String, title: String, offering steps: [ErrorAlertStep], for instance: VMInstance
+    ) {
+        presentError(message, title: title, about: .vm(instance), offering: steps)
     }
     /// Recorded as the error alert it is drawn as.
     func presentStartSummary(title: String, undone: [VMGroupActionResult]) {
-        presentError(undone.undoneMessage(for: .start, in: .app), title: title, about: .library, offering: nil)
+        presentError(undone.undoneMessage(for: .start, in: .app), title: title, about: .library, offering: [])
     }
     func presentDeleteSheet(for instance: VMInstance, permanently: Bool) {}
     func presentTakeSnapshotSheet(for instance: VMInstance, purpose: TakeSnapshotPurpose) {}
@@ -97,8 +98,8 @@ final class MockVMLibraryPresenting: VMLibraryPresenting, LibraryWindowPresentin
     var errorTitle: String? { errorTitles.last }
     var errorSubject: AlertSubject? { errorSubjects.last }
     var errorSettingsDestination: SettingsDestination? {
-        guard case .openSettings(let destination)? = errorSteps.last ?? nil else { return nil }
-        return destination
+        for case .openSettings(let destination) in errorSteps.last ?? [] { return destination }
+        return nil
     }
     var showForceStopConfirmation: Bool { !forceStopInstances.isEmpty }
     var instanceToForceStop: VMInstance? { forceStopInstances.last }

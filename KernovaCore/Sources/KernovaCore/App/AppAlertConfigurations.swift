@@ -123,26 +123,48 @@ package struct AppAlertConfigurations {
             })
     }
 
-    /// An error alert with `step` beside OK: Open Settings, which shows
-    /// Kernova's Settings window on its destination, for a refusal a setting
-    /// can lift; Force Stop…, which asks to force stop its VM, for a guest
-    /// that may not go down otherwise.
+    /// An error alert with a button beside OK for each of `steps`.
     package func errorConfig(
-        title: String, message: String, offering step: ErrorAlertStep
+        title: String, message: String, offering steps: [ErrorAlertStep]
     ) -> AlertConfiguration {
-        let button =
+        AlertConfiguration(
+            title: title, message: message,
+            buttons: [AlertButton("OK", role: .default)] + steps.map { stepButton($0) })
+    }
+
+    /// The route alert `request` asks with, a route chosen through `choose`
+    /// and walked away from through `dismiss` — as each of its steps' buttons
+    /// does before taking its step.
+    package func stepRoutesConfig(
+        _ request: StepRouteRequest, choose: @escaping (StepRoute) -> Void, dismiss: @escaping () -> Void
+    ) -> AlertConfiguration {
+        AlertConfiguration(
+            offering: request.requirement, titled: request.title, then: request.verbTitle,
+            also: request.steps.map { stepButton($0, after: dismiss) }, choose: choose, dismiss: dismiss)
+    }
+
+    /// The button that takes `step`, once `first` has run, as the command it
+    /// names does: Force Stop… asks through its confirmation, and a paused
+    /// guest's Stop opens the stop-paused sheet.
+    func stepButton(_ step: ErrorAlertStep, after first: @escaping () -> Void = {}) -> AlertButton {
+        let (title, take): (String, @MainActor (VMLibraryViewModel) -> Void) =
             switch step {
             case .openSettings(let destination):
-                AlertButton("Open Settings") { [weak viewModel] in
-                    viewModel?.showSettings(at: destination)
-                }
+                ("Open Settings", { $0.showSettings(at: destination) })
+            case .checkConfigFiles:
+                ("Check Config Files\u{2026}", { $0.showConfigCheck() })
             case .forceStop(let vm):
-                AlertButton("Force Stop\u{2026}") { [weak viewModel] in
-                    viewModel?.requestForceStop(vm)
-                }
+                ("Force Stop\u{2026}", { $0.requestForceStop(vm) })
+            case .stop(let vm):
+                ("Stop \u{201C}\(vm.name)\u{201D}", { viewModel in Task { await viewModel.stop(vm) } })
+            case .resume(let vm):
+                ("Resume", { viewModel in Task { await viewModel.resume(vm) } })
             }
-        return AlertConfiguration(
-            title: title, message: message, buttons: [AlertButton("OK", role: .default), button])
+        return AlertButton(title) { [weak viewModel] in
+            first()
+            guard let viewModel else { return }
+            take(viewModel)
+        }
     }
 
     package func recoveryBootConfig(_ vm: VMInstance) -> AlertConfiguration {

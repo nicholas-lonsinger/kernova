@@ -85,10 +85,12 @@ final class AppAlertPresenter {
     /// What a queued alert shows, held as what it is so it can be routed and
     /// re-checked when it comes up rather than when it was raised.
     private enum Request {
-        /// `step` is what a button beside OK does, `nil` for none.
-        case error(title: String, message: String, subject: AlertSubject, step: ErrorAlertStep?)
+        /// `steps` are what the buttons beside OK do.
+        case error(title: String, message: String, subject: AlertSubject, steps: [ErrorAlertStep])
         case startFailedAttachment(StartFailedAttachment, title: String, VMInstance)
-        case startFailure(title: String, message: String, VMInstance)
+        /// An ``error(title:message:subject:steps:)`` about a start, which the
+        /// status item counts, while held, as a VM that did not start.
+        case startFailure(title: String, message: String, steps: [ErrorAlertStep], VMInstance)
         case startSummary(title: String, undone: [VMGroupActionResult])
         case deleteSheet(DeleteRequest)
         case takeSnapshot(VMInstance, TakeSnapshotPurpose)
@@ -253,7 +255,7 @@ final class AppAlertPresenter {
         case .error(_, _, .vm(let instance), _), .error(_, _, .session(let instance, _), _): instance
         case .error(_, _, .library, _), .startSummary, .cancelPreparing: nil
         case .deleteSheet(let delete): delete.instance
-        case .startFailedAttachment(_, _, let instance), .startFailure(_, _, let instance),
+        case .startFailedAttachment(_, _, let instance), .startFailure(_, _, _, let instance),
             .takeSnapshot(let instance, _), .revertSnapshot(_, let instance),
             .deleteSnapshot(_, let instance), .forceStop(let instance), .recoveryBoot(let instance),
             .stopPaused(let instance), .installerMounted(let instance, _, _, _),
@@ -272,6 +274,17 @@ final class AppAlertPresenter {
         viewModel.instances.contains { $0 === instance }
     }
 
+    /// `steps` without those acting on a VM the library no longer lists,
+    /// whose button would act on nothing.
+    private func listed(_ steps: [ErrorAlertStep]) -> [ErrorAlertStep] {
+        steps.filter { step in
+            switch step {
+            case .forceStop(let vm), .stop(let vm), .resume(let vm): lists(vm)
+            case .openSettings, .checkConfigFiles: true
+            }
+        }
+    }
+
     /// The VMs a launch account names that the library still lists.
     private func listed(_ undone: [VMGroupActionResult]) -> [VMGroupActionResult] {
         undone.filter { result in viewModel.instances.contains { $0.id == result.vm.id } }
@@ -283,10 +296,10 @@ final class AppAlertPresenter {
     /// acts on its VM keeps it, and ``stillHolds(_:)`` drops it.
     private func settled(_ request: Request) -> Request {
         switch request {
-        case .error(let title, let message, .vm(let instance), let step) where !lists(instance):
-            .error(title: title, message: message, subject: .library, step: step)
-        case .startFailure(let title, let message, let instance) where !lists(instance):
-            .error(title: title, message: message, subject: .library, step: nil)
+        case .error(let title, let message, .vm(let instance), let steps) where !lists(instance):
+            .error(title: title, message: message, subject: .library, steps: steps)
+        case .startFailure(let title, let message, let steps, let instance) where !lists(instance):
+            .error(title: title, message: message, subject: .library, steps: steps)
         default:
             request
         }
@@ -344,7 +357,7 @@ final class AppAlertPresenter {
 
     private func heldAlert(for request: Request) -> HeldAlerts.Alert {
         switch request {
-        case .startFailedAttachment(_, _, let instance), .startFailure(_, _, let instance):
+        case .startFailedAttachment(_, _, let instance), .startFailure(_, _, _, let instance):
             .startReport(vmIDs: [instance.id])
         case .startSummary(_, let undone):
             .startReport(vmIDs: undone.map(\.vm.id))
@@ -413,18 +426,17 @@ final class AppAlertPresenter {
 
     private func show(_ entry: AlertQueue<Request, NSWindow>.Entry, on window: NSWindow) {
         switch entry.request {
-        case .error(let title, let message, let subject, let step):
+        case .error(let title, let message, let subject, let steps):
             let shown = showAlert(
-                step.map { configurations.errorConfig(title: title, message: message, offering: $0) }
-                    ?? .acknowledgement(title: title, message: message),
+                configurations.errorConfig(title: title, message: message, offering: listed(steps)),
                 on: window, onWindowClose: .requeue(entry))
             if case .session = subject, let premise = premise(of: entry.request) {
                 watch(shown, on: window, while: premise)
             }
-        case .startFailure(let title, let message, _):
+        case .startFailure(let title, let message, let steps, _):
             showAlert(
-                .acknowledgement(title: title, message: message), on: window,
-                onWindowClose: .requeue(entry))
+                configurations.errorConfig(title: title, message: message, offering: listed(steps)),
+                on: window, onWindowClose: .requeue(entry))
         case .startFailedAttachment(let failure, let title, let instance):
             showAlert(
                 configurations.startFailedAttachmentConfig(failure, title: title, instance), on: window,
@@ -589,9 +601,9 @@ final class AppAlertPresenter {
     // MARK: - Imperative presentation
 
     func presentError(
-        _ message: String, title: String, about subject: AlertSubject, offering step: ErrorAlertStep?
+        _ message: String, title: String, about subject: AlertSubject, offering steps: [ErrorAlertStep]
     ) {
-        enqueue(.error(title: title, message: message, subject: subject, step: step))
+        enqueue(.error(title: title, message: message, subject: subject, steps: steps))
     }
 
     func presentStartFailedAttachment(
@@ -600,8 +612,10 @@ final class AppAlertPresenter {
         enqueue(.startFailedAttachment(failure, title: title, instance))
     }
 
-    func presentStartFailure(_ message: String, title: String, for instance: VMInstance) {
-        enqueue(.startFailure(title: title, message: message, instance))
+    func presentStartFailure(
+        _ message: String, title: String, offering steps: [ErrorAlertStep], for instance: VMInstance
+    ) {
+        enqueue(.startFailure(title: title, message: message, steps: steps, instance))
     }
 
     func presentStartSummary(title: String, undone: [VMGroupActionResult]) {
@@ -811,9 +825,8 @@ final class AppAlertPresenter {
             return
         }
         showAlert(
-            AlertConfiguration(
-                offering: request.requirement, titled: request.title, then: request.verbTitle,
-                choose: { choice(.answered($0)) }, dismiss: { choice(.answered(nil)) }),
+            configurations.stepRoutesConfig(
+                request, choose: { choice(.answered($0)) }, dismiss: { choice(.answered(nil)) }),
             on: window, onWindowClose: .unask { choice(.unasked) })
     }
 

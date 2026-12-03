@@ -30,7 +30,7 @@ extension VMCommandCore {
     /// user allows starting one anyway; `consent` carries that answer.
     ///
     /// Another active VM using the VM's MAC address on the network it would
-    /// join refuses it with ``CommandError/stepRequired(_:)``, routing through
+    /// join refuses it with ``CommandError/stepRequired(_:offering:)``, routing through
     /// the changes to the VM's network it can take first.
     ///
     /// Another active VM having open an external disk image the VM would open
@@ -671,7 +671,7 @@ extension VMCommandCore {
     /// Stops the VM the way `disposition` names.
     ///
     /// A live-paused guest cannot receive an ACPI shutdown, so `.graceful`
-    /// there refuses with ``CommandError/stepRequired(_:)``, naming the resume.
+    /// there refuses with ``pausedStopRefusal(_:)``.
     /// `.force` always asks: it loses what the guest hasn’t saved to disk. `.anyway` asks
     /// too, and refuses as a step a guest whose agents do not offer it.
     ///
@@ -743,7 +743,7 @@ extension VMCommandCore {
             // machine state"), so a live-paused guest has to be resumed first
             // or terminated — each a request of its own.
             if instance.lifecycle.guestIsPaused {
-                throw CommandError.stepRequired(pausedStopRefusal(instance))
+                throw pausedStopRefusal(instance)
             }
             guard consent.covers(.forceStop) || !instance.holdsSuspendedSession else {
                 throw CommandError.confirmationRequired(Self.forceStopPrompt(instance))
@@ -801,7 +801,7 @@ extension VMCommandCore {
         guard !capabilities.accepts(.stopAnyway, on: instance) else { return }
         try require(anyOf: [verb == .restart ? .restart : .stop], on: instance)
         if instance.lifecycle.guestIsPaused {
-            throw CommandError.stepRequired(pausedStopRefusal(instance))
+            throw pausedStopRefusal(instance)
         }
         throw CommandError.stepRequired(Self.stopAnywayUnavailable(instance))
     }
@@ -911,14 +911,19 @@ extension VMCommandCore {
         }
     }
 
-    /// The refusal a paused VM's graceful stop raises: the guest receives the
-    /// shutdown request only awake, so it takes a resume first, or a force
-    /// stop instead.
-    func pausedStopRefusal(_ instance: VMInstance) -> StepRequirement {
-        StepRequirement(
-            message:
-                "\u{201C}\(instance.name)\u{201D} is paused, so it can\u{2019}t receive a shutdown request. Resume it first, or force stop it, which loses \(StopDisposition.forceLoss).",
-            routes: [StepRoute(title: "Resume", steps: [.resume(vm: summary(instance))], ending: .refusedVerb)])
+    /// The refusal a paused VM's shutdown request raises — a graceful stop,
+    /// Stop Anyway or Restart Anyway: the guest receives one only awake, so it
+    /// takes a resume first, its route, or a force stop instead, which the app
+    /// offers through its confirmation. The force stop is no route: it ends
+    /// the session in place of the refused request rather than clearing the
+    /// way to it, and asks a consent of its own.
+    func pausedStopRefusal(_ instance: VMInstance) -> CommandError {
+        .stepRequired(
+            StepRequirement(
+                message:
+                    "\u{201C}\(instance.name)\u{201D} is paused, so it can\u{2019}t receive a shutdown request. Resume it first, or force stop it, which loses \(StopDisposition.forceLoss).",
+                routes: [StepRoute(title: "Resume", steps: [.resume(vm: summary(instance))], ending: .refusedVerb)]),
+            offering: [.forceStop(instance)])
     }
 
     /// Resumes a paused guest, which takes the shutdown request only awake:

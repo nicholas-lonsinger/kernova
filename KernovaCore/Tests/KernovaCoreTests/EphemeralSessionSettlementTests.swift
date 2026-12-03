@@ -200,7 +200,7 @@ struct EphemeralSessionSettlementTests {
         await #expect {
             try await harness.core.start(.id(instance.id), recovery: false, consent: .none)
         } throws: { error in
-            guard case .operationFailed(.start, let message, _) = error as? CommandError else {
+            guard case .operationFailed(.start, let message, _, _) = error as? CommandError else {
                 return false
             }
             return message.contains(baseline.name)

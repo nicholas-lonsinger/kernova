@@ -66,8 +66,9 @@ package enum CommandError: Error, Sendable, Equatable {
     /// The string is the whole refusal, in the words the user reads.
     case invalidArgument(String)
     /// The VM's current state refuses the verb until a step of its own is
-    /// taken first.
-    case stepRequired(StepRequirement)
+    /// taken first; `offering` is what the message names besides the routes
+    /// that the app can take.
+    case stepRequired(StepRequirement, offering: [ErrorAlertStep] = [])
     /// This build, guest, or configuration cannot do what was asked.
     case unsupported(capability: String)
     /// This build cannot do what was asked: the cause is the build, whatever
@@ -89,8 +90,10 @@ package enum CommandError: Error, Sendable, Equatable {
     /// A wait for `condition` ended, as `ending` says, without `vm` meeting it.
     case waitEnded(vm: VMSummary, condition: WaitCondition, ending: WaitEnding)
     /// The verb ran and did not complete; `recovery` is what the caller can do
-    /// about it.
-    case operationFailed(verb: VMVerb, message: String, recovery: CommandRecovery? = nil)
+    /// about it, and `offering` the steps the message names that the app can
+    /// take.
+    case operationFailed(
+        verb: VMVerb, message: String, recovery: CommandRecovery? = nil, offering: [ErrorAlertStep] = [])
     /// The verb removed what it was mainly asked to, and the files it names
     /// stayed.
     case filesKept(FilesKept)
@@ -110,11 +113,18 @@ package enum CommandError: Error, Sendable, Equatable {
 
 extension CommandError {
     /// `error` as a verb that ran and did not complete, told by its
-    /// description.
+    /// description, which names `offering`.
     static func failed(
-        verb: VMVerb, error: any Error, recovery: CommandRecovery? = nil
+        verb: VMVerb, error: any Error, recovery: CommandRecovery? = nil, offering: [ErrorAlertStep] = []
     ) -> CommandError {
-        .operationFailed(verb: verb, message: error.localizedDescription, recovery: recovery)
+        .operationFailed(verb: verb, message: error.localizedDescription, recovery: recovery, offering: offering)
+    }
+
+    /// The failure of `verb` on a config file Kernova can't read, told by
+    /// `message`, which ends by sending the user to the config check — and the
+    /// app offers that check beside it.
+    static func unreadableConfigFile(verb: VMVerb, message: String) -> CommandError {
+        .operationFailed(verb: verb, message: message, offering: [.checkConfigFiles])
     }
 
     /// What a surface tells the user, in one sentence per fact, naming verbs
@@ -137,6 +147,16 @@ extension CommandError {
         return message
     }
 
+    /// The steps this failure's message names that the app can take, as it
+    /// carries them; a conflict's and an unconfirmed shutdown's are read from
+    /// their data where they are presented.
+    var offeredSteps: [ErrorAlertStep] {
+        switch self {
+        case .stepRequired(_, let steps), .operationFailed(_, _, _, let steps): steps
+        default: []
+        }
+    }
+
     /// The confirmation this refusal is asking for, or `nil` when it is not a
     /// consent refusal.
     var confirmationPrompt: ConfirmationPrompt? {
@@ -146,7 +166,7 @@ extension CommandError {
 
     /// The step this refusal needs taken first, or `nil` when it needs none.
     var stepRequirement: StepRequirement? {
-        guard case .stepRequired(let requirement) = self else { return nil }
+        guard case .stepRequired(let requirement, _) = self else { return nil }
         return requirement
     }
 
@@ -180,7 +200,7 @@ extension CommandError {
             .guestAccountPasswordRequired(prompt: prompt)
         case .invalidArgument(let message):
             .invalidArgument(message: message)
-        case .stepRequired(let requirement):
+        case .stepRequired(let requirement, _):
             .stepRequired(requirement: requirement)
         case .unsupported(let capability):
             .unsupported(capability: capability)
@@ -196,7 +216,7 @@ extension CommandError {
             .timedOut(vm: vm, verb: verb, seconds: seconds, processEnd: processEnd)
         case .waitEnded(let vm, let condition, let ending):
             .waitEnded(vm: vm, condition: condition, ending: ending)
-        case .operationFailed(let verb, let message, let recovery):
+        case .operationFailed(let verb, let message, let recovery, _):
             .operationFailed(verb: verb, message: message, recovery: recovery?.dto)
         case .filesKept(let kept):
             .filesKept(kept)

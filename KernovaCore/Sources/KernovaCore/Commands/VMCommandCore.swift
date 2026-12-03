@@ -33,7 +33,7 @@ package enum VMBringUpPresence: Sendable, Equatable {
 /// re-issuing the call with the consent it takes as a parameter, the second by
 /// the verb that supplies the answer and then a plain start. A verb whose
 /// state needs a step of its own taken first refuses with
-/// ``CommandError/stepRequired(_:)``, carrying that step as a request
+/// ``CommandError/stepRequired(_:offering:)``, carrying that step as a request
 /// ``take(_:)`` runs.
 ///
 /// Holds no VM state of its own — ``VMLibrary`` owns which VMs exist and each
@@ -356,7 +356,7 @@ package final class VMCommandCore {
         case .removed:
             .notFound(.id(instance.id))
         case .identityConflict(let conflict) where conflict.reason == .macAddress:
-            .stepRequired(duplicateMACAddressRequirement(conflict, on: instance, verb: verb))
+            duplicateMACAddressRefusal(conflict, on: instance, verb: verb)
         case .identityConflict(let conflict) where conflict.asks:
             .confirmationRequired(
                 DuplicateMachineIDQuestion.prompt(
@@ -379,9 +379,9 @@ package final class VMCommandCore {
         case .stopRequestInFlight:
             .busy(vm: summary(instance), operation: "asking its guest to shut down")
         case .guestPaused:
-            .stepRequired(pausedStopRefusal(instance))
+            pausedStopRefusal(instance)
         case .ephemeralBaselineUnreadable:
-            .operationFailed(verb: verb ?? .start, message: Self.ephemeralBaselineUnreadableMessage)
+            .unreadableConfigFile(verb: verb ?? .start, message: Self.ephemeralBaselineUnreadableMessage)
         case .symbolicLinkInBundle(let link):
             .operationFailed(verb: verb ?? .start, message: link.statement(below: instance.bundleURL))
         case .bundleNotAtItsPath:
@@ -396,7 +396,7 @@ package final class VMCommandCore {
     static let ephemeralBaselineUnreadableMessage =
         "Kernova can\u{2019}t read the snapshot Ephemeral Mode returns this virtual machine to, "
         + "so it can\u{2019}t undo this session\u{2019}s changes. "
-        + "Choose File > Check Config Files\u{2026} to review it."
+        + UnreadableConfigFile.reviewPrompt(fileCount: 1)
 
     /// The control a bring-up `verb` performs is named by: the Resume a
     /// restore performs, the Restart, or the Start.
@@ -577,7 +577,17 @@ package final class VMCommandCore {
         if let moved = error as? VMLibrary.PairingMoveRefused {
             return admissionRefusal(moved.refusal.refusal, on: moved.holder, verb: verb)
         }
-        return .failed(verb: verb, error: error)
+        return .failed(verb: verb, error: error, offering: Self.steps(namedBy: error, on: instance))
+    }
+
+    /// The steps `error`'s description names that the app can take on
+    /// `instance`.
+    private static func steps(namedBy error: any Error, on instance: VMInstance) -> [ErrorAlertStep] {
+        switch error {
+        case VMSnapshotError.snapshotConfigurationUnreadable: [.checkConfigFiles]
+        case VirtualizationError.revertResumeFailed: [.resume(instance)]
+        default: []
+        }
     }
 
     /// The agents ``GuestAgentPresentation`` lists for `instance`, as

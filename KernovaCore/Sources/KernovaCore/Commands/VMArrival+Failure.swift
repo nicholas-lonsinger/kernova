@@ -31,7 +31,7 @@ extension VMArrival {
     nonisolated static func unreadableFailure(
         _ file: UnreadableConfigFile, kind: Kind, name: String
     ) -> CommandError {
-        .operationFailed(verb: kind.verb, message: file.inLibraryNotice(name: name))
+        .unreadableConfigFile(verb: kind.verb, message: file.inLibraryNotice(name: name))
     }
 
     /// The refusal of an import whose source is the bundle at `bundleURL`,

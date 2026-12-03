@@ -83,7 +83,7 @@ struct VMConsentPolicyTests {
 
         try await VMConsentPolicy.run(
             prompting: { _ in },
-            choosingRoute: { $0.routes[1] },
+            choosingRoute: { requirement, _ in requirement.routes[1] },
             taking: { taken.append($0) }
         ) { consent, _ in
             given.append(consent)
