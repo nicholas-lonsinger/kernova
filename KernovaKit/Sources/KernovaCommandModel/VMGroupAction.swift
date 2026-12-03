@@ -118,8 +118,8 @@ public struct VMGroupActionResult: Codable, Sendable, Hashable {
             return "Restarted \(name)"
         case .done:
             return "Started \(name)"
-        case .passedOver(.state):
-            return "Skipped \(name): it is \(vm.state.phrase)."
+        case .passedOver(.state(let standing)):
+            return "Skipped \(name): it is \(standing)."
         case .passedOver(.refused(let error)):
             return "Skipped \(name): \(error.message(in: vocabulary))"
         case .passedOver(.guestSetup):
@@ -162,10 +162,11 @@ public enum VMGroupActionOutcome: Codable, Sendable, Hashable {
 
     /// Why an action does not concern a VM.
     public enum PassOver: Codable, Sendable, Hashable {
-        /// Its state is not one the action acts on: it is already where the
-        /// action would take it, or somewhere the action does not reach from —
-        /// the summary's status says which.
-        case state
+        /// The state the action was decided against is not one it acts on:
+        /// the VM is already where the action would take it, or somewhere the
+        /// action does not reach from. `standing` is that state as it reads
+        /// after "is" in a sentence.
+        case state(standing: String)
         /// Something other than its state refuses it — work in flight, the app
         /// quitting — and `error` is what its own verb would answer.
         case refused(error: CommandErrorDTO)
@@ -182,7 +183,11 @@ public enum VMGroupActionOutcome: Codable, Sendable, Hashable {
         case leftGroup
 
         private enum CodingKeys: String, CodingKey {
-            case refused
+            case state, refused
+        }
+
+        private enum StateKeys: String, CodingKey {
+            case standing
         }
 
         private enum RefusedKeys: String, CodingKey {
@@ -193,12 +198,11 @@ public enum VMGroupActionOutcome: Codable, Sendable, Hashable {
         /// data.
         private var bareName: String? {
             switch self {
-            case .state: "state"
             case .guestSetup: "guestSetup"
             case .cancelled: "cancelled"
             case .removed: "removed"
             case .leftGroup: "leftGroup"
-            case .refused: nil
+            case .state, .refused: nil
             }
         }
 
@@ -206,7 +210,7 @@ public enum VMGroupActionOutcome: Codable, Sendable, Hashable {
         public init(from decoder: Decoder) throws {
             if let name = try? decoder.singleValueContainer().decode(String.self) {
                 guard
-                    let reason = [Self.state, .guestSetup, .cancelled, .removed, .leftGroup]
+                    let reason = [Self.guestSetup, .cancelled, .removed, .leftGroup]
                         .first(where: { $0.bareName == name })
                 else {
                     throw DecodingError.dataCorrupted(
@@ -216,20 +220,31 @@ public enum VMGroupActionOutcome: Codable, Sendable, Hashable {
                 self = reason
                 return
             }
-            let refused = try decoder.container(keyedBy: CodingKeys.self)
-                .nestedContainer(keyedBy: RefusedKeys.self, forKey: .refused)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            if container.contains(.state) {
+                let state = try container.nestedContainer(keyedBy: StateKeys.self, forKey: .state)
+                self = .state(standing: try state.decode(String.self, forKey: .standing))
+                return
+            }
+            let refused = try container.nestedContainer(keyedBy: RefusedKeys.self, forKey: .refused)
             self = .refused(error: try refused.decode(CommandErrorDTO.self, forKey: .error))
         }
 
-        /// Writes a reason carrying nothing as its bare name — `"state"`,
-        /// `"guestSetup"`, `"cancelled"`, `"removed"`, `"leftGroup"` — and ``refused(error:)`` as
+        /// Writes a reason carrying nothing as its bare name — `"guestSetup"`,
+        /// `"cancelled"`, `"removed"`, `"leftGroup"` — ``state(standing:)`` as
+        /// `{"state": {"standing": …}}`, and ``refused(error:)`` as
         /// `{"refused": {"error": …}}`.
         public func encode(to encoder: Encoder) throws {
-            if case .refused(let error) = self {
+            switch self {
+            case .state(let standing):
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                var state = container.nestedContainer(keyedBy: StateKeys.self, forKey: .state)
+                try state.encode(standing, forKey: .standing)
+            case .refused(let error):
                 var container = encoder.container(keyedBy: CodingKeys.self)
                 var refused = container.nestedContainer(keyedBy: RefusedKeys.self, forKey: .refused)
                 try refused.encode(error, forKey: .error)
-            } else {
+            case .guestSetup, .cancelled, .removed, .leftGroup:
                 var container = encoder.singleValueContainer()
                 try container.encode(bareName)
             }

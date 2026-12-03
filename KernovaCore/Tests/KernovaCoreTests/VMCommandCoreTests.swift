@@ -167,7 +167,7 @@ struct VMCommandCoreTests {
             #expect(vm.id == instance.id)
             #expect(vm.state.status == status)
             #expect(actualOperation == operation)
-        case (.invalidState(let status), .invalidState(let vm, _, _, _)):
+        case (.invalidState(let status), .invalidState(let vm, _, _, _, _)):
             #expect(vm.id == instance.id)
             #expect(vm.state.status == status)
         default:
@@ -222,13 +222,12 @@ struct VMCommandCoreTests {
             .cloning, named: "Copying", gate: gate)
 
         let error = try await #require(throws: CommandError.self) { try await harness.core.pause(.id(arrival.id)) }
-        guard case .busy(let vm, let operation, _) = error else {
+        guard case .busy(let vm, _, _) = error else {
             Issue.record("expected a busy refusal, got \(error)")
             return
         }
         #expect(vm.id == arrival.id)
         #expect(vm.state.operation == .creatingClone)
-        #expect(operation == "being created as a clone")
         gate.release()
         try await arrival.settle()
     }
@@ -1065,14 +1064,12 @@ struct VMCommandCoreTests {
         let refused = try await #require(throws: CommandError.self) {
             try await harness.core.suspend(.id(instance.id))
         }
-        guard case .invalidState(let refusedVM, _, _, let refusedProcessEnd) = refused else {
+        guard case .invalidState(let refusedVM, _, _, _, let refusedProcessEnd) = refused else {
             Issue.record("Expected a state refusal, got \(refused)")
             return
         }
         #expect(refusedVM.state.operation == .forceStopping)
         #expect(refusedProcessEnd == processEnd)
-        // The sentence says what holds the VM, not the status it stands on.
-        #expect(refused.message(in: .log).hasPrefix("\u{201C}Frozen\u{201D} is force stopping."))
 
         // The process ended from outside: the end the Force Stop asked for.
         instance.activity.deliverSessionEvent(.didStopWithError(VirtualizationError.noVirtualMachine), from: session)

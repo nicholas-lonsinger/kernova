@@ -351,7 +351,7 @@ package final class VMCommandCore {
         case .invalidState:
             invalidState(instance)
         case .takesStoppedVM(let change):
-            .changeTakesStoppedVM(vm: summary(instance), change: change)
+            .changeTakesStoppedVM(vm: summary(instance), standing: refusalStanding(instance), change: change)
         case .removed:
             .notFound(.id(instance.id))
         case .identityConflict(let conflict) where conflict.reason == .macAddress:
@@ -417,11 +417,18 @@ package final class VMCommandCore {
         }
     }
 
-    /// The refusal for a verb the VM's current state does not admit.
+    /// The refusal for a verb the state admission decided it against does
+    /// not admit.
     func invalidState(_ instance: VMInstance) -> CommandError {
         .invalidState(
-            vm: summary(instance), allowed: allowedVerbs(for: instance),
+            vm: summary(instance), standing: refusalStanding(instance), allowed: allowedVerbs(for: instance),
             processEnd: instance.processEndInstruction)
+    }
+
+    /// The state a request on `instance` is decided against, as a refusal by
+    /// state names it.
+    func refusalStanding(_ instance: VMInstance) -> String {
+        instance.lifecycle.refusalStanding(heldByAnotherCopy: instance.heldByAnotherCopy)
     }
 
     /// The refusal for something the verb named on a VM that has no such thing

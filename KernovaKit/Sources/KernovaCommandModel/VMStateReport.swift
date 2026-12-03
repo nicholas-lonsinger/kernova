@@ -63,15 +63,6 @@ public struct VMStateReport: Codable, Sendable, Hashable {
             status: .preparing, failureMessage: nil, operation: operation, owed: [], session: nil, network: nil,
             agentStatus: nil, address: address)
     }
-
-    /// What holds the VM, as it reads after "is" in a sentence ("Tahoe is
-    /// taking a snapshot."): the operation while one does, and otherwise
-    /// what the VM is.
-    public var phrase: String { operation?.phrase ?? status.phrase }
-
-    /// Whether a display window has a session to show: one is in memory, or
-    /// an operation is bringing one up.
-    public var hasSessionToShow: Bool { session != nil || operation?.bringsUpASession == true }
 }
 
 /// The operation holding a VM, as every surface names it.
@@ -169,21 +160,6 @@ public enum VMHoldingOperation: String, Codable, CaseIterable, Sendable {
         case .creatingClone: "being created as a clone"
         case .importing: "being imported"
         case .cancelling: "being cancelled"
-        }
-    }
-
-    /// Whether the operation brings up a session: a start, a restore, a
-    /// guest setup or a revert.
-    public var bringsUpASession: Bool {
-        switch self {
-        case .starting, .restoringSavedState, .installingMacOS, .downloadingInstallerImage, .revertingToSnapshot,
-            .revertingToBaseline:
-            true
-        case .pausing, .resuming, .suspending, .takingSnapshot, .deletingSnapshot, .attachingUSBAccessory,
-            .detachingUSBAccessory, .updatingRemovableMedia, .forceStopping, .discardingSavedState, .deleting,
-            .creatingStorageDisk, .removingStorageDisk, .creatingRemovableDisk, .cloning, .creating, .creatingClone,
-            .importing, .cancelling:
-            false
         }
     }
 }

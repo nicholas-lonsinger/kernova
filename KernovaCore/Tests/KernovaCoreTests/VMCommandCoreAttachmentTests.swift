@@ -459,7 +459,7 @@ struct VMCommandCoreAttachmentTests {
                 try harness.core.removeSharedDirectory(.id(single.id), directory: only.id)
             },
         ] {
-            guard case .changeTakesStoppedVM(let vm, let change) = refusal
+            guard case .changeTakesStoppedVM(let vm, _, let change) = refusal
             else {
                 Issue.record("expected the stopped-VM rule, got \(refusal)")
                 continue

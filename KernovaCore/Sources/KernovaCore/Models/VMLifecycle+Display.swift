@@ -43,6 +43,15 @@ extension VMLifecycle {
         }
     }
 
+    /// Whether a window showing the VM's display has a session to show: one
+    /// is in memory, or the operation holding the VM ends with one running —
+    /// a start, a restore, a guest setup, or a revert that resumes.
+    package var hasSessionToShow: Bool {
+        if sessionID != nil { return true }
+        guard case .bringUp(let kind)? = operation?.kind else { return false }
+        return kind.runsGuest
+    }
+
     /// Whether the operation holding the VM covers its display while it
     /// runs: one whose own display is shown.
     package var operationCoversDisplay: Bool {

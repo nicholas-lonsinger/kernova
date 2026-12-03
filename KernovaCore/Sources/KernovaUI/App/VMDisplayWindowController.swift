@@ -178,7 +178,7 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
                 // the read set stays in step with the enablement it feeds —
                 // the lifecycle among them.
                 self.toolbarManager.trackItemState()
-                _ = self.instance.stateReport.hasSessionToShow
+                _ = self.instance.lifecycle.hasSessionToShow
                 // Everything `displayViewSettings` reads, so a settings change —
                 // and a fullscreen transition, which moves what system-key
                 // forwarding resolves to — reaches the live view.
@@ -190,7 +190,7 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
             },
             apply: { [weak self] in
                 guard let self else { return }
-                if !self.instance.stateReport.hasSessionToShow {
+                if !self.instance.lifecycle.hasSessionToShow {
                     // The session whose display the window shows is gone, and
                     // nothing is bringing one up.
                     self.onRequestDismissal?()

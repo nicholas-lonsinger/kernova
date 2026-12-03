@@ -625,7 +625,7 @@ extension VMCommandCore {
             return capability
         case .changesSharingDevice:
             let error = CommandError.changeTakesStoppedVM(
-                vm: summary(instance), change: .firstOrLastSharedDirectory)
+                vm: summary(instance), standing: refusalStanding(instance), change: .firstOrLastSharedDirectory)
             logger.log(
                 .notice,
                 "Refused \(VMVerb.editSharedDirectory.rawValue, privacy: .public) for '\(instance.name, privacy: .public)': \(error.message(in: .log), privacy: .public)"

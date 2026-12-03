@@ -30,17 +30,44 @@ extension VMStateReport {
         of lifecycle: VMLifecycle, heldByAnotherCopy: Bool
     ) -> (status: VMStatus, failureMessage: String?) {
         if heldByAnotherCopy { return (.heldByAnotherCopy, nil) }
-        return switch lifecycle.standing {
+        return status(of: lifecycle.standingSettled)
+    }
+
+    /// What a VM settled at `settled` is, and the message of the failure it
+    /// rests in.
+    fileprivate static func status(of settled: VMLifecycle.Settled) -> (status: VMStatus, failureMessage: String?) {
+        switch settled {
         case .rests(.stopped), .removed: (.stopped, nil)
         case .rests(.initialBoot): (.initialBoot, nil)
         case .rests(.failed(let message)): (.failed, message)
         case .rests(.suspended): (.suspended, nil)
-        case .live(let session): (session.guest == .paused ? .paused : .running, nil)
+        case .live(let guest): (guest == .paused ? .paused : .running, nil)
         }
     }
 }
 
 extension VMLifecycle {
+    /// The state admission decides a request on the VM against
+    /// (``settledBasis(slotOnDisk:)``), as a refusal by state says it after
+    /// "is": what that basis is while the VM stands there — nothing holds it,
+    /// or the operation holding it was admitted where it still stands, its
+    /// guest paused under it or not — and otherwise what is taking the VM
+    /// from there: the Force Stop in flight on its session, or the operation
+    /// whose session has ended or come up since it was admitted.
+    func refusalStanding(heldByAnotherCopy: Bool) -> String {
+        if heldByAnotherCopy { return VMStatus.heldByAnotherCopy.phrase }
+        guard let operation, let holder else { return VMStateReport.status(of: standingSettled).status.phrase }
+        let standsWhereAdmitted =
+            switch (operation.admittedFrom, standingSettled) {
+            case (.live, .live): true
+            case (let admitted, let standing): admitted == standing
+            }
+        guard sessionEnd == nil, pendingForceStop == nil, standsWhereAdmitted else {
+            return holdingOperation(holder).phrase
+        }
+        return VMStateReport.status(of: operation.admittedFrom).status.phrase
+    }
+
     /// The operation holding the VM as every surface names it, `nil` while
     /// none does.
     var holdingOperation: VMHoldingOperation? {

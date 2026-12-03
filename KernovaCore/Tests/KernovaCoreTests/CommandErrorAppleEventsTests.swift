@@ -31,7 +31,7 @@ struct CommandErrorAppleEventsTests {
     func verbRefusalsAreEventFailed() {
         let vm = makeSummary()
         let refusals: [CommandError] = [
-            .invalidState(vm: vm, allowed: [.stop]),
+            .invalidState(vm: vm, standing: "running", allowed: [.stop]),
             .unsupported(capability: "Recovery"),
             .conflict(vm: vm, with: vm, reason: .machineIdentity(overrideSettingOn: false)),
             .confirmationRequired(makePrompt()),

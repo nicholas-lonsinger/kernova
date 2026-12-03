@@ -245,8 +245,11 @@ extension VMCommandCore {
             return VMGroupActionResult(vm: summary(member), outcome: .passedOver(reason: .removed))
         }
         guard case .vm(let instance) = entry else {
-            let reason: VMGroupActionOutcome.PassOver = set.holds(entry) ? .state : .leftGroup
-            return VMGroupActionResult(vm: summary(entry), outcome: .passedOver(reason: reason))
+            guard case .arriving(let arrival) = entry, set.holds(entry) else {
+                return VMGroupActionResult(vm: summary(entry), outcome: .passedOver(reason: .leftGroup))
+            }
+            return VMGroupActionResult(
+                vm: summary(entry), outcome: .passedOver(reason: .state(standing: arrival.operation.phrase)))
         }
         let outcome: VMGroupActionOutcome
         switch run {
@@ -295,7 +298,7 @@ extension VMCommandCore {
         case .acts(let step):
             .acts(step)
         case .passedOverByState:
-            .passesOver(.state)
+            .passesOver(.state(standing: refusalStanding(instance)))
         case .owesGuestSetup:
             .passesOver(.guestSetup)
         case .refused(let reason):
@@ -430,7 +433,7 @@ extension VMCommandCore {
         case .confirmationRequired, .guestAccountPasswordRequired:
             .needsAnswer(verb: verb, question: refusal.dto)
         case .heldByAnotherCopy:
-            .passedOver(reason: .state)
+            .passedOver(reason: .state(standing: VMStatus.heldByAnotherCopy.phrase))
         case .terminating:
             .passedOver(reason: .refused(error: refusal.dto))
         default:

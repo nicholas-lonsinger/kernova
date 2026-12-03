@@ -883,16 +883,18 @@ public struct FilesKept: Codable, Sendable, Hashable {
 public enum CommandErrorDTO: Codable, Sendable, Hashable {
     /// No VM answers to the selector.
     case notFound(selector: VMSelector)
-    /// The VM's current state, as `vm` reports it, does not admit the verb.
+    /// The state admission decided the verb against does not admit it;
+    /// `standing` is that state as it reads after "is" in a sentence.
     /// `settings` names the assignments a refused `setConfiguration` would
     /// have made, empty for every other verb. `processEnd` is how to end the
     /// VM's process, while that state is a Force Stop waiting on it.
     case invalidState(
-        vm: VMSummary, allowed: [VMVerb], settings: [ConfigurationEntry] = [],
+        vm: VMSummary, standing: String, allowed: [VMVerb], settings: [ConfigurationEntry] = [],
         processEnd: VMProcessEndInstruction? = nil)
-    /// The VM's current state, as `vm` reports it, takes the verb, but not
-    /// this change of it: only a stopped VM takes `change`.
-    case changeTakesStoppedVM(vm: VMSummary, change: StoppedVMChange)
+    /// The state admission decided the verb against, which `standing` reads
+    /// as after "is", takes the verb, but not this change of it: only a
+    /// stopped VM takes `change`.
+    case changeTakesStoppedVM(vm: VMSummary, standing: String, change: StoppedVMChange)
     /// The VM has work in flight that the verb would race. `processEnd` is
     /// how to end the VM's process, while that work is a Force Stop waiting
     /// on it.
@@ -1030,21 +1032,20 @@ extension CommandErrorDTO {
             "\u{201C}\(vm.name)\u{201D} has no \(item)."
         case .itemNotFoundOnHost(let item):
             "Kernova has no \(item)."
-        case .invalidState(let vm, let allowed, let settings, let processEnd):
+        case .invalidState(let vm, let standing, let allowed, let settings, let processEnd):
             // A refused setting is named by its key and the value asked for,
             // the spelling `set` takes. A verb every state admits is left out,
             // since naming it says nothing, and so is one the surface cannot
             // run: when that leaves none of the admitted verbs, neither
             // sentence about them is true.
             {
-                let state = vm.state.phrase
                 let refused = settings.enumerated().map { index, entry in
                     index == 0
                         ? "\(entry.key) cannot be set to \u{201C}\(entry.value)\u{201D}"
                         : "\(entry.key) to \u{201C}\(entry.value)\u{201D}"
                 }
                 let opening =
-                    "\u{201C}\(vm.name)\u{201D} is \(state)"
+                    "\u{201C}\(vm.name)\u{201D} is \(standing)"
                     + (refused.isEmpty
                         ? "."
                         : refused.count == 1
@@ -1058,8 +1059,8 @@ extension CommandErrorDTO {
                     : offered.isEmpty ? nil : "What it accepts now: \(offered.joined(separator: ", "))."
                 return [opening, accepted, processEnd?.text].compactMap(\.self).joined(separator: " ")
             }()
-        case .changeTakesStoppedVM(let vm, let change):
-            "\u{201C}\(vm.name)\u{201D} is \(vm.state.phrase). " + change.sentence
+        case .changeTakesStoppedVM(let vm, let standing, let change):
+            "\u{201C}\(vm.name)\u{201D} is \(standing). " + change.sentence
         case .busy(let vm, let operation, let processEnd):
             "\u{201C}\(vm.name)\u{201D} is busy \(operation). Wait for it to finish, then try again."
                 + (processEnd.map { " " + $0.text } ?? "")
