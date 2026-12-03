@@ -44,7 +44,7 @@ struct VMLiveStateCaptureTests {
         let lifecycle = makeTestLifecycle(usbAccessoryPassthrough: .available(accessories))
         let library = makeWiredLibrary(lifecycle: lifecycle)
         let sessionID = UUID()
-        let instance = library.registerFixture(phase: .running(sessionID: sessionID))
+        let instance = library.registerFixture(lifecycle: .running(sessionID: sessionID))
         instance.beginSessionContextForTesting()
         var deviceIDs: [UUID] = []
         for index in 0..<count {

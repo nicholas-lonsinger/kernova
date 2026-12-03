@@ -46,12 +46,12 @@ struct VMCommandCoreTests {
     @discardableResult
     private func makeInstance<Virtualization>(
         in harness: WiredCommandCore.Scripted<Virtualization>, name: String = "Core VM",
-        phase: VMLifecyclePhase = .stopped, guestOS: VMGuestOS = .linux,
+        lifecycle: VMLifecycle = .stopped, guestOS: VMGuestOS = .linux,
         snapshots: [VMSnapshot] = [], hostState: VMHostState = VMHostState(),
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
         harness.wired.register(
-            name: name, phase: phase, guestOS: guestOS, snapshots: snapshots,
+            name: name, lifecycle: lifecycle, guestOS: guestOS, snapshots: snapshots,
             hostState: hostState, mutate: mutate)
     }
 
@@ -108,7 +108,7 @@ struct VMCommandCoreTests {
     @Test("A resume arriving while a restore is in flight joins it")
     func resumeJoinsTheRestoreAlreadyInFlight() async throws {
         let harness = makeSuspendingHarness()
-        let instance = makeInstance(in: harness, name: "Restoring", phase: .suspended)
+        let instance = makeInstance(in: harness, name: "Restoring", lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: instance)
 
         let first = Task { @MainActor in try await harness.core.resume(.id(instance.id), consent: .none) }
@@ -133,7 +133,7 @@ struct VMCommandCoreTests {
         "A force stop during an operation that tolerates none asks nothing and terminates nothing",
         arguments: [
             (
-                PhaseFixture.operating(
+                LifecycleFixture.operating(
                     .bringUp(.guestStart(.restoringSavedState)), from: .suspended, boundSession: UUID()),
                 ForceStopRefusal.invalidState(current: .restoring)
             ),
@@ -152,10 +152,10 @@ struct VMCommandCoreTests {
             ),
         ])
     func forceStopRefusesWhereVirtualizationCannotStop(
-        phase: PhaseFixture, expected: ForceStopRefusal
+        lifecycle: LifecycleFixture, expected: ForceStopRefusal
     ) async throws {
         let harness = makeHarness()
-        let instance = makeInstance(in: harness, name: "Busy", phase: phase.phase)
+        let instance = makeInstance(in: harness, name: "Busy", lifecycle: lifecycle.lifecycle)
 
         let error = try await #require(throws: CommandError.self) {
             try await harness.core.stop(
@@ -194,7 +194,7 @@ struct VMCommandCoreTests {
     func recoveryIsWithheldFromAVMHoldingASavedState() async throws {
         let harness = makeHarness()
         let instance = makeInstance(
-            in: harness, name: "Suspended", phase: .stopped, guestOS: .macOS)
+            in: harness, name: "Suspended", lifecycle: .stopped, guestOS: .macOS)
         #expect(harness.core.capabilities.isApplicable(.startInRecovery, to: instance))
 
         try VMInstanceFixture.writeSaveFile(for: instance)
@@ -237,13 +237,13 @@ struct VMCommandCoreTests {
     /// A running VM and a stopped twin sharing its machine identity under
     /// different MAC addresses.
     private func machineIdentityTwins(
-        in harness: Harness, twinPhase: VMLifecyclePhase = .stopped
+        in harness: Harness, twinPhase: VMLifecycle = .stopped
     ) -> (live: VMInstance, twin: VMInstance) {
         let identity = Data([4, 5, 6])
-        let live = makeInstance(in: harness, name: "Live", phase: .running(sessionID: UUID())) {
+        let live = makeInstance(in: harness, name: "Live", lifecycle: .running(sessionID: UUID())) {
             $0.genericMachineIdentifierData = identity
         }
-        let twin = makeInstance(in: harness, name: "Twin", phase: twinPhase) {
+        let twin = makeInstance(in: harness, name: "Twin", lifecycle: twinPhase) {
             $0.genericMachineIdentifierData = identity
         }
         return (live, twin)
@@ -289,7 +289,7 @@ struct VMCommandCoreTests {
         let prompt = try #require(error.confirmationPrompt)
         #expect(prompt.title == "Resume \u{201C}Twin\u{201D} with a Duplicate Machine ID?")
         #expect(prompt.confirmTitle == "Resume")
-        #expect(twin.phase == .suspended)
+        #expect(twin.lifecycle == .suspended)
 
         try await harness.core.resume(
             .id(twin.id), consent: Consent([.startBesideSharedMachineIdentity]))
@@ -301,11 +301,11 @@ struct VMCommandCoreTests {
         let harness = makeHarness()
         preferences.allowsDuplicateMachineIDOverride = true
         let identity = Data([6, 6, 6])
-        makeInstance(in: harness, name: "Twin", phase: .running(sessionID: UUID())) {
+        makeInstance(in: harness, name: "Twin", lifecycle: .running(sessionID: UUID())) {
             $0.genericMachineIdentifierData = identity
         }
         let reverting = makeInstance(
-            in: harness, name: "Reverting", phase: .running(sessionID: UUID())
+            in: harness, name: "Reverting", lifecycle: .running(sessionID: UUID())
         ) { $0.genericMachineIdentifierData = identity }
         let snapshot = VMSnapshot(name: "Before", kind: .warm, macAddress: nil)
         reverting.seedSnapshotManifest(VMSnapshotManifest(snapshots: [snapshot]))
@@ -331,7 +331,7 @@ struct VMCommandCoreTests {
     func forceStopAsksForConsent() async throws {
         let harness = makeHarness()
         let instance = makeInstance(
-            in: harness, name: "Runner", phase: .running(sessionID: UUID()))
+            in: harness, name: "Runner", lifecycle: .running(sessionID: UUID()))
 
         let error = try await #require(throws: CommandError.self) {
             try await harness.core.stop(
@@ -359,7 +359,7 @@ struct VMCommandCoreTests {
     func stopOfAPausedVMRequiresTheResume() async throws {
         let harness = makeHarness()
         let instance = makeInstance(
-            in: harness, name: "Paused", phase: .livePaused(sessionID: UUID()))
+            in: harness, name: "Paused", lifecycle: .livePaused(sessionID: UUID()))
 
         // `.all` is what `--yes` sends: no consent names a resume, so none
         // can ask for one.
@@ -384,7 +384,7 @@ struct VMCommandCoreTests {
     @Test("A suspended VM's graceful stop asks the consent its force path does")
     func gracefulStopOfASuspendedVMAsksForConsent() async throws {
         let harness = makeHarness()
-        let instance = makeInstance(in: harness, name: "Suspended", phase: .suspended)
+        let instance = makeInstance(in: harness, name: "Suspended", lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: instance)
         #expect(!harness.core.capabilities.accepts(.stop, on: instance))
         #expect(harness.core.capabilities.accepts(.discardSavedState, on: instance))
@@ -405,7 +405,7 @@ struct VMCommandCoreTests {
         // A discard sends the guest nothing: there is no guest.
         #expect(harness.virtualization.stopCallCount == 0)
         #expect(!instance.hasSaveFile)
-        #expect(instance.phase == .stopped)
+        #expect(instance.lifecycle == .stopped)
     }
 
     @Test("A suspended Ephemeral VM's graceful stop asks the consent its force path does")
@@ -413,7 +413,7 @@ struct VMCommandCoreTests {
         let harness = makeHarness()
         let baseline = VMSnapshot(name: "Clean install", macAddress: nil)
         let instance = makeInstance(
-            in: harness, name: "Ephemeral", phase: .suspended, hostState: .ephemeral(baseline: baseline.id))
+            in: harness, name: "Ephemeral", lifecycle: .suspended, hostState: .ephemeral(baseline: baseline.id))
         try VMInstanceFixture.writeSaveFile(for: instance)
         instance.seedSnapshotManifest(VMSnapshotManifest(snapshots: [baseline]))
         harness.machineFiles.setCapturedConfiguration(instance.configuration, for: baseline.id)
@@ -439,14 +439,14 @@ struct VMCommandCoreTests {
 
     @Test("A delete refuses as busy while a revert holds the VM")
     func deleteRefusedWhileARevertHoldsTheVM() async throws {
-        // The revert holds the phase from its admission, through the plan read
+        // The revert holds the VM from its admission, through the plan read
         // and the file copy, so the catalog's answer and the delete's own
         // refusal are one decision.
         let harness = makeSuspendingHarness()
         harness.virtualization.shouldSuspendOnRevert = true
         let snapshot = VMSnapshot(name: "Clean install", macAddress: nil)
         let instance = makeInstance(
-            in: harness, name: "Reverting", phase: .suspended, snapshots: [snapshot])
+            in: harness, name: "Reverting", lifecycle: .suspended, snapshots: [snapshot])
         harness.machineFiles.setCapturedConfiguration(instance.configuration, for: snapshot.id)
 
         let revert = Task { @MainActor in
@@ -543,7 +543,7 @@ struct VMCommandCoreTests {
     @Test("A revert with no consent refuses, offering no other route")
     func revertAsksForConsent() async throws {
         let harness = makeHarness()
-        let instance = makeInstance(in: harness, name: "Reverter", phase: .stopped)
+        let instance = makeInstance(in: harness, name: "Reverter", lifecycle: .stopped)
         let snapshot = VMSnapshot(name: "Clean", kind: .cold, macAddress: nil)
         instance.seedSnapshotManifest(VMSnapshotManifest(snapshots: [snapshot]))
         harness.machineFiles.setCapturedConfiguration(instance.configuration, for: snapshot.id)
@@ -609,7 +609,7 @@ struct VMCommandCoreTests {
     @Test("delete refuses a VM that stopped being deletable while the sheet was up")
     func deleteRefusesANoLongerDeletableVM() async throws {
         let harness = makeHarness()
-        let instance = makeInstance(in: harness, name: "Started", phase: .running(sessionID: UUID()))
+        let instance = makeInstance(in: harness, name: "Started", lifecycle: .running(sessionID: UUID()))
 
         let error = try await #require(throws: CommandError.self) {
             try await harness.core.delete(
@@ -699,7 +699,7 @@ struct VMCommandCoreTests {
     private func makeBootableAccountVM(
         in harness: Harness, intent: GuestAccountIntent?
     ) -> VMInstance {
-        makeInstance(in: harness, name: "Unattended VM", phase: .stopped, guestOS: .macOS) {
+        makeInstance(in: harness, name: "Unattended VM", lifecycle: .stopped, guestOS: .macOS) {
             $0.pendingGuestAccount = intent
         }
     }
@@ -747,7 +747,7 @@ struct VMCommandCoreTests {
         let harness = makeHarness(virtualization: virtualization, clock: clock)
         let session = UUID()
         let instance = makeInstance(
-            in: harness, name: "Twice", phase: .running(sessionID: session))
+            in: harness, name: "Twice", lifecycle: .running(sessionID: session))
 
         let first = Task { @MainActor in
             try await harness.core.restart(.id(instance.id), disposition: .graceful, timeout: 60, consent: .none)
@@ -813,7 +813,7 @@ struct VMCommandCoreTests {
         let session = UUID()
         let baseline = VMSnapshot(name: "Clean install", macAddress: nil)
         let instance = makeInstance(
-            in: harness, name: "Restarting", phase: .running(sessionID: session),
+            in: harness, name: "Restarting", lifecycle: .running(sessionID: session),
             hostState: ephemeral ? .ephemeral(baseline: baseline.id) : VMHostState())
         if ephemeral {
             instance.seedSnapshotManifest(VMSnapshotManifest(snapshots: [baseline]))
@@ -913,7 +913,7 @@ struct VMCommandCoreTests {
             #expect(virtualization.stopCallCount == requests, "\(label)")
             #expect(virtualization.forceStopCallCount == terminations, "\(label)")
             fixture.instance.activity.deliverSessionEvent(.guestDidStop, from: fixture.session)
-            try await waitForChange { fixture.instance.phase.isAtRest }
+            try await waitForChange { fixture.instance.lifecycle.isAtRest }
             #expect(virtualization.startCallCount == 0, "\(label)")
         }
     }
@@ -943,7 +943,7 @@ struct VMCommandCoreTests {
     func anUnusableDeadlineIsRefused() async throws {
         let harness = makeHarness()
         let instance = makeInstance(
-            in: harness, name: "Prompt", phase: .running(sessionID: UUID()))
+            in: harness, name: "Prompt", lifecycle: .running(sessionID: UUID()))
 
         for timeout in [0, -5, .infinity] as [TimeInterval] {
             let error = try await #require(throws: CommandError.self) {
@@ -977,7 +977,7 @@ struct VMCommandCoreTests {
         harness.virtualization.shouldSuspendOnRevert = true
         let baseline = VMSnapshot(name: "Clean install", macAddress: nil)
         let instance = makeInstance(
-            in: harness, name: "Ephemeral", phase: .running(sessionID: UUID()),
+            in: harness, name: "Ephemeral", lifecycle: .running(sessionID: UUID()),
             hostState: .ephemeral(baseline: baseline.id))
         instance.seedSnapshotManifest(VMSnapshotManifest(snapshots: [baseline]))
         harness.machineFiles.setCapturedConfiguration(instance.configuration, for: baseline.id)
@@ -1002,7 +1002,7 @@ struct VMCommandCoreTests {
         let clock = GatedEngineClock()
         let harness = makeHarness(virtualization: virtualization, clock: clock)
         let instance = makeInstance(
-            in: harness, name: "Stubborn", phase: .running(sessionID: UUID()))
+            in: harness, name: "Stubborn", lifecycle: .running(sessionID: UUID()))
 
         let stop = Task {
             try await harness.core.stop(
@@ -1034,7 +1034,7 @@ struct VMCommandCoreTests {
         virtualization.forceStopCompletes = false
         let harness = makeHarness(virtualization: virtualization, clock: TestEngineClock())
         let session = UUID()
-        let instance = makeInstance(in: harness, name: "Frozen", phase: .running(sessionID: session))
+        let instance = makeInstance(in: harness, name: "Frozen", lifecycle: .running(sessionID: session))
         let bundlePath = instance.bundleURL.path(percentEncoded: false)
 
         let error = try await #require(throws: CommandError.self) {

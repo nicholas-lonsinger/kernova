@@ -18,7 +18,7 @@ import Testing
 @MainActor
 struct AppClipboardReadoutTests {
     private func makeInstance(name: String) -> VMInstance {
-        VMInstanceFixture.make(name: name, phase: .running(sessionID: UUID()))
+        VMInstanceFixture.make(name: name, lifecycle: .running(sessionID: UUID()))
     }
 
     /// Stands a running, cancellable readout on `instance`, returning the

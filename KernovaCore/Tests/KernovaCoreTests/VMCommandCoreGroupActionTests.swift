@@ -27,11 +27,11 @@ struct VMCommandCoreGroupActionTests {
 
     @discardableResult
     private func makeInstance(
-        in harness: Harness, name: String, guestOS: VMGuestOS = .linux, phase: VMLifecyclePhase = .stopped,
+        in harness: Harness, name: String, guestOS: VMGuestOS = .linux, lifecycle: VMLifecycle = .stopped,
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
         RegisteredVMInstanceFixture.register(
-            name: name, phase: phase, guestOS: guestOS, library: harness.library, preferences: preferences,
+            name: name, lifecycle: lifecycle, guestOS: guestOS, library: harness.library, preferences: preferences,
             mutate: mutate)
     }
 
@@ -48,11 +48,11 @@ struct VMCommandCoreGroupActionTests {
 
     private func makeLibrary(in harness: Harness) throws -> Library {
         let stopped = makeInstance(in: harness, name: "Stopped")
-        let running = makeInstance(in: harness, name: "Running", phase: .running(sessionID: UUID()))
-        let paused = makeInstance(in: harness, name: "Paused", phase: .livePaused(sessionID: UUID()))
-        let suspended = makeInstance(in: harness, name: "Suspended", phase: .suspended)
+        let running = makeInstance(in: harness, name: "Running", lifecycle: .running(sessionID: UUID()))
+        let paused = makeInstance(in: harness, name: "Paused", lifecycle: .livePaused(sessionID: UUID()))
+        let suspended = makeInstance(in: harness, name: "Suspended", lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: suspended)
-        let owesSetup = makeInstance(in: harness, name: "Fresh", guestOS: .macOS, phase: .initialBoot) {
+        let owesSetup = makeInstance(in: harness, name: "Fresh", guestOS: .macOS, lifecycle: .initialBoot) {
             $0.installContext = MacOSInstallContext(source: .localFile, localIPSWPath: "/tmp/foo.ipsw")
         }
         let folder = try harness.library.organization.createFolder(
@@ -100,7 +100,7 @@ struct VMCommandCoreGroupActionTests {
         let harness = makeHarness()
         preferences.allowsDuplicateMachineIDOverride = true
         let identity = Data([7, 7, 7])
-        makeInstance(in: harness, name: "Live", phase: .running(sessionID: UUID())) {
+        makeInstance(in: harness, name: "Live", lifecycle: .running(sessionID: UUID())) {
             $0.genericMachineIdentifierData = identity
         }
         let twin = makeInstance(in: harness, name: "Twin") { $0.genericMachineIdentifierData = identity }

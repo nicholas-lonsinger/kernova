@@ -168,7 +168,7 @@ package enum VMCapability: CaseIterable, Hashable {
 
     /// The request admission decides for this capability on `instance`, or
     /// `nil` when the VM's state names none — a capture or a clone from a
-    /// phase no mode is taken from.
+    /// state no mode is taken from.
     @MainActor
     func request(on instance: VMInstance) -> VMAdmission.Request? {
         switch self {
@@ -206,7 +206,7 @@ package enum VMCapability: CaseIterable, Hashable {
         case .takeSnapshot:
             guard
                 let mode = VMAdmission.settledCaptureMode(
-                    phase: instance.phase, facts: instance.admissionFacts)
+                    lifecycle: instance.lifecycle, facts: instance.admissionFacts)
             else { return nil }
             return .operation(.capturingSnapshot(mode))
         case .revertToSnapshot:
@@ -231,7 +231,7 @@ package enum VMCapability: CaseIterable, Hashable {
         case .clone:
             guard
                 let mode = VMAdmission.settledCloneMode(
-                    phase: instance.phase, facts: instance.admissionFacts)
+                    lifecycle: instance.lifecycle, facts: instance.admissionFacts)
             else { return nil }
             return .operation(.copyingOut(mode))
         case .delete:

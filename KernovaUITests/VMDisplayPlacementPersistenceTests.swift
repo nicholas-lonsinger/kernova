@@ -18,7 +18,7 @@ struct VMDisplayPlacementPersistenceTests {
         let viewModel = makeSettingsViewModel(preferences: preferences)
         let storage = try #require(viewModel.storageService as? MockVMStorageService)
         let instance = viewModel.library.registerFixture(
-            phase: .running(sessionID: UUID()), hostState: VMHostState(displayPreference: .popOut))
+            lifecycle: .running(sessionID: UUID()), hostState: VMHostState(displayPreference: .popOut))
         instance.displayMode = .hidden
         let placement = VMDisplayPlacementController(
             viewModel: viewModel, stage: .offDesktop(), focus: RecordingSessionFocus())

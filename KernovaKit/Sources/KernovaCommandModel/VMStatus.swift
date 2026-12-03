@@ -1,11 +1,11 @@
 import Foundation
 
 /// The vocabulary a VM's runtime state is named in — the projection every
-/// automation surface and every label reads off `VMLifecyclePhase`.
+/// automation surface and every label reads off the VM's stored lifecycle.
 ///
 /// The raw value is the name every automation surface reads and writes;
 /// ``displayName`` is what a person reads. Nothing is *decided* here: a
-/// predicate belongs to the phase, which distinguishes the cases a status
+/// predicate belongs to the lifecycle, which distinguishes the cases a status
 /// conflates.
 public enum VMStatus: String, Codable, CaseIterable, Sendable {
     case stopped

@@ -36,7 +36,7 @@ struct HubClipboardServiceTests {
         let pasteboard = FakePasteboard(pollsOnlyWhenTold: true)
         if let macText { #expect(pasteboard.setString(macText, forType: .string)) }
         let instance = VMInstanceFixture.make(
-            guestOS: .macOS, phase: .running(sessionID: UUID()), agentConnector: probe, hostPasteboard: pasteboard
+            guestOS: .macOS, lifecycle: .running(sessionID: UUID()), agentConnector: probe, hostPasteboard: pasteboard
         ) {
             $0.clipboardSharingEnabled = true
             $0.clipboardPassthroughEnabled = passthrough

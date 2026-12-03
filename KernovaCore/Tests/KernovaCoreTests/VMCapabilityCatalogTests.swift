@@ -42,13 +42,13 @@ struct VMCapabilityCatalogTests {
 
     @discardableResult
     private func makeInstance(
-        in harness: Harness, name: String = "Catalog VM", phase: VMLifecyclePhase = .stopped,
+        in harness: Harness, name: String = "Catalog VM", lifecycle: VMLifecycle = .stopped,
         guestOS: VMGuestOS = .linux, snapshots: [VMSnapshot] = [],
         hostState: VMHostState = VMHostState(),
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
         RegisteredVMInstanceFixture.register(
-            name: name, phase: phase, guestOS: guestOS, snapshots: snapshots,
+            name: name, lifecycle: lifecycle, guestOS: guestOS, snapshots: snapshots,
             library: harness.library, preferences: preferences,
             hostState: hostState, mutate: mutate)
     }
@@ -64,43 +64,43 @@ struct VMCapabilityCatalogTests {
 
     @Test("A saved state pins an at-rest VM's settings and trades its Start for Resume")
     func aSavedStateRepinsWhatAnAtRestVMOffers() throws {
-        for phase: VMLifecyclePhase in [.stopped, .failed(message: "Boot failed."), .suspended] {
+        for lifecycle: VMLifecycle in [.stopped, .failed(message: "Boot failed."), .suspended] {
             let harness = makeHarness()
-            let instance = makeInstance(in: harness, phase: phase)
+            let instance = makeInstance(in: harness, lifecycle: lifecycle)
 
-            // With no slot on disk, every at-rest phase answers the same way.
-            #expect(harness.catalog.isApplicable(.start, to: instance), "\(phase)")
-            #expect(!harness.catalog.isApplicable(.resume, to: instance), "\(phase)")
-            #expect(!harness.catalog.isApplicable(.discardSavedState, to: instance), "\(phase)")
+            // With no slot on disk, every rest answers the same way.
+            #expect(harness.catalog.isApplicable(.start, to: instance), "\(lifecycle)")
+            #expect(!harness.catalog.isApplicable(.resume, to: instance), "\(lifecycle)")
+            #expect(!harness.catalog.isApplicable(.discardSavedState, to: instance), "\(lifecycle)")
             for capability in Self.pinnedBySavedState {
                 #expect(
                     harness.catalog.isApplicable(capability, to: instance),
-                    "\(capability) with no slot, \(phase)")
+                    "\(capability) with no slot, \(lifecycle)")
             }
-            #expect(harness.catalog.isApplicable(.delete, to: instance), "\(phase)")
+            #expect(harness.catalog.isApplicable(.delete, to: instance), "\(lifecycle)")
 
             try VMInstanceFixture.writeSaveFile(for: instance)
 
             for capability in Self.pinnedBySavedState {
                 #expect(
                     !harness.catalog.isApplicable(capability, to: instance),
-                    "\(capability) with a slot, \(phase)")
+                    "\(capability) with a slot, \(lifecycle)")
             }
-            #expect(!harness.catalog.isApplicable(.start, to: instance), "\(phase)")
-            #expect(harness.catalog.isApplicable(.resume, to: instance), "\(phase)")
-            #expect(harness.catalog.isApplicable(.discardSavedState, to: instance), "\(phase)")
+            #expect(!harness.catalog.isApplicable(.start, to: instance), "\(lifecycle)")
+            #expect(harness.catalog.isApplicable(.resume, to: instance), "\(lifecycle)")
+            #expect(harness.catalog.isApplicable(.discardSavedState, to: instance), "\(lifecycle)")
             // A saved state restores across a removal of removable media.
             #expect(
-                harness.catalog.isApplicable(.removeRemovableMedia, to: instance), "\(phase)")
+                harness.catalog.isApplicable(.removeRemovableMedia, to: instance), "\(lifecycle)")
             // A clone carries the slot rather than being pinned out by it.
-            #expect(harness.catalog.isApplicable(.clone, to: instance), "\(phase)")
+            #expect(harness.catalog.isApplicable(.clone, to: instance), "\(lifecycle)")
             // Delete keeps working: the slot is a file inside the bundle and
             // goes with it.
-            #expect(harness.catalog.isApplicable(.delete, to: instance), "\(phase)")
+            #expect(harness.catalog.isApplicable(.delete, to: instance), "\(lifecycle)")
             // The offer names Resume; a start committed anyway restores rather
             // than being refused.
-            #expect(harness.catalog.accepts(.start, on: instance), "\(phase)")
-            #expect(harness.catalog.stopAction(for: instance) == .discardSavedState, "\(phase)")
+            #expect(harness.catalog.accepts(.start, on: instance), "\(lifecycle)")
+            #expect(harness.catalog.stopAction(for: instance) == .discardSavedState, "\(lifecycle)")
         }
     }
 }

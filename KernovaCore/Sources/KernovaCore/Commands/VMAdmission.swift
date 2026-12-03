@@ -4,7 +4,7 @@ import KernovaCommandModel
 /// The one decision every request on a VM goes through: what the catalog
 /// offers, what a verb accepts, and what ``VMActivity`` commits.
 ///
-/// Pure: the same request, phase and facts always decide the same way, which
+/// Pure: the same request, lifecycle and facts always decide the same way, which
 /// is what lets a surface's answer and the commit agree by construction.
 package enum VMAdmission {
     /// Something asked of one VM.
@@ -62,7 +62,7 @@ package enum VMAdmission {
         case terminating
         /// Another running copy of Kernova holds the VM's bundle, and the
         /// request would begin an operation on it or write its state files
-        /// (``VMAdmission/isRefusedWhileHeldByAnotherCopy(_:phase:)``).
+        /// (``VMAdmission/isRefusedWhileHeldByAnotherCopy(_:lifecycle:)``).
         ///
         /// Raised only where the VM would otherwise admit the request, so a
         /// surface reads it as applicable.
@@ -90,7 +90,7 @@ package enum VMAdmission {
         case guestPaused
         /// The directory at the VM's bundle path is no longer the one the VM
         /// was read from (``VMBundle/isAtItsPath``), and the request would
-        /// write into the bundle (``VMAdmission/writesBundle(_:phase:)``).
+        /// write into the bundle (``VMAdmission/writesBundle(_:lifecycle:)``).
         ///
         /// Raised only where the VM would otherwise admit the request, so a
         /// surface reads it as applicable.
@@ -130,8 +130,8 @@ package enum VMAdmission {
         case commit
     }
 
-    /// The VM's own facts, and the library's, that a decision reads besides the
-    /// phase.
+    /// The VM's own facts, and the library's, that a decision reads besides its
+    /// lifecycle.
     struct Facts {
         var hasSaveFile: Bool
         var hasSnapshots: Bool
@@ -175,49 +175,46 @@ package enum VMAdmission {
         /// Another running copy of Kernova holds the bundle of this VM, which
         /// is at rest here.
         var heldByAnotherCopy: Bool
-        /// The live session's graceful stop request is being sent
-        /// (``VMLifecycle/Session/stopRequestInFlight``).
-        var stopRequestInFlight: Bool
         /// The directory at the VM's bundle path is no longer the one it was
         /// read from (``VMBundle/isAtItsPath``) — supplied only to a commit,
         /// so an offer reads no file system.
         var bundleNotAtItsPath = false
-        /// A restart is owed to the live session's end
-        /// (``VMLifecycle/restartPending``).
-        var restartPending = false
     }
 
     // MARK: - Decide
 
     static func decide(
         _ request: Request, origin: VMRequestOrigin = .newWork, posture: Posture,
-        phase: VMLifecyclePhase, facts: Facts
+        lifecycle: VMLifecycle, facts: Facts
     ) -> Decision {
-        let decision = decideOnTheVM(request, posture: posture, phase: phase, facts: facts)
+        let decision = decideOnTheVM(request, posture: posture, lifecycle: lifecycle, facts: facts)
         guard decision == .admit else { return decision }
-        if facts.terminating, beginsOperation(request, phase: phase), !origin.exempts(request) {
+        if facts.terminating, beginsOperation(request, lifecycle: lifecycle), !origin.exempts(request) {
             return .refuse(.terminating)
         }
-        if facts.heldByAnotherCopy, isRefusedWhileHeldByAnotherCopy(request, phase: phase) {
+        if facts.heldByAnotherCopy, isRefusedWhileHeldByAnotherCopy(request, lifecycle: lifecycle) {
             return .refuse(.heldByAnotherCopy)
         }
-        if facts.stopRequestInFlight, request == .sessionAction(.requestStop) || request == .cancelRestart {
+        if lifecycle.session?.stopRequestInFlight == true,
+            request == .sessionAction(.requestStop) || request == .cancelRestart
+        {
             return .refuse(.stopRequestInFlight)
         }
-        if facts.bundleNotAtItsPath, writesBundle(request, phase: phase) {
+        if facts.bundleNotAtItsPath, writesBundle(request, lifecycle: lifecycle) {
             return .refuse(.bundleNotAtItsPath)
         }
         return decision
     }
 
-    /// Whether admitting `request` in `phase` can write into the VM's bundle:
-    /// everything but asking a live guest to stop, pausing it, resuming it
-    /// from a pause, force-stopping it, cancelling an operation or a restart,
-    /// dropping the VM from the library, and every affordance but the guest-agent
-    /// installer disk, whose mount writes the configuration and a copy of the
-    /// disk into the bundle. An affordance that records a preference, as a pop
-    /// out does, records it through an edit of its own, decided apart.
-    static func writesBundle(_ request: Request, phase: VMLifecyclePhase) -> Bool {
+    /// Whether admitting `request` on a VM whose lifecycle is `lifecycle` can
+    /// write into the VM's bundle: everything but asking a live guest to
+    /// stop, pausing it, resuming it from a pause, force-stopping it,
+    /// cancelling an operation or a restart, dropping the VM from the
+    /// library, and every affordance but the guest-agent installer disk, whose
+    /// mount writes the configuration and a copy of the disk into the bundle.
+    /// An affordance that records a preference, as a pop out does, records it
+    /// through an edit of its own, decided apart.
+    static func writesBundle(_ request: Request, lifecycle: VMLifecycle) -> Bool {
         switch request {
         case .start, .edit:
             return true
@@ -227,7 +224,7 @@ package enum VMAdmission {
             case .inspect, .display, .externalDisplay, .clipboard, .guestAgentStatus: return false
             }
         case .resume:
-            return phase.sessionID == nil
+            return lifecycle.sessionID == nil
         case .operation(let kind):
             if case .pausing = kind { return false }
             if case .resuming = kind { return false }
@@ -238,74 +235,76 @@ package enum VMAdmission {
         }
     }
 
-    /// Whether another copy of Kernova holding the bundle refuses `request` in
-    /// `phase`: anything admitted on a VM at rest that begins an operation or
-    /// writes its state files — the two ways this copy would write a bundle
-    /// the other copy holds.
+    /// Whether another copy of Kernova holding the bundle refuses `request` on
+    /// a VM whose lifecycle is `lifecycle`: anything admitted on a VM at rest
+    /// that begins an operation or writes its state files — the two ways this
+    /// copy would write a bundle the other copy holds.
     static func isRefusedWhileHeldByAnotherCopy(
-        _ request: Request, phase: VMLifecyclePhase
+        _ request: Request, lifecycle: VMLifecycle
     ) -> Bool {
-        guard phase.isAtRest else { return false }
+        guard lifecycle.isAtRest else { return false }
         if case .edit = request { return true }
-        return beginsOperation(request, phase: phase)
+        return beginsOperation(request, lifecycle: lifecycle)
     }
 
-    /// Whether admitting `request` in `phase` commits an operation: a Start, a
-    /// Resume or an operation, and a hot-plug edit that owes a live session
-    /// the media reconcile (``owesMediaReconcile(_:)``).
+    /// Whether admitting `request` on a VM whose lifecycle is `lifecycle`
+    /// commits an operation: a Start, a Resume or an operation, and a hot-plug
+    /// edit that owes a live session the media reconcile
+    /// (``owesMediaReconcile(_:)``).
     ///
     /// A session action is not one: it is how a user interrupts a guest, and
     /// the Force Stop it may commit is one a quit waits out.
-    static func beginsOperation(_ request: Request, phase: VMLifecyclePhase) -> Bool {
+    static func beginsOperation(_ request: Request, lifecycle: VMLifecycle) -> Bool {
         switch request {
         case .start, .resume, .operation:
             return true
         case .edit(let classes):
             return !classes.isDisjoint(with: [.hotPlugMedia, .removableMediaRemoval])
-                && owesMediaReconcile(phase)
+                && owesMediaReconcile(lifecycle)
         case .affordance(.guestAgentDisk):
-            return owesMediaReconcile(phase)
+            return owesMediaReconcile(lifecycle)
         case .sessionAction, .cancel, .cancelRestart, .evict, .affordance:
             return false
         }
     }
 
-    /// Whether a removable-media change on a VM in `phase` owes a reconcile
-    /// operation of its own — run at once on a settled VM, and once the
-    /// operation holding it ends otherwise: the VM has a live session, and no
-    /// reconcile already holding it carries the change.
-    static func owesMediaReconcile(_ phase: VMLifecyclePhase) -> Bool {
-        guard phase.sessionID != nil else { return false }
-        guard let operation = phase.operation else { return true }
-        return !joins(.operation(.reconcilingMedia), operation)
+    /// Whether a removable-media change on a VM whose lifecycle is
+    /// `lifecycle` owes a reconcile operation of its own — run at once on a
+    /// settled VM, and once the operation holding it ends otherwise: the VM
+    /// has a session in memory, and no reconcile already holding it carries
+    /// the change.
+    static func owesMediaReconcile(_ lifecycle: VMLifecycle) -> Bool {
+        guard lifecycle.sessionID != nil else { return false }
+        guard let holder = lifecycle.holder else { return true }
+        return !joins(.operation(.reconcilingMedia), holder)
     }
 
-    /// How the VM's own phase and facts answer `request`, before the app's
-    /// termination or another copy's hold refuses new work.
+    /// How the VM's own lifecycle and facts answer `request`, before the
+    /// app's termination or another copy's hold refuses new work.
     private static func decideOnTheVM(
-        _ request: Request, posture: Posture, phase: VMLifecyclePhase, facts: Facts
+        _ request: Request, posture: Posture, lifecycle: VMLifecycle, facts: Facts
     ) -> Decision {
         if case .affordance(let affordance) = request {
-            return decideAffordance(affordance, phase: phase, facts: facts, posture: posture)
+            return decideAffordance(affordance, lifecycle: lifecycle, facts: facts, posture: posture)
         }
-        switch phase {
-        case .removed:
-            return .refuse(.removed)
-        case .operating(let operation):
-            return decideDuring(operation, request, posture: posture, facts: facts)
-        case .stopped, .initialBoot, .failed, .suspended, .running, .livePaused:
-            return decideSettled(request, posture: posture, phase: phase, facts: facts)
+        guard let operation = lifecycle.operation else {
+            return decideSettled(
+                request, posture: posture, settled: lifecycle.standingSettled, lifecycle: lifecycle,
+                facts: facts)
         }
+        return decideDuring(operation, request, posture: posture, lifecycle: lifecycle, facts: facts)
     }
 
     /// Cancel Restart is taken while a restart is owed to the live session,
     /// whatever operation holds the VM — withdrawing one touches neither —
     /// and refused as busy while Kernova is ending that session itself: a
     /// Force Stop's termination, or the operation's own stop.
-    private static func decideCancelRestart(facts: Facts, during operation: VMOperation?) -> Decision {
-        guard facts.restartPending else { return .refuse(.invalidState) }
-        guard let operation, operation.session?.stop != nil else { return .admit }
-        return .refuse(.busy(operation.holder))
+    private static func decideCancelRestart(
+        restartPending: Bool, stopPendingUnder holder: VMOperationKind?
+    ) -> Decision {
+        guard restartPending else { return .refuse(.invalidState) }
+        guard let holder else { return .admit }
+        return .refuse(.busy(holder))
     }
 
     /// What a Start performs.
@@ -340,8 +339,8 @@ package enum VMAdmission {
     /// What Start performs on a VM with `facts`.
     ///
     /// Resolved from the facts alone, and the operation's own row then judges
-    /// the phase: Start in Recovery is always a Recovery boot, so a VM that
-    /// cannot take one refuses it rather than starting some other way.
+    /// the VM's state: Start in Recovery is always a Recovery boot, so a VM
+    /// that cannot take one refuses it rather than starting some other way.
     static func startWork(recovery: Bool, facts: Facts) -> StartWork {
         if recovery { return .guestStart(.starting(recovery: true)) }
         if facts.hasSaveFile { return .guestStart(.restoringSavedState) }
@@ -351,24 +350,25 @@ package enum VMAdmission {
         return .guestStart(.starting(recovery: false))
     }
 
-    /// What Resume performs on a VM in `phase`: a hot resume only of a
-    /// live-paused guest, and otherwise the restore, whose row judges whether
-    /// there is a saved state to restore.
-    static func resumeWork(phase: VMLifecyclePhase) -> ResumeWork {
-        if case .livePaused = phase { return .hot }
-        return .restore
+    /// What Resume performs on a VM settled at `settled` — `nil` while an
+    /// operation holds it: a hot resume only of a live-paused guest, and
+    /// otherwise the restore, whose row judges whether there is a saved state
+    /// to restore.
+    static func resumeWork(_ settled: VMLifecycle.Settled?) -> ResumeWork {
+        settled == .live(.paused) ? .hot : .restore
     }
 
-    /// The operation a Start, Resume or operation request performs, or `nil`
+    /// The operation a Start, Resume or operation request performs on a VM
+    /// settled at `settled` — `nil` while an operation holds it — or `nil`
     /// when it names none.
     static func operationKind(
-        for request: Request, phase: VMLifecyclePhase, facts: Facts
+        for request: Request, settled: VMLifecycle.Settled?, facts: Facts
     ) -> VMOperationKind? {
         switch request {
         case .start(let recovery):
             return startWork(recovery: recovery, facts: facts).operationKind
         case .resume:
-            return resumeWork(phase: phase).operationKind
+            return resumeWork(settled).operationKind
         case .operation(let kind):
             return kind
         case .edit, .sessionAction, .cancel, .cancelRestart, .evict, .affordance:
@@ -376,102 +376,109 @@ package enum VMAdmission {
         }
     }
 
-    /// The bring-up ``operationKind(for:phase:facts:)`` names, or `nil` when
-    /// the request performs none — a hot resume among them.
+    /// The bring-up ``operationKind(for:settled:facts:)`` names, or `nil`
+    /// when the request performs none — a hot resume among them.
     static func bringUpKind(
-        for request: Request, phase: VMLifecyclePhase, facts: Facts
+        for request: Request, settled: VMLifecycle.Settled?, facts: Facts
     ) -> VMBringUpKind? {
-        guard case .bringUp(let kind)? = operationKind(for: request, phase: phase, facts: facts)
+        guard case .bringUp(let kind)? = operationKind(for: request, settled: settled, facts: facts)
         else { return nil }
         return kind
     }
 
-    /// How a capture taken from `phase` right now is made, or `nil` when the
-    /// phase admits none.
+    /// How a capture taken from a VM settled at `settled` right now is made,
+    /// or `nil` when it admits none.
     ///
-    /// A capture with no memory is taken only from a plainly stopped VM:
-    /// `.initialBoot` holds disks with no installed guest, and `.failed` says the last
-    /// operation did not finish.
-    static func captureMode(phase: VMLifecyclePhase, facts: Facts) -> VMCaptureMode? {
-        if phase.isSettledLive { return .live }
-        guard phase.isAtRest else { return nil }
-        if facts.hasSaveFile { return .suspended }
-        return phase == .stopped ? .stopped : nil
+    /// A capture with no memory is taken only from a plainly stopped VM: one
+    /// never booted holds disks with no installed guest, and a failed one says
+    /// the last operation did not finish.
+    static func captureMode(settled: VMLifecycle.Settled, facts: Facts) -> VMCaptureMode? {
+        switch settled {
+        case .live: return .live
+        case .removed: return nil
+        case .rests(let rest):
+            if facts.hasSaveFile { return .suspended }
+            return rest == .stopped ? .stopped : nil
+        }
     }
 
-    /// The mode a capture is offered in: ``captureMode(phase:facts:)`` over the
-    /// settled phase the VM rests at, or an operation's
-    /// ``VMOperation/settledBasis(slotOnDisk:)`` — so an operation in flight
-    /// dims Take Snapshot rather than hiding it.
-    static func settledCaptureMode(
-        phase: VMLifecyclePhase, facts: Facts
-    ) -> VMCaptureMode? {
-        let settled = phase.operation?.settledBasis(slotOnDisk: facts.hasSaveFile) ?? phase
-        return captureMode(phase: settled, facts: facts)
+    /// The mode a capture is offered in: ``captureMode(settled:facts:)`` over
+    /// the VM's settled basis (``VMLifecycle/settledBasis(slotOnDisk:)``) — so
+    /// an operation in flight dims Take Snapshot rather than hiding it.
+    static func settledCaptureMode(lifecycle: VMLifecycle, facts: Facts) -> VMCaptureMode? {
+        captureMode(settled: lifecycle.settledBasis(slotOnDisk: facts.hasSaveFile), facts: facts)
     }
 
-    /// How a clone's copy taken from `phase` right now is made, or `nil` when
-    /// the phase admits none: from disks alone at any rest with no saved
-    /// state — a failed or never-booted VM included — and otherwise as a
-    /// capture is (``captureMode(phase:facts:)``).
-    static func cloneMode(phase: VMLifecyclePhase, facts: Facts) -> VMCaptureMode? {
-        if phase.isAtRest, !facts.hasSaveFile { return .stopped }
-        return captureMode(phase: phase, facts: facts)
+    /// How a clone's copy taken from a VM settled at `settled` right now is
+    /// made, or `nil` when it admits none: from disks alone at any rest with
+    /// no saved state — a failed or never-booted VM included — and otherwise
+    /// as a capture is (``captureMode(settled:facts:)``).
+    static func cloneMode(settled: VMLifecycle.Settled, facts: Facts) -> VMCaptureMode? {
+        if case .rests = settled, !facts.hasSaveFile { return .stopped }
+        return captureMode(settled: settled, facts: facts)
     }
 
-    /// The mode a clone is offered in, over the settled phase the VM rests at
-    /// as ``settledCaptureMode(phase:facts:)`` reads it — so an operation in
+    /// The mode a clone is offered in, over the VM's settled basis as
+    /// ``settledCaptureMode(lifecycle:facts:)`` reads it — so an operation in
     /// flight dims Clone rather than hiding it.
-    static func settledCloneMode(phase: VMLifecyclePhase, facts: Facts) -> VMCaptureMode? {
-        let settled = phase.operation?.settledBasis(slotOnDisk: facts.hasSaveFile) ?? phase
-        return cloneMode(phase: settled, facts: facts)
+    static func settledCloneMode(lifecycle: VMLifecycle, facts: Facts) -> VMCaptureMode? {
+        cloneMode(settled: lifecycle.settledBasis(slotOnDisk: facts.hasSaveFile), facts: facts)
     }
 
-    /// The edit classes a settled phase admits.
+    /// The edit classes a VM settled at `settled` admits.
     ///
     /// A share swap is admitted only by a running guest whose shares ride one
-    /// device: it is the only phase with a device to swap on that was measured
+    /// device: it is the only state with a device to swap on that was measured
     /// taking one (docs/research/2026-09-30-live-share-edits-reach-a-running-macos-guest.md).
-    static func editClasses(settledAt phase: VMLifecyclePhase, facts: Facts) -> VMEditClasses {
-        switch phase {
-        case .stopped, .initialBoot, .failed, .suspended:
+    static func editClasses(settledAt settled: VMLifecycle.Settled, facts: Facts) -> VMEditClasses {
+        switch settled {
+        case .rests:
             let atRest = VMEditClasses.all.subtracting(.liveShares)
             guard facts.hasSaveFile else { return atRest }
             var pinned = atRest.subtracting([.machineKeys, .hotPlugMedia, .networkAttachment])
             if !facts.savedStateSurvivesMembershipMove { pinned.remove(.networkMembership) }
             return pinned
-        case .running, .livePaused:
+        case .live(let guest):
             var classes = VMEditClasses.all.subtracting([
                 .machineKeys, .networkAttachment, .networkMembership, .liveShares,
             ])
             if facts.networkEnabled { classes.formUnion([.networkAttachment, .networkMembership]) }
-            if case .running = phase, facts.guestOS.sharesDirectoriesThroughOneDevice {
+            if guest == .executing, facts.guestOS.sharesDirectoriesThroughOneDevice {
                 classes.insert(.liveShares)
             }
             return classes
-        case .operating, .removed:
+        case .removed:
             return []
         }
     }
 
     // MARK: - Settled
 
-    /// One exhaustive answer per request over the settled phases.
+    /// One exhaustive answer per request on a VM settled at `settled`, whose
+    /// lifecycle is `lifecycle` — read for what a settled state does not
+    /// carry: the work owed to it, and an affordance's own reading.
     private static func decideSettled(
-        _ request: Request, posture: Posture, phase: VMLifecyclePhase, facts: Facts
+        _ request: Request, posture: Posture, settled: VMLifecycle.Settled, lifecycle: VMLifecycle,
+        facts: Facts
     ) -> Decision {
-        let atRest = phase.isAtRest
-        let live = phase.isSettledLive
+        if settled == .removed { return .refuse(.removed) }
+        let atRest: Bool
+        let live: Bool
+        switch settled {
+        case .rests: (atRest, live) = (true, false)
+        case .live: (atRest, live) = (false, true)
+        case .removed: (atRest, live) = (false, false)
+        }
         switch request {
         case .start, .resume, .operation:
-            guard let kind = operationKind(for: request, phase: phase, facts: facts) else {
+            guard let kind = operationKind(for: request, settled: settled, facts: facts) else {
                 return .refuse(.invalidState)
             }
             // A VM holding a saved state is offered Resume, not Start.
             if case .start = request, kind == .bringUp(.guestStart(.restoringSavedState)), posture == .offer {
                 return .refuse(.invalidState)
             }
-            return decideSettledOperation(kind, phase: phase, facts: facts)
+            return decideSettledOperation(kind, settled: settled, facts: facts)
         case .edit(let classes):
             // A pairing rule is a preference about which accessory to pass
             // through, so only a process that cannot pass one through at all
@@ -479,7 +486,7 @@ package enum VMAdmission {
             if classes.contains(.pairingRules), let gap = facts.usbPassthroughGap {
                 return .refuse(.usbPassthroughUnavailable(gap))
             }
-            guard editClasses(settledAt: phase, facts: facts).isSuperset(of: classes) else {
+            guard editClasses(settledAt: settled, facts: facts).isSuperset(of: classes) else {
                 return .refuse(.invalidState)
             }
             return .admit
@@ -488,26 +495,31 @@ package enum VMAdmission {
         case .cancel:
             return .refuse(.invalidState)
         case .cancelRestart:
-            return decideCancelRestart(facts: facts, during: nil)
+            return decideCancelRestart(restartPending: lifecycle.restartPending, stopPendingUnder: nil)
         case .evict:
             return atRest ? .admit : .refuse(.invalidState)
         case .affordance(let affordance):
-            return decideAffordance(affordance, phase: phase, facts: facts, posture: posture)
+            return decideAffordance(affordance, lifecycle: lifecycle, facts: facts, posture: posture)
         }
     }
 
     private static func decideSettledOperation(
-        _ kind: VMOperationKind, phase: VMLifecyclePhase, facts: Facts
+        _ kind: VMOperationKind, settled: VMLifecycle.Settled, facts: Facts
     ) -> Decision {
-        let atRest = phase.isAtRest
-        let live = phase.isSettledLive
+        let atRest: Bool
+        let live: Bool
+        switch settled {
+        case .rests: (atRest, live) = (true, false)
+        case .live: (atRest, live) = (false, true)
+        case .removed: (atRest, live) = (false, false)
+        }
         let slot = atRest && facts.hasSaveFile
         let admitted: Bool
         switch kind {
         case .bringUp(.guestStart(.starting(let recovery))):
             admitted =
                 atRest && !facts.hasSaveFile && !facts.hasPendingGuestSetup
-                && (!recovery || (phase == .stopped && facts.guestOS == .macOS))
+                && (!recovery || (settled == .rests(.stopped) && facts.guestOS == .macOS))
         case .bringUp(.guestStart(.restoringSavedState)):
             admitted = slot
         case .bringUp(.settingUp):
@@ -515,13 +527,13 @@ package enum VMAdmission {
         case .bringUp(.reverting):
             admitted = facts.hasSnapshots
         case .pausing:
-            if case .running = phase { admitted = true } else { admitted = false }
+            admitted = settled == .live(.executing)
         case .resuming:
-            if case .livePaused = phase { admitted = true } else { admitted = false }
+            admitted = settled == .live(.paused)
         case .saving, .reconcilingMedia, .forceStopping:
             admitted = live
         case .capturingSnapshot(let mode):
-            admitted = captureMode(phase: phase, facts: facts) == mode
+            admitted = captureMode(settled: settled, facts: facts) == mode
         case .deletingSnapshot:
             admitted = true
         case .attachingUSB, .detachingUSB:
@@ -532,11 +544,11 @@ package enum VMAdmission {
         case .deleting:
             admitted = atRest
         case .creatingStorageDisk, .removingStorageDisk:
-            admitted = editClasses(settledAt: phase, facts: facts).contains(.machineKeys)
+            admitted = editClasses(settledAt: settled, facts: facts).contains(.machineKeys)
         case .creatingRemovableMedia:
-            admitted = editClasses(settledAt: phase, facts: facts).contains(.hotPlugMedia)
+            admitted = editClasses(settledAt: settled, facts: facts).contains(.hotPlugMedia)
         case .copyingOut(let mode):
-            admitted = cloneMode(phase: phase, facts: facts) == mode
+            admitted = cloneMode(settled: settled, facts: facts) == mode
         }
         guard admitted else { return .refuse(.invalidState) }
         if let change = outsideBundleRule(kind, facts: facts) {
@@ -583,22 +595,24 @@ package enum VMAdmission {
     // MARK: - During an Operation
 
     private static func decideDuring(
-        _ operation: VMOperation, _ request: Request, posture: Posture, facts: Facts
+        _ operation: VMOperation, _ request: Request, posture: Posture, lifecycle: VMLifecycle,
+        facts: Facts
     ) -> Decision {
-        let basis = operation.settledBasis(slotOnDisk: facts.hasSaveFile)
+        let basis = lifecycle.settledBasis(slotOnDisk: facts.hasSaveFile)
+        let stopping = lifecycle.session?.stopping
         // A session a Force Stop is terminating is held as `.forceStopping`: a
         // second Force Stop joins the first — offered, it reads as busy, like
         // every join — and the rest is answered as that kind declares.
-        if let stop = operation.session?.stopping, request == .sessionAction(.forceStop) {
-            return posture == .commit ? .join(stop) : .refuse(.busy(.forceStopping))
+        if let stopping, request == .sessionAction(.forceStop) {
+            return posture == .commit ? .join(stopping) : .refuse(.busy(.forceStopping))
         }
-        let holder = operation.holder
+        let holder = stopping == nil ? operation.kind : .forceStopping
         let declaration = holder.declaration
-        if posture == .commit, joins(request, operation) {
+        if posture == .commit, joins(request, holder) {
             return .join(operation.outcome)
         }
         if posture == .commit, operation.restoresEphemeralBaseline,
-            operationKind(for: request, phase: basis, facts: facts)?.carriesGuestFilesForward == true
+            operationKind(for: request, settled: basis, facts: facts)?.carriesGuestFilesForward == true
         {
             return .wait(operation.outcome)
         }
@@ -609,32 +623,38 @@ package enum VMAdmission {
             // A tolerated edit still answers to every settled rule — a process
             // without USB passthrough among them.
             if tolerated(declaration.edits, from: basis, facts: facts).isSuperset(of: classes) {
-                return decideSettled(request, posture: posture, phase: basis, facts: facts)
+                return decideSettled(
+                    request, posture: posture, settled: basis, lifecycle: lifecycle, facts: facts)
             }
         case .sessionAction(let action):
-            if operation.session != nil, declaration.toleratedSessionActions.contains(action) {
+            if lifecycle.sessionID != nil, declaration.toleratedSessionActions.contains(action) {
                 return .admit
             }
         case .cancelRestart:
-            return decideCancelRestart(facts: facts, during: operation)
+            return decideCancelRestart(
+                restartPending: lifecycle.restartPending,
+                stopPendingUnder: lifecycle.session?.stop != nil ? holder : nil)
         case .start, .resume, .operation, .evict, .affordance:
             break
         }
-        return classified(request, posture: posture, against: basis, facts: facts, busy: holder)
+        return classified(
+            request, posture: posture, against: basis, lifecycle: lifecycle, facts: facts, busy: holder)
     }
 
     /// What the VM would answer once the operation holding it ends, settled
     /// at `basis`: a request it would take is busy with `holder`, and one it
     /// would refuse anyway is refused for the same reason.
     private static func classified(
-        _ request: Request, posture: Posture, against basis: VMLifecyclePhase, facts: Facts,
-        busy holder: VMOperationKind
+        _ request: Request, posture: Posture, against basis: VMLifecycle.Settled, lifecycle: VMLifecycle,
+        facts: Facts, busy holder: VMOperationKind
     ) -> Decision {
         var settledFacts = facts
         settledFacts.identityConflict = nil
         settledFacts.ephemeralBaselineUnreadable = false
         settledFacts.bundleSymbolicLink = nil
-        switch decideSettled(request, posture: posture, phase: basis, facts: settledFacts) {
+        switch decideSettled(
+            request, posture: posture, settled: basis, lifecycle: lifecycle, facts: settledFacts)
+        {
         case .admit, .join, .wait:
             return .refuse(.busy(holder))
         case .refuse(let refusal):
@@ -642,11 +662,11 @@ package enum VMAdmission {
         }
     }
 
-    /// Whether committing `request` during `operation` joins it — the one
-    /// statement of the join rule.
-    private static func joins(_ request: Request, _ operation: VMOperation) -> Bool {
+    /// Whether committing `request` during an operation `holder` answers for
+    /// joins it — the one statement of the join rule.
+    private static func joins(_ request: Request, _ holder: VMOperationKind) -> Bool {
         guard let join = join(for: request) else { return false }
-        return operation.holder.declaration.joinedBy.contains(join)
+        return holder.declaration.joinedBy.contains(join)
     }
 
     private static func join(for request: Request) -> VMOperationDeclaration.Join? {
@@ -659,10 +679,10 @@ package enum VMAdmission {
     }
 
     private static func tolerated(
-        _ edits: VMOperationDeclaration.Edits, from startedFrom: VMLifecyclePhase,
+        _ edits: VMOperationDeclaration.Edits, from basis: VMLifecycle.Settled,
         facts: Facts
     ) -> VMEditClasses {
-        let base = editClasses(settledAt: startedFrom, facts: facts)
+        let base = editClasses(settledAt: basis, facts: facts)
         switch edits {
         case .only(let classes): return base.intersection(classes)
         case .baseExcept(let excluded): return base.subtracting(excluded)
@@ -677,28 +697,31 @@ package enum VMAdmission {
     /// is; the clipboard while the guest runs; the agents' status while the
     /// session reaches them; and the installer disk as the hot-plug edit it
     /// is, on such a session.
+    ///
+    /// The display and popping it out read whether a display is shown
+    /// (``VMLifecycle/hasActiveDisplay``): what they act on is that display.
     private static func decideAffordance(
-        _ affordance: VMAffordance, phase: VMLifecyclePhase, facts: Facts, posture: Posture
+        _ affordance: VMAffordance, lifecycle: VMLifecycle, facts: Facts, posture: Posture
     ) -> Decision {
-        if phase == .removed { return .refuse(.removed) }
-        let session = phase.liveSession
+        if lifecycle.settled == .removed { return .refuse(.removed) }
+        let hasSession = lifecycle.sessionID != nil
         let admitted: Bool
         switch affordance {
         case .inspect:
             admitted = true
         case .display:
-            admitted = phase.hasActiveDisplay
+            admitted = lifecycle.hasActiveDisplay
         case .externalDisplay:
-            admitted = session != nil && phase.hasActiveDisplay
+            admitted = hasSession && lifecycle.hasActiveDisplay
         case .clipboard:
             // A paused guest answers nothing until it resumes.
-            admitted = facts.guestOS.guestAgentSettings.contains(.clipboard) && session?.guestRuns == true
+            admitted = facts.guestOS.guestAgentSettings.contains(.clipboard) && lifecycle.guestRuns
         case .guestAgentStatus:
-            admitted = session != nil && facts.reachesGuestAgent
+            admitted = hasSession && facts.reachesGuestAgent
         case .guestAgentDisk:
-            guard session != nil, facts.reachesGuestAgent else { return .refuse(.invalidState) }
+            guard hasSession, facts.reachesGuestAgent else { return .refuse(.invalidState) }
             return decideOnTheVM(
-                .edit(.hotPlugMedia), posture: posture, phase: phase, facts: facts)
+                .edit(.hotPlugMedia), posture: posture, lifecycle: lifecycle, facts: facts)
         }
         return admitted ? .admit : .refuse(.invalidState)
     }

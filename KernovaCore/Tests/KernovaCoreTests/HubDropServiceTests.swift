@@ -26,7 +26,7 @@ struct HubDropServiceTests {
     /// whose peer is DROP's console peer unless `console` is false.
     private func instance(_ probe: AgentHubProbe, console: Bool = true) async throws -> VMInstance {
         let instance = VMInstanceFixture.make(
-            name: "Drop VM", guestOS: .macOS, phase: .running(sessionID: UUID()), agentConnector: probe
+            name: "Drop VM", guestOS: .macOS, lifecycle: .running(sessionID: UUID()), agentConnector: probe
         ) { $0.lastSeenAgentVersion = "1.0 (1)" }
         instance.beginSessionContextForTesting()
         instance.attachAgentTransport(probe)

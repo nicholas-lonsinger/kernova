@@ -13,7 +13,7 @@ import Testing
 ///
 /// Every operation here is a real one committed by the activity — nothing is
 /// placed over a running body — so what each test observes is what the
-/// structure allows, not what a placed phase pretends.
+/// structure allows, not what a placed lifecycle pretends.
 @Suite("VMActivity Tests", .serialized, .caseScoped)
 @MainActor
 struct VMActivityTests {
@@ -27,7 +27,7 @@ struct VMActivityTests {
         var settled = 0
         var sent = 0
         var terminations = 0
-        var phase: VMLifecyclePhase?
+        var lifecycle: VMLifecycle?
         var operation: VMOperation?
         var outcome: VMOutcome?
         var resolvedAtWhenEnded: Bool?
@@ -37,10 +37,10 @@ struct VMActivityTests {
     }
 
     private func makeInstance(
-        _ phase: VMLifecyclePhase, guestOS: VMGuestOS = .linux,
+        _ lifecycle: VMLifecycle, guestOS: VMGuestOS = .linux,
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> (VMInstance, Recorder) {
-        let instance = VMInstanceFixture.make(guestOS: guestOS, phase: phase, mutate: mutate)
+        let instance = VMInstanceFixture.make(guestOS: guestOS, lifecycle: lifecycle, mutate: mutate)
         let recorder = Recorder()
         instance.activity.onUnsettledSession = {
             recorder.settled += 1
@@ -51,14 +51,14 @@ struct VMActivityTests {
 
     /// A VM wired into a library whose process passes USB accessories through,
     /// holding one snapshot — so every live operation kind is admitted from a
-    /// settled live phase. The caller keeps the library alive.
+    /// settled live session. The caller keeps the library alive.
     private func makeWiredInstance(
-        _ phase: VMLifecyclePhase
+        _ lifecycle: VMLifecycle
     ) -> (VMInstance, Recorder, VMLibrary) {
         let library = makeWiredLibrary(
             lifecycle: makeTestLifecycle(usbAccessoryPassthrough: .available(MockUSBAccessoryService())))
         let instance = library.registerFixture(
-            phase: phase,
+            lifecycle: lifecycle,
             snapshots: VMSnapshotManifest(snapshots: [VMSnapshot(name: "Baseline", macAddress: nil)]))
         let recorder = Recorder()
         // Wiring installs the library's own settling hook; the recorder's
@@ -97,7 +97,7 @@ struct VMActivityTests {
         let message = Probe().localizedDescription
         // Written out rather than read from `restAfterFailure`, so the commit
         // is checked against the rule and not against itself.
-        let cases: [(VMOperationKind, VMLifecyclePhase, VMLifecyclePhase)] = [
+        let cases: [(VMOperationKind, VMLifecycle, VMLifecycle)] = [
             (.pausing, .running(sessionID: session), .running(sessionID: session)),
             // A failed hot resume leaves the guest where it was, still in memory.
             (.resuming, .livePaused(sessionID: session), .livePaused(sessionID: session)),
@@ -126,10 +126,10 @@ struct VMActivityTests {
                     }
                 }
             }
-            #expect(instance.phase == rest, "\(kind)")
+            #expect(instance.lifecycle == rest, "\(kind)")
         }
 
-        // A bring-up's permanent failure is the failed phase carrying its
+        // A bring-up's permanent failure is the failed rest carrying its
         // message; nothing is live after it.
         let (booting, _) = makeInstance(.stopped)
         await #expect(throws: Probe.self) {
@@ -138,7 +138,7 @@ struct VMActivityTests {
                 throw Probe()
             }.resolved()
         }
-        #expect(booting.phase == .failed(message: message))
+        #expect(booting.lifecycle == .failed(message: message))
         #expect(!booting.hasLiveVirtualMachine)
     }
 
@@ -152,7 +152,7 @@ struct VMActivityTests {
         let outcome = try instance.activity.launch(
             .deletingSnapshot,
             whenEnded: { result in
-                recorder.phase = instance.phase
+                recorder.lifecycle = instance.lifecycle
                 recorder.whenEndedResult = result
                 guard let outcome = recorder.outcome else { return [] }
                 // Runs synchronously up to its first suspension: an outcome
@@ -163,7 +163,7 @@ struct VMActivityTests {
                     recorder.resolvedAtWhenEnded = true
                 }
                 recorder.hookSawResolved = recorder.resolvedAtWhenEnded
-                recorder.operation = instance.phase.operation
+                recorder.operation = instance.lifecycle.operation
                 return []
             }
         ) { _ in
@@ -173,9 +173,9 @@ struct VMActivityTests {
         recorder.outcome = outcome
 
         // No turn has passed: the operation already holds the VM.
-        #expect(instance.phase.operation?.kind == .deletingSnapshot)
-        #expect(instance.phase.operation?.outcome === outcome)
-        #expect(instance.phase.operation?.startedFrom == .stopped)
+        #expect(instance.lifecycle.operation?.kind == .deletingSnapshot)
+        #expect(instance.lifecycle.operation?.outcome === outcome)
+        #expect(instance.lifecycle.operation?.admittedFrom == .rests(.stopped))
         #expect(throws: VMAdmissionRefusal(refusal: .busy(.deletingSnapshot))) {
             try instance.activity.launch(.deletingSnapshot) { _ in .rest(.asStarted, ()) }
         }
@@ -184,7 +184,7 @@ struct VMActivityTests {
         gate.release()
         try await outcome.resolved()
 
-        #expect(recorder.phase == .stopped)
+        #expect(recorder.lifecycle == .stopped)
         #expect(recorder.operation == nil)
         #expect(recorder.hookSawResolved == false)
         try await recorder.hookProbe?.joined()
@@ -220,7 +220,7 @@ struct VMActivityTests {
 
         #expect(recorder.terminations == 1)
         #expect(instance.activity.pendingForceStop == nil)
-        #expect(instance.phase == .stopped)
+        #expect(instance.lifecycle == .stopped)
         #expect(instance.activity.sessionContext == nil)
         #expect(recorder.settled == 1)
         // A completion arriving after the end belongs to no session the VM
@@ -235,16 +235,21 @@ struct VMActivityTests {
         arguments: SessionEndUnderAStop.allCases)
     func operationStopEndsWithItsSession(_ end: SessionEndUnderAStop) async throws {
         let session = UUID()
-        let (instance, _) = makeInstance(.running(sessionID: session))
+        let snapshot = VMSnapshot(name: "Kept", macAddress: nil)
+        let instance = VMInstanceFixture.make(
+            lifecycle: .running(sessionID: session), snapshots: VMSnapshotManifest(snapshots: [snapshot]))
         let recorder = StopRecordingSession(id: session)
         instance.beginSessionContextForTesting().session = recorder
 
-        let outcome = try instance.activity.launch(.deletingSnapshot) { context in
-            try await context.stopSession()
+        // A revert's teardown: only a bring-up stops its own session.
+        let outcome = try instance.activity.launchAnyBringUp(
+            .reverting(snapshotID: snapshot.id, resumesAfter: false)
+        ) { bringUp in
+            try await bringUp.stopSession()
             return .rest(.afterSessionEnd, ())
         }
         try await recorder.stopped.wait { recorder.stops == 1 }
-        #expect(instance.status == .running)
+        #expect(instance.liveSessionID == session)
 
         let event: VMSessionEvent =
             switch end {
@@ -253,14 +258,14 @@ struct VMActivityTests {
             }
         instance.activity.deliverSessionEvent(event, from: session)
         try await outcome.resolved()
-        #expect(instance.phase.operation == nil)
+        #expect(instance.lifecycle.operation == nil)
         #expect(!instance.hasLiveVirtualMachine)
     }
 
     /// One operation of every kind that holds a live session, admitted from
-    /// the settled live phase it starts from.
-    private func liveOperations(session: UUID) -> [(VMOperationKind, VMLifecyclePhase)] {
-        let running = VMLifecyclePhase.running(sessionID: session)
+    /// the settled live session it starts from.
+    private func liveOperations(session: UUID) -> [(VMOperationKind, VMLifecycle)] {
+        let running = VMLifecycle.running(sessionID: session)
         return [
             (.pausing, running),
             (.resuming, .livePaused(sessionID: session)),
@@ -286,27 +291,27 @@ struct VMActivityTests {
             let gate = GatedStep()
             let outcome = try launchGated(kind, on: instance, gate: gate)
             try await gate.waitUntilEntered()
-            let held = instance.phase
+            let held = instance.lifecycle
 
             try await instance.activity.requestStop { _ in recorder.sent += 1 }
             #expect(recorder.sent == 1, "\(kind)")
-            #expect(instance.phase == held, "\(kind)")
+            #expect(instance.lifecycle == held, "\(kind)")
 
             let stop = try instance.activity.forceStop { recorder.terminations += 1 }
             #expect(recorder.terminations == 1, "\(kind)")
             let session = try #require(instance.liveSessionID, "\(kind)")
             instance.activity.deliverSessionEvent(.stopDidComplete, from: session)
             try await stop.resolved()
-            let operation = try #require(instance.phase.operation, "\(kind)")
+            let operation = try #require(instance.lifecycle.operation, "\(kind)")
             #expect(operation.kind == kind)
             #expect(operation.outcome === outcome, "\(kind)")
-            #expect(operation.session == nil, "\(kind)")
+            #expect(instance.lifecycle.session == nil, "\(kind)")
             #expect(operation.sessionEnd == .poweredOff, "\(kind)")
             #expect(recorder.settled == 0, "\(kind)")
 
             gate.release()
             try await outcome.resolved()
-            #expect(instance.phase == .stopped, "\(kind)")
+            #expect(instance.lifecycle == .stopped, "\(kind)")
             #expect(recorder.settled == 1, "\(kind)")
             withExtendedLifetime(library) {}
         }

@@ -79,10 +79,10 @@ struct VMCommandEnvelopeRouterTests {
 
     @discardableResult
     private func makeInstance(
-        in harness: Harness, name: String = "Wired", phase: VMLifecyclePhase = .stopped,
+        in harness: Harness, name: String = "Wired", lifecycle: VMLifecycle = .stopped,
         guestOS: VMGuestOS = .linux, mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
-        harness.wired.register(name: name, phase: phase, guestOS: guestOS, mutate: mutate)
+        harness.wired.register(name: name, lifecycle: lifecycle, guestOS: guestOS, mutate: mutate)
     }
 
     private func externalPath(_ suffix: String) -> String {

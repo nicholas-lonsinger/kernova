@@ -68,7 +68,7 @@ struct USBAccessoryCoordinatorTests {
     /// the same turn as the assignment or edge that asks for it, so once this
     /// holds after that turn no attach is pending and none can start.
     private func nothingPending(in h: Harness) -> Bool {
-        h.library.instances.allSatisfy { $0.phase.isSettled && $0.lifecycle.owed.isEmpty }
+        h.library.instances.allSatisfy { $0.lifecycle.isSettled && $0.lifecycle.owed.isEmpty }
     }
 
     /// Collects the prompts a coordinator raises, leaving each unanswered.
@@ -244,7 +244,7 @@ struct USBAccessoryCoordinatorTests {
         instance.activity.placeForTesting(.running(sessionID: UUID()))
 
         // The first attach holds the VM; the second waits behind it.
-        #expect(instance.phase.operation?.kind == .attachingUSB(registryID: 1))
+        #expect(instance.lifecycle.operation?.kind == .attachingUSB(registryID: 1))
         #expect(instance.lifecycle.owed.map(\.work) == [.accessoryAttach(registryID: 3)])
         try await waitForChange { instance.liveUSBAccessories.count == 2 }
         #expect(service.attachedRegistryIDs == [1, 3])

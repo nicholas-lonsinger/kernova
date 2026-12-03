@@ -203,7 +203,7 @@ final class GuestAddressObserver {
     /// What `instance`'s live session is watched under, `nil` with no session
     /// live or nothing here that can see its address.
     private func watch(of instance: VMInstance) -> Watch? {
-        guard let session = instance.phase.sessionID, let key = key(for: instance) else { return nil }
+        guard let session = instance.lifecycle.sessionID, let key = key(for: instance) else { return nil }
         return Watch(session: session, key: key)
     }
 

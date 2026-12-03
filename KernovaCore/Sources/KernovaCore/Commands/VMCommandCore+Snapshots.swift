@@ -134,7 +134,7 @@ extension VMCommandCore {
         // start, stop, or suspend in between.
         guard
             let mode = VMAdmission.settledCaptureMode(
-                phase: instance.phase, facts: instance.admissionFacts)
+                lifecycle: instance.lifecycle, facts: instance.admissionFacts)
         else {
             logger.log(
                 .notice,

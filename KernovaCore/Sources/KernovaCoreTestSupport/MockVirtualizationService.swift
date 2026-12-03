@@ -10,7 +10,7 @@ import KernovaTestSupport
 /// Mock for `VirtualizationProviding` whose bodies end the way the real
 /// service's do, without real VZ operations.
 ///
-/// A live phase needs a session identity a CI host cannot mint a real
+/// A live session needs an identity a CI host cannot mint a real
 /// `VZVirtualMachine` for, so each bring-up that comes up live binds a fresh
 /// one through ``VMBringUpContext/bindSessionForTesting(_:)``.
 @MainActor

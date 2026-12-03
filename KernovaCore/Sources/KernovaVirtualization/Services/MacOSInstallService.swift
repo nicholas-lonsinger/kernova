@@ -95,7 +95,7 @@ package final class MacOSInstallService {
         var stopped = false
         if await session.canStop {
             do {
-                try await context.operation.stopSession()
+                try await context.stopSession()
                 stopped = true
             } catch let error as NSError
                 where error.domain == VZError.errorDomain

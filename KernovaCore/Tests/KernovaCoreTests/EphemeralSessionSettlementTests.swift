@@ -30,7 +30,7 @@ struct EphemeralSessionSettlementTests {
         #expect(virtualization.hostStateAtStart?.hasUnsettledSession == true)
 
         let other = WiredCommandCore(virtualization: virtualization, preferences: preferences)
-        let (suspended, _, _) = try other.registerWithBaseline(ephemeral: false, phase: .suspended)
+        let (suspended, _, _) = try other.registerWithBaseline(ephemeral: false, lifecycle: .suspended)
         try await other.core.resume(.id(suspended.id), consent: .none)
         #expect(virtualization.lastStartRoute == .restoredSavedState)
         #expect(virtualization.hostStateAtStart?.hasUnsettledSession == true)
@@ -76,7 +76,7 @@ struct EphemeralSessionSettlementTests {
         let session = UUID()
         let (instance, baseline, _) = try harness.registerWithBaseline(
             baseline: vm == .warmBaseline ? .warm : .cold, ephemeral: vm != .notEphemeral,
-            phase: .running(sessionID: session))
+            lifecycle: .running(sessionID: session))
         // Waiting for the stop a cold baseline rests at, armed once its
         // deadline is parked.
         let wait = Task { try await harness.core.wait(.id(instance.id), until: .stopped, timeout: 60) }
@@ -88,13 +88,13 @@ struct EphemeralSessionSettlementTests {
         let message = "Internal Virtualization error. The virtual machine stopped unexpectedly."
         switch vm {
         case .notEphemeral:
-            #expect(instance.phase == .failed(message: message))
+            #expect(instance.lifecycle == .failed(message: message))
             #expect(virtualization.revertedSnapshots.isEmpty)
         case .coldBaseline:
-            #expect(instance.phase == .stopped)
+            #expect(instance.lifecycle == .stopped)
             #expect(virtualization.revertedSnapshots.map(\.id) == [baseline.id])
         case .warmBaseline:
-            #expect(instance.phase == .suspended)
+            #expect(instance.lifecycle == .suspended)
             #expect(virtualization.revertedSnapshots.map(\.id) == [baseline.id])
         }
         #expect(alerts.errors == [message])
@@ -126,7 +126,7 @@ struct EphemeralSessionSettlementTests {
         virtualization.guestIgnoresShutdownRequest = end != .shutdownAsked
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let session = UUID()
-        let (instance, _, _) = try harness.registerWithBaseline(phase: .running(sessionID: session))
+        let (instance, _, _) = try harness.registerWithBaseline(lifecycle: .running(sessionID: session))
 
         let restart = Task { @MainActor in
             try await harness.core.restart(.id(instance.id), disposition: .graceful, timeout: nil, consent: .none)
@@ -155,7 +155,7 @@ struct EphemeralSessionSettlementTests {
     func forceRestartKeepsTheSession() async throws {
         let virtualization = MockVirtualizationService()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
-        let (instance, baseline, _) = try harness.registerWithBaseline(phase: .running(sessionID: UUID()))
+        let (instance, baseline, _) = try harness.registerWithBaseline(lifecycle: .running(sessionID: UUID()))
         let message = VMCommandCore.forceRestartPrompt(instance).message
         #expect(
             message.hasSuffix(
@@ -233,7 +233,7 @@ struct EphemeralSessionSettlementTests {
         let virtualization = MockVirtualizationService()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let (instance, _, other) = try harness.registerWithBaseline(
-            other: .warm, phase: .running(sessionID: UUID()))
+            other: .warm, lifecycle: .running(sessionID: UUID()))
         try VMInstanceFixture.linkDiskImage(of: instance)
 
         await #expect(throws: CommandError.self) {
@@ -249,7 +249,7 @@ struct EphemeralSessionSettlementTests {
     @Test("A live Exact Copy arrives settled")
     func liveExactCopyArrivesSettled() async throws {
         let harness = WiredCommandCore(preferences: preferences)
-        let (instance, _, _) = try harness.registerWithBaseline(phase: .running(sessionID: UUID()))
+        let (instance, _, _) = try harness.registerWithBaseline(lifecycle: .running(sessionID: UUID()))
         #expect(instance.hostState.hasUnsettledSession)
 
         let summary = try await harness.core.clone(
@@ -276,7 +276,7 @@ struct EphemeralSessionSettlementTests {
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let session = UUID()
         let (instance, _, _) = try harness.registerWithBaseline(
-            phase: started == .powerOff ? .running(sessionID: session) : .suspended)
+            lifecycle: started == .powerOff ? .running(sessionID: session) : .suspended)
 
         let stop: Task<Void, any Error>?
         switch started {
@@ -324,10 +324,10 @@ struct EphemeralSessionSettlementTests {
 
     @Test(
         "Turning the mode on asks first in any state, and writes nothing unasked",
-        arguments: [VMLifecyclePhase.stopped, .running(sessionID: UUID()), .suspended])
-    func enablingAsks(phase: VMLifecyclePhase) throws {
+        arguments: [VMLifecycle.stopped, .running(sessionID: UUID()), .suspended])
+    func enablingAsks(lifecycle: VMLifecycle) throws {
         let harness = WiredCommandCore(preferences: preferences)
-        let (instance, baseline, _) = try harness.registerWithBaseline(ephemeral: false, phase: phase)
+        let (instance, baseline, _) = try harness.registerWithBaseline(ephemeral: false, lifecycle: lifecycle)
 
         #expect {
             try harness.core.setConfiguration(
