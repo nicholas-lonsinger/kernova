@@ -24,7 +24,7 @@ struct CLIRenderingTests {
             id: alpha.id, name: "Alpha",
             state: state
                 ?? VMStateReport(
-                    status: .running, failureMessage: nil, operation: nil, owed: [],
+                    status: .running, failure: nil, operation: nil, owed: [],
                     session: VMSessionReport(
                         id: alpha.id, guest: .executing, pendingStop: nil, shutdownRequestInFlight: false),
                     network: .attached, agentStatus: .agent(.current), address: .observed("192.168.64.4")),
@@ -73,7 +73,7 @@ struct CLIRenderingTests {
         let cases: [(state: VMStateReport, status: String, rows: [String: String?])] = [
             (
                 VMStateReport(
-                    status: .paused, failureMessage: nil, operation: .takingSnapshot, owed: [.restart],
+                    status: .paused, failure: nil, operation: .takingSnapshot, owed: [.restart],
                     session: VMSessionReport(
                         id: session, guest: .paused, pendingStop: nil, shutdownRequestInFlight: false),
                     network: .detachedRetrying, agentStatus: nil, address: .notSeen),
@@ -87,7 +87,7 @@ struct CLIRenderingTests {
             ),
             (
                 VMStateReport(
-                    status: .running, failureMessage: nil, operation: .forceStopping, owed: [],
+                    status: .running, failure: nil, operation: .forceStopping, owed: [],
                     session: VMSessionReport(
                         id: session, guest: .executing, pendingStop: .forceStop, shutdownRequestInFlight: true),
                     network: .bridgedFallback, agentStatus: nil, address: .observed("192.168.64.9")),
@@ -100,10 +100,20 @@ struct CLIRenderingTests {
             ),
             (
                 VMStateReport(
-                    status: .failed, failureMessage: "The guest stopped.", operation: nil, owed: [],
-                    session: nil, network: nil, agentStatus: nil, address: .notRunning),
-                "Failed",
+                    status: .stopped,
+                    failure: VMFailureReport(
+                        kind: .stoppedWithError, title: "Session Ended With an Error", message: "The guest stopped."),
+                    operation: nil, owed: [], session: nil, network: nil, agentStatus: nil, address: .notRunning),
+                "Stopped, Session Ended With an Error",
                 ["Failure": "The guest stopped.", "Session": nil, "Network": "nat, common", "IP Address": "None"]
+            ),
+            (
+                VMStateReport(
+                    status: .suspended,
+                    failure: VMFailureReport(kind: .resume, title: "Resume Failed", message: "The restore failed."),
+                    operation: nil, owed: [], session: nil, network: nil, agentStatus: nil, address: .notRunning),
+                "Suspended, Resume Failed",
+                ["Failure": "The restore failed."]
             ),
             (.only(.heldByAnotherCopy), "In use by another copy of Kernova", ["Session": nil]),
             (

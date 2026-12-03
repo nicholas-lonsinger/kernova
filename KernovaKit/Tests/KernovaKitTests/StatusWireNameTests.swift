@@ -12,7 +12,7 @@ struct StatusWireNameTests {
         "Every fact a VM's state or a guest agent reports crosses as the name scripts compare against, and reads back")
     func everyStatusCrossesAsItsName() {
         let statuses: [(VMStatus, String)] = [
-            (.stopped, "stopped"), (.initialBoot, "initialBoot"), (.failed, "failed"), (.suspended, "suspended"),
+            (.stopped, "stopped"), (.initialBoot, "initialBoot"), (.suspended, "suspended"),
             (.running, "running"), (.paused, "paused"), (.heldByAnotherCopy, "heldByAnotherCopy"),
             (.preparing, "preparing"),
         ]
@@ -29,12 +29,15 @@ struct StatusWireNameTests {
             (.creatingRemovableDisk, "creatingRemovableDisk"), (.cloning, "cloning"), (.creating, "creating"),
             (.creatingClone, "creatingClone"), (.importing, "importing"), (.cancelling, "cancelling"),
         ]
+        let failures: [(VMFailureKind, String)] = [
+            (.start, "start"), (.resume, "resume"), (.suspend, "suspend"), (.stoppedWithError, "stoppedWithError"),
+        ]
         let owed: [(VMOwedWork, String)] = [
             (.start, "start"), (.resume, "resume"), (.restart, "restart"), (.takeSnapshot, "takeSnapshot"),
             (.clone, "clone"),
         ]
         let guests: [(VMGuestState, String)] = [
-            (.notStarted, "notStarted"), (.executing, "executing"), (.paused, "paused"),
+            (.executing, "executing"), (.paused, "paused"),
         ]
         let stops: [(VMPendingStop, String)] = [(.forceStop, "forceStop"), (.byOperation, "byOperation")]
         let attachments: [(VMNetworkAttachment, String)] = [
@@ -48,9 +51,11 @@ struct StatusWireNameTests {
         ]
 
         #expect(statuses.count == VMStatus.allCases.count)
+        #expect(failures.count == VMFailureKind.allCases.count)
         #expect(operations.count == VMHoldingOperation.allCases.count)
         #expect(owed.count == VMOwedWork.allCases.count)
         for (value, name) in statuses { expectCrossing(value, as: name) }
+        for (value, name) in failures { expectCrossing(value, as: name) }
         for (value, name) in operations { expectCrossing(value, as: name) }
         for (value, name) in owed { expectCrossing(value, as: name) }
         for (value, name) in guests { expectCrossing(value, as: name) }

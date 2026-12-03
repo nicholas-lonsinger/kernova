@@ -423,8 +423,8 @@ final class VMLifecycleCoordinator {
     ///
     /// Admitted and committed before this returns, so a second request is
     /// refused as busy, and Cancel Setup (``VMActivity/cancel(_:)``) cancels
-    /// the operation's own task. A cancel — or a failure that raced one —
-    /// rests the VM at `.initialBoot` for a retry that resumes the download.
+    /// the operation's own task. A cancel or a failure rests the VM at
+    /// `.initialBoot` for a retry that resumes the download.
     ///
     /// `whenEnded` runs at the setup's ending commit — see
     /// ``VMActivity/launchBringUp(_:identity:whenEnded:_:)``.

@@ -47,7 +47,11 @@ package final class VMScriptObject: NSObject {
     /// Apple event code the dictionary gives it.
     @objc var stateGroup: NSNumber { NSNumber(value: info.state.status.group.scriptingCode) }
 
-    @objc var failureMessage: String? { info.state.failureMessage }
+    /// What ``VMStateReport/failure`` is of, as its wire name.
+    @objc var failureKind: String? { info.state.failure?.kind.rawValue }
+
+    /// What ``VMStateReport/failure``'s error said.
+    @objc var failureMessage: String? { info.state.failure?.message }
 
     /// ``VMStateReport/operation`` as its wire name.
     @objc var operation: String? { info.state.operation?.rawValue }
@@ -58,7 +62,7 @@ package final class VMScriptObject: NSObject {
     @objc var sessionID: String? { info.state.session?.id.uuidString }
 
     /// ``VMSessionReport/guest`` as its wire name.
-    @objc var guestState: String? { info.state.session?.guest.rawValue }
+    @objc var guestState: String? { info.state.session?.guest?.rawValue }
 
     /// ``VMSessionReport/pendingStop`` as its wire name.
     @objc var pendingStop: String? { info.state.session?.pendingStop?.rawValue }
@@ -150,7 +154,7 @@ package final class VMScriptObject: NSObject {
     static func keys(carrying field: VMStateReport.Field) -> [String] {
         switch field {
         case .status: [#keyPath(VMScriptObject.state), #keyPath(VMScriptObject.stateGroup)]
-        case .failureMessage: [#keyPath(VMScriptObject.failureMessage)]
+        case .failure: [#keyPath(VMScriptObject.failureKind), #keyPath(VMScriptObject.failureMessage)]
         case .operation: [#keyPath(VMScriptObject.operation)]
         case .owed: [#keyPath(VMScriptObject.owedWork)]
         case .session:
@@ -365,7 +369,6 @@ extension VMStatus {
         switch self {
         case .stopped: FourCharCode(scriptingCode: "KsSt")
         case .initialBoot: FourCharCode(scriptingCode: "KsIb")
-        case .failed: FourCharCode(scriptingCode: "KsEr")
         case .suspended: FourCharCode(scriptingCode: "KsSu")
         case .running: FourCharCode(scriptingCode: "KsRn")
         case .paused: FourCharCode(scriptingCode: "KsPs")

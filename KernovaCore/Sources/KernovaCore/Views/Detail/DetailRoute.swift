@@ -7,17 +7,15 @@ import KernovaCommandModel
 /// Whether a form it shows takes edits is the catalog's answer, not the
 /// route's (`VMDetailRouterViewController`).
 package enum DetailRoute: Equatable {
-    /// Show the settings form.
-    case settings
-    /// VM exists but hasn't completed its initial boot; show the initial-boot
-    /// banner stacked above the (editable) settings form.
-    case initialBoot
-    /// The VM's last operation failed permanently; show the error banner
-    /// carrying `message` above the (editable) settings form.
+    /// Show the settings form, under the banner of the failure the VM holds.
     ///
-    /// The message is part of the route so a second failure with different text
-    /// re-renders rather than comparing equal to the first.
-    case error(message: String?)
+    /// The failure is part of the route so a second failure with different
+    /// text re-renders rather than comparing equal to the first.
+    case settings(failure: VMFailureReport?)
+    /// VM exists but hasn't completed its initial boot; show the initial-boot
+    /// banner, under the banner of the failure the VM holds, stacked above
+    /// the settings form.
+    case initialBoot(failure: VMFailureReport?)
     /// A guest setup is running; show the setup-progress UI.
     case setup
     /// An operation (starting, suspending, restoring, …) with no editable
@@ -35,9 +33,10 @@ package enum DetailRoute: Equatable {
         detailPaneMode: DetailPaneMode
     ) -> DetailRoute {
         let label = presentation.activity ?? presentation.text
+        let failure = lifecycle.failure?.report
         let displayRoute: DetailRoute
         if lifecycle.hasActiveDisplay {
-            displayRoute = detailPaneMode == .settings ? .settings : .display
+            displayRoute = detailPaneMode == .settings ? .settings(failure: failure) : .display
         } else {
             displayRoute = .transition(label: label)
         }
@@ -53,11 +52,9 @@ package enum DetailRoute: Equatable {
             // view for the length of the copy.
             return hasSession ? displayRoute : .transition(label: label)
         case .standing(.rests(.stopped)):
-            return .settings
-        case .standing(.rests(.failed(let message))):
-            return .error(message: message)
+            return .settings(failure: failure)
         case .standing(.rests(.initialBoot)):
-            return .initialBoot
+            return .initialBoot(failure: failure)
         case .standing(.rests(.suspended)), .standing(.live), .standing(.removed):
             return displayRoute
         }

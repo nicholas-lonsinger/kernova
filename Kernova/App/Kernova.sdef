@@ -69,10 +69,9 @@
 
 	<suite name="Kernova Suite" code="Krnv" description="Classes and commands for controlling virtual machines.">
 
-		<enumeration name="VM state" code="KvSE" description="What a virtual machine is. What Kernova is doing to it is its operation, and what Kernova owes it its owed work.">
+		<enumeration name="VM state" code="KvSE" description="What a virtual machine is. What Kernova is doing to it is its operation, what last failed its failure kind, and what Kernova owes it its owed work.">
 			<enumerator name="stopped" code="KsSt" description="Nothing in memory, and no saved state to come back on."/>
 			<enumerator name="initial boot" code="KsIb" description="In the library, but never booted: start sets up its guest first."/>
-			<enumerator name="failed" code="KsEr" description="The last operation failed, with nothing in memory; its failure message says why."/>
 			<enumerator name="suspended" code="KsSu" description="The guest&#8217;s state is saved to disk; resuming restores it."/>
 			<enumerator name="running" code="KsRn" description="A session&#8217;s guest is executing."/>
 			<enumerator name="paused" code="KsPs" description="A session&#8217;s guest is paused in memory."/>
@@ -83,7 +82,7 @@
 		<enumeration name="VM state group" code="KvGE" description="A virtual machine&#8217;s coarse state, as the library&#8217;s filter groups it: a function of its state, each group spelled like a VM state that state&#8217;s constant.">
 			<enumerator name="running" code="KsRn" description="A session&#8217;s guest is running or paused in this copy of Kernova."/>
 			<enumerator name="suspended" code="KsSu" description="At rest with a saved session it resumes from."/>
-			<enumerator name="stopped" code="KsSt" description="At rest with no session, never booted and failed included."/>
+			<enumerator name="stopped" code="KsSt" description="At rest with no session, never booted included."/>
 			<enumerator name="held by another copy" code="KsHc" description="Another running copy of Kernova holds it, and this copy can&#8217;t see its state."/>
 			<enumerator name="preparing" code="KsPr" description="A create, clone or import is still writing its bundle."/>
 		</enumeration>
@@ -178,7 +177,10 @@
 			<property name="state group" code="KvSg" type="VM state group" access="r" description="Its coarse state, as the library&#8217;s filter groups it, which its state decides.">
 				<cocoa key="stateGroup"/>
 			</property>
-			<property name="failure message" code="KvFm" type="text" access="r" description="Why its last operation failed while its state is failed, or missing value.">
+			<property name="failure kind" code="KvFk" type="text" access="r" description="What its last start, resume or suspend left, whatever it has done since: start, resume or suspend for the one that failed, or stoppedWithError when its last session stopped with an error; missing value once the next start, resume, suspend or revert is under way, other than the return to the Ephemeral baseline that follows a session&#8217;s end and the save a quit makes, and once this copy of Kernova finds another holding it.">
+				<cocoa key="failureKind"/>
+			</property>
+			<property name="failure message" code="KvFm" type="text" access="r" description="The message Kernova gave for the failure its failure kind names, or missing value.">
 				<cocoa key="failureMessage"/>
 			</property>
 			<property name="operation" code="KvOp" type="text" access="r" description="The operation holding it — starting, restoringSavedState, installingMacOS, downloadingInstallerImage, revertingToSnapshot, revertingToBaseline, pausing, resuming, suspending, takingSnapshot, deletingSnapshot, attachingUSBAccessory, detachingUSBAccessory, updatingRemovableMedia, forceStopping, discardingSavedState, deleting, creatingStorageDisk, removingStorageDisk, creatingRemovableDisk or cloning; for one a create, clone or import is still writing, creating, creatingClone, importing, or cancelling once its cancel is taken — or missing value while none does.">
@@ -191,7 +193,7 @@
 			<property name="session id" code="KvSi" type="text" access="r" description="The identifier of the session in memory, the same for every read of one boot, or missing value while none is.">
 				<cocoa key="sessionID"/>
 			</property>
-			<property name="guest state" code="KvGx" type="text" access="r" description="What its session&#8217;s guest is doing: notStarted, executing or paused; or missing value with no session.">
+			<property name="guest state" code="KvGx" type="text" access="r" description="What its session&#8217;s guest is doing as the call that last ran it reported: executing or paused; or missing value with no session, while a start is bringing its guest up, and while the macOS installer runs it.">
 				<cocoa key="guestState"/>
 			</property>
 			<property name="pending stop" code="KvPs" type="text" access="r" description="The stop in flight on its session: forceStop, or byOperation while the operation holding it ends its session itself; or missing value while none is.">

@@ -406,13 +406,34 @@ func makeVZErrorChain(depth: Int, around error: NSError) -> NSError {
 
 // MARK: - Lifecycle placements
 
+extension VMFailureReport {
+    /// A failure of `kind` told as `message`, titled as on a VM whose start
+    /// control is Start; tests only.
+    nonisolated static func titled(_ kind: VMFailureKind, _ message: String) -> VMFailureReport {
+        let title =
+            switch kind {
+            case .start: "Start Failed"
+            case .resume: "Resume Failed"
+            case .suspend: "Suspend Failed"
+            case .stoppedWithError: "Session Ended With an Error"
+            }
+        return VMFailureReport(kind: kind, title: title, message: message)
+    }
+}
+
 extension VMLifecycle {
     /// A VM settled at rest at `rest`.
     nonisolated static var stopped: VMLifecycle { VMLifecycle(rest: .stopped) }
     nonisolated static var initialBoot: VMLifecycle { VMLifecycle(rest: .initialBoot) }
     nonisolated static var suspended: VMLifecycle { VMLifecycle(rest: .suspended) }
-    nonisolated static func failed(message: String) -> VMLifecycle { VMLifecycle(rest: .failed(message: message)) }
     nonisolated static var removed: VMLifecycle { VMLifecycle(state: .removed) }
+
+    /// This placement holding a failure of `kind` told as `message`.
+    nonisolated func holdingFailure(_ kind: VMFailureKind, _ message: String) -> VMLifecycle {
+        var holding = self
+        holding.failure = VMFailure(.titled(kind, message))
+        return holding
+    }
 
     /// A VM settled on session `sessionID`, its guest executing.
     nonisolated static func running(sessionID: UUID) -> VMLifecycle {
@@ -440,7 +461,7 @@ extension VMLifecycle {
     ) -> VMLifecycle {
         var lifecycle = admittedFrom
         if let body = VMBodyKind(kind) {
-            lifecycle.begin(body, outcome: VMOutcome())
+            lifecycle.begin(body, origin: .newWork, outcome: VMOutcome())
         } else {
             lifecycle.forceStop(VMOutcome())
         }

@@ -1,8 +1,10 @@
 import Foundation
+import KernovaCommandModel
 
 /// A VM's lifecycle — the one value ``VMActivity`` stores, which every reader
 /// of the VM's state reads and admission decides over: where the VM is and
-/// what holds it (``state``), and the work Kernova owes it (``owed``).
+/// what holds it (``state``), the work Kernova owes it (``owed``), and the
+/// failure its last attempt left (``failure``).
 ///
 /// Every fact is an accessor here — the session, whether its guest runs, the
 /// stop pending on it, the operation — answered the same way whichever state
@@ -13,16 +15,13 @@ import Foundation
 /// (``VMAdmission``, ``VMCapabilityCatalog``); and what to show — the
 /// projection in `VMLifecycle+Display.swift`.
 package struct VMLifecycle: Sendable {
-    /// Where a VM rests with nothing live.
+    /// Where a VM rests with nothing live — what its bundle says, whatever
+    /// failed on the way there (``VMLifecycle/failure``).
     package enum Rest: Sendable, Equatable {
         /// Powered off, with no saved state to come back on.
         case stopped
         /// In the library but never booted — Start runs the guest setup first.
         case initialBoot
-        /// The last operation failed permanently. `message` is what the error
-        /// banner and the status tooltip read, so it cannot survive the move
-        /// to any other rest.
-        case failed(message: String)
         /// Suspended to disk: the guest's memory is in the bundle's suspend
         /// slot.
         case suspended
@@ -74,10 +73,13 @@ package struct VMLifecycle: Sendable {
     enum Footing: Sendable, Equatable {
         /// Nothing in memory: the rest the VM was admitted at.
         case rests(Rest)
-        /// A bring-up's session, bound before its guest first executes, over
-        /// the rest the VM stood at when it was bound. It becomes the live
-        /// session at the guest's first execution.
-        case unstarted(UUID, over: Rest)
+        /// A bring-up's session whose guest no call has reported executing,
+        /// over the rest the VM stood at when it was bound, and the
+        /// operation's own stop while one is in flight on it. It becomes the
+        /// live session once the call that has its guest execute returns
+        /// (``guestExecuted(_:in:)``) — never, for the macOS installer's run,
+        /// whose call returns only once the install has ended.
+        case unstarted(UUID, over: Rest, stop: VMOutcome?)
         /// The operation's session ended mid-operation, and how.
         case ended(VMSessionEnd)
         /// A session whose guest has executed, and the stop sent to it while
@@ -144,6 +146,18 @@ package struct VMLifecycle: Sendable {
     /// changes forward.
     var owed: [VMFollowUp] = []
 
+    /// What the VM's last attempt left: the Start, Resume or Suspend that ran
+    /// and failed, or the error Virtualization stopped its last session with
+    /// — wherever the VM has rested since. Written in the step that commits
+    /// where the failure left the VM, and cleared as the next start, resume,
+    /// suspend or revert admitted as new work is committed
+    /// (``begin(_:origin:outcome:restoresEphemeralBaseline:sessionChanges:)``,
+    /// ``VMOperationKind/supersedesFailure``) — not by the Ephemeral baseline
+    /// revert that settles the session's end, nor by a quit's save — and as
+    /// this copy finds another copy of Kernova holding the VM
+    /// (``VMActivity/heldByAnotherCopy``).
+    var failure: VMFailure?
+
     /// A VM resting at `rest`, holding nothing and owed nothing.
     init(rest: Rest) {
         state = .settled(.rests(rest))
@@ -168,7 +182,7 @@ package struct VMLifecycle: Sendable {
     /// non-`nil`.
     package var sessionID: UUID? {
         if let session { return session.id }
-        guard case .operating(_, .unstarted(let id, _)) = state else { return nil }
+        guard case .operating(_, .unstarted(let id, _, _)) = state else { return nil }
         return id
     }
 
@@ -184,10 +198,12 @@ package struct VMLifecycle: Sendable {
     }
 
     /// The stop sent to the session while one is in flight — only ever on a
-    /// session an operation holds.
+    /// session an operation holds, and a Force Stop only on one whose guest
+    /// has executed.
     var pendingStop: VMSessionStop? {
         switch state {
         case .operating(_, .live(_, let stop)): stop
+        case .operating(_, .unstarted(_, _, let stop?)): .byOperation(stop)
         case .forceStopping(_, let outcome): .forceStop(outcome)
         case .settled, .operating, .removed: nil
         }
@@ -232,10 +248,10 @@ package struct VMLifecycle: Sendable {
     /// Where the VM stands, whatever holds it.
     package var standing: Standing {
         switch state {
-        case .settled(.rests(let rest)), .operating(_, .rests(let rest)), .operating(_, .unstarted(_, let rest)):
+        case .settled(.rests(let rest)), .operating(_, .rests(let rest)), .operating(_, .unstarted(_, let rest, _)):
             .rests(rest)
-        case .operating(_, .ended(let end)):
-            .rests(end.rest.rest(slotOnDisk: false))
+        case .operating(_, .ended):
+            .rests(.stopped)
         case .settled(.live(let session)), .operating(_, .live(let session, _)), .forceStopping(let session, _):
             .live(session)
         case .removed:
@@ -286,9 +302,8 @@ package struct VMLifecycle: Sendable {
     /// otherwise; where it stands while nothing holds it.
     func settledBasis(slotOnDisk: Bool) -> Settled {
         guard let operation else { return standingSettled }
-        if let sessionEnd { return .rests(sessionEnd.rest.rest(slotOnDisk: slotOnDisk)) }
-        if pendingForceStop != nil {
-            return .rests(VMSessionEnd.poweredOff.rest.rest(slotOnDisk: slotOnDisk))
+        if sessionEnd != nil || pendingForceStop != nil {
+            return .rests(VMRestWithoutSlot.stopped.rest(slotOnDisk: slotOnDisk))
         }
         return operation.admittedFrom
     }
@@ -339,11 +354,12 @@ package struct VMLifecycle: Sendable {
         state = .removed
     }
 
-    /// Commits an operation of `kind` on the VM where it is settled, which
-    /// resolves `outcome` when it ends. Changes nothing on a VM something
+    /// Commits an operation of `kind`, admitted for `origin`, on the VM where
+    /// it is settled, which resolves `outcome` when it ends — clearing the
+    /// failure it supersedes as new work. Changes nothing on a VM something
     /// holds or that is removed, where admission commits no operation.
     mutating func begin(
-        _ kind: VMBodyKind, outcome: VMOutcome, restoresEphemeralBaseline: Bool = false,
+        _ kind: VMBodyKind, origin: VMRequestOrigin, outcome: VMOutcome, restoresEphemeralBaseline: Bool = false,
         sessionChanges: VMSessionChanges = .untouched
     ) {
         let admittedFrom: Settled
@@ -361,6 +377,7 @@ package struct VMLifecycle: Sendable {
                 kind: kind.operationKind, admittedFrom: admittedFrom, outcome: outcome,
                 restoresEphemeralBaseline: restoresEphemeralBaseline, sessionChanges: sessionChanges),
             on: footing)
+        if origin == .newWork, kind.operationKind.supersedesFailure { failure = nil }
     }
 
     /// Marks a Force Stop, which resolves `outcome`, in flight on the session
@@ -378,10 +395,24 @@ package struct VMLifecycle: Sendable {
         }
     }
 
-    /// Sets the stop in flight on the session an operation with a body holds.
+    /// Sets the stop in flight on the session an operation with a body holds
+    /// — on one whose guest no call has reported executing, only the
+    /// operation's own.
     mutating func setOperationStop(_ stop: VMSessionStop?) {
-        guard case .operating(let operation, .live(let session, _)) = state else { return }
-        state = .operating(operation, on: .live(session, stop: stop))
+        switch state {
+        case .operating(let operation, .live(let session, _)):
+            state = .operating(operation, on: .live(session, stop: stop))
+        case .operating(let operation, .unstarted(let id, let rest, _)):
+            let own: VMOutcome?
+            switch stop {
+            case .byOperation(let outcome)?: own = outcome
+            case nil: own = nil
+            case .forceStop?: return
+            }
+            state = .operating(operation, on: .unstarted(id, over: rest, stop: own))
+        case .settled, .operating, .forceStopping, .removed:
+            return
+        }
     }
 
     /// Records what the operation holding the VM has done to its session's
@@ -399,11 +430,11 @@ package struct VMLifecycle: Sendable {
         guard case .operating(let operation, let footing) = state else { return }
         let rest: Rest
         switch footing {
-        case .rests(let standing), .unstarted(_, let standing): rest = standing
-        case .ended(let end): rest = end.rest.rest(slotOnDisk: false)
+        case .rests(let standing), .unstarted(_, let standing, _): rest = standing
+        case .ended: rest = .stopped
         case .live: return
         }
-        state = .operating(operation, on: .unstarted(id, over: rest))
+        state = .operating(operation, on: .unstarted(id, over: rest, stop: nil))
     }
 
     /// Records the operation's session ended the way `end` says, keeping the
@@ -411,6 +442,22 @@ package struct VMLifecycle: Sendable {
     mutating func endSession(_ end: VMSessionEnd) {
         guard case .operating(let operation, _) = state else { return }
         state = .operating(operation, on: .ended(end))
+        recordFailure(of: end)
+    }
+
+    /// Rests the VM at `rest` as the live session nothing holds ends the way
+    /// `end` says.
+    mutating func settledSessionEnded(_ end: VMSessionEnd, resting rest: Rest) {
+        guard case .settled(.live) = state else { return }
+        state = .settled(.rests(rest))
+        recordFailure(of: end)
+    }
+
+    /// Records the failure a session's end is: Virtualization stopping it
+    /// with an error.
+    private mutating func recordFailure(of end: VMSessionEnd) {
+        guard case .stoppedWithError(let message) = end else { return }
+        failure = VMFailure(sessionStoppedWithError: message)
     }
 
     /// Records whether a graceful shutdown request is being sent to session
@@ -429,8 +476,10 @@ package struct VMLifecycle: Sendable {
     mutating func guestExecuted(_ execution: borrowing VMGuestExecution, in sessionID: UUID?) {
         guard case .operating(let operation, let footing) = state else { return }
         switch footing {
-        case .unstarted(let id, _) where sessionID == nil || id == sessionID:
-            state = .operating(operation, on: .live(Session(firstExecutionOf: id, execution), stop: nil))
+        case .unstarted(let id, _, let stop) where sessionID == nil || id == sessionID:
+            state = .operating(
+                operation,
+                on: .live(Session(firstExecutionOf: id, execution), stop: stop.map(VMSessionStop.byOperation)))
         case .live(let session, _) where (sessionID == nil || session.id == sessionID) && session.guest == .paused:
             changeSession { $0.guest = .executing }
         case .rests, .unstarted, .ended, .live:
@@ -469,7 +518,7 @@ package struct VMLifecycle: Sendable {
 
 extension VMLifecycle: Equatable {
     package static func == (lhs: VMLifecycle, rhs: VMLifecycle) -> Bool {
-        lhs.state == rhs.state
+        lhs.state == rhs.state && lhs.failure == rhs.failure
             && lhs.owed.map(\.work) == rhs.owed.map(\.work)
             && lhs.owed.map(\.scope) == rhs.owed.map(\.scope)
             && zip(lhs.owed, rhs.owed).allSatisfy { $0.outcome === $1.outcome }
@@ -480,7 +529,7 @@ extension VMLifecycle: Equatable {
 
 /// The one long operation holding a VM.
 ///
-/// Made only here: by ``VMLifecycle/begin(_:outcome:restoresEphemeralBaseline:sessionChanges:)``
+/// Made only here: by ``VMLifecycle/begin(_:origin:outcome:restoresEphemeralBaseline:sessionChanges:)``
 /// from where the VM is settled, and as the reading of a Force Stop holding
 /// the VM (``VMLifecycle/operation``).
 package struct VMOperation: Sendable, Equatable {
@@ -531,8 +580,92 @@ extension VMRestWithoutSlot {
         switch self {
         case .stopped: return .stopped
         case .initialBoot: return .initialBoot
-        case .failed(let message): return .failed(message: message)
         }
+    }
+}
+
+// MARK: - Failure
+
+/// A failure of a VM, as the step that saw it recorded it
+/// (``VMLifecycle/failure``), in the words it was told in.
+///
+/// Equal by identity: each failure is recorded once, so a reader comparing two
+/// records tells a new failure from one it already saw.
+struct VMFailure: Sendable, Equatable {
+    let id = UUID()
+    /// The failure as every surface reports it.
+    let report: VMFailureReport
+
+    /// The failure `report` states — an operation's, as
+    /// ``VMInstance/failure(of:endingWith:)`` words it.
+    init(_ report: VMFailureReport) {
+        self.report = report
+    }
+
+    /// Virtualization stopping the VM's session with an error described by
+    /// `message`.
+    init(sessionStoppedWithError message: String) {
+        self.init(VMFailureReport(kind: .stoppedWithError, title: "Session Ended With an Error", message: message))
+    }
+
+    static func == (lhs: VMFailure, rhs: VMFailure) -> Bool { lhs.id == rhs.id }
+}
+
+/// A verb whose operation records its failure (``VMOperationKind/recordedFailureVerb``).
+enum VMFailingVerb: Sendable, Equatable {
+    /// A guest start or setup.
+    case start
+    /// A restore or hot resume.
+    case resume
+    /// A save.
+    case suspend
+
+    /// The verb the caller asked for.
+    var verb: VMVerb {
+        switch self {
+        case .start: .start
+        case .resume: .resume
+        case .suspend: .suspend
+        }
+    }
+
+    /// What failed, as the report's kind states it.
+    var failureKind: VMFailureKind {
+        switch self {
+        case .start: .start
+        case .resume: .resume
+        case .suspend: .suspend
+        }
+    }
+}
+
+extension VMOperationKind {
+    /// The verb whose work this is when its failure is recorded
+    /// (``VMLifecycle/failure``) — Start for a guest start or setup, Resume
+    /// for a restore or hot resume, Suspend for a save — and `nil` for any
+    /// other operation.
+    var recordedFailureVerb: VMFailingVerb? {
+        switch self {
+        case .bringUp(.guestStart(.starting)), .bringUp(.settingUp):
+            .start
+        case .bringUp(.guestStart(.restoringSavedState)), .resuming:
+            .resume
+        case .saving:
+            .suspend
+        case .bringUp(.reverting), .pausing, .capturingSnapshot, .deletingSnapshot,
+            .attachingUSB, .detachingUSB, .reconcilingMedia, .forceStopping, .discardingSavedState,
+            .deleting, .creatingStorageDisk, .removingStorageDisk, .creatingRemovableMedia, .copyingOut:
+            nil
+        }
+    }
+
+    /// Whether committing this operation as new work clears the failure the
+    /// VM holds: one whose own failure would be recorded, which either does
+    /// what the failed attempt did not or records its own, and a revert, which
+    /// brings the VM up from a snapshot's files and saved state in place of
+    /// what the failure left.
+    var supersedesFailure: Bool {
+        recordedFailureVerb != nil || isRevert
     }
 }
 

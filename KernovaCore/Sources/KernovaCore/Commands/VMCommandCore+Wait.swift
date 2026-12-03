@@ -14,9 +14,11 @@ extension VMCommandCore {
     /// Ends without the condition:
     /// - when the VM fails, with
     ///   ``CommandError/operationFailed(verb:title:message:recovery:)``
-    ///   carrying the failure's own message — a create, clone or import's
-    ///   included. A failure recorded before the wait began does not end it: a
-    ///   failed VM can be started from there.
+    ///   carrying the message the failure was told in — a create, clone or
+    ///   import's included. A failure recorded before the wait began does not
+    ///   end it: the VM can be started again from where it left it. Nor does
+    ///   a session Virtualization stops with an error while a Restart waits
+    ///   on it: the Restart's boot, admitted in that step, clears the record.
     /// - when the VM leaves the library otherwise, with ``WaitEnding/removed``.
     /// - for ``WaitCondition/address``, at once — at the start included —
     ///   when Kernova can see no address for the guest as the VM is
@@ -37,13 +39,11 @@ extension VMCommandCore {
             start = try resolveEntry(.id(instance.id))
         }
         let id = start.id
-        let priorFailure = start.vm?.activity.lastFailure?.id
+        let priorFailure = start.vm?.lifecycle.failure
         let reading: @MainActor () -> WaitReading? = { [self] in
             guard let entry = library.entries.first(where: { $0.id == id })?.addressable else { return .removed }
-            if let current = entry.vm, let failure = current.activity.lastFailure, failure.id != priorFailure,
-                let message = reportedMessage(of: failure, on: current)
-            {
-                return .ended(.operationFailed(verb: .wait, message: message))
+            if let failure = entry.vm?.lifecycle.failure, failure != priorFailure {
+                return .ended(.operationFailed(verb: .wait, message: failure.report.message))
             }
             switch standing(of: entry, against: condition) {
             case .met:
@@ -82,31 +82,6 @@ extension VMCommandCore {
             return .operationFailed(verb: .wait, message: message)
         }
         return .waitEnded(vm: summary(start), condition: condition, ending: .removed)
-    }
-
-    /// What a wait ended by `recorded`, a failure of `instance`, says of it: a
-    /// session's end in Virtualization's own words, and an operation's in the
-    /// words its verb gave its caller — ``bringUpFailure(_:verb:on:)`` for a
-    /// Start or Resume, ``failure(_:verb:on:)`` for a Suspend — unrecorded;
-    /// `nil` for a refusal, after which nothing about the VM moved.
-    private func reportedMessage(of recorded: VMFailure, on instance: VMInstance) -> String? {
-        switch recorded.cause {
-        case .sessionStoppedWithError(let message):
-            return message
-        case .operation(let verb, let error):
-            let reported: CommandError
-            switch error {
-            case is VMAdmissionRefusal:
-                return nil
-            case let command as CommandError:
-                reported = command
-            default:
-                reported =
-                    verb == .suspend
-                    ? failure(error, verb: verb, on: instance) : ranAndFailed(error, verb: verb, on: instance)
-            }
-            return reported.operationFailureMessage
-        }
     }
 
     /// How the library row `entry` stands against `condition` now. A row still

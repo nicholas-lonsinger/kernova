@@ -8,7 +8,7 @@ public enum VMStateBucket: String, Codable, CaseIterable, Sendable {
     case running
     /// At rest with a saved session it resumes from.
     case suspended
-    /// At rest with no session — never booted and failed included.
+    /// At rest with no session — never booted included.
     case stopped
     /// Held by another running copy of Kernova, whose state this copy cannot
     /// see.

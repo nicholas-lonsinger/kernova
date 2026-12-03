@@ -15,7 +15,6 @@ import KernovaCommandModel
 enum VMState: String, AppEnum {
     case stopped
     case initialBoot
-    case failed
     case suspended
     case running
     case paused
@@ -27,7 +26,6 @@ enum VMState: String, AppEnum {
     static let caseDisplayRepresentations: [VMState: DisplayRepresentation] = [
         .stopped: "Stopped",
         .initialBoot: "Initial Boot",
-        .failed: "Failed",
         .suspended: "Suspended",
         .running: "Running",
         .paused: "Paused",
@@ -40,7 +38,6 @@ enum VMState: String, AppEnum {
         switch self {
         case .stopped: .stopped
         case .initialBoot: .initialBoot
-        case .failed: .failed
         case .suspended: .suspended
         case .running: .running
         case .paused: .paused
@@ -55,12 +52,39 @@ enum VMState: String, AppEnum {
             switch status {
             case .stopped: .stopped
             case .initialBoot: .initialBoot
-            case .failed: .failed
             case .suspended: .suspended
             case .running: .running
             case .paused: .paused
             case .heldByAnotherCopy: .heldByAnotherCopy
             case .preparing: .preparing
+            }
+    }
+}
+
+/// What a VM's recorded failure is of.
+enum VMFailureKindOption: String, AppEnum {
+    case start
+    case resume
+    case suspend
+    case stoppedWithError
+
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Failure")
+
+    static let caseDisplayRepresentations: [VMFailureKindOption: DisplayRepresentation] = [
+        .start: "Start Failed",
+        .resume: "Resume Failed",
+        .suspend: "Suspend Failed",
+        .stoppedWithError: "Session Ended With an Error",
+    ]
+
+    /// The case naming `kind`.
+    init(_ kind: VMFailureKind) {
+        self =
+            switch kind {
+            case .start: .start
+            case .resume: .resume
+            case .suspend: .suspend
+            case .stoppedWithError: .stoppedWithError
             }
     }
 }
@@ -191,14 +215,12 @@ enum VMOwedWorkOption: String, AppEnum {
 
 /// What a VM's session's guest is doing, its ``VMGuestState``.
 enum VMGuestStateOption: String, AppEnum {
-    case notStarted
     case executing
     case paused
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Guest State")
 
     static let caseDisplayRepresentations: [VMGuestStateOption: DisplayRepresentation] = [
-        .notStarted: "Not Started",
         .executing: "Executing",
         .paused: "Paused",
     ]
@@ -207,7 +229,6 @@ enum VMGuestStateOption: String, AppEnum {
     init(_ guest: VMGuestState) {
         self =
             switch guest {
-            case .notStarted: .notStarted
             case .executing: .executing
             case .paused: .paused
             }

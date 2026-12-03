@@ -1,4 +1,5 @@
 import Foundation
+import KernovaCommandModel
 
 @testable import KernovaCore
 
@@ -14,7 +15,7 @@ enum VMLifecycleFixtures {
         [
             .stopped,
             .initialBoot,
-            .failed(message: "Boot failed."),
+            .stopped.holdingFailure(.start, "Boot failed."),
             .suspended,
             .running(sessionID: session),
             .livePaused(sessionID: session),

@@ -575,9 +575,9 @@ struct VMLibraryViewModelTests {
         try await instance.setupOperationTask?.joined()
 
         // The fix routes this case through the cancel outcome: VM is back
-        // to .initialBoot, no error dialog, error message cleared.
+        // to .initialBoot, no error dialog, no failure recorded.
         #expect(instance.status == .initialBoot)
-        #expect(instance.errorMessage == nil)
+        #expect(instance.failure == nil)
         #expect(presenter.showError == false)
     }
 

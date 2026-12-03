@@ -390,9 +390,8 @@ package enum VMAdmission {
     /// How a capture taken from a VM settled at `settled` right now is made,
     /// or `nil` when it admits none.
     ///
-    /// A capture with no memory is taken only from a plainly stopped VM: one
-    /// never booted holds disks with no installed guest, and a failed one says
-    /// the last operation did not finish.
+    /// A capture with no memory is taken only from a VM resting stopped: one
+    /// never booted holds disks with no installed guest.
     static func captureMode(settled: VMLifecycle.Settled, facts: Facts) -> VMCaptureMode? {
         switch settled {
         case .live: return .live
@@ -412,7 +411,7 @@ package enum VMAdmission {
 
     /// How a clone's copy taken from a VM settled at `settled` right now is
     /// made, or `nil` when it admits none: from disks alone at any rest with
-    /// no saved state — a failed or never-booted VM included — and otherwise
+    /// no saved state — a never-booted VM included — and otherwise
     /// as a capture is (``captureMode(settled:facts:)``).
     static func cloneMode(settled: VMLifecycle.Settled, facts: Facts) -> VMCaptureMode? {
         if case .rests = settled, !facts.hasSaveFile { return .stopped }

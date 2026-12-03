@@ -19,7 +19,7 @@ struct VMAdmissionTests {
     nonisolated private static let settledColumns: [(lifecycle: VMLifecycle, slot: Bool)] = [
         (.stopped, false),
         (.initialBoot, false),
-        (.failed(message: "boom"), false),
+        (.stopped.holdingFailure(.start, "boom"), false),
         (.suspended, true),
         (.running(sessionID: session), false),
         (.livePaused(sessionID: session), false),
@@ -154,7 +154,7 @@ struct VMAdmissionTests {
         (.writesOutsideBundle, .operation(.copyingOut(.stopped)), "AAAIIIR"),
         (.writesOutsideBundle, .operation(.copyingOut(.suspended)), "IIISIIR"),
         (.writesOutsideBundle, .operation(.copyingOut(.live)), "IIIISSR"),
-        (.writesOutsideBundle, .operation(.capturingSnapshot(.stopped)), "AIIIIIR"),
+        (.writesOutsideBundle, .operation(.capturingSnapshot(.stopped)), "AIAIIIR"),
         (.writesOutsideBundle, .operation(.capturingSnapshot(.suspended)), "IIISIIR"),
         (.writesOutsideBundle, .operation(.capturingSnapshot(.live)), "IIIISSR"),
         // A Linux guest's shares ride a device each, so no swap keeps its
@@ -205,7 +205,7 @@ struct VMAdmissionTests {
         (.sessionEndRevert, .start(recovery: false), "TTTTIIR"),
         (.sessionEndRevert, .resume, "IIITITR"),
         (.sessionEndRevert, .operation(.saving), "IIIITTR"),
-        (.sessionEndRevert, .operation(.capturingSnapshot(.stopped)), "TIIIIIR"),
+        (.sessionEndRevert, .operation(.capturingSnapshot(.stopped)), "TITIIIR"),
         (.sessionEndRevert, .operation(.deletingSnapshot), "TTTTTTR"),
         (.sessionEndRevert, .operation(.discardingSavedState), "IIITIIR"),
         (.mediaEditReconcile, .operation(.reconcilingMedia), "IIIIAAR"),
@@ -428,10 +428,11 @@ struct VMAdmissionTests {
         HeldRow(
             kind: .saving, admittedFrom: live, slot: true, sessionEnd: .endedByOperation,
             expected: "BIB IIIIII IBBI BBB III IBIIAAAAA IIIB AAIIII"),
-        // …and failed after Virtualization stopped the guest with an error.
+        // …and stopped after Virtualization stopped the guest with an error,
+        // the failure recorded beside it.
         HeldRow(
             kind: .pausing, admittedFrom: live, sessionEnd: .stoppedWithError(message: "boom"),
-            expected: "BII IIIIII IIIB BBB BBB AAAAAAAAA IIIB AIIIII"),
+            expected: "BBI IIIIII BIIB BBB BBB AAAAAAAAA IIIB AIIIII"),
     ]
 
     @Test(

@@ -20,7 +20,7 @@ struct VMInstanceTests {
         #expect(!instance.holdsSuspendedSession)
 
         try VMInstanceFixture.writeSaveFile(for: instance)
-        for lifecycle: VMLifecycle in [.suspended, .stopped, .failed(message: "x"), .initialBoot] {
+        for lifecycle: VMLifecycle in [.suspended, .stopped, .stopped.holdingFailure(.start, "x"), .initialBoot] {
             instance.activity.placeForTesting(lifecycle)
             #expect(instance.holdsSuspendedSession, "\(lifecycle)")
             #expect(!instance.activity.admits(.edit(.machineKeys)), "\(lifecycle)")

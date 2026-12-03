@@ -258,7 +258,8 @@ struct VMLifecycleCoordinatorTests {
             try await coordinator.launchGuestSetup(on: instance).resolved()
             Issue.record("Expected invalidDownloadDestination")
         } catch DownloadError.invalidDownloadDestination {
-            #expect(instance.status == .failed)
+            #expect(instance.status == .initialBoot)
+            #expect(instance.failure?.kind == .start)
             #expect(downloadService.discardResumeDataCallCount == 0)
             #expect(downloadService.downloadCallCount == 0)
         } catch {
@@ -398,7 +399,8 @@ struct VMLifecycleCoordinatorTests {
         #expect(
             instance.configuration.linuxInstallContext?.downloadDestinationPath
                 == expected.path(percentEncoded: false))
-        #expect(instance.status == .failed)
+        #expect(instance.status == .initialBoot)
+        #expect(instance.failure?.kind == .start)
         #expect(instance.configuration.installedImage == nil)
     }
 
@@ -483,8 +485,8 @@ struct VMLifecycleCoordinatorTests {
         #expect(fixture.fileSystem.trashedURLs == [expected])
         #expect(fixture.downloadService.discardedResumeDataURLs == [expected])
         #expect(instance.configuration.linuxInstallContext != nil)
-        #expect(instance.status == .failed)
-        #expect(instance.errorMessage != nil)
+        #expect(instance.status == .initialBoot)
+        #expect(instance.failure?.kind == .start)
         #expect(instance.configuration.storageDisks == nil)
     }
 
@@ -588,7 +590,8 @@ struct VMLifecycleCoordinatorTests {
         #expect(instance.configuration.storageDisks == nil)
         // The intent survives for the next Start, its destination now persisted.
         #expect(instance.configuration.linuxInstallContext?.source == context.source)
-        #expect(instance.status == .failed)
+        #expect(instance.status == .initialBoot)
+        #expect(instance.failure?.kind == .start)
     }
 
     // MARK: - Download Destination Normalization

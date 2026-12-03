@@ -96,20 +96,21 @@ struct VMActivityTests {
         let session = UUID()
         let message = Probe().localizedDescription
         // Written out rather than read from `restAfterFailure`, so the commit
-        // is checked against the rule and not against itself.
-        let cases: [(VMOperationKind, VMLifecycle, VMLifecycle)] = [
-            (.pausing, .running(sessionID: session), .running(sessionID: session)),
+        // is checked against the rule and not against itself: where the VM
+        // rests, and the failure a Start, Resume or Suspend records beside it.
+        let cases: [(VMOperationKind, VMLifecycle, VMLifecycle, VMFailureKind?)] = [
+            (.pausing, .running(sessionID: session), .running(sessionID: session), nil),
             // A failed hot resume leaves the guest where it was, still in memory.
-            (.resuming, .livePaused(sessionID: session), .livePaused(sessionID: session)),
-            (.saving, .running(sessionID: session), .failed(message: message)),
-            (.deletingSnapshot, .stopped, .stopped),
-            (.capturingSnapshot(.stopped), .stopped, .stopped),
+            (.resuming, .livePaused(sessionID: session), .livePaused(sessionID: session), .resume),
+            (.saving, .running(sessionID: session), .stopped, .suspend),
+            (.deletingSnapshot, .stopped, .stopped, nil),
+            (.capturingSnapshot(.stopped), .stopped, .stopped, nil),
             (
                 .bringUp(.reverting(snapshotID: UUID(), resumesAfter: false)),
-                .running(sessionID: session), .stopped
+                .running(sessionID: session), .stopped, nil
             ),
         ]
-        for (kind, startedFrom, rest) in cases {
+        for (kind, startedFrom, rest, failed) in cases {
             let (instance, _) = makeInstance(startedFrom)
             instance.seedSnapshotManifest(
                 VMSnapshotManifest(snapshots: [VMSnapshot(name: "Baseline", macAddress: nil)]))
@@ -126,11 +127,12 @@ struct VMActivityTests {
                     }
                 }
             }
-            #expect(instance.lifecycle == rest, "\(kind)")
+            #expect(instance.lifecycle.standing == rest.standing, "\(kind)")
+            #expect(instance.failure == failed.map { VMFailureReport.titled($0, message) }, "\(kind)")
         }
 
-        // A bring-up's permanent failure is the failed rest carrying its
-        // message; nothing is live after it.
+        // A start's failure rests the VM stopped with the failure beside it;
+        // nothing is live after it.
         let (booting, _) = makeInstance(.stopped)
         await #expect(throws: Probe.self) {
             try await booting.activity.launchAnyBringUp(.guestStart(.starting(recovery: false))) {
@@ -138,7 +140,8 @@ struct VMActivityTests {
                 throw Probe()
             }.resolved()
         }
-        #expect(booting.lifecycle == .failed(message: message))
+        #expect(booting.lifecycle.standing == .rests(.stopped))
+        #expect(booting.failure == VMFailureReport.titled(.start, message))
         #expect(!booting.hasLiveVirtualMachine)
     }
 
@@ -246,7 +249,7 @@ struct VMActivityTests {
             .reverting(snapshotID: snapshot.id, resumesAfter: false)
         ) { bringUp in
             try await bringUp.stopSession()
-            return .rest(.afterSessionEnd, ())
+            return .rest(.atRest(.stopped), ())
         }
         try await recorder.stopped.wait { recorder.stops == 1 }
         #expect(instance.liveSessionID == session)

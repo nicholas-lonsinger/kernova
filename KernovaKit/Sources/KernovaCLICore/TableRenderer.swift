@@ -117,7 +117,8 @@ enum TableRenderer {
         case .status: return (.status, [state.presentation().text])
         // The status line names them.
         case .operation, .owed: return nil
-        case .failureMessage: return state.failureMessage.map { (.failure, [$0]) }
+        // The status line names what failed.
+        case .failure: return state.failure.map { (.failure, [$0.message]) }
         // Nothing in it is a person's to act on: its identity is a script's
         // to compare, in JSON.
         case .session: return nil

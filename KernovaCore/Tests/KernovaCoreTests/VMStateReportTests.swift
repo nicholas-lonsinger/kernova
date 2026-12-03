@@ -21,14 +21,22 @@ struct VMStateReportTests {
         let status: VMStatus
         let operation: VMHoldingOperation?
         let guest: VMGuestState?
+        /// A session is in memory whose guest no call has reported.
+        var unreported = false
         var pendingStop: VMPendingStop? = nil
         var shutdownRequestInFlight = false
-        var failureMessage: String? = nil
-        /// The status line.
+        var failure: VMFailureReport? = nil
+        /// The status line's first part.
         let line: String
+        /// The part naming the failure.
+        var failed: String? = nil
         let tint: VMStatusTint
         /// The sentence the line's first part carries, if any.
         var note: String? = nil
+    }
+
+    private static func failure(_ kind: VMFailureKind, _ message: String) -> VMFailureReport {
+        VMFailureReport.titled(kind, message)
     }
 
     private static let initialBootNote = "Start sets up its guest first."
@@ -43,16 +51,17 @@ struct VMStateReportTests {
         Row(
             status: .initialBoot, operation: nil, guest: nil, line: "Initial Boot", tint: .warning,
             note: initialBootNote),
+        // A start that failed, beside where it left the VM.
         Row(
-            status: .failed, operation: nil, guest: nil, failureMessage: "Boot failed.", line: "Failed", tint: .error,
-            note: "Boot failed."),
+            status: .stopped, operation: nil, guest: nil, failure: failure(.start, "Boot failed."), line: "Stopped",
+            failed: "Start Failed", tint: .error),
         Row(status: .suspended, operation: nil, guest: nil, line: "Suspended", tint: .warning, note: suspendedNote),
         Row(status: .running, operation: nil, guest: .executing, line: "Running", tint: .running),
         Row(status: .paused, operation: nil, guest: .paused, line: "Paused", tint: .pausedInMemory, note: pausedNote),
         Row(status: .stopped, operation: nil, guest: nil, line: "Stopped", tint: .stopped),
         // Starting, before and after it bound its session: nothing has run.
         Row(status: .stopped, operation: .starting, guest: nil, line: "Starting", tint: .warning),
-        Row(status: .stopped, operation: .starting, guest: .notStarted, line: "Starting", tint: .warning),
+        Row(status: .stopped, operation: .starting, guest: nil, unreported: true, line: "Starting", tint: .warning),
         // Restoring a saved state: its memory is still on disk.
         Row(status: .suspended, operation: .restoringSavedState, guest: nil, line: "Restoring", tint: .warning),
         Row(status: .initialBoot, operation: .installingMacOS, guest: nil, line: "Installing macOS", tint: .warning),
@@ -108,13 +117,16 @@ struct VMStateReportTests {
         // Force Stop names what holds the VM.
         let deleteForceStopped = VMLifecycle.operating(.deletingSnapshot, from: live).forceStopPending()
 
-        // A return to the Ephemeral baseline.
-        var baselineRevert = VMLifecycle.stopped
+        // A return to the Ephemeral baseline, settling a session
+        // Virtualization stopped with an error: no new work, so the failure
+        // stands.
+        var baselineRevert = VMLifecycle.stopped.holdingFailure(.stoppedWithError, "Crashed.")
         baselineRevert.begin(
-            .bringUp(.reverting(snapshotID: UUID(), resumesAfter: false)), outcome: VMOutcome(),
-            restoresEphemeralBaseline: true)
+            .bringUp(.reverting(snapshotID: UUID(), resumesAfter: false)), origin: .sessionEndRevert,
+            outcome: VMOutcome(), restoresEphemeralBaseline: true)
 
-        // A start whose session Virtualization stopped with an error.
+        // A start whose session Virtualization stopped with an error, which
+        // records it.
         let crashedStart = VMLifecycle.operating(
             .bringUp(.guestStart(.starting(recovery: false))), from: .stopped, boundSession: s,
             sessionEnd: .stoppedWithError(message: "Crashed."))
@@ -128,7 +140,16 @@ struct VMStateReportTests {
             .bringUp(.reverting(snapshotID: UUID(), resumesAfter: true)), from: live)
         revertTeardown.setOperationStop(.byOperation(VMOutcome()))
 
+        // The macOS installer's session, whose guest no call reports, and
+        // the installer's own stop of it.
+        let install = VMOperationKind.bringUp(.settingUp(.macOSInstall))
+        let installing = VMLifecycle.operating(install, from: .initialBoot, boundSession: s)
+        var installerStopping = installing
+        installerStopping.setOperationStop(.byOperation(VMOutcome()))
+
         let start = VMOperationKind.bringUp(.guestStart(.starting(recovery: false)))
+        let revert = VMOperationKind.bringUp(.reverting(snapshotID: UUID(), resumesAfter: false))
+        let paused = VMLifecycle.livePaused(sessionID: s)
         return [
             (
                 deleteForceStopped,
@@ -139,14 +160,15 @@ struct VMStateReportTests {
             (
                 baselineRevert,
                 Row(
-                    status: .stopped, operation: .revertingToBaseline, guest: nil, line: "Reverting to Baseline",
-                    tint: .warning)
+                    status: .stopped, operation: .revertingToBaseline, guest: nil,
+                    failure: failure(.stoppedWithError, "Crashed."), line: "Reverting to Baseline",
+                    failed: "Session Ended With an Error", tint: .warning)
             ),
             (
                 crashedStart,
                 Row(
-                    status: .failed, operation: .starting, guest: nil, failureMessage: "Crashed.", line: "Starting",
-                    tint: .warning)
+                    status: .stopped, operation: .starting, guest: nil, failure: failure(.stoppedWithError, "Crashed."),
+                    line: "Starting", failed: "Session Ended With an Error", tint: .warning)
             ),
             (
                 requested,
@@ -181,10 +203,16 @@ struct VMStateReportTests {
                 Row(status: .running, operation: .starting, guest: .executing, line: "Starting", tint: .warning)
             ),
             (
-                holding(.bringUp(.settingUp(.macOSInstall)), from: .initialBoot, guest: .executing),
+                installing,
                 Row(
-                    status: .running, operation: .installingMacOS, guest: .executing, line: "Installing macOS",
-                    tint: .warning)
+                    status: .initialBoot, operation: .installingMacOS, guest: nil, unreported: true,
+                    line: "Installing macOS", tint: .warning)
+            ),
+            (
+                installerStopping,
+                Row(
+                    status: .initialBoot, operation: .installingMacOS, guest: nil, unreported: true,
+                    pendingStop: .byOperation, line: "Installing macOS", tint: .warning)
             ),
             // A session ended under an operation that is no bring-up.
             (
@@ -195,8 +223,80 @@ struct VMStateReportTests {
                 .operating(
                     .attachingUSB(registryID: 1), from: live, sessionEnd: .stoppedWithError(message: "Crashed.")),
                 Row(
-                    status: .failed, operation: .attachingUSBAccessory, guest: nil, failureMessage: "Crashed.",
-                    line: "Attaching USB Accessory", tint: .warning)
+                    status: .stopped, operation: .attachingUSBAccessory, guest: nil,
+                    failure: failure(.stoppedWithError, "Crashed."), line: "Attaching USB Accessory",
+                    failed: "Session Ended With an Error", tint: .warning)
+            ),
+            // Each failure beside the rest or session it left, and one an
+            // operation that does not supersede it holds.
+            (
+                .suspended.holdingFailure(.resume, "Restore failed."),
+                Row(
+                    status: .suspended, operation: nil, guest: nil, failure: failure(.resume, "Restore failed."),
+                    line: "Suspended", failed: "Resume Failed", tint: .error, note: suspendedNote)
+            ),
+            (
+                .initialBoot.holdingFailure(.start, "Install failed."),
+                Row(
+                    status: .initialBoot, operation: nil, guest: nil, failure: failure(.start, "Install failed."),
+                    line: "Initial Boot", failed: "Start Failed", tint: .error, note: initialBootNote)
+            ),
+            (
+                .stopped.holdingFailure(.suspend, "Save failed."),
+                Row(
+                    status: .stopped, operation: nil, guest: nil, failure: failure(.suspend, "Save failed."),
+                    line: "Stopped", failed: "Suspend Failed", tint: .error)
+            ),
+            (
+                .stopped.holdingFailure(.stoppedWithError, "Crashed."),
+                Row(
+                    status: .stopped, operation: nil, guest: nil, failure: failure(.stoppedWithError, "Crashed."),
+                    line: "Stopped", failed: "Session Ended With an Error", tint: .error)
+            ),
+            (
+                paused.holdingFailure(.resume, "Resume failed."),
+                Row(
+                    status: .paused, operation: nil, guest: .paused, failure: failure(.resume, "Resume failed."),
+                    line: "Paused", failed: "Resume Failed", tint: .error, note: pausedNote)
+            ),
+            (
+                live.holdingFailure(.start, "Setup after boot failed."),
+                Row(
+                    status: .running, operation: nil, guest: .executing,
+                    failure: failure(.start, "Setup after boot failed."), line: "Running", failed: "Start Failed",
+                    tint: .error)
+            ),
+            (
+                .operating(.capturingSnapshot(.stopped), from: .stopped.holdingFailure(.start, "Boot failed.")),
+                Row(
+                    status: .stopped, operation: .takingSnapshot, guest: nil, failure: failure(.start, "Boot failed."),
+                    line: "Taking Snapshot", failed: "Start Failed", tint: .warning)
+            ),
+            (
+                .operating(.discardingSavedState, from: .suspended.holdingFailure(.resume, "Restore failed.")),
+                Row(
+                    status: .suspended, operation: .discardingSavedState, guest: nil,
+                    failure: failure(.resume, "Restore failed."), line: "Discarding Saved State",
+                    failed: "Resume Failed", tint: .warning)
+            ),
+            // The next start, resume, suspend or revert supersedes it.
+            (
+                .operating(start, from: .stopped.holdingFailure(.start, "Boot failed.")),
+                Row(status: .stopped, operation: .starting, guest: nil, line: "Starting", tint: .warning)
+            ),
+            (
+                .operating(revert, from: .stopped.holdingFailure(.stoppedWithError, "Crashed.")),
+                Row(
+                    status: .stopped, operation: .revertingToSnapshot, guest: nil, line: "Reverting to Snapshot",
+                    tint: .warning)
+            ),
+            (
+                .operating(.resuming, from: paused.holdingFailure(.resume, "Resume failed.")),
+                Row(status: .paused, operation: .resuming, guest: .paused, line: "Resuming", tint: .warning)
+            ),
+            (
+                .operating(.saving, from: live.holdingFailure(.start, "Setup after boot failed.")),
+                Row(status: .running, operation: .suspending, guest: .executing, line: "Suspending", tint: .warning)
             ),
         ]
     }
@@ -220,7 +320,7 @@ struct VMStateReportTests {
 
     /// The coarse state each status is in — the one rule relating them.
     private static let groups: [VMStatus: VMStateBucket] = [
-        .stopped: .stopped, .initialBoot: .stopped, .failed: .stopped, .suspended: .suspended,
+        .stopped: .stopped, .initialBoot: .stopped, .suspended: .suspended,
         .running: .running, .paused: .running, .heldByAnotherCopy: .heldByAnotherCopy, .preparing: .preparing,
     ]
 
@@ -256,11 +356,12 @@ struct VMStateReportTests {
 
                     // What the report states.
                     #expect(report.status == row.status, "\(label)")
-                    #expect(report.failureMessage == row.failureMessage, "\(label)")
+                    #expect(report.failure == row.failure, "\(label)")
                     #expect(report.operation == row.operation, "\(label)")
                     #expect(report.owed == owed.named.map(\.0), "\(label)")
                     #expect(report.session?.guest == row.guest, "\(label)")
-                    #expect(report.session?.id == (row.guest == nil ? nil : Self.session), "\(label)")
+                    #expect(
+                        report.session?.id == (row.guest == nil && !row.unreported ? nil : Self.session), "\(label)")
                     #expect(report.session?.pendingStop == row.pendingStop, "\(label)")
                     #expect(
                         (report.session?.shutdownRequestInFlight ?? false) == row.shutdownRequestInFlight, "\(label)")
@@ -271,14 +372,15 @@ struct VMStateReportTests {
 
                     // How it shows.
                     let shown = report.presentation()
-                    #expect(shown.parts == [row.line] + owed.named.map(\.1), "\(label)")
+                    #expect(
+                        shown.parts == [row.line] + [row.failed].compactMap(\.self) + owed.named.map(\.1), "\(label)")
                     #expect(shown.status == row.status, "\(label)")
                     #expect(shown.isBusy == (row.operation != nil), "\(label)")
                     #expect(shown.activity == (row.operation == nil ? nil : row.line), "\(label)")
                     let asChosen = owed.named.isEmpty && (network == nil || network == .attached)
                     #expect(shown.tint == (asChosen ? row.tint : .warning), "\(label)")
                     let restart = owed.named.contains { $0.0 == .restart } ? [Self.restartNote] : []
-                    #expect(shown.notes == [row.note].compactMap(\.self) + restart, "\(label)")
+                    #expect(shown.notes == [row.note, row.failure?.message].compactMap(\.self) + restart, "\(label)")
                     #expect(shown.toolTip.hasPrefix(shown.text), "\(label)")
                 }
             }
@@ -287,12 +389,12 @@ struct VMStateReportTests {
 
     @Test("A VM another copy of Kernova holds reports that hold as what it is, whatever this copy last read")
     func heldByAnotherCopyIsTheStatus() {
-        for lifecycle in VMLifecycleFixtures.settled where lifecycle.isAtRest {
+        for lifecycle in VMLifecycleFixtures.settled where lifecycle.isAtRest && lifecycle.failure == nil {
             let report = VMStateReport(
                 lifecycle: lifecycle, heldByAnotherCopy: true, network: nil, agentStatus: nil,
                 address: .heldByAnotherCopy)
             #expect(report.status == .heldByAnotherCopy, "\(lifecycle.standing)")
-            #expect(report.failureMessage == nil, "\(lifecycle.standing)")
+            #expect(report.failure == nil, "\(lifecycle.standing)")
             #expect(report.status.group == .heldByAnotherCopy, "\(lifecycle.standing)")
             #expect(report.presentation().tint == .heldByAnotherCopy, "\(lifecycle.standing)")
         }

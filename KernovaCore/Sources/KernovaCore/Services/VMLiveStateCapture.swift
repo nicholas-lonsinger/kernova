@@ -53,9 +53,7 @@ package enum VMLiveStateCapture {
     /// Virtualization has ended the session since. A write that threw leaves
     /// the slot however far it got — which a relaunch would offer as a
     /// resumable session that cannot restore — so the slot is dropped and the
-    /// suspend fails; a session that ended rests the VM where its end says,
-    /// since a failure written over that end would report a state the save
-    /// did not produce.
+    /// suspend fails, the VM resting stopped.
     package static func suspend(
         _ instance: VMInstance, _ context: borrowing VMOperationContext,
         session: any VMSnapshotSessionOperating
@@ -69,10 +67,7 @@ package enum VMLiveStateCapture {
                 "Failed to save VM '\(instance.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
             )
             context.bundle.removeSaveFile()
-            let rest: VMOperationRest =
-                context.sessionEnd == nil
-                ? .atRest(.failed(message: error.localizedDescription)) : .afterSessionEnd
-            return .failed(rest, error)
+            return .failed(.atRest(.stopped), error)
         }
         // No sidecar metadata is needed beside the save file: removable media
         // carry stable UUIDs and storage disks stable virtio block identifiers

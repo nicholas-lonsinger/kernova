@@ -276,7 +276,7 @@ struct VMRunLockTests {
 
         // A delete removes the VM and lets it go.
         try await instance.activity.delete { _ in }
-        #expect(instance.lifecycle == .removed)
+        #expect(instance.lifecycle.isRemoved)
         expectLockFollowsLifecycle(instance, store)
     }
 

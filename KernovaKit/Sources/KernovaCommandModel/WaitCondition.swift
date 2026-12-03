@@ -36,7 +36,7 @@ public enum WaitEnding: Codable, Sendable, Hashable {
     /// wait for ``WaitCondition/address``.
     case noAddressToWaitFor(UnobservableGuestAddress)
     /// The VM is not running and no operation holds it — stopped, suspended
-    /// or failed — so it has no guest to see an address for.
+    /// or not yet booted — so it has no guest to see an address for.
     /// Only a wait for ``WaitCondition/address`` ends this way.
     case notRunning
 
