@@ -5,7 +5,7 @@ title: ""
 labels: ["Review Debt"]
 ---
 
-<!-- Set the issue's type, which this template cannot: Bug for a defect, Refactor for restructuring with no behavior change, Task for anything else (`gh issue create --type`). -->
+<!-- Set the issue's type, which this template cannot: Bug for a defect, Task for anything else (`gh issue create --type`). -->
 
 ## Found during
 
@@ -17,7 +17,7 @@ labels: ["Review Debt"]
 
 ## Reached by
 
-<!-- The user gesture or supported automated flow that produces this, traced — never "a caller could". For a refactor finding, the Quality bar or Principles rule the code breaks; for a coverage finding, the new or changed behavior no test pins. Nothing to write here means the finding fails the severity bar: dismiss it instead of filing. -->
+<!-- The user gesture or supported automated flow that produces this, traced — never "a caller could". For a coverage finding, the new or changed behavior no test pins. Nothing to write here means the finding fails the severity bar: dismiss it instead of filing. -->
 
 ## Location
 
