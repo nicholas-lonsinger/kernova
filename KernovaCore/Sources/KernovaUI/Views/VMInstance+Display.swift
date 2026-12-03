@@ -22,26 +22,29 @@ extension VMInstance {
             capturesSystemKeys: capturesSystemKeys)
     }
 
-    /// Color used to tint the sidebar's OS icon.
-    ///
-    /// A VM another copy of Kernova holds is the running color dimmed.
-    /// Running with a restart owed, or off the network the user chose —
-    /// detached, or a Bridged VM on its own NAT network — is orange, and the
-    /// remaining states follow `status`.
-    var statusDisplayNSColor: NSColor {
-        if heldByAnotherCopy { return StatusColor.heldByAnotherCopy }
-        if isRunningWithRestartPending { return StatusColor.warning }
-        if status == .running && networkAttachmentNotice != nil { return StatusColor.warning }
-        switch status {
+    /// The overlays this VM's display carries now: the operation covering it
+    /// by its name, else the pause overlay while its guest is paused.
+    var displayOverlays: (isPaused: Bool, transitionText: String?) {
+        let shown = statePresentation
+        if lifecycle.operationCoversDisplay, let activity = shown.activity {
+            return (false, activity + "\u{2026}")
+        }
+        return (shown.status == .paused, nil)
+    }
+}
+
+extension VMStatusTint {
+    /// The color a VM's state is shown in.
+    var color: NSColor {
+        switch self {
         // A concrete gray (not `.secondaryLabelColor`) so the icon keeps its
         // stopped color on the selection highlight instead of inverting to white.
-        case .stopped: return .systemGray
-        case .starting, .suspended, .saving, .snapshotting, .cloning, .restoring, .installing,
-            .forceStopping, .initialBoot:
-            return StatusColor.warning
-        case .running: return StatusColor.running
-        case .paused: return StatusColor.pausedInMemory
-        case .error: return StatusColor.error
+        case .stopped: .systemGray
+        case .running: StatusColor.running
+        case .pausedInMemory: StatusColor.pausedInMemory
+        case .warning: StatusColor.warning
+        case .error: StatusColor.error
+        case .heldByAnotherCopy: StatusColor.heldByAnotherCopy
         }
     }
 }

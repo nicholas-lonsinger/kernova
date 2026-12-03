@@ -789,9 +789,6 @@ extension SidebarViewController: NSOutlineViewDelegate {
                     VMConfigurationKeyRegistry.agentInstallReminder, writing: String(false),
                     on: instance)
             },
-            isBusy: { [weak instance] in
-                instance?.lifecycle.operation != nil
-            },
             detail: rowDetail { [weak instance] in instance.map(LibraryEntry.vm) },
             tags: { [weak self, weak instance] in
                 guard let self, let instance else { return [] }

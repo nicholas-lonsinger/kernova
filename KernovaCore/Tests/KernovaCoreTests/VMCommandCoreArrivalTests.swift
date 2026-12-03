@@ -191,7 +191,7 @@ struct VMCommandCoreArrivalTests {
         let source = makeSource(in: harness)
         let clone = try await harness.core.clone(
             .id(source.id), outcome: .newMachine, waitForOutcome: true)
-        #expect(clone.status == .runtime(.stopped))
+        #expect(clone.state.status == .stopped)
 
         let refusal = try #require(throws: CommandError.self) {
             try harness.core.cancelPreparing(.id(clone.id), consent: .all)
@@ -250,7 +250,7 @@ struct VMCommandCoreArrivalTests {
         #expect(await session.calls == ["pauseIfRunning", "saveMachineState"])
         #expect(await session.guestState == .paused)
         #expect(storage.lastCloneRelativePaths == stateBoundPaths(of: source))
-        #expect(source.status == .cloning)
+        #expect(source.stateReport.operation == .cloning)
         hold.signal()
         let row = try await waiter.joined()
 

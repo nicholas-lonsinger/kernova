@@ -213,7 +213,7 @@ struct VMActivityTests {
         let waiters = [first, joined].map { stop in
             Task { @MainActor in try await stop.resolved() }
         }
-        #expect(instance.status == .forceStopping)
+        #expect(instance.stateReport.operation == .forceStopping)
 
         instance.activity.deliverSessionEvent(event, from: session)
         for waiter in waiters { try await waiter.joined() }

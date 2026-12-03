@@ -37,10 +37,6 @@ final class SidebarVMRowCellView: NSTableCellView {
     /// Commits the edited name.
     private var onCommitRename: ((String) -> Void)?
     private var onCancelRename: (() -> Void)?
-    /// Reads this row's busy state, live: the cell's own observation loop calls
-    /// it, so every observable read inside it wakes the row — including the
-    /// lifecycle operation no ``VMStatus`` case represents.
-    private var isBusy: (() -> Bool)?
     /// Reads the row's detail line, live, `nil` when rows show none.
     private var detail: (() -> String?)?
     /// Reads the tags the VM carries, live, in the library's order of its
@@ -184,7 +180,6 @@ final class SidebarVMRowCellView: NSTableCellView {
         installPromptDisabled: @escaping () -> Bool,
         agentDiskControl: @escaping () -> GuestAgentDiskControl.Model?,
         agentNudgeDismissible: @escaping () -> Bool,
-        isBusy: @escaping () -> Bool,
         detail: @escaping () -> String?,
         tags: @escaping () -> [VMTag],
         onCommitRename: @escaping (String) -> Void,
@@ -197,7 +192,6 @@ final class SidebarVMRowCellView: NSTableCellView {
         self.installPromptDisabled = installPromptDisabled
         self.agentDiskControl = agentDiskControl
         self.agentNudgeDismissible = agentNudgeDismissible
-        self.isBusy = isBusy
         self.detail = detail
         self.tags = tags
         self.onCommitRename = onCommitRename
@@ -228,14 +222,8 @@ final class SidebarVMRowCellView: NSTableCellView {
                 guard let self, let instance = self.instance else { return }
                 _ = instance.name
                 _ = instance.configuration.guestOS
-                _ = instance.status
-                // Keeps the two reads above as well: `isBusy` short-circuits, so
-                // it registers the lifecycle term only while the others are
-                // false, and the tooltip and icon color need `status` anyway.
-                _ = self.isBusy?()
-                _ = instance.hasLiveVirtualMachine
-                _ = instance.statusToolTip
-                _ = instance.statusDisplayNSColor
+                // The spinner, the icon's color and the tooltip.
+                _ = instance.statePresentation
                 _ = instance.agentPresentation
                 _ = instance.hasGuestAgentInstallerMounted
                 _ = instance.setupState
@@ -264,8 +252,8 @@ final class SidebarVMRowCellView: NSTableCellView {
         detailLabel.stringValue = detailText ?? ""
         detailLabel.isHidden = detailText == nil
 
-        let busy = isBusy?() ?? false
-        if busy {
+        let shown = instance.statePresentation
+        if shown.isBusy {
             iconView.isHidden = true
             spinner.isHidden = false
             spinner.startAnimation(nil)
@@ -273,9 +261,10 @@ final class SidebarVMRowCellView: NSTableCellView {
             spinner.stopAnimation(nil)
             spinner.isHidden = true
             iconView.isHidden = false
-            applyIconStateColor()
-            iconView.toolTip = instance.statusToolTip
+            applyIconStateColor(shown.tint)
         }
+        iconView.toolTip = shown.toolTip
+        spinner.toolTip = shown.toolTip
 
         let carried = tags?() ?? []
         tagDots.tags = carried
@@ -312,11 +301,11 @@ final class SidebarVMRowCellView: NSTableCellView {
     /// `contentTintColor` would be drawn white by the source list's selection
     /// vibrancy when its row is highlighted; a non-template, pre-colored image
     /// is exempt.
-    private func applyIconStateColor() {
+    private func applyIconStateColor(_ tint: VMStatusTint) {
         guard let instance else { return }
         let guestOS = instance.configuration.guestOS
         let configuration = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [instance.statusDisplayNSColor]))
+            .applying(NSImage.SymbolConfiguration(paletteColors: [tint.color]))
         let symbol = NSImage.systemSymbol(
             guestOS.iconName, accessibilityDescription: guestOS.displayName
         )
@@ -330,8 +319,8 @@ final class SidebarVMRowCellView: NSTableCellView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applyWarningSymbol()
-        guard instance != nil, !iconView.isHidden else { return }
-        applyIconStateColor()
+        guard let instance, !iconView.isHidden else { return }
+        applyIconStateColor(instance.statePresentation.tint)
     }
 
     /// Bakes the unreadable warning's yellow in for the current appearance.
@@ -379,7 +368,6 @@ final class SidebarVMRowCellView: NSTableCellView {
         instance = nil
         onCommitRename = nil
         onCancelRename = nil
-        isBusy = nil
         detail = nil
         detailLabel.isHidden = true
         tags = nil

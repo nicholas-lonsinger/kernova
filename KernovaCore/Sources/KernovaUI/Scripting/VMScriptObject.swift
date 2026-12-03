@@ -41,7 +41,32 @@ package final class VMScriptObject: NSObject {
 
     /// The `VM state` enumerator for the VM's status, as the Apple event code
     /// the dictionary gives it.
-    @objc var state: NSNumber { NSNumber(value: VMScriptState(info.status).code) }
+    @objc var state: NSNumber { NSNumber(value: info.state.status.scriptingCode) }
+
+    /// The `VM state group` enumerator for the VM's status's group, as the
+    /// Apple event code the dictionary gives it.
+    @objc var stateGroup: NSNumber { NSNumber(value: info.state.status.group.scriptingCode) }
+
+    @objc var failureMessage: String? { info.state.failureMessage }
+
+    /// ``VMStateReport/operation`` as its wire name.
+    @objc var operation: String? { info.state.operation?.rawValue }
+
+    /// ``VMStateReport/owed`` as their wire names.
+    @objc var owedWork: [String] { info.state.owed.map(\.rawValue) }
+
+    @objc var sessionID: String? { info.state.session?.id.uuidString }
+
+    /// ``VMSessionReport/guest`` as its wire name.
+    @objc var guestState: String? { info.state.session?.guest.rawValue }
+
+    /// ``VMSessionReport/pendingStop`` as its wire name.
+    @objc var pendingStop: String? { info.state.session?.pendingStop?.rawValue }
+
+    @objc var shutdownRequestInFlight: Bool { info.state.session?.shutdownRequestInFlight ?? false }
+
+    /// ``VMStateReport/network`` as its wire name.
+    @objc var networkAttachment: String? { info.state.network?.rawValue }
 
     @objc var guestOperatingSystem: String { info.guestOS.rawValue }
 
@@ -63,10 +88,10 @@ package final class VMScriptObject: NSObject {
 
     @objc var macAddress: String? { info.macAddress }
 
-    @objc var ipAddress: String? { info.ipAddress.address }
+    @objc var ipAddress: String? { info.state.address.address }
 
-    /// ``VMInfo/agentStatus`` as its wire name.
-    @objc var agentStatus: String? { info.agentStatus?.rawValue }
+    /// ``VMStateReport/agentStatus`` as its wire name.
+    @objc var agentStatus: String? { info.state.agentStatus?.rawValue }
 
     /// ``VMInfo/guestAgent`` as its wire name.
     @objc var agentVersion: String? { info.guestAgent?.rawValue }
@@ -80,10 +105,6 @@ package final class VMScriptObject: NSObject {
     @objc var snapshotCount: Int { info.snapshotCount }
 
     @objc var hasSnapshots: Bool { info.hasSnapshots }
-
-    /// The `VM state group` enumerator for ``VMInfo/stateBucket``, as the
-    /// Apple event code the dictionary gives it.
-    @objc var stateGroup: NSNumber { NSNumber(value: VMScriptStateGroup(info.stateBucket).code) }
 
     @objc var tags: [String]? { info.tags }
 
@@ -101,7 +122,8 @@ package final class VMScriptObject: NSObject {
         switch field {
         case .id: #keyPath(VMScriptObject.uniqueID)
         case .name: #keyPath(VMScriptObject.name)
-        case .status: #keyPath(VMScriptObject.state)
+        // Each of its fields is a property of its own (`keys(carrying:)`).
+        case .state: nil
         case .guestOS: #keyPath(VMScriptObject.guestOperatingSystem)
         case .cpuCount: #keyPath(VMScriptObject.processorCount)
         case .memoryBytes: #keyPath(VMScriptObject.memory)
@@ -109,22 +131,36 @@ package final class VMScriptObject: NSObject {
         case .networkMembership: #keyPath(VMScriptObject.networkMembership)
         case .networkName: #keyPath(VMScriptObject.networkName)
         case .macAddress: #keyPath(VMScriptObject.macAddress)
-        case .ipAddress: #keyPath(VMScriptObject.ipAddress)
-        case .agentStatus: #keyPath(VMScriptObject.agentStatus)
         case .hasSavedState: #keyPath(VMScriptObject.hasSavedState)
         case .savedStateKernovaVersion: #keyPath(VMScriptObject.savedStateVersion)
         case .isEphemeral: #keyPath(VMScriptObject.ephemeral)
         case .snapshotCount: #keyPath(VMScriptObject.snapshotCount)
         case .hasSnapshots: #keyPath(VMScriptObject.hasSnapshots)
         case .guestAgent: #keyPath(VMScriptObject.agentVersion)
-        case .stateBucket: #keyPath(VMScriptObject.stateGroup)
         case .bundlePath: #keyPath(VMScriptObject.bundlePath)
-        // `state group` is `held by another copy` exactly when this is true.
-        case .heldByAnotherCopy: nil
         case .agents: Self.guestAgentsKey
         case .tags: #keyPath(VMScriptObject.tags)
         case .createdAt: #keyPath(VMScriptObject.creationDate)
         case .lastRunAt: #keyPath(VMScriptObject.lastRunDate)
+        }
+    }
+
+    /// The Cocoa keys of the properties the dictionary reads `field` of a
+    /// VM's state by, as ``key(carrying:)`` gives one for a ``VMInfo`` field.
+    static func keys(carrying field: VMStateReport.Field) -> [String] {
+        switch field {
+        case .status: [#keyPath(VMScriptObject.state), #keyPath(VMScriptObject.stateGroup)]
+        case .failureMessage: [#keyPath(VMScriptObject.failureMessage)]
+        case .operation: [#keyPath(VMScriptObject.operation)]
+        case .owed: [#keyPath(VMScriptObject.owedWork)]
+        case .session:
+            [
+                #keyPath(VMScriptObject.sessionID), #keyPath(VMScriptObject.guestState),
+                #keyPath(VMScriptObject.pendingStop), #keyPath(VMScriptObject.shutdownRequestInFlight),
+            ]
+        case .network: [#keyPath(VMScriptObject.networkAttachment)]
+        case .agentStatus: [#keyPath(VMScriptObject.agentStatus)]
+        case .address: [#keyPath(VMScriptObject.ipAddress)]
         }
     }
 
@@ -321,65 +357,19 @@ package final class VMScriptObject: NSObject {
 
 // MARK: - VM state
 
-/// The dictionary's `VM state` enumeration, in Swift.
-///
-/// The cases and codes here and the enumerators in `Kernova.sdef` are two
-/// halves of one thing, which is what `KernovaScriptingDefinitionTests` checks.
-enum VMScriptState: CaseIterable {
-    case stopped
-    case starting
-    case running
-    case paused
-    case suspended
-    case saving
-    case snapshotting
-    case cloning
-    case restoring
-    case installing
-    case forceStopping
-    case initialBoot
-    /// ``VMStatus/error`` under a term AppleScript can parse: `error` is a
-    /// reserved word there, so a script comparing against it would not compile.
-    case failed
-    case preparing
-
-    /// The state `status` names. Exhaustive, so a new status has to be given a
-    /// term before it compiles.
-    init(_ status: VMReportedStatus) {
-        switch status {
-        case .runtime(.stopped): self = .stopped
-        case .runtime(.starting): self = .starting
-        case .runtime(.running): self = .running
-        case .runtime(.paused): self = .paused
-        case .runtime(.suspended): self = .suspended
-        case .runtime(.saving): self = .saving
-        case .runtime(.snapshotting): self = .snapshotting
-        case .runtime(.cloning): self = .cloning
-        case .runtime(.restoring): self = .restoring
-        case .runtime(.installing): self = .installing
-        case .runtime(.forceStopping): self = .forceStopping
-        case .runtime(.initialBoot): self = .initialBoot
-        case .runtime(.error): self = .failed
-        case .preparing: self = .preparing
-        }
-    }
-
-    /// The Apple event code the dictionary gives this case's term.
-    var code: FourCharCode {
+extension VMStatus {
+    /// The Apple event code the dictionary's `VM state` enumeration gives this
+    /// status's term — the other half of its enumerators in `Kernova.sdef`,
+    /// which `KernovaScriptingDefinitionTests` checks.
+    var scriptingCode: FourCharCode {
         switch self {
         case .stopped: FourCharCode(scriptingCode: "KsSt")
-        case .starting: FourCharCode(scriptingCode: "KsSg")
-        case .running: FourCharCode(scriptingCode: "KsRn")
-        case .paused: FourCharCode(scriptingCode: "KsPs")
-        case .suspended: FourCharCode(scriptingCode: "KsSu")
-        case .saving: FourCharCode(scriptingCode: "KsSv")
-        case .snapshotting: FourCharCode(scriptingCode: "KsSn")
-        case .cloning: FourCharCode(scriptingCode: "KsCl")
-        case .restoring: FourCharCode(scriptingCode: "KsRs")
-        case .installing: FourCharCode(scriptingCode: "KsIn")
-        case .forceStopping: FourCharCode(scriptingCode: "KsFs")
         case .initialBoot: FourCharCode(scriptingCode: "KsIb")
         case .failed: FourCharCode(scriptingCode: "KsEr")
+        case .suspended: FourCharCode(scriptingCode: "KsSu")
+        case .running: FourCharCode(scriptingCode: "KsRn")
+        case .paused: FourCharCode(scriptingCode: "KsPs")
+        case .heldByAnotherCopy: FourCharCode(scriptingCode: "KsHc")
         case .preparing: FourCharCode(scriptingCode: "KsPr")
         }
     }
@@ -437,40 +427,21 @@ enum VMScriptNetworkMode {
 
 // MARK: - VM state group
 
-/// The dictionary's `VM state group` enumeration, in Swift — the other half of
-/// its enumerators in `Kernova.sdef`, which `KernovaScriptingDefinitionTests`
-/// checks.
-///
-/// A group whose word is also a `VM state` term takes that enumerator's code,
-/// so `state group of virtual machine 1 is running` compares the one constant
-/// `running` names.
-enum VMScriptStateGroup {
-    case running
-    case suspended
-    case stopped
-    case heldByAnotherCopy
-    case preparing
-
-    /// The term `bucket` is named by. Exhaustive, so a new group has to be
-    /// given a term before it compiles.
-    init(_ bucket: VMStateBucket) {
-        switch bucket {
-        case .running: self = .running
-        case .suspended: self = .suspended
-        case .stopped: self = .stopped
-        case .heldByAnotherCopy: self = .heldByAnotherCopy
-        case .preparing: self = .preparing
-        }
-    }
-
-    /// The Apple event code the dictionary gives this case's term.
-    var code: FourCharCode {
+extension VMStateBucket {
+    /// The Apple event code the dictionary's `VM state group` enumeration
+    /// gives this group's term — the other half of its enumerators in
+    /// `Kernova.sdef`, which `KernovaScriptingDefinitionTests` checks.
+    ///
+    /// Every group is spelled like a `VM state` term and takes that
+    /// enumerator's code, so `state group of virtual machine 1 is running`
+    /// compares the one constant `running` names.
+    var scriptingCode: FourCharCode {
         switch self {
-        case .running: VMScriptState.running.code
-        case .suspended: VMScriptState.suspended.code
-        case .stopped: VMScriptState.stopped.code
-        case .heldByAnotherCopy: FourCharCode(scriptingCode: "KsHc")
-        case .preparing: VMScriptState.preparing.code
+        case .running: VMStatus.running.scriptingCode
+        case .suspended: VMStatus.suspended.scriptingCode
+        case .stopped: VMStatus.stopped.scriptingCode
+        case .heldByAnotherCopy: VMStatus.heldByAnotherCopy.scriptingCode
+        case .preparing: VMStatus.preparing.scriptingCode
         }
     }
 }

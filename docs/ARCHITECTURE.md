@@ -45,7 +45,10 @@ ones open in `AppResidencyController.registerAutomationFrontDoors`:
 off its `VMBundle`, and its `VMActivity` holds at most one `VMSessionContext`,
 whose `VMSession` actor alone touches the `VZVirtualMachine`. The activity
 stores the VM's lifecycle as one `VMLifecycle`, which every reader of its state
-reads and `VMAdmission` decides over.
+reads and `VMAdmission` decides over. Every surface that shows or reports a VM —
+the app's views, `kernova`, AppleScript and Shortcuts — reads it as one
+`VMStateReport`, built from that lifecycle and what its session reported, and
+words it through the report's one `presentation(networkNotice:)`.
 
 `VMBundle` holds a library bundle's committed state. It writes the state files
 through `VMBundleFiles` over the `VMBundleFileAccessing` seam, the machine

@@ -17,9 +17,7 @@ struct CLINoticeTests {
     }
 
     private let settings = [ConfigurationEntry(key: "cpus", value: "4")]
-    private let alpha = VMSummary(
-        id: UUID(), name: "Alpha Pool", status: .runtime(.stopped), ipAddress: .unavailable,
-        heldByAnotherCopy: false)
+    private let alpha = VMSummary(name: "Alpha Pool", status: .stopped)
     private let baseline = SnapshotSummary(
         id: UUID(), name: "Clean install", notes: "", kind: .cold, createdAt: Date(),
         isCurrent: true, isEphemeralBaseline: true)

@@ -69,7 +69,7 @@ extension LibraryEntry {
     fileprivate var statusName: String {
         switch self {
         case .vm(let instance):
-            instance.statusDisplayName
+            instance.statePresentation.text
         case .arriving(let arrival):
             arrival.displayLabel
         case .unreadable:
@@ -108,9 +108,10 @@ extension VMLibrarySort {
             case .live:
                 // A session settled running states when it started — not how
                 // long it ran, which pauses and host sleep would overstate;
-                // one starting, paused, or held by another copy states its
-                // status.
-                if case .vm(let instance) = entry, instance.status == .running,
+                // one paused, held by another copy, or with anything beside
+                // its status states its status.
+                if case .vm(let instance) = entry, case let shown = instance.statePresentation,
+                    shown.status == .running, shown.showsStatusAlone,
                     let started = instance.sessionContext?.runningSince
                 {
                     "Started \(Self.ago(started, now: now(), calendar: calendar))"

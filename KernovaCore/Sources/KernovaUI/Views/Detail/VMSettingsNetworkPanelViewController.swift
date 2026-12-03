@@ -139,7 +139,7 @@ final class VMSettingsNetworkPanelViewController: NSViewController, VMSettingsPa
     }
 
     /// The IP address row: the address the host last saw the guest use, with a
-    /// copy affordance, or the prose `GuestIPAddress.displayText` states
+    /// copy affordance, or the prose `GuestAddressReading.displayText` states
     /// instead. `refreshIPAddressRow()` owns its content and visibility.
     private func makeIPAddressRow() -> GroupedFormCollapsibleRow {
         let value = makeGroupedFormValueLabel("")

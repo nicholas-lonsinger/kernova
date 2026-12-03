@@ -48,10 +48,6 @@ package final class VMActivity {
     /// `VZVirtualMachine` and its device objects.
     var session: (any VMSessionOperating)? { sessionContext?.session }
 
-    var status: VMStatus { lifecycle.status }
-
-    var errorMessage: String? { lifecycle.errorMessage }
-
     /// This VM's last failure: a Start, Resume or Suspend operation that ran
     /// and failed (``VMOperationKind/recordedFailureVerb``), recorded at its
     /// ending commit whoever asked for it, or a session Virtualization stopped
@@ -1124,7 +1120,7 @@ package final class VMActivity {
         guard let operation = lifecycle.operation, operation.outcome === outcome else {
             logger.log(
                 .fault,
-                "Operation on '\(self.name, privacy: .public)' ended while the VM was \(self.status.rawValue, privacy: .public)"
+                "Operation on '\(self.name, privacy: .public)' ended while the VM was held by \(self.lifecycle.holdingOperation?.rawValue ?? "nothing", privacy: .public)"
             )
             assertionFailure("An operation ended without holding its VM")
             return nil

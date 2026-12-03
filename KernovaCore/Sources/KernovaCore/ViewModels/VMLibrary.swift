@@ -1006,6 +1006,9 @@ package final class VMLibrary: VMAdmissionPeers {
         instance.onNetworkAttachmentChanged = { [weak self] in
             self?.guestAddresses.watch()
         }
+        instance.readGuestAddress = { [weak self] instance in
+            self?.guestAddresses.reading(for: instance) ?? .unobservable(.notObservable)
+        }
         // An Ephemeral Mode VM's session ends in the return to its baseline.
         instance.activity.onUnsettledSession = { [weak self, weak instance] in
             guard let self, let instance else { return [] }

@@ -21,7 +21,7 @@ struct GetVMStateIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<VMState> {
-        .result(value: VMState(try await gateway.info(vm.id).status))
+        .result(value: VMState(try await gateway.info(vm.id).state.status))
     }
 }
 

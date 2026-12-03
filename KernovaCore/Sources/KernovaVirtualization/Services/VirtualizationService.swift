@@ -333,7 +333,7 @@ package final class VirtualizationService {
         let mode = context.mode
         Self.logger.log(
             .debug,
-            "takeSnapshot: mode=\(String(describing: mode), privacy: .public), status=\(instance.status.displayName, privacy: .public)"
+            "takeSnapshot: mode=\(String(describing: mode), privacy: .public)"
         )
         let snapshot = request.record(capturedIn: mode)
         switch mode {
@@ -518,7 +518,7 @@ package final class VirtualizationService {
         let snapshot = context.snapshot
         Self.logger.log(
             .debug,
-            "revertToSnapshot: status=\(instance.status.displayName, privacy: .public), hasVM=\(instance.hasLiveVirtualMachine, privacy: .public)"
+            "revertToSnapshot: hasVM=\(instance.hasLiveVirtualMachine, privacy: .public)"
         )
         let snapshotID = snapshot.id
 

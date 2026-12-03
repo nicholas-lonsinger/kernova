@@ -85,7 +85,7 @@ final class VMDisplayPlaceholderContentViewController: NSViewController {
             track: { [weak self] in
                 guard let self else { return }
                 _ = self.instance.displayMode
-                _ = self.instance.status
+                _ = self.instance.lifecycle
                 _ = self.instance.hasLiveVirtualMachine
             },
             apply: { [weak self] in
@@ -111,8 +111,10 @@ final class VMDisplayPlaceholderContentViewController: NSViewController {
         case .popOut: return .poppedOut
         case .hidden: return .displayClosed
         case .inline:
-            if instance.status == .suspended { return .suspended }
+            // A session in memory is live, a restore's before its guest runs
+            // included.
             if instance.hasLiveVirtualMachine { return .live }
+            if instance.statePresentation.status == .suspended { return .suspended }
             return .noDisplay
         }
     }

@@ -1,5 +1,6 @@
 import AppKit
 import KernovaAppKitShared
+import KernovaCommandModel
 import KernovaCore
 import KernovaKit
 import KernovaLogging
@@ -307,8 +308,9 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
     /// rather than replacing the running-count line, so headless users never
     /// lose the at-a-glance view of how many VMs are running.
     private func updateTooltip() {
-        let count =
-            viewModel.instances.lazy.filter(\.isKeepingAppAlive).count + viewModel.arrivals.count
+        // The VMs whose state reads as the Running group, as the sidebar's
+        // filter and groups count them.
+        let count = viewModel.instances.lazy.filter { $0.statePresentation.status.group == .running }.count
         var lines: [String]
         switch count {
         case 0: lines = ["Kernova"]

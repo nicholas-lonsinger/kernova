@@ -66,7 +66,7 @@ package struct VMOverviewResolved: Sendable {
     /// title and the Network card read its ``NetworkChoiceLabel/text``.
     var networkModeLabel: NetworkChoiceLabel?
     /// What the guest's address resolves to for the mode it is on.
-    package var ipAddress: GuestIPAddress = .unavailable
+    package var ipAddress: GuestAddressReading = .notRunning
     /// Each storage disk's and removable medium's sizes by attachment id, once
     /// the off-main measurement covering it lands.
     package var attachmentSizes: [UUID: VMBundleLayout.DiskSizes] = [:]

@@ -9,7 +9,7 @@ public enum WaitCondition: String, Codable, Sendable, Hashable, CaseIterable {
     /// The guest agent is connected and runs the payload the host bundles.
     case agent
     /// Kernova has seen the guest use an address on its network
-    /// (``GuestIPAddress/observed(_:)``).
+    /// (``GuestAddressReading/observed(_:)``).
     case address
 
     /// What a wait that gave up on `vm` after `seconds` observed.
@@ -35,8 +35,8 @@ public enum WaitEnding: Codable, Sendable, Hashable {
     /// the reason says, so only a change to that configuration could meet a
     /// wait for ``WaitCondition/address``.
     case noAddressToWaitFor(UnobservableGuestAddress)
-    /// The VM is not running and no operation holds it — stopped, suspended,
-    /// or in the error status — so it has no guest to see an address for.
+    /// The VM is not running and no operation holds it — stopped, suspended
+    /// or failed — so it has no guest to see an address for.
     /// Only a wait for ``WaitCondition/address`` ends this way.
     case notRunning
 

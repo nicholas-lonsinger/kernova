@@ -1,4 +1,5 @@
 import AppKit
+import KernovaCommandModel
 import KernovaCore
 import KernovaKit
 
@@ -82,7 +83,7 @@ final class StatusMenuVMSection {
                 guard instance.isKeepingAppAlive else { return nil }
                 return StatusMenuVMRow(
                     instanceID: instance.instanceID,
-                    title: "\(instance.name) — \(instance.statusDisplayName)",
+                    title: "\(instance.name) — \(instance.statePresentation.text)",
                     cancelRestart: capabilities.cancelRestartOffer(for: instance),
                     noticeText: Self.noticeText(for: instance))
             case .unreadable, .pending:

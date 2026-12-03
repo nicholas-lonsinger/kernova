@@ -166,14 +166,14 @@ extension KernovaCommand {
                 switch answered {
                 case .ipAddress(let reading) where !wait: address = try Self.line(for: reading, vm: vm)
                 case .info(let info) where wait:
-                    guard let seen = info.ipAddress.address else { throw answered.unexpectedAnswer }
+                    guard let seen = info.state.address.address else { throw answered.unexpectedAnswer }
                     address = seen
                 default: throw answered.unexpectedAnswer
                 }
                 // Both formats print only an address: one that is not refuses
                 // whether or not JSON could have described it.
                 Console.out(
-                    options.format == .json ? try JSONRenderer.render(GuestIPAddress.observed(address)) : address)
+                    options.format == .json ? try JSONRenderer.render(GuestAddressReading.observed(address)) : address)
             }
         }
 

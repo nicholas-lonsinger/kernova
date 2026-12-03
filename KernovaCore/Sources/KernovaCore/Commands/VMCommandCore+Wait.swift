@@ -16,7 +16,7 @@ extension VMCommandCore {
     ///   ``CommandError/operationFailed(verb:title:message:recovery:)``
     ///   carrying the failure's own message — a create, clone or import's
     ///   included. A failure recorded before the wait began does not end it: a
-    ///   VM in the error status can be started from there.
+    ///   failed VM can be started from there.
     /// - when the VM leaves the library otherwise, with ``WaitEnding/removed``.
     /// - for ``WaitCondition/address``, at once — at the start included —
     ///   when Kernova can see no address for the guest as the VM is
@@ -121,11 +121,13 @@ extension VMCommandCore {
         let addresses = library.guestAddresses
         switch (condition, entry) {
         case (.running, .vm(let instance)):
-            return instance.status == .running ? .met : .unmet
+            // Its guest executing, and no operation holding the VM: one that
+            // holds it refuses as busy the verbs a caller waits to send.
+            return instance.lifecycle.settled == .live(.executing) ? .met : .unmet
         case (.stopped, .vm(let instance)):
-            // Not `status`: an operation holding the VM presents Stopped once
-            // the guest powers off under it, before the revert or boot it
-            // owes is admitted.
+            // At rest, and no operation holding the VM: one that holds it
+            // reads stopped once the guest powers off under it, before the
+            // revert or boot it owes is admitted.
             return instance.lifecycle.settled == .rests(.stopped) ? .met : .unmet
         case (.agent, .vm(let instance)):
             return instance.agentPresentation?.status.endsAWaitForTheAgent == true ? .met : .unmet

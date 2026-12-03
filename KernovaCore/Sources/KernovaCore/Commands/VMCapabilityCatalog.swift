@@ -474,7 +474,7 @@ package struct VMCapabilityCatalog {
         guard isApplicable(.cancelRestart, to: instance) else { return nil }
         return VMInstance.CancelRestartOffer(
             decision: decision(.cancelRestart, on: instance, posture: .offer),
-            asks: instance.ephemeralBaselineSnapshot != nil)
+            asks: instance.ephemeralBaselineSnapshot != nil, on: instance.lifecycle)
     }
 
     /// What a group's action does to one VM, by the capabilities its state

@@ -67,10 +67,11 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
         let backing = VMDisplayBackingView()
         backing.onResume = onResume
         backing.transferHost = { [weak instance] in instance }
+        let overlays = instance.displayOverlays
         backing.update(
             display: instance.session?.virtualMachineSession?.displayHandle,
-            isPaused: instance.status == .paused,
-            transitionText: instance.status.transitionLabel,
+            isPaused: overlays.isPaused,
+            transitionText: overlays.transitionText,
             processEnd: instance.processEndInstruction,
             settings: instance.displayViewSettings
         )
@@ -175,28 +176,31 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
                 guard let self else { return }
                 // Everything the toolbar's items read, owned by the manager so
                 // the read set stays in step with the enablement it feeds —
-                // `status` and `hasLiveVirtualMachine`, which the dismissal
-                // branch below also reads, are among them.
+                // the lifecycle, which the dismissal branch below also reads,
+                // among them.
                 self.toolbarManager.trackItemState()
                 // Everything `displayViewSettings` reads, so a settings change —
                 // and a fullscreen transition, which moves what system-key
                 // forwarding resolves to — reaches the live view.
                 _ = self.instance.displayViewSettings
+                _ = self.instance.displayOverlays
                 _ = self.instance.hasLiveEphemeralSession
                 _ = self.instance.name
                 _ = self.instance.processEndInstruction
             },
             apply: { [weak self] in
                 guard let self else { return }
-                let status = self.instance.status
-                if status == .stopped || status == .error || status == .suspended {
-                    // The VM went away out from under the window.
+                let lifecycle = self.instance.lifecycle
+                if lifecycle.sessionID == nil, lifecycle.operation == nil {
+                    // The VM went away out from under the window: nothing is
+                    // in memory and nothing holds it.
                     self.onRequestDismissal?()
                 } else {
+                    let overlays = self.instance.displayOverlays
                     self.backingView.update(
                         display: self.instance.session?.virtualMachineSession?.displayHandle,
-                        isPaused: status == .paused,
-                        transitionText: status.transitionLabel,
+                        isPaused: overlays.isPaused,
+                        transitionText: overlays.transitionText,
                         processEnd: self.instance.processEndInstruction,
                         settings: self.instance.displayViewSettings
                     )

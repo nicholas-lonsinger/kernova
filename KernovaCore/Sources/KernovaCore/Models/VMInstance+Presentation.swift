@@ -121,19 +121,6 @@ extension VMInstance {
         return dragOut.takeGuestDrag(display: display, while: { [weak self] in self?.lifecycle.guestRuns == true })
     }
 
-    /// What a person reads for this VM's status in the app: a running VM owed
-    /// a restart (``VMLifecycle/restartPending``) reads as that request, which
-    /// its guest has not taken.
-    package var statusDisplayName: String {
-        if isRunningWithRestartPending { return "Restart Requested" }
-        return status.displayName(heldByAnotherCopy: heldByAnotherCopy)
-    }
-
-    /// Whether this VM shows Running with a restart owed to its session's end.
-    package var isRunningWithRestartPending: Bool {
-        status == .running && lifecycle.restartPending
-    }
-
     /// The guest-reported OS version for display, or `nil` when no agent has
     /// reported one and there is nothing to show.
     package var guestOSVersionDisplay: String? {
@@ -154,13 +141,20 @@ extension VMInstance {
         let missingInterface = configuration.bridgedInterfaceIdentifier.map {
             "network interface \($0) isn\u{2019}t available"
         }
-        if isOnBridgedFallback {
+        let retrying: Bool
+        switch reportedNetwork {
+        case .attached?, nil:
+            return nil
+        case .bridgedFallback?:
             let message =
                 missingInterface.map { "The \($0), so this VM is on an \(bridgedFallbackNetwork)." }
                 ?? "No network interface can be bridged, so this VM is on an \(bridgedFallbackNetwork)."
             return NetworkAttachmentNotice(message: message, offersReconnect: reconcilesNetworkAttachment)
+        case .detached?:
+            retrying = false
+        case .detachedRetrying?:
+            retrying = true
         }
-        guard case .detached(let retrying) = networkAttachment else { return nil }
         // NAT and Host Only wait on the app's own network, not a host
         // interface — pointing the user at Wi-Fi/Ethernet would misdirect
         // them.
@@ -181,20 +175,6 @@ extension VMInstance {
             message: "This VM isn\u{2019}t connected to a network: \(reason)."
                 + (retrying ? " Kernova is trying again." : ""),
             offersReconnect: !retrying && reconcilesNetworkAttachment)
-    }
-
-    /// Tooltip explaining the VM state variant, or `nil` for standard states.
-    package var statusToolTip: String? {
-        if heldByAnotherCopy { return statusDisplayName + "." }
-        if status == .initialBoot { return "Click Start to install macOS" }
-        if status == .error { return errorMessage }
-        if isRunningWithRestartPending { return "Kernova starts the VM again once its guest shuts down" }
-        if status == .running, let networkAttachmentNotice { return networkAttachmentNotice.message }
-        return switch status {
-        case .paused: "VM is paused in memory"
-        case .suspended: "VM state is saved to disk"
-        default: nil
-        }
     }
 
     /// What the stop slot — the toolbar segment and the menu item sharing it —
@@ -251,6 +231,25 @@ extension VMInstance {
         /// Whether choosing it asks first: an Ephemeral Mode VM returns to its
         /// baseline if its guest then shuts down.
         package let asks: Bool
+        /// What Kernova is still doing to the session that it waits for, said
+        /// beneath it while it is disabled.
+        package let reason: String?
+
+        /// The offer admission decides as `decision` on a VM whose lifecycle
+        /// is `lifecycle`.
+        init(decision: VMAdmission.Decision?, asks: Bool, on lifecycle: VMLifecycle) {
+            self.decision = decision
+            self.asks = asks
+            reason =
+                switch decision {
+                case .refuse(.stopRequestInFlight)?:
+                    "Unavailable while the shutdown request is being sent."
+                case .refuse(.busy(let kind))?:
+                    "Unavailable while the virtual machine is \(lifecycle.holdingOperation(kind).phrase)."
+                default:
+                    nil
+                }
+        }
 
         /// Whether it can be chosen now.
         package var isEnabled: Bool { decision == .admit }
@@ -258,19 +257,6 @@ extension VMInstance {
         /// The menu title, with an ellipsis where choosing it asks first.
         package var title: String {
             asks ? AppCommandTitle.cancelRestart + "\u{2026}" : AppCommandTitle.cancelRestart
-        }
-
-        /// What Kernova is still doing to the session that it waits for, said
-        /// beneath it while it is disabled.
-        @MainActor package var reason: String? {
-            switch decision {
-            case .refuse(.stopRequestInFlight)?:
-                "Unavailable while the shutdown request is being sent."
-            case .refuse(.busy(let kind))?:
-                "Unavailable while the virtual machine is \(VMCommandCore.busyDescription(kind))."
-            default:
-                nil
-            }
         }
     }
 }

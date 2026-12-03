@@ -4,6 +4,7 @@ import KernovaTestSupport
 import Testing
 
 @testable import KernovaCore
+@testable import KernovaCoreTestSupport
 
 @Suite("VMConsentPolicy Tests", .caseScoped)
 @MainActor
@@ -58,9 +59,7 @@ struct VMConsentPolicyTests {
 
     // MARK: - Step routes
 
-    private let vm = VMSummary(
-        id: UUID(), name: "Clone", status: .runtime(.stopped), ipAddress: .unavailable,
-        heldByAnotherCopy: false)
+    private let vm = VMSummary(name: "Clone", status: .stopped)
 
     private func requirement(routes: Int = 2) -> StepRequirement {
         StepRequirement(

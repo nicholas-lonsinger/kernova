@@ -3,20 +3,44 @@ import KernovaCommandModel
 import KernovaTestSupport
 import Testing
 
-/// The names a VM's status and a guest agent's cross the wire by — what
+/// The names a VM's state and a guest agent's status cross the wire by — what
 /// `kernova list` and `kernova info --format json` print and AppleScript's
-/// `agent status` reads, which scripts compare against.
+/// text properties read, which scripts compare against.
 @Suite("Status wire names", .caseScoped)
 struct StatusWireNameTests {
-    @Test("Every status a VM or a guest agent reports crosses as the name scripts compare against, and reads back")
+    @Test(
+        "Every fact a VM's state or a guest agent reports crosses as the name scripts compare against, and reads back")
     func everyStatusCrossesAsItsName() {
-        let statuses: [(VMReportedStatus, String)] = [
-            (.runtime(.stopped), "stopped"), (.runtime(.starting), "starting"), (.runtime(.running), "running"),
-            (.runtime(.paused), "paused"), (.runtime(.suspended), "suspended"), (.runtime(.saving), "saving"),
-            (.runtime(.snapshotting), "snapshotting"), (.runtime(.cloning), "cloning"),
-            (.runtime(.restoring), "restoring"), (.runtime(.installing), "installing"),
-            (.runtime(.forceStopping), "forceStopping"), (.runtime(.initialBoot), "initialBoot"),
-            (.runtime(.error), "error"), (.preparing, "preparing"),
+        let statuses: [(VMStatus, String)] = [
+            (.stopped, "stopped"), (.initialBoot, "initialBoot"), (.failed, "failed"), (.suspended, "suspended"),
+            (.running, "running"), (.paused, "paused"), (.heldByAnotherCopy, "heldByAnotherCopy"),
+            (.preparing, "preparing"),
+        ]
+        let operations: [(VMHoldingOperation, String)] = [
+            (.starting, "starting"), (.restoringSavedState, "restoringSavedState"),
+            (.installingMacOS, "installingMacOS"), (.downloadingInstallerImage, "downloadingInstallerImage"),
+            (.revertingToSnapshot, "revertingToSnapshot"), (.revertingToBaseline, "revertingToBaseline"),
+            (.pausing, "pausing"), (.resuming, "resuming"), (.suspending, "suspending"),
+            (.takingSnapshot, "takingSnapshot"), (.deletingSnapshot, "deletingSnapshot"),
+            (.attachingUSBAccessory, "attachingUSBAccessory"), (.detachingUSBAccessory, "detachingUSBAccessory"),
+            (.updatingRemovableMedia, "updatingRemovableMedia"), (.forceStopping, "forceStopping"),
+            (.discardingSavedState, "discardingSavedState"), (.deleting, "deleting"),
+            (.creatingStorageDisk, "creatingStorageDisk"), (.removingStorageDisk, "removingStorageDisk"),
+            (.creatingRemovableDisk, "creatingRemovableDisk"), (.cloning, "cloning"),
+        ]
+        let owed: [(VMOwedWork, String)] = [
+            (.start, "start"), (.resume, "resume"), (.restart, "restart"), (.baselineRevert, "baselineRevert"),
+            (.pauseForSleep, "pauseForSleep"), (.resumeAfterWake, "resumeAfterWake"),
+            (.removableMediaUpdate, "removableMediaUpdate"), (.usbAccessoryAttach, "usbAccessoryAttach"),
+            (.request, "request"),
+        ]
+        let guests: [(VMGuestState, String)] = [
+            (.notStarted, "notStarted"), (.executing, "executing"), (.paused, "paused"),
+        ]
+        let stops: [(VMPendingStop, String)] = [(.forceStop, "forceStop"), (.byOperation, "byOperation")]
+        let attachments: [(VMNetworkAttachment, String)] = [
+            (.attached, "attached"), (.bridgedFallback, "bridgedFallback"), (.detached, "detached"),
+            (.detachedRetrying, "detachedRetrying"),
         ]
         let agents: [(VMAgentStatus, String)] = [
             (.waiting, "waiting"), (.agent(.current), "current"), (.agent(.connected), "connected"),
@@ -24,12 +48,16 @@ struct StatusWireNameTests {
             (.agent(.updating), "updating"), (.agent(.disconnected), "disconnected"),
         ]
 
-        for (status, name) in statuses {
-            expectCrossing(status, as: name)
-        }
-        for (status, name) in agents {
-            expectCrossing(status, as: name)
-        }
+        #expect(statuses.count == VMStatus.allCases.count)
+        #expect(operations.count == VMHoldingOperation.allCases.count)
+        #expect(owed.count == VMOwedWork.allCases.count)
+        for (value, name) in statuses { expectCrossing(value, as: name) }
+        for (value, name) in operations { expectCrossing(value, as: name) }
+        for (value, name) in owed { expectCrossing(value, as: name) }
+        for (value, name) in guests { expectCrossing(value, as: name) }
+        for (value, name) in stops { expectCrossing(value, as: name) }
+        for (value, name) in attachments { expectCrossing(value, as: name) }
+        for (value, name) in agents { expectCrossing(value, as: name) }
     }
 
     /// Expects `value` to encode as the bare JSON string `name`, and that

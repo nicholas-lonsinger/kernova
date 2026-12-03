@@ -19,11 +19,7 @@ enum TableRenderer {
         return columns(
             headings: ["NAME", "STATUS", "IP ADDRESS", "ID"],
             rows: rows.map {
-                [
-                    $0.name,
-                    $0.status.displayName(heldByAnotherCopy: $0.heldByAnotherCopy),
-                    render($0.ipAddress), $0.id.uuidString,
-                ]
+                [$0.name, $0.state.presentation().text, render($0.state.address), $0.id.uuidString]
             })
     }
 
@@ -33,6 +29,7 @@ enum TableRenderer {
     /// lines after the first start at the value column.
     static func render(_ report: VMInfoReport) -> String {
         var lines = slots(of: VMInfo.Field.self) { row(showing: $0, of: report.info) }
+        lines.merge(slots(of: VMStateReport.Field.self) { row(showing: $0, of: report.info) }) { info, _ in info }
         lines[.disks] = report.storageDisks.isEmpty ? ["\u{2013}"] : report.storageDisks.map(disk)
         let fields = InfoRow.allCases.compactMap { row in lines[row].map { (row.rawValue, $0) } }
         let width = fields.map(\.0.count).max() ?? 0
@@ -49,6 +46,8 @@ enum TableRenderer {
         case name = "Name"
         case identifier = "Identifier"
         case status = "Status"
+        case failure = "Failure"
+        case session = "Session"
         case guest = "Guest"
         case cpus = "CPUs"
         case memory = "Memory"
@@ -74,11 +73,8 @@ enum TableRenderer {
         switch field {
         case .name: (.name, [info.name])
         case .id: (.identifier, [info.id.uuidString])
-        case .status: (.status, [info.status.displayName(heldByAnotherCopy: info.heldByAnotherCopy)])
-        // Status reads it.
-        case .heldByAnotherCopy: nil
-        // Status names the state the group coarsens.
-        case .stateBucket: nil
+        // Each of its fields prints a row of its own.
+        case .state: nil
         case .guestOS: (.guest, [info.guestOS.rawValue])
         case .cpuCount: (.cpus, [String(info.cpuCount)])
         case .memoryBytes: (.memory, [memory(info.memoryBytes)])
@@ -89,15 +85,14 @@ enum TableRenderer {
                     info.networkMode.map { mode in
                         [mode.rawValue, info.networkName?.title ?? info.networkMembership].compactMap(\.self)
                             .joined(separator: ", ")
+                            + (info.state.network.map { " (\($0.displayName))" } ?? "")
                     } ?? "Off"
                 ]
             )
         // Network reads them beside the mode.
         case .networkMembership, .networkName: nil
         case .macAddress: info.macAddress.map { (.macAddress, [$0]) }
-        case .ipAddress: (.ipAddress, [render(info.ipAddress)])
-        case .agentStatus: (.guestAgent, [info.agentStatus?.rawValue ?? "\u{2013}"] + info.agents.map(render))
-        // Guest Agent lists them under the status.
+        // Guest Agent lists them under the state's agent status.
         case .agents: nil
         case .guestAgent: info.guestAgent.map { (.agentVersion, [$0.displayName]) }
         case .hasSavedState: (.savedState, [info.hasSavedState ? "Yes" : "No"])
@@ -113,6 +108,34 @@ enum TableRenderer {
         case .lastRunAt: (.lastRun, [info.lastRunAt.map(moment) ?? "No run recorded"])
         case .bundlePath: (.bundle, [info.bundlePath])
         }
+    }
+
+    /// The row `field` of `info`'s state prints, and its lines; `nil` for a
+    /// field another row reads, or one with no value to print.
+    private static func row(showing field: VMStateReport.Field, of info: VMInfo) -> (InfoRow, [String])? {
+        let state = info.state
+        switch field {
+        case .status: return (.status, [state.presentation().text])
+        // Status names them beside the status.
+        case .operation, .owed: return nil
+        case .failureMessage: return state.failureMessage.map { (.failure, [$0]) }
+        case .session: return state.session.map { (.session, [session($0)]) }
+        // Network names it beside the network the VM joins.
+        case .network: return nil
+        case .agentStatus:
+            return (.guestAgent, [state.agentStatus?.rawValue ?? "\u{2013}"] + info.agents.map(render))
+        case .address: return (.ipAddress, [render(state.address)])
+        }
+    }
+
+    /// A session as its row prints it: its identifier, then what its guest
+    /// is doing and any stop on its way.
+    private static func session(_ session: VMSessionReport) -> String {
+        [
+            session.id.uuidString, "Guest \(session.guest.displayName)",
+            session.pendingStop.map { "\($0.displayName) Pending" },
+            session.shutdownRequestInFlight ? "Shutdown Request Being Sent" : nil,
+        ].compactMap(\.self).joined(separator: ", ")
     }
 
     /// One storage disk as its line of the `Disks` field: its label, then
@@ -372,13 +395,8 @@ enum TableRenderer {
     ///
     /// Each non-address case is a different answer to "what is its address",
     /// and collapsing them to a blank would lose the only useful part.
-    static func render(_ address: GuestIPAddress) -> String {
-        switch address {
-        case .observed(let value): value
-        case .notObserved: "Not seen"
-        case .externallyAssigned: "Assigned by your network"
-        case .unavailable: "None"
-        }
+    static func render(_ address: GuestAddressReading) -> String {
+        address.displayText ?? "None"
     }
 
     /// A moment, in this Mac's own locale and time zone.

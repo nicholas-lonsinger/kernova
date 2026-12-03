@@ -2,9 +2,10 @@ import Foundation
 import KernovaCommandModel
 
 extension VMInstance {
-    /// The coarse state this VM is in, as this copy sees it.
+    /// The coarse state this VM is in, as this copy sees it: its reported
+    /// status's ``VMStatus/group``.
     var stateBucket: VMStateBucket {
-        heldByAnotherCopy ? .heldByAnotherCopy : lifecycle.stateBucket
+        VMStateReport.status(of: lifecycle, heldByAnotherCopy: heldByAnotherCopy).status.group
     }
 
     /// What a ``VMLibraryFilter`` reads of this VM, with `networks` the

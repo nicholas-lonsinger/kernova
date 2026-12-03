@@ -125,15 +125,3 @@ package struct NetworkChoiceLabel: Equatable, Sendable {
         NetworkChoiceLabel(group: group, entry: entry + " (unavailable)")
     }
 }
-
-extension GuestIPAddress {
-    /// The address as a surface states it, `nil` where there is nothing to say.
-    package var displayText: String? {
-        switch self {
-        case .unavailable: nil
-        case .externallyAssigned: "Assigned by your network"
-        case .notObserved: "Not seen on the network"
-        case .observed(let address): address
-        }
-    }
-}

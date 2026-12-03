@@ -10,24 +10,14 @@ public struct VMSummary: Codable, Sendable, Hashable {
     public let id: UUID
     /// The VM's name, its own in the library.
     public let name: String
-    /// The VM's status.
-    public let status: VMReportedStatus
-    /// What the guest's address resolves to on the network its mode joins.
-    public let ipAddress: GuestIPAddress
-    /// Whether the app last found another running copy of Kernova holding the
-    /// VM, which is at rest in the copy answering.
-    public let heldByAnotherCopy: Bool
+    /// The VM's state.
+    public let state: VMStateReport
 
     /// Names one VM.
-    public init(
-        id: UUID, name: String, status: VMReportedStatus, ipAddress: GuestIPAddress,
-        heldByAnotherCopy: Bool
-    ) {
+    public init(id: UUID, name: String, state: VMStateReport) {
         self.id = id
         self.name = name
-        self.status = status
-        self.ipAddress = ipAddress
-        self.heldByAnotherCopy = heldByAnotherCopy
+        self.state = state
     }
 }
 
@@ -93,8 +83,8 @@ public struct VMInfo: Codable, Sendable, Hashable {
     public let id: UUID
     /// The VM's display name.
     public let name: String
-    /// The VM's status.
-    public let status: VMReportedStatus
+    /// The VM's state.
+    public let state: VMStateReport
     /// Which guest the VM runs.
     public let guestOS: VMGuestOS
     /// Virtual CPUs the guest is configured with.
@@ -112,12 +102,6 @@ public struct VMInfo: Codable, Sendable, Hashable {
     public let networkName: VMNetworkName?
     /// The address the guest presents on that network.
     public let macAddress: String?
-    /// What the guest's address resolves to on the network its mode joins.
-    public let ipAddress: GuestIPAddress
-    /// How the guest agents stand this session, `nil` while Kernova reaches no
-    /// agent in the VM: while it is stopped or suspended, or runs macOS
-    /// Recovery and no agent has connected.
-    public let agentStatus: VMAgentStatus?
     /// Whether the bundle holds a suspended session.
     public let hasSavedState: Bool
     /// The Kernova version and build that wrote that session's saved state,
@@ -134,14 +118,8 @@ public struct VMInfo: Codable, Sendable, Hashable {
     /// How the guest's agents stand against the ones the app bundles, `nil`
     /// when an agent has connected and nothing is bundled to judge it against.
     public let guestAgent: VMGuestAgentBucket?
-    /// The coarse state the VM is in, by whether a session is live in the
-    /// copy answering.
-    public let stateBucket: VMStateBucket
     /// Where the VM's bundle lives.
     public let bundlePath: String
-    /// Whether the app last found another running copy of Kernova holding the
-    /// VM, which is at rest in the copy answering.
-    public let heldByAnotherCopy: Bool
     /// Each guest agent the agent hub serves, as the Guest Agent Status window
     /// lists them: connected ones newest first, then the ones that left this
     /// session, most recently gone first; empty for a guest whose agents the
@@ -163,9 +141,9 @@ public struct VMInfo: Codable, Sendable, Hashable {
     /// Codable synthesis binds the cases to the stored properties both ways
     /// only while each property is a `let` with no default value.
     public enum Field: String, CodingKey, CaseIterable, Sendable {
-        case id, name, status, guestOS, cpuCount, memoryBytes, networkMode, networkMembership, networkName
-        case macAddress, ipAddress, agentStatus, hasSavedState, savedStateKernovaVersion, isEphemeral
-        case snapshotCount, hasSnapshots, guestAgent, stateBucket, bundlePath, heldByAnotherCopy, agents, tags
+        case id, name, state, guestOS, cpuCount, memoryBytes, networkMode, networkMembership, networkName
+        case macAddress, hasSavedState, savedStateKernovaVersion, isEphemeral
+        case snapshotCount, hasSnapshots, guestAgent, bundlePath, agents, tags
         case createdAt, lastRunAt
     }
 
@@ -175,7 +153,7 @@ public struct VMInfo: Codable, Sendable, Hashable {
     public init(
         id: UUID,
         name: String,
-        status: VMReportedStatus,
+        state: VMStateReport,
         guestOS: VMGuestOS,
         cpuCount: Int,
         memoryBytes: UInt64,
@@ -183,17 +161,13 @@ public struct VMInfo: Codable, Sendable, Hashable {
         networkMembership: String?,
         networkName: VMNetworkName?,
         macAddress: String?,
-        ipAddress: GuestIPAddress,
-        agentStatus: VMAgentStatus?,
         hasSavedState: Bool,
         savedStateKernovaVersion: String?,
         isEphemeral: Bool,
         snapshotCount: Int,
         hasSnapshots: Bool,
         guestAgent: VMGuestAgentBucket?,
-        stateBucket: VMStateBucket,
         bundlePath: String,
-        heldByAnotherCopy: Bool,
         agents: [VMAgentLine],
         tags: [String]?,
         createdAt: Date,
@@ -201,7 +175,7 @@ public struct VMInfo: Codable, Sendable, Hashable {
     ) {
         self.id = id
         self.name = name
-        self.status = status
+        self.state = state
         self.guestOS = guestOS
         self.cpuCount = cpuCount
         self.memoryBytes = memoryBytes
@@ -209,17 +183,13 @@ public struct VMInfo: Codable, Sendable, Hashable {
         self.networkMembership = networkMembership
         self.networkName = networkName
         self.macAddress = macAddress
-        self.ipAddress = ipAddress
-        self.agentStatus = agentStatus
         self.hasSavedState = hasSavedState
         self.savedStateKernovaVersion = savedStateKernovaVersion
         self.isEphemeral = isEphemeral
         self.snapshotCount = snapshotCount
         self.hasSnapshots = hasSnapshots
         self.guestAgent = guestAgent
-        self.stateBucket = stateBucket
         self.bundlePath = bundlePath
-        self.heldByAnotherCopy = heldByAnotherCopy
         self.agents = agents
         self.tags = tags
         self.createdAt = createdAt
@@ -913,16 +883,16 @@ public struct FilesKept: Codable, Sendable, Hashable {
 public enum CommandErrorDTO: Codable, Sendable, Hashable {
     /// No VM answers to the selector.
     case notFound(selector: VMSelector)
-    /// The VM's current state does not admit the verb. `settings` names the
-    /// assignments a refused `setConfiguration` would have made, empty for
-    /// every other verb. `processEnd` is how to end the VM's process, while
-    /// that state is a Force Stop waiting on it.
+    /// The VM's current state, as `vm` reports it, does not admit the verb.
+    /// `settings` names the assignments a refused `setConfiguration` would
+    /// have made, empty for every other verb. `processEnd` is how to end the
+    /// VM's process, while that state is a Force Stop waiting on it.
     case invalidState(
-        vm: VMSummary, current: VMStatus, allowed: [VMVerb], settings: [ConfigurationEntry] = [],
+        vm: VMSummary, allowed: [VMVerb], settings: [ConfigurationEntry] = [],
         processEnd: VMProcessEndInstruction? = nil)
-    /// The VM's current state takes the verb, but not this change of it: only
-    /// a stopped VM takes `change`.
-    case changeTakesStoppedVM(vm: VMSummary, current: VMStatus, change: StoppedVMChange)
+    /// The VM's current state, as `vm` reports it, takes the verb, but not
+    /// this change of it: only a stopped VM takes `change`.
+    case changeTakesStoppedVM(vm: VMSummary, change: StoppedVMChange)
     /// The VM has work in flight that the verb would race. `processEnd` is
     /// how to end the VM's process, while that work is a Force Stop waiting
     /// on it.
@@ -1060,14 +1030,14 @@ extension CommandErrorDTO {
             "\u{201C}\(vm.name)\u{201D} has no \(item)."
         case .itemNotFoundOnHost(let item):
             "Kernova has no \(item)."
-        case .invalidState(let vm, let current, let allowed, let settings, let processEnd):
+        case .invalidState(let vm, let allowed, let settings, let processEnd):
             // A refused setting is named by its key and the value asked for,
             // the spelling `set` takes. A verb every state admits is left out,
             // since naming it says nothing, and so is one the surface cannot
             // run: when that leaves none of the admitted verbs, neither
             // sentence about them is true.
             {
-                let state = current.phrase
+                let state = vm.state.status.phrase
                 let refused = settings.enumerated().map { index, entry in
                     index == 0
                         ? "\(entry.key) cannot be set to \u{201C}\(entry.value)\u{201D}"
@@ -1088,8 +1058,8 @@ extension CommandErrorDTO {
                     : offered.isEmpty ? nil : "What it accepts now: \(offered.joined(separator: ", "))."
                 return [opening, accepted, processEnd?.text].compactMap(\.self).joined(separator: " ")
             }()
-        case .changeTakesStoppedVM(let vm, let current, let change):
-            "\u{201C}\(vm.name)\u{201D} is \(current.phrase). " + change.sentence
+        case .changeTakesStoppedVM(let vm, let change):
+            "\u{201C}\(vm.name)\u{201D} is \(vm.state.status.phrase). " + change.sentence
         case .busy(let vm, let operation, let processEnd):
             "\u{201C}\(vm.name)\u{201D} is busy \(operation). Wait for it to finish, then try again."
                 + (processEnd.map { " " + $0.text } ?? "")
@@ -1111,7 +1081,7 @@ extension CommandErrorDTO {
             "Kernova needs macOS \(minimumVersion) or later for \(capability)."
         case .conflict(let vm, let other, let reason):
             Self.conflictMessage(
-                vm: vm.name, other: other.name, otherHeldByAnotherCopy: other.heldByAnotherCopy,
+                vm: vm.name, other: other.name, otherHeldByAnotherCopy: other.state.status == .heldByAnotherCopy,
                 reason: reason)
         case .terminating:
             "Kernova is quitting."

@@ -15,7 +15,7 @@ struct CLIGroupActionTests {
     }
 
     private func summary(_ name: String, status: VMStatus = .running) -> VMSummary {
-        VMSummary(id: UUID(), name: name, status: .runtime(status), ipAddress: .unavailable, heldByAnotherCopy: false)
+        VMSummary(name: name, status: status)
     }
 
     /// One VM of each outcome a group start can report, in that order.
@@ -118,9 +118,7 @@ struct CLIGroupActionTests {
             action: .stop, groupKind: .smartGroup, groupID: id, groupName: "Running",
             results: [
                 VMGroupActionResult(
-                    vm: VMSummary(
-                        id: id, name: "Web", status: .runtime(.stopped), ipAddress: .observed("192.168.64.4"),
-                        heldByAnotherCopy: false),
+                    vm: VMSummary(id: id, name: "Web", status: .stopped, address: .notRunning),
                     outcome: .passedOver(reason: .state))
             ])
         let reportJSON = String(decoding: try encoder.encode(report), as: UTF8.self)
@@ -128,8 +126,8 @@ struct CLIGroupActionTests {
             reportJSON
                 == #"{"action":"stop","groupID":"11111111-2222-3333-4444-555555555555","groupKind":"smartGroup","#
                 + #""groupName":"Running","results":[{"outcome":{"passedOver":{"reason":"state"}},"#
-                + #""vm":{"heldByAnotherCopy":false,"id":"11111111-2222-3333-4444-555555555555","#
-                + #""ipAddress":{"address":"192.168.64.4","state":"observed"},"name":"Web","status":"stopped"}}]}"#)
+                + #""vm":{"id":"11111111-2222-3333-4444-555555555555","name":"Web","#
+                + #""state":{"address":{"state":"notRunning"},"owed":[],"status":"stopped"}}}]}"#)
     }
 
     // MARK: - Exit

@@ -182,3 +182,12 @@ extension VMGuestOS {
     /// The memory the creation wizard gives a new guest of this OS on this Mac.
     var hostMemorySize: VMMemorySize { defaultMemorySize(within: FakeVirtualizationHost.resourceLimits) }
 }
+
+extension VMInstance {
+    /// The status word this VM's state report states — what a test checks of
+    /// where the VM is; tests only.
+    var status: VMStatus { stateReport.status }
+
+    /// The message of the failure this VM's state report states; tests only.
+    var errorMessage: String? { stateReport.failureMessage }
+}

@@ -143,9 +143,11 @@ final class VMIdentityHeaderView: NSView {
         // The tile is the same tile either way — only what it carries changes.
         iconView.isHidden = mode != .identity
         backButton.isHidden = mode == .identity
-        statusDot.contentTintColor = instance.statusDisplayNSColor
+        let shown = instance.statePresentation
+        statusDot.contentTintColor = shown.tint.color
+        statusDot.toolTip = shown.toolTip
         renderedFactsLine = Self.factsLine(
-            status: instance.statusDisplayName,
+            status: shown.text,
             osVersion: instance.guestOSVersionDisplay,
             cores: config.cpuCount,
             memory: config.memorySizeInGB,

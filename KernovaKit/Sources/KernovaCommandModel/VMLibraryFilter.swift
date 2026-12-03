@@ -1,12 +1,10 @@
 import Foundation
 
 /// Which coarse state a VM is in, as a filter, a group and a Shortcuts query
-/// read it. The app derives it from whether a session is live, not from the
-/// status it reports, which names an operation without saying whether a
-/// session is live.
+/// read it: its status's ``VMStatus/group``.
 public enum VMStateBucket: String, Codable, CaseIterable, Sendable {
-    /// A session is live in this copy of Kernova, paused or under an operation
-    /// included.
+    /// A session's guest has executed in this copy of Kernova, running or
+    /// paused.
     case running
     /// At rest with a saved session it resumes from.
     case suspended
@@ -24,7 +22,7 @@ public enum VMStateBucket: String, Codable, CaseIterable, Sendable {
         case .running: "Running"
         case .suspended: "Suspended"
         case .stopped: "Stopped"
-        case .heldByAnotherCopy: VMStatus.heldByAnotherCopyDisplayName
+        case .heldByAnotherCopy: VMStatus.heldByAnotherCopy.displayName
         case .preparing: "Preparing"
         }
     }

@@ -30,6 +30,38 @@ package struct VMEntity: IndexedEntity {
     @Property(title: "State Group")
     var stateGroup: VMStateGroup
 
+    /// ``VMStateReport/failureMessage``.
+    @Property(title: "Failure Message")
+    var failureMessage: String?
+
+    /// ``VMStateReport/operation``.
+    @Property(title: "Operation")
+    var operation: VMOperationOption?
+
+    /// ``VMStateReport/owed``.
+    @Property(title: "Owed Work")
+    var owed: [VMOwedWorkOption]
+
+    /// The identity of ``VMStateReport/session``.
+    @Property(title: "Session ID")
+    var sessionID: String?
+
+    /// ``VMSessionReport/guest``.
+    @Property(title: "Guest State")
+    var guestState: VMGuestStateOption?
+
+    /// ``VMSessionReport/pendingStop``.
+    @Property(title: "Pending Stop")
+    var pendingStop: VMPendingStopOption?
+
+    /// ``VMSessionReport/shutdownRequestInFlight``, `false` with no session.
+    @Property(title: "Shutdown Request in Flight")
+    var shutdownRequestInFlight: Bool
+
+    /// ``VMStateReport/network``.
+    @Property(title: "Network Attachment")
+    var networkAttachment: VMNetworkAttachmentOption?
+
     @Property(title: "Guest Operating System")
     var guestOS: VMGuestOperatingSystem
 
@@ -90,11 +122,6 @@ package struct VMEntity: IndexedEntity {
     @Property(title: "Bundle Path")
     var bundlePath: String
 
-    /// ``VMInfo/heldByAnotherCopy``, which the subtitle reads in place of
-    /// ``status``.
-    @Property(title: "In Use by Another Copy of Kernova")
-    var heldByAnotherCopy: Bool
-
     @Property(title: "Guest Agents")
     var agents: [GuestAgentEntity]
 
@@ -113,16 +140,22 @@ package struct VMEntity: IndexedEntity {
     /// When the VM last ran, as ``VMLibrarySort/lastRun`` orders it.
     let lastRun: VMLibrarySort.LastRun
 
-    /// The entity `info` describes, accounting for each ``VMInfo/Field``.
+    /// The VM's state as every surface shows it
+    /// (``VMStateReport/presentation(networkNotice:)``), which the subtitle
+    /// reads.
+    let stateText: String
+
+    /// The entity `info` describes, accounting for each ``VMInfo/Field`` and
+    /// each ``VMStateReport/Field``.
     init(_ info: VMInfo) {
         self.id = info.id
-        self.lastRun = VMLibrarySort.LastRun(state: info.stateBucket, lastRunAt: info.lastRunAt)
+        self.lastRun = VMLibrarySort.LastRun(state: info.state.status.group, lastRunAt: info.lastRunAt)
+        self.stateText = info.state.presentation().text
         for field in VMInfo.Field.allCases {
             switch field {
             case .id: break  // The entity's identifier, set above.
             case .name: name = info.name
-            case .status: status = VMState(info.status)
-            case .stateBucket: stateGroup = VMStateGroup(info.stateBucket)
+            case .state: break  // Each of its fields, below.
             case .guestOS: guestOS = VMGuestOperatingSystem(info.guestOS)
             case .cpuCount: cpuCount = info.cpuCount
             case .memoryBytes: memoryBytes = Int(clamping: info.memoryBytes)
@@ -130,8 +163,6 @@ package struct VMEntity: IndexedEntity {
             case .networkMembership: networkMembership = info.networkMembership
             case .networkName: networkName = info.networkName?.title
             case .macAddress: macAddress = info.macAddress
-            case .ipAddress: ipAddress = info.ipAddress.address
-            case .agentStatus: agentStatus = info.agentStatus.map(VMGuestAgentStatus.init)
             case .guestAgent: guestAgentVersion = info.guestAgent.map(VMGuestAgentVersion.init)
             case .hasSavedState: hasSavedState = info.hasSavedState
             case .savedStateKernovaVersion: savedStateKernovaVersion = info.savedStateKernovaVersion
@@ -139,11 +170,29 @@ package struct VMEntity: IndexedEntity {
             case .snapshotCount: snapshotCount = info.snapshotCount
             case .hasSnapshots: hasSnapshots = info.hasSnapshots
             case .bundlePath: bundlePath = info.bundlePath
-            case .heldByAnotherCopy: heldByAnotherCopy = info.heldByAnotherCopy
             case .agents: agents = info.agents.map(GuestAgentEntity.init)
             case .tags: tags = info.tags
             case .createdAt: createdAt = info.createdAt
             case .lastRunAt: lastRunAt = info.lastRunAt
+            }
+        }
+        let state = info.state
+        for field in VMStateReport.Field.allCases {
+            switch field {
+            case .status:
+                status = VMState(state.status)
+                stateGroup = VMStateGroup(state.status.group)
+            case .failureMessage: failureMessage = state.failureMessage
+            case .operation: operation = state.operation.map(VMOperationOption.init)
+            case .owed: owed = state.owed.map(VMOwedWorkOption.init)
+            case .session:
+                sessionID = state.session?.id.uuidString
+                guestState = state.session.map { VMGuestStateOption($0.guest) }
+                pendingStop = state.session?.pendingStop.map(VMPendingStopOption.init)
+                shutdownRequestInFlight = state.session?.shutdownRequestInFlight ?? false
+            case .network: networkAttachment = state.network.map(VMNetworkAttachmentOption.init)
+            case .agentStatus: agentStatus = state.agentStatus.map(VMGuestAgentStatus.init)
+            case .address: ipAddress = state.address.address
             }
         }
     }
@@ -154,9 +203,7 @@ package struct VMEntity: IndexedEntity {
     }
 
     package var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(
-            title: "\(name)",
-            subtitle: "\(status.reportedStatus.displayName(heldByAnotherCopy: heldByAnotherCopy))")
+        DisplayRepresentation(title: "\(name)", subtitle: "\(stateText)")
     }
 
     /// What Spotlight holds for this VM: the name it is found by, and the
@@ -376,7 +423,7 @@ package struct VMEntityQuery: EntityStringQuery, FindQuery {
         let lastRunAt: PartialKeyPath<VMEntity> = \VMEntity.$lastRunAt
         let status: PartialKeyPath<VMEntity> = \VMEntity.$status
         let snapshotCount: PartialKeyPath<VMEntity> = \VMEntity.$snapshotCount
-        let stateTitle = { (entity: VMEntity) in entity.status.reportedStatus.displayName(heldByAnotherCopy: false) }
+        let stateTitle = { (entity: VMEntity) in entity.status.status.displayName }
         let (ordered, isAscending): ([VMEntity], Bool) =
             switch key {
             case name: (VMLibrarySort.name.ordered(entities, by: \.sortKeys), true)

@@ -15,7 +15,7 @@ guest detached. Worked case: `NetworkAttachmentCoordinator`.
 Show a guest address only as what the app saw: the address the host last saw the
 guest use, while that sighting is current. Where the app sees none, say who assigns
 it or say nothing. Given a source that would fill the gap — a lease read from
-elsewhere, an entry past its expiry — leave the gap. Worked case: `GuestIPAddress`.
+elsewhere, an entry past its expiry — leave the gap. Worked case: `GuestAddressReading`.
 
 ## A MAC address belongs to one virtual machine
 

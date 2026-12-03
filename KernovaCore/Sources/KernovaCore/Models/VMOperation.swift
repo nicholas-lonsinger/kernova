@@ -456,10 +456,13 @@ package struct VMEditClasses: OptionSet, Sendable, Hashable {
 
 /// Everything admission and the projections read about one kind.
 struct VMOperationDeclaration: Sendable, Equatable {
-    enum Status: Sendable, Equatable {
-        /// The operation shows a status of its own.
-        case shows(VMStatus)
-        /// The operation shows where the VM stands (``VMLifecycle/standing``).
+    /// What the detail pane shows while the operation holds the VM
+    /// (``DetailRoute``).
+    enum Pane: Sendable, Equatable {
+        /// The operation's own: its display, its setup, or a view waiting on
+        /// it.
+        case own
+        /// The VM's, as it stands (``VMLifecycle/standing``).
         case base
     }
 
@@ -506,7 +509,7 @@ struct VMOperationDeclaration: Sendable, Equatable {
         case reconcile
     }
 
-    let status: Status
+    let pane: Pane
     let holdsIdentity: Identity
     let quit: Quit
     let display: Display
@@ -522,83 +525,83 @@ extension VMOperationKind {
         switch self {
         case .bringUp(.guestStart(.starting)):
             return .init(
-                status: .shows(.starting), holdsIdentity: .always, quit: .interrupt,
+                pane: .own, holdsIdentity: .always, quit: .interrupt,
                 display: .hidden, toleratedSessionActions: [],
                 edits: .only(.presentationAndMetadata), joinedBy: [.start])
         case .bringUp(.guestStart(.restoringSavedState)):
             return .init(
-                status: .shows(.restoring), holdsIdentity: .always, quit: .interrupt,
+                pane: .own, holdsIdentity: .always, quit: .interrupt,
                 display: .shown, toleratedSessionActions: [],
                 edits: .only(.presentationAndMetadata), joinedBy: [.start, .resume])
         case .bringUp(.settingUp):
             return .init(
-                status: .shows(.installing), holdsIdentity: .always, quit: .interrupt,
+                pane: .own, holdsIdentity: .always, quit: .interrupt,
                 display: .hidden, toleratedSessionActions: [],
                 edits: .only(.presentationAndMetadata), joinedBy: [])
         case .bringUp(.reverting):
             return .init(
-                status: .shows(.restoring), holdsIdentity: .always, quit: .waitOut,
+                pane: .own, holdsIdentity: .always, quit: .waitOut,
                 display: .shown, toleratedSessionActions: [],
                 edits: .only(.presentationAndMetadata.subtracting(.rename)), joinedBy: [])
         case .pausing:
             // A pause ends live-paused, which admits no share swap.
             return .init(
-                status: .base, holdsIdentity: .viaSession, quit: .waitOut, display: .base,
+                pane: .base, holdsIdentity: .viaSession, quit: .waitOut, display: .base,
                 toleratedSessionActions: stoppable, edits: .baseExcept(.liveShares), joinedBy: [])
         case .resuming, .attachingUSB, .detachingUSB:
             return .init(
-                status: .base, holdsIdentity: .viaSession, quit: .waitOut, display: .base,
+                pane: .base, holdsIdentity: .viaSession, quit: .waitOut, display: .base,
                 toleratedSessionActions: stoppable, edits: .baseExcept([]), joinedBy: [])
         case .saving:
             return .init(
-                status: .shows(.saving), holdsIdentity: .viaSession, quit: .waitOut,
+                pane: .own, holdsIdentity: .viaSession, quit: .waitOut,
                 display: .shown, toleratedSessionActions: [],
                 edits: .only(.presentationAndMetadata), joinedBy: [])
         case .capturingSnapshot:
             return .init(
-                status: .shows(.snapshotting), holdsIdentity: .always, quit: .waitOut,
+                pane: .own, holdsIdentity: .always, quit: .waitOut,
                 display: .shown, toleratedSessionActions: [],
                 edits: .only(.presentationAndMetadata), joinedBy: [])
         case .deletingSnapshot:
             return .init(
-                status: .base, holdsIdentity: .viaSession, quit: .waitOut, display: .base,
+                pane: .base, holdsIdentity: .viaSession, quit: .waitOut, display: .base,
                 toleratedSessionActions: stoppable,
                 edits: .baseExcept(.snapshotMetadata), joinedBy: [])
         case .reconcilingMedia:
             return .init(
-                status: .base, holdsIdentity: .viaSession, quit: .waitOut, display: .base,
+                pane: .base, holdsIdentity: .viaSession, quit: .waitOut, display: .base,
                 toleratedSessionActions: stoppable, edits: .baseExcept([]),
                 joinedBy: [.reconcile])
         case .forceStopping:
             // A quit ends the VM process, which is what the stop waits for.
             return .init(
-                status: .shows(.forceStopping), holdsIdentity: .viaSession, quit: .interrupt,
+                pane: .own, holdsIdentity: .viaSession, quit: .interrupt,
                 display: .shown, toleratedSessionActions: [], edits: .only(.presentationAndMetadata),
                 joinedBy: [])
         case .discardingSavedState:
             return .init(
-                status: .base, holdsIdentity: .never, quit: .notApplicable, display: .base,
+                pane: .base, holdsIdentity: .never, quit: .notApplicable, display: .base,
                 toleratedSessionActions: [], edits: .only([]), joinedBy: [])
         case .deleting:
             return .init(
-                status: .base, holdsIdentity: .never, quit: .waitOut, display: .base,
+                pane: .base, holdsIdentity: .never, quit: .waitOut, display: .base,
                 toleratedSessionActions: [], edits: .only([]), joinedBy: [])
         case .creatingStorageDisk, .removingStorageDisk:
             return .init(
-                status: .base, holdsIdentity: .never, quit: .waitOut, display: .base,
+                pane: .base, holdsIdentity: .never, quit: .waitOut, display: .base,
                 toleratedSessionActions: [], edits: .baseExcept(.machineKeys), joinedBy: [])
         case .creatingRemovableMedia:
             return .init(
-                status: .base, holdsIdentity: .viaSession, quit: .waitOut, display: .base,
+                pane: .base, holdsIdentity: .viaSession, quit: .waitOut, display: .base,
                 toleratedSessionActions: stoppable,
                 edits: .baseExcept(.machineKeys), joinedBy: [])
         case .copyingOut(.stopped), .copyingOut(.suspended):
             return .init(
-                status: .base, holdsIdentity: .never, quit: .interrupt, display: .base,
+                pane: .base, holdsIdentity: .never, quit: .interrupt, display: .base,
                 toleratedSessionActions: [], edits: .baseExcept(.machineKeys), joinedBy: [])
         case .copyingOut(.live):
             return .init(
-                status: .shows(.cloning), holdsIdentity: .always, quit: .waitOut,
+                pane: .own, holdsIdentity: .always, quit: .waitOut,
                 display: .shown, toleratedSessionActions: [],
                 edits: .only(.presentationAndMetadata), joinedBy: [])
         }

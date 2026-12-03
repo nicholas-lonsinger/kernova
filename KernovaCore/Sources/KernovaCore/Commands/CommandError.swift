@@ -37,16 +37,16 @@ package enum CommandError: Error, Sendable, Equatable {
     /// ``unsupportedByBuild(capability:)`` is one: naming a VM would describe
     /// something the caller never asked about.
     case itemNotFoundOnHost(item: String)
-    /// The VM's current state does not admit this verb; `allowed` names the
-    /// verbs it does admit, `settings` the assignments a refused
-    /// `setConfiguration` would have made, and `processEnd` how to end the
-    /// VM's process while that state is a Force Stop waiting on it.
+    /// The VM's current state, as `vm` reports it, does not admit this verb;
+    /// `allowed` names the verbs it does admit, `settings` the assignments a
+    /// refused `setConfiguration` would have made, and `processEnd` how to
+    /// end the VM's process while that state is a Force Stop waiting on it.
     case invalidState(
-        vm: VMSummary, current: VMStatus, allowed: [VMVerb], settings: [ConfigurationEntry] = [],
+        vm: VMSummary, allowed: [VMVerb], settings: [ConfigurationEntry] = [],
         processEnd: VMProcessEndInstruction? = nil)
-    /// The VM's current state takes this verb, but not this change of it: only
-    /// a stopped VM takes `change`.
-    case changeTakesStoppedVM(vm: VMSummary, current: VMStatus, change: StoppedVMChange)
+    /// The VM's current state, as `vm` reports it, takes this verb, but not
+    /// this change of it: only a stopped VM takes `change`.
+    case changeTakesStoppedVM(vm: VMSummary, change: StoppedVMChange)
     /// The VM has work in flight that this verb would race; `processEnd` is
     /// how to end the VM's process while that work is a Force Stop waiting on
     /// it.
@@ -180,10 +180,10 @@ extension CommandError {
             .itemNotFound(vm: vm, item: item)
         case .itemNotFoundOnHost(let item):
             .itemNotFoundOnHost(item: item)
-        case .invalidState(let vm, let current, let allowed, let settings, let processEnd):
-            .invalidState(vm: vm, current: current, allowed: allowed, settings: settings, processEnd: processEnd)
-        case .changeTakesStoppedVM(let vm, let current, let change):
-            .changeTakesStoppedVM(vm: vm, current: current, change: change)
+        case .invalidState(let vm, let allowed, let settings, let processEnd):
+            .invalidState(vm: vm, allowed: allowed, settings: settings, processEnd: processEnd)
+        case .changeTakesStoppedVM(let vm, let change):
+            .changeTakesStoppedVM(vm: vm, change: change)
         case .busy(let vm, let operation, let processEnd):
             .busy(vm: vm, operation: operation, processEnd: processEnd)
         case .heldByAnotherCopy(let vm):
