@@ -188,6 +188,6 @@ extension VMInstance {
     /// where the VM is; tests only.
     var status: VMStatus { stateReport.status }
 
-    /// The message of the failure this VM's state report states; tests only.
-    var errorMessage: String? { stateReport.failureMessage }
+    /// The failure this VM's state report states; tests only.
+    var failure: VMFailureReport? { stateReport.failure }
 }

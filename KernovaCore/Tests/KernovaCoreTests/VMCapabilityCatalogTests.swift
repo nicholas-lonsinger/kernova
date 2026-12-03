@@ -64,7 +64,7 @@ struct VMCapabilityCatalogTests {
 
     @Test("A saved state pins an at-rest VM's settings and trades its Start for Resume")
     func aSavedStateRepinsWhatAnAtRestVMOffers() throws {
-        for lifecycle: VMLifecycle in [.stopped, .failed(message: "Boot failed."), .suspended] {
+        for lifecycle: VMLifecycle in [.stopped, .stopped.holdingFailure(.start, "Boot failed."), .suspended] {
             let harness = makeHarness()
             let instance = makeInstance(in: harness, lifecycle: lifecycle)
 

@@ -108,7 +108,8 @@ struct VirtualizationServiceTests {
         #expect(!(await session.calls).contains("resume"))
         #expect(instance.hasSaveFile)
         #expect(!instance.hostState.hasUnsettledSession)
-        #expect(instance.lifecycle == .suspended)
+        #expect(instance.lifecycle.standing == .rests(.suspended))
+        #expect(instance.failure?.kind == .resume)
     }
 
     @Test("A restore whose bundle Finder moved away, unfollowed, runs no guest and leaves the slot with the bundle")
@@ -316,9 +317,10 @@ struct VirtualizationServiceTests {
         // The snapshot is complete — its state and disks were both written
         // before the guest went away — so the caller records it.
         #expect(store.capturedPaths[snapshot.id] != nil)
-        // And the VM rests where the session's end put it rather than claiming
+        // And the VM rests stopped, the error beside it, rather than claiming
         // a session nothing holds.
-        #expect(instance.status == .failed)
+        #expect(instance.status == .stopped)
+        #expect(instance.failure == VMFailureReport(kind: .stoppedWithError, message: "The guest stopped."))
         #expect(!instance.hasLiveVirtualMachine)
         #expect(instance.activity.decide(.start(recovery: false), posture: .commit) == .admit)
         #expect(instance.activity.decide(.sessionAction(.requestStop), posture: .commit) != .admit)
@@ -511,7 +513,7 @@ struct VirtualizationServiceTests {
     /// then refused for the state it was offered in.
     @Test(
         "A suspended-state capture takes any VM resting on a slot, whatever lifecycle it rests at",
-        arguments: [VMLifecycle.stopped, .failed(message: "Restore failed.")])
+        arguments: [VMLifecycle.stopped, VMLifecycle.stopped.holdingFailure(.resume, "Restore failed.")])
     func suspendedCaptureFollowsTheSlotNotTheRest(lifecycle: VMLifecycle) async throws {
         let fixture = try makeRevertFixture(lifecycle: lifecycle)
         try Data("bundle-suspend-slot".utf8).write(to: fixture.instance.bundleLayout.saveFileURL)
@@ -526,7 +528,8 @@ struct VirtualizationServiceTests {
         // The slot is still there, so the VM keeps offering the session it
         // names — the capture consumed nothing and moved nothing.
         #expect(fixture.instance.hasSaveFile)
-        #expect(fixture.instance.lifecycle == .suspended)
+        #expect(fixture.instance.lifecycle.standing == .rests(.suspended))
+        #expect(fixture.instance.lifecycle.failure == lifecycle.failure)
     }
 
     // MARK: - Start
@@ -602,10 +605,11 @@ struct VirtualizationServiceTests {
         return instance.lifecycle
     }
 
-    @Test("Every bring-up failure over a kept suspend slot rests suspended, whatever it failed on")
+    @Test(
+        "Every bring-up failure over a kept suspend slot rests suspended, whatever it failed on, its failure beside it")
     func restAfterLifecycleFailureFollowsTheSaveFile() async throws {
-        // One builder failure, one raw VZ error, one transient error, and the
-        // restore failure itself: the slot decides all four.
+        // One builder failure, one raw VZ error, one lock-contention error, and
+        // the restore failure itself: the slot decides all four.
         let failures: [(label: String, error: any Error)] = [
             (
                 "configuration build",
@@ -620,7 +624,7 @@ struct VirtualizationServiceTests {
                     code: VZError.Code.invalidVirtualMachineConfiguration.rawValue)
             ),
             (
-                "lock contention, classed transient",
+                "lock contention",
                 NSError(
                     domain: VZError.errorDomain,
                     code: VZError.Code.invalidVirtualMachineConfiguration.rawValue,
@@ -634,9 +638,10 @@ struct VirtualizationServiceTests {
         for failure in failures {
             let instance = VMInstanceFixture.make(lifecycle: .suspended)
             try VMInstanceFixture.writeSaveFile(for: instance)
-            #expect(
-                try await restAfterFailedBringUp(.guestStart(.restoringSavedState), on: instance, with: failure.error)
-                    == .suspended, "\(failure.label)")
+            let rested = try await restAfterFailedBringUp(
+                .guestStart(.restoringSavedState), on: instance, with: failure.error)
+            #expect(rested.standing == .rests(.suspended), "\(failure.label)")
+            #expect(instance.failure?.kind == .resume, "\(failure.label)")
         }
     }
 

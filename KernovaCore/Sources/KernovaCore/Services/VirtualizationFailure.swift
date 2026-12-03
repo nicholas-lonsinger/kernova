@@ -1,9 +1,9 @@
 import Foundation
 import KernovaCommandModel
 
-/// How a failure Virtualization reported is classified: which start failures
-/// are transient, which are file-lock contention a start retries, and what a
-/// log line says about the chain beneath one.
+/// How a failure Virtualization reported is classified: which is the running-VM
+/// cap, which are file-lock contention a start retries, and what a log line
+/// says about the chain beneath one.
 package enum VirtualizationFailure {
     /// `VZErrorDomain` and the `VZErrorCode`s classified here, as
     /// `Virtualization/VZError.h` declares them.
@@ -13,7 +13,6 @@ package enum VirtualizationFailure {
         enum Code: Int {
             case invalidVirtualMachineConfiguration = 2
             case virtualMachineLimitExceeded = 6
-            case operationCancelled = 9
         }
     }
 
@@ -42,27 +41,6 @@ package enum VirtualizationFailure {
     /// How far an `NSUnderlyingErrorKey` walk follows the chain — framework
     /// `userInfo` can nest arbitrarily deep, or cyclically.
     nonisolated private static let maxUnderlyingErrorDepth = 4
-
-    /// Returns `true` when the error is a transient environmental condition (too many
-    /// concurrent VMs, a file another process keeps locked) rather than a problem with
-    /// the VM itself.
-    ///
-    /// Transient leaves a plain start in `.stopped` and an install in
-    /// `.initialBoot`, with no stored message; permanent rests at `.failed`
-    /// (red) carrying the message for the banner and tooltip.
-    nonisolated static func isTransientStartError(_ error: Error) -> Bool {
-        if case .fileLockHeld? = error as? VirtualizationError { return true }
-
-        if error is ConfigurationBuilderError { return false }
-
-        if isVirtualMachineLimitExceeded(error) { return true }
-
-        // Top level only, unlike the limit code: a cancel nested under a failure
-        // describes a teardown step, not the failure that has to be classified.
-        let nsError = error as NSError
-        return nsError.domain == Framework.errorDomain
-            && Framework.Code(rawValue: nsError.code) == .operationCancelled
-    }
 
     /// Returns `true` when `error`, or anything within
     /// ``maxUnderlyingErrorDepth`` of its `NSUnderlyingErrorKey` chain, is
@@ -98,8 +76,7 @@ package enum VirtualizationFailure {
         return chain
     }
 
-    /// `true` when `error` is a failed save-file restore — the one start/resume
-    /// failure that rests at `.suspended` instead of `.error` or `.stopped`.
+    /// `true` when `error` is a failed save-file restore.
     package static func isRestoreFailure(_ error: Error) -> Bool {
         guard let virtualizationError = error as? VirtualizationError,
             case .restoreFailed = virtualizationError

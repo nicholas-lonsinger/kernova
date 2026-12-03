@@ -39,7 +39,7 @@ extension VMLifecycle {
         }
         switch standing {
         case .live, .rests(.suspended): return true
-        case .rests(.stopped), .rests(.initialBoot), .rests(.failed), .removed: return false
+        case .rests(.stopped), .rests(.initialBoot), .removed: return false
         }
     }
 

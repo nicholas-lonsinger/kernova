@@ -88,13 +88,14 @@ struct EphemeralSessionSettlementTests {
         let message = "Internal Virtualization error. The virtual machine stopped unexpectedly."
         switch vm {
         case .notEphemeral:
-            #expect(instance.lifecycle == .failed(message: message))
+            #expect(instance.lifecycle.standing == .rests(.stopped))
+            #expect(instance.failure == VMFailureReport(kind: .stoppedWithError, message: message))
             #expect(virtualization.revertedSnapshots.isEmpty)
         case .coldBaseline:
-            #expect(instance.lifecycle == .stopped)
+            #expect(instance.lifecycle.standing == .rests(.stopped))
             #expect(virtualization.revertedSnapshots.map(\.id) == [baseline.id])
         case .warmBaseline:
-            #expect(instance.lifecycle == .suspended)
+            #expect(instance.lifecycle.standing == .rests(.suspended))
             #expect(virtualization.revertedSnapshots.map(\.id) == [baseline.id])
         }
         #expect(alerts.errors == [message])

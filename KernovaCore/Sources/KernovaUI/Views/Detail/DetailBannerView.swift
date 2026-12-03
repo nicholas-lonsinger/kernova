@@ -1,4 +1,5 @@
 import AppKit
+import KernovaCommandModel
 import KernovaCore
 
 /// Tinted banner stacked above the settings form, naming the VM's state and
@@ -92,14 +93,14 @@ extension DetailBannerView {
             subtitle: initialBootSubtitle(for: instance))
     }
 
-    /// Banner for a VM whose last operation failed, carrying the message
-    /// captured at the failure.
-    static func error(message: String?) -> DetailBannerView {
+    /// Banner for a VM holding a recorded failure: what failed, and what its
+    /// error said.
+    static func failure(_ failure: VMFailureReport) -> DetailBannerView {
         DetailBannerView(
             tint: StatusColor.error,
             symbolName: "exclamationmark.triangle.fill",
-            title: "Error",
-            subtitle: message ?? "The last operation failed.")
+            title: failure.kind.displayName,
+            subtitle: failure.message)
     }
 
     private static func initialBootSubtitle(for instance: VMInstance) -> String {

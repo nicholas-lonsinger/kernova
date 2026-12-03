@@ -55,7 +55,7 @@ struct VMLiveStateCaptureTests {
         try await suspend(instance, over: session)
 
         #expect(instance.hasSaveFile)
-        #expect(instance.lifecycle == .suspended)
+        #expect(instance.lifecycle.standing == .rests(.suspended))
         #expect(!instance.hostState.hasUnsettledSession)
         #expect(settlements.count == 0)
     }

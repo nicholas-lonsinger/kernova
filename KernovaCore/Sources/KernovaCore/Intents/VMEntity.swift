@@ -30,7 +30,11 @@ package struct VMEntity: IndexedEntity {
     @Property(title: "State Group")
     var stateGroup: VMStateGroup
 
-    /// ``VMStateReport/failureMessage``.
+    /// What ``VMStateReport/failure`` is of.
+    @Property(title: "Failure")
+    var failure: VMFailureKindOption?
+
+    /// What ``VMStateReport/failure``'s error said.
     @Property(title: "Failure Message")
     var failureMessage: String?
 
@@ -182,12 +186,14 @@ package struct VMEntity: IndexedEntity {
             case .status:
                 status = VMState(state.status)
                 stateGroup = VMStateGroup(state.status.group)
-            case .failureMessage: failureMessage = state.failureMessage
+            case .failure:
+                failure = state.failure.map { VMFailureKindOption($0.kind) }
+                failureMessage = state.failure?.message
             case .operation: operation = state.operation.map(VMOperationOption.init)
             case .owed: owed = state.owed.map(VMOwedWorkOption.init)
             case .session:
                 sessionID = state.session?.id.uuidString
-                guestState = state.session.map { VMGuestStateOption($0.guest) }
+                guestState = state.session?.guest.map(VMGuestStateOption.init)
                 pendingStop = state.session?.pendingStop.map(VMPendingStopOption.init)
                 shutdownRequestInFlight = state.session?.shutdownRequestInFlight ?? false
             case .network: networkAttachment = state.network.map(VMNetworkAttachmentOption.init)

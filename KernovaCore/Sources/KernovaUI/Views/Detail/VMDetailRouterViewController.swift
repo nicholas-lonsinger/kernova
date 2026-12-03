@@ -14,7 +14,7 @@ final class VMDetailRouterViewController: NSViewController {
 
     private let contentStack = NSStackView()
     private var currentChild: NSViewController?
-    private var currentBanner: NSView?
+    private var currentBanners: [NSView] = []
     private var displayed: Rendered?
 
     /// What the pane last rendered: the route, whether a settings form it
@@ -107,7 +107,7 @@ final class VMDetailRouterViewController: NSViewController {
             detailPaneMode: instance.detailPaneMode)
         let showsSettings =
             switch route {
-            case .settings, .initialBoot, .error: true
+            case .settings, .initialBoot: true
             case .setup, .transition, .display: false
             }
         // Read only for a route showing the form, so a lock that moves under
@@ -126,19 +126,18 @@ final class VMDetailRouterViewController: NSViewController {
         switch rendered.route {
         case .transition(let label):
             placeholderVC.configure(label: label, processEnd: rendered.processEnd)
-            setContent(child: placeholderVC, banner: nil)
+            setContent(child: placeholderVC)
 
-        case .settings:
+        case .settings(let failure):
             settingsVC.reconfigure(instance: instance, viewModel: viewModel, isReadOnly: readOnly)
-            setContent(child: settingsVC, banner: nil)
+            setContent(child: settingsVC, banners: [failure.map(DetailBannerView.failure)].compactMap(\.self))
 
-        case .initialBoot:
+        case .initialBoot(let failure):
             settingsVC.reconfigure(instance: instance, viewModel: viewModel, isReadOnly: readOnly)
-            setContent(child: settingsVC, banner: DetailBannerView.initialBoot(instance: instance))
-
-        case .error(let message):
-            settingsVC.reconfigure(instance: instance, viewModel: viewModel, isReadOnly: readOnly)
-            setContent(child: settingsVC, banner: DetailBannerView.error(message: message))
+            setContent(
+                child: settingsVC,
+                banners: [failure.map(DetailBannerView.failure)].compactMap(\.self)
+                    + [DetailBannerView.initialBoot(instance: instance)])
 
         case .setup:
             let setupVC = GuestSetupProgressViewController(
@@ -148,23 +147,24 @@ final class VMDetailRouterViewController: NSViewController {
                 guard let self else { return }
                 self.viewModel.cancelGuestSetup(self.instance)
             }
-            setContent(child: setupVC, banner: nil)
+            setContent(child: setupVC)
 
         case .display:
             displayVC.reconfigure(instance: instance)
-            setContent(child: displayVC, banner: nil)
+            setContent(child: displayVC)
         }
     }
 
-    /// Swaps the displayed child controller (and optional top banner), managing
-    /// child-VC containment so appearance callbacks fire correctly.
-    private func setContent(child: NSViewController, banner: NSView?) {
+    /// Swaps the displayed child controller (and the banners above it, top
+    /// first), managing child-VC containment so appearance callbacks fire
+    /// correctly.
+    private func setContent(child: NSViewController, banners: [NSView] = []) {
         if let previous = currentChild, previous !== child {
             previous.view.removeFromSuperview()
             previous.removeFromParent()
         }
-        currentBanner?.removeFromSuperview()
-        currentBanner = nil
+        currentBanners.forEach { $0.removeFromSuperview() }
+        currentBanners = []
         contentStack.arrangedSubviews.forEach {
             contentStack.removeArrangedSubview($0)
             $0.removeFromSuperview()
@@ -175,13 +175,13 @@ final class VMDetailRouterViewController: NSViewController {
         }
         currentChild = child
 
-        if let banner {
+        for banner in banners {
             banner.translatesAutoresizingMaskIntoConstraints = false
             addGroupedFormFullWidth(banner, to: contentStack)
-            // Buffer below the banner so it doesn't crowd the first section title.
-            contentStack.setCustomSpacing(Spacing.section, after: banner)
-            currentBanner = banner
         }
+        // Buffer below the banners so they don't crowd the first section title.
+        if let last = banners.last { contentStack.setCustomSpacing(Spacing.section, after: last) }
+        currentBanners = banners
 
         child.view.translatesAutoresizingMaskIntoConstraints = false
         addGroupedFormFullWidth(child.view, to: contentStack)

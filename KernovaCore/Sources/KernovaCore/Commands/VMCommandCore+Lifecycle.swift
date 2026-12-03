@@ -560,13 +560,12 @@ extension VMCommandCore {
 
     // MARK: - Guest Setup
 
-    /// Starts the guest-setup pipeline an `.initialBoot` (or `.error` with a
-    /// surviving context) VM owes and, on success, chains an auto-boot.
+    /// Starts the guest-setup pipeline an `.initialBoot` VM owes and, on
+    /// success, chains an auto-boot.
     ///
-    /// A permanent failure leaves the VM in `.error` so the banner keeps the
-    /// message on screen; cancel and transient failures (the running-VM cap)
-    /// return it to `.initialBoot` for a retry that resumes the download from
-    /// the `.kernovadownload` bundle if present.
+    /// A cancel or a failure returns it to `.initialBoot` — a failure recorded
+    /// beside it (``VMLifecycle/failure``) — for a retry that resumes the
+    /// download from the `.kernovadownload` bundle if present.
     ///
     /// The chained boot carries a confirmed `identity` on, since the user
     /// confirmed starting this VM beside one sharing its machine identity; it

@@ -16,32 +16,28 @@ extension VMStateReport {
         lifecycle: VMLifecycle, heldByAnotherCopy: Bool, network: VMNetworkAttachment?,
         agentStatus: VMAgentStatus?, address: GuestAddressReading
     ) {
-        let (status, failureMessage) = Self.status(of: lifecycle, heldByAnotherCopy: heldByAnotherCopy)
         self.init(
-            status: status, failureMessage: failureMessage, operation: lifecycle.holdingOperation,
+            status: Self.status(of: lifecycle, heldByAnotherCopy: heldByAnotherCopy),
+            failure: lifecycle.failure?.report, operation: lifecycle.holdingOperation,
             owed: lifecycle.owedRequests, session: lifecycle.sessionReport, network: network,
             agentStatus: agentStatus, address: address)
     }
 
     /// What a VM whose lifecycle is `lifecycle` is — the report's
-    /// ``status`` — and the message of the failure it rests in: what it
-    /// stands on whatever holds it, unless another copy of Kernova holds it.
-    static func status(
-        of lifecycle: VMLifecycle, heldByAnotherCopy: Bool
-    ) -> (status: VMStatus, failureMessage: String?) {
-        if heldByAnotherCopy { return (.heldByAnotherCopy, nil) }
+    /// ``status``: what it stands on whatever holds it, unless another copy of
+    /// Kernova holds it.
+    static func status(of lifecycle: VMLifecycle, heldByAnotherCopy: Bool) -> VMStatus {
+        if heldByAnotherCopy { return .heldByAnotherCopy }
         return status(of: lifecycle.standingSettled)
     }
 
-    /// What a VM settled at `settled` is, and the message of the failure it
-    /// rests in.
-    fileprivate static func status(of settled: VMLifecycle.Settled) -> (status: VMStatus, failureMessage: String?) {
+    /// What a VM settled at `settled` is.
+    fileprivate static func status(of settled: VMLifecycle.Settled) -> VMStatus {
         switch settled {
-        case .rests(.stopped), .removed: (.stopped, nil)
-        case .rests(.initialBoot): (.initialBoot, nil)
-        case .rests(.failed(let message)): (.failed, message)
-        case .rests(.suspended): (.suspended, nil)
-        case .live(let guest): (guest == .paused ? .paused : .running, nil)
+        case .rests(.stopped), .removed: .stopped
+        case .rests(.initialBoot): .initialBoot
+        case .rests(.suspended): .suspended
+        case .live(let guest): guest == .paused ? .paused : .running
         }
     }
 }
@@ -56,7 +52,7 @@ extension VMLifecycle {
     /// whose session has ended or come up since it was admitted.
     func refusalStanding(heldByAnotherCopy: Bool) -> String {
         if heldByAnotherCopy { return VMStatus.heldByAnotherCopy.phrase }
-        guard let operation, let holder else { return VMStateReport.status(of: standingSettled).status.phrase }
+        guard let operation, let holder else { return VMStateReport.status(of: standingSettled).phrase }
         let standsWhereAdmitted =
             switch (operation.admittedFrom, standingSettled) {
             case (.live, .live): true
@@ -65,7 +61,7 @@ extension VMLifecycle {
         guard sessionEnd == nil, pendingForceStop == nil, standsWhereAdmitted else {
             return holdingOperation(holder).phrase
         }
-        return VMStateReport.status(of: operation.admittedFrom).status.phrase
+        return VMStateReport.status(of: operation.admittedFrom).phrase
     }
 
     /// The operation holding the VM as every surface names it, `nil` while
@@ -81,22 +77,20 @@ extension VMLifecycle {
     }
 
     /// The session in memory as every surface reports it, `nil` while none
-    /// is.
+    /// is: its guest as a call that ran it reported it, and none before one
+    /// has.
     fileprivate var sessionReport: VMSessionReport? {
-        guard let session else {
-            return sessionID.map {
-                VMSessionReport(id: $0, guest: .notStarted, pendingStop: nil, shutdownRequestInFlight: false)
-            }
-        }
+        guard let id = sessionID else { return nil }
         let pending: VMPendingStop? =
             switch pendingStop {
             case .forceStop?: .forceStop
             case .byOperation?: .byOperation
             case nil: nil
             }
+        let guest: VMGuestState? = session.map { $0.guest == .paused ? .paused : .executing }
         return VMSessionReport(
-            id: session.id, guest: session.guest == .paused ? .paused : .executing, pendingStop: pending,
-            shutdownRequestInFlight: session.stopRequestInFlight)
+            id: id, guest: guest, pendingStop: pending,
+            shutdownRequestInFlight: session?.stopRequestInFlight ?? false)
     }
 }
 

@@ -139,6 +139,9 @@ struct VMIntentGatewayTests {
             #expect(VMState(status).rawValue == status.rawValue)
             #expect(VMState(status).status == status)
         }
+        for kind in VMFailureKind.allCases {
+            #expect(VMFailureKindOption(kind).rawValue == kind.rawValue)
+        }
         for operation in VMHoldingOperation.allCases {
             #expect(VMOperationOption(operation).rawValue == operation.rawValue)
         }

@@ -584,7 +584,7 @@ struct VMCommandCoreAttachmentTests {
         let disk = StorageDisk(path: path, label: "Scratch", isInternal: false)
         let keeper = StorageDisk(path: "AdditionalDisks/k.asif", label: "Keeper", isInternal: true)
         let instance = makeInstance(
-            in: harness, lifecycle: .failed(message: "Boot failed."), guestOS: .macOS
+            in: harness, lifecycle: .stopped.holdingFailure(.start, "Boot failed."), guestOS: .macOS
         ) {
             $0.storageDisks = [disk, keeper]
             $0.pendingGuestAccount = GuestAccountIntent(

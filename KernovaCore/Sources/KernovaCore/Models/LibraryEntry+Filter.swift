@@ -5,7 +5,7 @@ extension VMInstance {
     /// The coarse state this VM is in, as this copy sees it: its reported
     /// status's ``VMStatus/group``.
     var stateBucket: VMStateBucket {
-        VMStateReport.status(of: lifecycle, heldByAnotherCopy: heldByAnotherCopy).status.group
+        VMStateReport.status(of: lifecycle, heldByAnotherCopy: heldByAnotherCopy).group
     }
 
     /// What a ``VMLibraryFilter`` reads of this VM, with `networks` the

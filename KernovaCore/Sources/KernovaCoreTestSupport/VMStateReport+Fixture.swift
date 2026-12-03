@@ -6,7 +6,7 @@ extension VMStateReport {
     /// address reads `address`.
     static func only(_ status: VMStatus, address: GuestAddressReading = .notRunning) -> VMStateReport {
         VMStateReport(
-            status: status, failureMessage: nil, operation: nil, owed: [], session: nil, network: nil,
+            status: status, failure: nil, operation: nil, owed: [], session: nil, network: nil,
             agentStatus: nil, address: address)
     }
 }

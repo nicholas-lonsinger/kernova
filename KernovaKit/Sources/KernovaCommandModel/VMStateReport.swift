@@ -11,9 +11,11 @@ import Foundation
 public struct VMStateReport: Codable, Sendable, Hashable {
     /// What the VM is.
     public let status: VMStatus
-    /// The message of the failure the VM rests in, `nil` unless ``status`` is
-    /// ``VMStatus/failed``.
-    public let failureMessage: String?
+    /// What the VM's last start, resume or suspend left, or the error
+    /// Virtualization stopped its last session with — whatever the VM has
+    /// done since — `nil` once the next start, resume, suspend or revert is
+    /// under way.
+    public let failure: VMFailureReport?
     /// The operation holding the VM — the one a request refused as busy
     /// names — `nil` while none does.
     public let operation: VMHoldingOperation?
@@ -35,19 +37,19 @@ public struct VMStateReport: Codable, Sendable, Hashable {
     /// Every field, by the key the JSON names it with: what a surface switches
     /// over, with no `default:`, to show each field or say why it doesn't.
     public enum Field: String, CodingKey, CaseIterable, Sendable {
-        case status, failureMessage, operation, owed, session, network, agentStatus, address
+        case status, failure, operation, owed, session, network, agentStatus, address
     }
 
     private typealias CodingKeys = Field
 
     /// States each fact.
     public init(
-        status: VMStatus, failureMessage: String?, operation: VMHoldingOperation?, owed: [VMOwedWork],
+        status: VMStatus, failure: VMFailureReport?, operation: VMHoldingOperation?, owed: [VMOwedWork],
         session: VMSessionReport?, network: VMNetworkAttachment?, agentStatus: VMAgentStatus?,
         address: GuestAddressReading
     ) {
         self.status = status
-        self.failureMessage = failureMessage
+        self.failure = failure
         self.operation = operation
         self.owed = owed
         self.session = session
@@ -60,8 +62,50 @@ public struct VMStateReport: Codable, Sendable, Hashable {
     /// cancel — is still writing, whose guest's address reads `address`.
     public static func arriving(_ operation: VMHoldingOperation, address: GuestAddressReading) -> VMStateReport {
         VMStateReport(
-            status: .preparing, failureMessage: nil, operation: operation, owed: [], session: nil, network: nil,
+            status: .preparing, failure: nil, operation: operation, owed: [], session: nil, network: nil,
             agentStatus: nil, address: address)
+    }
+}
+
+/// A failure Kernova recorded of a VM.
+public struct VMFailureReport: Codable, Sendable, Hashable {
+    /// What failed.
+    public let kind: VMFailureKind
+    /// What its error said.
+    public let message: String
+
+    /// Every field, by the key the JSON names it with.
+    public enum Field: String, CodingKey, CaseIterable, Sendable {
+        case kind, message
+    }
+
+    private typealias CodingKeys = Field
+
+    /// States what failed and what its error said.
+    public init(kind: VMFailureKind, message: String) {
+        self.kind = kind
+        self.message = message
+    }
+}
+
+/// What failed of a VM.
+public enum VMFailureKind: String, Codable, CaseIterable, Sendable {
+    /// A Start, its guest setup included.
+    case start
+    /// A Resume, from memory or from the saved state.
+    case resume
+    case suspend
+    /// Virtualization stopped the VM's session with an error.
+    case stoppedWithError
+
+    /// What a person reads for it.
+    public var displayName: String {
+        switch self {
+        case .start: "Start Failed"
+        case .resume: "Resume Failed"
+        case .suspend: "Suspend Failed"
+        case .stoppedWithError: "Stopped With an Error"
+        }
     }
 }
 
@@ -198,8 +242,11 @@ public enum VMOwedWork: String, Codable, CaseIterable, Sendable {
 public struct VMSessionReport: Codable, Sendable, Hashable {
     /// The session's identity: two reads naming one are of the same boot.
     public let id: UUID
-    /// What the session's guest is doing.
-    public let guest: VMGuestState
+    /// What the session's guest is doing, as the call that last ran it
+    /// reported it; `nil` until one has returned — while a start's call is
+    /// under way, and for the whole of the macOS installer's run, whose call
+    /// returns only once the install has ended.
+    public let guest: VMGuestState?
     /// The stop in flight on the session, `nil` while none is.
     public let pendingStop: VMPendingStop?
     /// Whether a graceful shutdown request is being sent to the guest.
@@ -213,7 +260,7 @@ public struct VMSessionReport: Codable, Sendable, Hashable {
     private typealias CodingKeys = Field
 
     /// States the session's facts.
-    public init(id: UUID, guest: VMGuestState, pendingStop: VMPendingStop?, shutdownRequestInFlight: Bool) {
+    public init(id: UUID, guest: VMGuestState?, pendingStop: VMPendingStop?, shutdownRequestInFlight: Bool) {
         self.id = id
         self.guest = guest
         self.pendingStop = pendingStop
@@ -223,8 +270,6 @@ public struct VMSessionReport: Codable, Sendable, Hashable {
 
 /// What a session's guest is doing, as the platform reported it.
 public enum VMGuestState: String, Codable, CaseIterable, Sendable {
-    /// The session is built and its guest has not executed yet.
-    case notStarted
     case executing
     /// Paused with its memory held live — by Pause, the Mac's sleep, or an
     /// operation writing its state.

@@ -270,7 +270,7 @@ struct KernovaScriptingDefinitionTests {
         let declared = try enumerators("VM state")
 
         let terms: [VMStatus: String] = [
-            .stopped: "stopped", .initialBoot: "initial boot", .failed: "failed", .suspended: "suspended",
+            .stopped: "stopped", .initialBoot: "initial boot", .suspended: "suspended",
             .running: "running", .paused: "paused", .heldByAnotherCopy: "held by another copy",
             .preparing: "preparing",
         ]

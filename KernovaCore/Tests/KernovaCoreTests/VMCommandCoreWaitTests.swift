@@ -56,11 +56,11 @@ struct VMCommandCoreWaitTests {
         let harness = makeHarness(virtualization: virtualization, clock: clock)
         let vm = harness.wired.register(name: "Flaky")
         _ = try? await harness.core.start(.id(vm.id), recovery: false, consent: .none)
-        #expect(vm.status == .failed)
+        #expect(vm.failure?.kind == .start)
 
         let wait = try await armedWait(in: harness, on: vm.id, until: .running, clock: clock)
-        // Transient, so the VM rests stopped rather than in the error status:
-        // the failure is what ends the wait, not where the VM rests.
+        // The VM rests stopped before and after: a new failure is what ends
+        // the wait, not where the VM rests.
         virtualization.startError = makeVMLimitExceededError()
         let started = try await #require(throws: CommandError.self) {
             try await harness.core.start(.id(vm.id), recovery: false, consent: .none)
@@ -93,8 +93,8 @@ struct VMCommandCoreWaitTests {
         #expect(ended == .operationFailed(verb: .wait, message: thrown.message(in: .log)))
     }
 
-    @Test("A guest setup nobody awaits that fails transiently ends the wait with what its alert says")
-    func aTransientSetupFailureEndsTheWait() async throws {
+    @Test("A guest setup nobody awaits that fails on the running-VM cap ends the wait with what its alert says")
+    func aSetupFailureOnTheVMCapEndsTheWait() async throws {
         let install = MockMacOSInstallService()
         install.installError = makeInstallVMLimitExceededError()
         let clock = GatedEngineClock()
@@ -104,7 +104,7 @@ struct VMCommandCoreWaitTests {
         let wait = try await armedWait(in: harness, on: vm.id, until: .running, clock: clock)
         try await harness.core.start(.id(vm.id), recovery: false, consent: .none)
         try await vm.setupOperationTask?.joined()
-        // Back where a retry starts: nothing about where it rests says it failed.
+        // Back where a retry starts: where it rests says nothing of the failure.
         #expect(vm.status == .initialBoot)
 
         let alert = try #require(harness.failures.first)
@@ -184,7 +184,7 @@ struct VMCommandCoreWaitTests {
         let wait = try await armedWait(in: harness, on: alpha.id, until: .running, clock: clock)
         virtualization.startError = VirtualizationError.noVirtualMachine
         _ = try? await harness.core.start(.id(beta.id), recovery: false, consent: .none)
-        #expect(beta.status == .failed)
+        #expect(beta.failure?.kind == .start)
         try await harness.core.delete(.id(beta.id), permanently: false, alsoRemoving: [], consent: .all)
         virtualization.startError = nil
         try await harness.core.start(.id(alpha.id), recovery: false, consent: .none)

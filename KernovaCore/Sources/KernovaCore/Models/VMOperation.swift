@@ -11,7 +11,6 @@ import KernovaCommandModel
 package enum VMRestWithoutSlot: Sendable, Equatable {
     case stopped
     case initialBoot
-    case failed(message: String)
 }
 
 /// What an operation has done to the changes a guest session makes to its
@@ -61,9 +60,9 @@ enum VMSessionChanges: Sendable, Equatable {
     }
 }
 
-/// A stop sent to a live session, whose outcome resolves when the session
-/// ends — the stop's completion, or Virtualization ending it some other way
-/// first — or with the stop's error.
+/// A stop sent to a session in memory, whose outcome resolves when the
+/// session ends — the stop's completion, or Virtualization ending it some
+/// other way first — or with the stop's error.
 ///
 /// Either way the VM process has been told to take the guest down, so a
 /// session that ends meanwhile ended the way the stop asked, whichever
@@ -75,8 +74,8 @@ enum VMSessionStop: Sendable, Equatable {
     /// ``VMOperationKind/forceStopping`` meanwhile.
     case forceStop(VMOutcome)
     /// The operation holding the session stopping it itself — a revert's
-    /// teardown, the installer's VM — whose body awaits the outcome and then
-    /// ends the session.
+    /// teardown, the installer's VM, whose guest no call has reported
+    /// executing — whose body awaits the outcome and then ends the session.
     case byOperation(VMOutcome)
 
     /// What whoever sent the stop awaits.
@@ -93,20 +92,16 @@ enum VMSessionStop: Sendable, Equatable {
     }
 }
 
-/// How an operation's session ended.
+/// How an operation's session ended — each end resting the VM stopped, or
+/// suspended on a slot that survived.
 package enum VMSessionEnd: Sendable, Equatable {
     /// The guest powered off — shut down from inside, or force stopped.
     case poweredOff
-    /// Virtualization stopped the guest with an error.
+    /// Virtualization stopped the guest with an error, which the VM records
+    /// (``VMLifecycle/failure``).
     case stoppedWithError(message: String)
     /// The operation ended the session itself: a save, a revert.
     case endedByOperation
-
-    /// Where a VM rests once a session that ended this way is gone.
-    var rest: VMRestWithoutSlot {
-        guard case .stoppedWithError(let message) = self else { return .stopped }
-        return .failed(message: message)
-    }
 }
 
 /// How an operation ended, for every caller that joined it.
