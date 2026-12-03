@@ -121,7 +121,7 @@ package protocol NetworkLinkObserving: AnyObject {
 /// network.
 ///
 /// Created by the bring-up alongside the `VZVirtualMachine`, and activated on
-/// every edge where the session's guest begins executing. Reconciliation is
+/// every edge where the session's guest begins to run. Reconciliation is
 /// gated through `isEligible` to a guest that executes with no stop pending —
 /// Kernova's choice to keep attachment churn away from a guest a boot, a
 /// restore, a pause or a state save holds still; runtime attachment swaps

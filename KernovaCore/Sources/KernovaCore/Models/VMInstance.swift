@@ -414,9 +414,9 @@ package final class VMInstance {
 
     /// Whether attachment recovery acts on a trigger now — its coordinator's
     /// eligibility, and so whether Reconnect would do anything: while the
-    /// guest runs (``VMLifecycle/guestRuns``). Every edge where the guest
-    /// begins executing reconciles (``guestBeganExecuting()``), so a trigger
-    /// dropped meanwhile is answered then.
+    /// guest runs (``VMLifecycle/guestRuns``). Every edge where that turns
+    /// true reconciles (``guestBeganRunning()``), so a trigger dropped
+    /// meanwhile is answered then.
     package var reconcilesNetworkAttachment: Bool { lifecycle.guestRuns }
 
     /// Has attachment recovery try the network the user chose now.
@@ -1002,10 +1002,11 @@ package final class VMInstance {
         agentHub.setGuestFrozen(isPaused)
     }
 
-    /// Called by ``activity`` on every edge where a session's guest begins
-    /// executing — its first execution, and each resume — so attachment
-    /// recovery reconciles whatever moved while it could not.
-    func guestBeganExecuting() {
+    /// Called by ``activity`` on every edge where a session's guest begins to
+    /// run (``VMLifecycle/guestRuns``) — its first execution, each resume, a
+    /// stop that clears with the session still live — so attachment recovery
+    /// reconciles whatever moved while it could not.
+    func guestBeganRunning() {
         networkAttachmentCoordinator?.activate()
     }
 

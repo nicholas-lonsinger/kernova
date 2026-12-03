@@ -118,7 +118,7 @@ public final class AgentHub: Sendable {
             let acceptor = GuestStreamAcceptor(logger: logger) { [self] stream in accept(stream, attachment: generation)
             }
             detachTransport()
-            state.withLock { $0.attachment = (transport, acceptor, tag) }
+            state.withLock { $0.attachment = (transport, acceptor, tag, generation) }
             transport.start(admitting: acceptor)
             publishIfChanged()
         }
@@ -474,13 +474,8 @@ public final class AgentHub: Sendable {
 
     private func detachTransport() {
         dispatchPrecondition(condition: .onQueue(queue))
-        let attachment = state.withLock { state in
-            defer {
-                state.attachment = nil
-                state.resetAttachmentMemory()
-            }
-            return state.attachment
-        }
+        let attachment = state.withLock { $0.detach() }
+        settleItems()
         publishIfChanged()
         guard let attachment else { return }
         // The listener first, so nothing more is offered while the acceptor shuts the live streams.
@@ -595,7 +590,7 @@ public final class AgentHub: Sendable {
             case .joined: "joined"
             case .displaced: "joined, displacing the peer it replaces"
             case .refused(let code, _): "refused: \(code)"
-            case nil: "of a connection already gone"
+            case nil: "of a connection already gone or detached"
             }
         logger.log(
             .notice,

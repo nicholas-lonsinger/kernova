@@ -379,8 +379,8 @@ struct VMAdmissionTests {
             expected: "III BBBBJB IIII BBI IIB IAAAAAAAA AAII AAAAAA"),
         // Answered as the powered-off VM will answer, with a second Force Stop
         // joining the first and presentation and metadata edits taken; the
-        // session's display and agents stay until it ends, and its guest, being
-        // stopped, takes no clipboard.
+        // session's display is shown and its agents reached until it ends, and
+        // its guest, being stopped, takes no clipboard.
         HeldRow(
             kind: .forceStopping, startedFrom: live,
             expected: "BBI IIIIII BIIB BBB BBB BBBBAAAAA IJIB AAAIBA"),

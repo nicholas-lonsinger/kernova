@@ -91,8 +91,7 @@ package enum VMLifecyclePhase: Sendable, Equatable {
 
     // MARK: Presentation
 
-    /// The settled phase a surface shows — read by display code alone, never
-    /// by behavior, which reads ``VMLifecycle``: this phase, except for an
+    /// The settled phase a surface shows: this phase, except for an
     /// operation whose ``VMOperation/holder`` declares
     /// ``VMOperationDeclaration/Status/base`` status, which shows the phase it
     /// started from — so a USB attach or a media reconcile never changes what
@@ -159,7 +158,8 @@ package enum VMLifecyclePhase: Sendable, Equatable {
     }
 
     /// Whether the VM has a display session a backing view should present —
-    /// a display surface's own question, kept until the session ends.
+    /// through a stop pending on the session too (``VMSessionStop``), up to
+    /// the session's end.
     var hasActiveDisplay: Bool {
         switch self {
         case .running, .livePaused, .suspended: true
@@ -379,8 +379,9 @@ struct VMOperationSession: Sendable, Equatable {
 ///
 /// Either way the VM process has been told to take the guest down, so a
 /// session that ends meanwhile ended the way the stop asked, whichever
-/// callback reported it.
-package enum VMSessionStop: Sendable, Equatable {
+/// callback reported it. On macOS 27.2.1 the VM process was seen destroying
+/// the guest's display within 150 ms of a stop.
+enum VMSessionStop: Sendable, Equatable {
     /// A Force Stop someone asked for, whose outcome every caller of it
     /// awaits; admission and every projection answer the VM as
     /// ``VMOperationKind/forceStopping`` meanwhile.
@@ -873,7 +874,6 @@ extension VMOperationKind {
                 joinedBy: [.reconcile])
         case .forceStopping:
             // A quit ends the VM process, which is what the stop waits for.
-            // The session is live until the stop lands, and so is its display.
             return .init(
                 status: .shows(.forceStopping), holdsIdentity: .viaSession, quit: .interrupt,
                 display: .shown, toleratedSessionActions: [], edits: .only(.presentationAndMetadata),

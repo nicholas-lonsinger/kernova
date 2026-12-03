@@ -141,6 +141,29 @@ struct AgentHubTests {
         harness.hub.close()
     }
 
+    // MARK: Attachments
+
+    @Test("A snapshot lists no peer an earlier attachment accepted, though its connection has not closed yet")
+    func snapshotListsOnlyItsAttachmentsPeers() async throws {
+        let harness = HubHarness()
+        try await harness.attached()
+        let peer = HubPeer(harness, claim: .session(.user, instance: 1))
+        _ = try await harness.snapshot { $0.peers.count == 1 }
+
+        let (hub, publishQueue, republisher, tag) = (harness.hub, harness.publishQueue, harness.republisher, UUID())
+        hub.queue.async {
+            hub.attach(TestTransport(), policy: PolicySnapshot(), republisher: republisher, tag: tag)
+            // Queued behind the attach and ahead of the old connection's `.closed`, which the attach's detach
+            // causes: the snapshot the attach published is delivered while that connection is still registered.
+            hub.queue.async { publishQueue.sync {} }
+        }
+        let stamped = try await harness.snapshot { $0.attachment == tag }
+        #expect(stamped.peers.isEmpty)
+        #expect(stamped.features == AgentHubSnapshot.empty.features)
+        peer.driver.close(.shuttingDown)
+        harness.hub.close()
+    }
+
     // MARK: Commands
 
     @Test("Freezing and thawing reach every connection, and one accepted while frozen")

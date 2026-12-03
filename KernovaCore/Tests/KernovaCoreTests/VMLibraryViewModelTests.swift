@@ -715,12 +715,6 @@ struct VMLibraryViewModelTests {
         #expect(storage.saveConfigurationCallCount == 1)
     }
 
-    // MARK: - Launch Auto-Start
-
-    /// Every mid-operation phase, each with the session identity its own case
-    /// admits.
-    /// An operation of every kind that shows a status of its own.
-
     // MARK: - Import
 
     /// `importVM` copies real files, so a test whose copy succeeds needs the bundle on disk;

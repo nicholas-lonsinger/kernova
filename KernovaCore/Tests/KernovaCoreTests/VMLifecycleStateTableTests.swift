@@ -11,15 +11,15 @@ import Testing
 /// The state table every reader of a VM's lifecycle answers from, walked as a
 /// deterministic simulation: one VM driven through its own operations and
 /// session events — bring-ups, a pause and resumes, live captures of a running
-/// and of a paused guest, a suspend, a restore, a Force Stop another operation
-/// holds, and a Restart owed to a session's end — with what each step leaves
-/// true written out by the script.
+/// and of a paused guest, a suspend, a restore, a Force Stop that fails and one
+/// another operation holds, and a Restart owed to a session's end — with what
+/// each step leaves true written out by the script.
 ///
 /// After every step the agreements those facts fix are checked against what
 /// each reader does: the agent hub is frozen exactly while a session's guest
 /// is paused, whoever paused it; network recovery is eligible exactly while
 /// the guest executes with no stop pending, and reconciles on every edge where
-/// it begins executing; the once-per-session hook has fired once per session;
+/// that turns true; the once-per-session hook has fired once per session;
 /// and what a quit does with the VM is what its operation and session make it.
 @MainActor
 @Suite("VM lifecycle state table", .caseScoped)
@@ -36,10 +36,11 @@ struct VMLifecycleStateTableTests {
         var stopPending = false
         var operation: VMOperationKind?
         var owed: [VMFollowUp.Work] = []
-        var rest: VMLifecycle.Rest?
         var quit: Quit
         var sessionsStarted: Int
     }
+
+    private struct StopFailed: Error {}
 
     /// One VM, its agent hub's transport a probe, and each session's attachment
     /// recovery over a scripted network device.
@@ -129,10 +130,11 @@ struct VMLifecycleStateTableTests {
         ) async throws {
             let lifecycle = instance.lifecycle
             #expect(lifecycle.session?.guest == expected.guest, "\(step): guest", sourceLocation: sourceLocation)
-            #expect(lifecycle.stopIsPending == expected.stopPending, "\(step): stop", sourceLocation: sourceLocation)
+            #expect(
+                instance.activity.liveSessionIsStopping == expected.stopPending, "\(step): stop",
+                sourceLocation: sourceLocation)
             #expect(lifecycle.operation == expected.operation, "\(step): operation", sourceLocation: sourceLocation)
             #expect(lifecycle.owed.map(\.work) == expected.owed, "\(step): owed", sourceLocation: sourceLocation)
-            #expect(lifecycle.rest == expected.rest, "\(step): rest", sourceLocation: sourceLocation)
 
             #expect(
                 try await hubFrozen() == (expected.guest == .paused), "\(step): hub frozen",
@@ -255,7 +257,7 @@ struct VMLifecycleStateTableTests {
             context.endSession()
             return .rest(.atRest(.stopped), ())
         }
-        try await sim.check(Expected(rest: .suspended, quit: .rests, sessionsStarted: 1), "suspended")
+        try await sim.check(Expected(quit: .rests, sessionsStarted: 1), "suspended")
 
         // A restore begins a second session.
         try await sim.bringUp(
@@ -265,7 +267,24 @@ struct VMLifecycleStateTableTests {
         ).resolved()
         try await sim.check(Expected(guest: .executing, quit: .savesTheSession, sessionsStarted: 2), "restored")
 
-        // A Force Stop a pause holds: the display stays until the session ends.
+        // A Force Stop that fails leaves the guest running, and recovery
+        // reconciles the disconnect that landed while the stop was pending.
+        let sessionB = try #require(instance.liveSessionID)
+        let failing = try instance.activity.forceStop {}
+        try sim.disconnectNetwork()
+        try await sim.check(
+            Expected(
+                guest: .executing, stopPending: true, operation: .forceStopping, quit: .interrupts,
+                sessionsStarted: 2),
+            "a Force Stop in flight")
+        #expect(sim.device.currentPlan == nil)
+        instance.activity.deliverSessionEvent(.stopDidFail(StopFailed()), from: sessionB)
+        await #expect(throws: StopFailed.self) { try await failing.value() }
+        try await sim.check(
+            Expected(guest: .executing, quit: .savesTheSession, sessionsStarted: 2), "a Force Stop that failed")
+        #expect(sim.device.currentPlan == .nat, "the failed stop's clearing reconciled what its pending stop dropped")
+
+        // A Force Stop a pause holds: the display is shown until the session ends.
         await #expect(throws: VirtualizationError.self) {
             try await instance.activity.perform(.pausing) { context -> VMOperationEnding<Void> in
                 let stop = try instance.activity.forceStop {}
@@ -280,12 +299,12 @@ struct VMLifecycleStateTableTests {
                 instance.activity.deliverSessionEvent(.stopDidComplete, from: session)
                 try await stop.resolved()
                 try await sim.check(
-                    Expected(operation: .pausing, rest: .stopped, quit: .waitsOut, sessionsStarted: 2),
+                    Expected(operation: .pausing, quit: .waitsOut, sessionsStarted: 2),
                     "the pause, its session ended")
                 throw VirtualizationError.noVirtualMachine
             }
         }
-        try await sim.check(Expected(rest: .stopped, quit: .rests, sessionsStarted: 2), "force stopped")
+        try await sim.check(Expected(quit: .rests, sessionsStarted: 2), "force stopped")
 
         // A Restart owed to a session's end is admitted as that session ends.
         try await sim.bringUp().resolved()

@@ -102,7 +102,7 @@ struct VMLifecyclePhaseTests {
             Row(
                 status: .running, presented: running, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
-            // A Force Stop waits on a session, whose display stays until it ends.
+            // A Force Stop waits on a session, whose display is shown until it ends.
             Row(
                 status: .forceStopping, presented: nil, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),

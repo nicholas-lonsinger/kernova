@@ -1523,7 +1523,7 @@ package final class VMActivity {
 
     /// The one write of ``phase`` after construction, so every edge of a
     /// session's guest is noticed wherever the transition came from — its
-    /// pause starting and ending, its executing again, and a session's first
+    /// pause starting and ending, its beginning to run, and a session's first
     /// execution, whose follow-ups are queued for the step's drain.
     private func setPhase(_ new: VMLifecyclePhase) {
         let before = phase.liveSession
@@ -1533,12 +1533,12 @@ package final class VMActivity {
         let wasPaused = before?.guest == .paused
         let isPaused = after?.guest == .paused
         if wasPaused != isPaused { owner?.guestPauseDidChange(isPaused) }
-        guard let after, after.guest == .executing,
-            before?.id != after.id || before?.guest != .executing
-        else { return }
-        owner?.guestBeganExecuting()
-        guard before?.id != after.id || before?.guest == .notStarted else { return }
-        enqueue(onSessionStarted?() ?? [])
+        guard let after else { return }
+        let sameSession = before?.id == after.id
+        if after.guestRuns, !sameSession || before?.guestRuns != true { owner?.guestBeganRunning() }
+        if after.guest == .executing, !sameSession || before?.guest == .notStarted {
+            enqueue(onSessionStarted?() ?? [])
+        }
     }
 
     // MARK: - Session Events
