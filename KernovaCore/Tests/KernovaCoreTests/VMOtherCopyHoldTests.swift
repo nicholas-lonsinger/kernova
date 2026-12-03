@@ -104,6 +104,26 @@ struct VMOtherCopyHoldTests {
         #expect(instance.activity.heldByAnotherCopy)
     }
 
+    // MARK: - Failure
+
+    @Test("Finding another copy holding a VM drops the failure this copy recorded, and the hold's end returns none")
+    func anotherCopysHoldDropsTheFailure() {
+        let access = WriteObservingBundleFiles()
+        let instance = makeInstance(over: access)
+        instance.activity.placeForTesting(.stopped.holdingFailure(.start, "Boot failed."))
+        #expect(instance.failure != nil)
+
+        access.store.holdElsewhere(instance.bundleURL)
+        instance.activity.probeOtherCopyHold()
+        #expect(instance.activity.heldByAnotherCopy)
+        #expect(instance.failure == nil)
+
+        access.store.releaseElsewhere(instance.bundleURL)
+        instance.activity.probeOtherCopyHold()
+        #expect(!instance.activity.heldByAnotherCopy)
+        #expect(instance.failure == nil)
+    }
+
     // MARK: - Identity
 
     nonisolated private static let sharedMAC = "02:4b:4e:56:00:01"

@@ -14,7 +14,9 @@ public struct VMStateReport: Codable, Sendable, Hashable {
     /// What the VM's last start, resume or suspend left, or the error
     /// Virtualization stopped its last session with — whatever the VM has
     /// done since — `nil` once the next start, resume, suspend or revert is
-    /// under way.
+    /// under way, other than the return to the Ephemeral baseline that
+    /// settles a session's end and the save a quit makes, and once this copy
+    /// finds another copy of Kernova holding the VM.
     public let failure: VMFailureReport?
     /// The operation holding the VM — the one a request refused as busy
     /// names — `nil` while none does.
@@ -71,19 +73,24 @@ public struct VMStateReport: Codable, Sendable, Hashable {
 public struct VMFailureReport: Codable, Sendable, Hashable {
     /// What failed.
     public let kind: VMFailureKind
-    /// What its error said.
+    /// What a person reads for it: the verb by the name of the control that
+    /// ran it, such as Start Failed or Install Failed, or Session Ended With
+    /// an Error.
+    public let title: String
+    /// What the user was told of it.
     public let message: String
 
     /// Every field, by the key the JSON names it with.
     public enum Field: String, CodingKey, CaseIterable, Sendable {
-        case kind, message
+        case kind, title, message
     }
 
     private typealias CodingKeys = Field
 
-    /// States what failed and what its error said.
-    public init(kind: VMFailureKind, message: String) {
+    /// States what failed, what it is called and what the user was told.
+    public init(kind: VMFailureKind, title: String, message: String) {
         self.kind = kind
+        self.title = title
         self.message = message
     }
 }
@@ -97,16 +104,6 @@ public enum VMFailureKind: String, Codable, CaseIterable, Sendable {
     case suspend
     /// Virtualization stopped the VM's session with an error.
     case stoppedWithError
-
-    /// What a person reads for it.
-    public var displayName: String {
-        switch self {
-        case .start: "Start Failed"
-        case .resume: "Resume Failed"
-        case .suspend: "Suspend Failed"
-        case .stoppedWithError: "Stopped With an Error"
-        }
-    }
 }
 
 /// The operation holding a VM, as every surface names it.

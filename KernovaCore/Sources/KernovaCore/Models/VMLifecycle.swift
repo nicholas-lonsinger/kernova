@@ -152,8 +152,10 @@ package struct VMLifecycle: Sendable {
     /// where the failure left the VM, and cleared as the next start, resume,
     /// suspend or revert admitted as new work is committed
     /// (``begin(_:origin:outcome:restoresEphemeralBaseline:sessionChanges:)``,
-    /// ``VMOperationKind/supersedesFailure``): not by the Ephemeral baseline
-    /// revert that settles the session's end, nor by a quit's save.
+    /// ``VMOperationKind/supersedesFailure``) — not by the Ephemeral baseline
+    /// revert that settles the session's end, nor by a quit's save — and as
+    /// this copy finds another copy of Kernova holding the VM
+    /// (``VMActivity/heldByAnotherCopy``).
     var failure: VMFailure?
 
     /// A VM resting at `rest`, holding nothing and owed nothing.
@@ -585,45 +587,25 @@ extension VMRestWithoutSlot {
 // MARK: - Failure
 
 /// A failure of a VM, as the step that saw it recorded it
-/// (``VMLifecycle/failure``).
+/// (``VMLifecycle/failure``), in the words it was told in.
 ///
 /// Equal by identity: each failure is recorded once, so a reader comparing two
 /// records tells a new failure from one it already saw.
 struct VMFailure: Sendable, Equatable {
-    /// What failed.
-    enum Cause: Sendable {
-        /// An operation run for `verb` ended with `error`.
-        case operation(VMFailingVerb, error: any Error)
-        /// Virtualization stopped the VM's session with an error described by
-        /// `message`.
-        case sessionStoppedWithError(message: String)
-    }
-
     let id = UUID()
-    let cause: Cause
+    /// The failure as every surface reports it.
+    let report: VMFailureReport
+
+    /// The failure `report` states — an operation's, as
+    /// ``VMInstance/failure(of:endingWith:)`` words it.
+    init(_ report: VMFailureReport) {
+        self.report = report
+    }
 
     /// Virtualization stopping the VM's session with an error described by
     /// `message`.
     init(sessionStoppedWithError message: String) {
-        cause = .sessionStoppedWithError(message: message)
-    }
-
-    /// The operation run for `verb` ending with `error` — `nil` for a cancel,
-    /// which nobody's attempt failed by, and for a refusal, after which
-    /// nothing about the VM moved.
-    init?(_ verb: VMFailingVerb, error: any Error) {
-        guard !(error is CancellationError), !(error is VMAdmissionRefusal) else { return nil }
-        cause = .operation(verb, error: error)
-    }
-
-    /// The failure as every surface reports it.
-    var report: VMFailureReport {
-        switch cause {
-        case .operation(let verb, let error):
-            VMFailureReport(kind: verb.failureKind, message: error.localizedDescription)
-        case .sessionStoppedWithError(let message):
-            VMFailureReport(kind: .stoppedWithError, message: message)
-        }
+        self.init(VMFailureReport(kind: .stoppedWithError, title: "Session Ended With an Error", message: message))
     }
 
     static func == (lhs: VMFailure, rhs: VMFailure) -> Bool { lhs.id == rhs.id }
@@ -647,7 +629,7 @@ enum VMFailingVerb: Sendable, Equatable {
         }
     }
 
-    /// What failed, as every surface names it.
+    /// What failed, as the report's kind states it.
     var failureKind: VMFailureKind {
         switch self {
         case .start: .start

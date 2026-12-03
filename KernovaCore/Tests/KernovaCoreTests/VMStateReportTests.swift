@@ -36,7 +36,7 @@ struct VMStateReportTests {
     }
 
     private static func failure(_ kind: VMFailureKind, _ message: String) -> VMFailureReport {
-        VMFailureReport(kind: kind, message: message)
+        VMFailureReport.titled(kind, message)
     }
 
     private static let initialBootNote = "Start sets up its guest first."
@@ -162,13 +162,13 @@ struct VMStateReportTests {
                 Row(
                     status: .stopped, operation: .revertingToBaseline, guest: nil,
                     failure: failure(.stoppedWithError, "Crashed."), line: "Reverting to Baseline",
-                    failed: "Stopped With an Error", tint: .warning)
+                    failed: "Session Ended With an Error", tint: .warning)
             ),
             (
                 crashedStart,
                 Row(
                     status: .stopped, operation: .starting, guest: nil, failure: failure(.stoppedWithError, "Crashed."),
-                    line: "Starting", failed: "Stopped With an Error", tint: .warning)
+                    line: "Starting", failed: "Session Ended With an Error", tint: .warning)
             ),
             (
                 requested,
@@ -225,7 +225,7 @@ struct VMStateReportTests {
                 Row(
                     status: .stopped, operation: .attachingUSBAccessory, guest: nil,
                     failure: failure(.stoppedWithError, "Crashed."), line: "Attaching USB Accessory",
-                    failed: "Stopped With an Error", tint: .warning)
+                    failed: "Session Ended With an Error", tint: .warning)
             ),
             // Each failure beside the rest or session it left, and one an
             // operation that does not supersede it holds.
@@ -251,7 +251,7 @@ struct VMStateReportTests {
                 .stopped.holdingFailure(.stoppedWithError, "Crashed."),
                 Row(
                     status: .stopped, operation: nil, guest: nil, failure: failure(.stoppedWithError, "Crashed."),
-                    line: "Stopped", failed: "Stopped With an Error", tint: .error)
+                    line: "Stopped", failed: "Session Ended With an Error", tint: .error)
             ),
             (
                 paused.holdingFailure(.resume, "Resume failed."),
@@ -398,14 +398,6 @@ struct VMStateReportTests {
             #expect(report.status.group == .heldByAnotherCopy, "\(lifecycle.standing)")
             #expect(report.presentation().tint == .heldByAnotherCopy, "\(lifecycle.standing)")
         }
-        // What this copy's last start left stands beside the hold.
-        let failed = VMStateReport(
-            lifecycle: .stopped.holdingFailure(.start, "Boot failed."), heldByAnotherCopy: true, network: nil,
-            agentStatus: nil, address: .heldByAnotherCopy)
-        #expect(failed.status == .heldByAnotherCopy)
-        #expect(failed.failure == VMFailureReport(kind: .start, message: "Boot failed."))
-        #expect(failed.presentation().parts == ["In use by another copy of Kernova", "Start Failed"])
-        #expect(failed.presentation().tint == .error)
     }
 
     @Test("A live network device reads as on its fallback only for a Bridged VM on its own NAT network")

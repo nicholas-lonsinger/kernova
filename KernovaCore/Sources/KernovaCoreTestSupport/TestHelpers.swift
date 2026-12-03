@@ -406,16 +406,18 @@ func makeVZErrorChain(depth: Int, around error: NSError) -> NSError {
 
 // MARK: - Lifecycle placements
 
-extension VMFailure {
-    /// A failure of `kind` whose error said `message`; tests only.
-    nonisolated init(_ kind: VMFailureKind, message: String) {
-        let error = NSError(domain: "KernovaTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
-        switch kind {
-        case .start: self.init(.start, error: error)!
-        case .resume: self.init(.resume, error: error)!
-        case .suspend: self.init(.suspend, error: error)!
-        case .stoppedWithError: self.init(sessionStoppedWithError: message)
-        }
+extension VMFailureReport {
+    /// A failure of `kind` told as `message`, titled as on a VM whose start
+    /// control is Start; tests only.
+    nonisolated static func titled(_ kind: VMFailureKind, _ message: String) -> VMFailureReport {
+        let title =
+            switch kind {
+            case .start: "Start Failed"
+            case .resume: "Resume Failed"
+            case .suspend: "Suspend Failed"
+            case .stoppedWithError: "Session Ended With an Error"
+            }
+        return VMFailureReport(kind: kind, title: title, message: message)
     }
 }
 
@@ -426,10 +428,10 @@ extension VMLifecycle {
     nonisolated static var suspended: VMLifecycle { VMLifecycle(rest: .suspended) }
     nonisolated static var removed: VMLifecycle { VMLifecycle(state: .removed) }
 
-    /// This placement holding a failure of `kind` whose error said `message`.
+    /// This placement holding a failure of `kind` told as `message`.
     nonisolated func holdingFailure(_ kind: VMFailureKind, _ message: String) -> VMLifecycle {
         var holding = self
-        holding.failure = VMFailure(kind, message: message)
+        holding.failure = VMFailure(.titled(kind, message))
         return holding
     }
 

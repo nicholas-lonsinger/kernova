@@ -99,7 +99,7 @@ extension DetailBannerView {
         DetailBannerView(
             tint: StatusColor.error,
             symbolName: "exclamationmark.triangle.fill",
-            title: failure.kind.displayName,
+            title: failure.title,
             subtitle: failure.message)
     }
 

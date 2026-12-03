@@ -128,7 +128,7 @@ struct VMActivityTests {
                 }
             }
             #expect(instance.lifecycle.standing == rest.standing, "\(kind)")
-            #expect(instance.failure == failed.map { VMFailureReport(kind: $0, message: message) }, "\(kind)")
+            #expect(instance.failure == failed.map { VMFailureReport.titled($0, message) }, "\(kind)")
         }
 
         // A start's failure rests the VM stopped with the failure beside it;
@@ -141,7 +141,7 @@ struct VMActivityTests {
             }.resolved()
         }
         #expect(booting.lifecycle.standing == .rests(.stopped))
-        #expect(booting.failure == VMFailureReport(kind: .start, message: message))
+        #expect(booting.failure == VMFailureReport.titled(.start, message))
         #expect(!booting.hasLiveVirtualMachine)
     }
 

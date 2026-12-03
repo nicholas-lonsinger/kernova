@@ -1065,6 +1065,11 @@ package final class VMActivity {
     /// The one write of ``hold``, noticed by observers of
     /// ``heldByAnotherCopy`` — and logged — when it moves that, so a probe
     /// that finds what the last one found records nothing.
+    ///
+    /// Finding another copy holding the VM drops the failure it holds
+    /// (``VMLifecycle/failure``): what that copy does with the VM is not this
+    /// copy's to know, so its record no longer says what the VM's last
+    /// attempt was.
     private func setHold(_ new: consuming VMRunLockHold) {
         let wasHeldByAnotherCopy = hold.isAnotherCopy
         hold = new
@@ -1073,6 +1078,7 @@ package final class VMActivity {
             logger.log(
                 .notice,
                 "Found '\(self.name, privacy: .public)' held by another copy of Kernova")
+            commit { $0.failure = nil }
         } else {
             logger.log(
                 .notice,
@@ -1152,7 +1158,7 @@ package final class VMActivity {
         case .failed(let target, let error):
             rest = target
             result = .failure(error)
-            failure = operation.kind.recordedFailureVerb.flatMap { VMFailure($0, error: error) }
+            failure = operation.kind.recordedFailureVerb.flatMap { owner?.failure(of: $0, endingWith: error) }
         }
         // The one place an operation settles what it did to the session's
         // changes, under its own authority.

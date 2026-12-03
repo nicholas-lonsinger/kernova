@@ -64,7 +64,7 @@ extension VMStateReport {
         let lead = activity == nil ? status.note : nil
         let notes =
             [lead, failure?.message].compactMap(\.self) + owed.compactMap(\.note) + [networkNotice].compactMap(\.self)
-        let parts = [activity ?? status.displayName] + [failure?.kind.displayName].compactMap(\.self)
+        let parts = [activity ?? status.displayName] + [failure?.title].compactMap(\.self)
         return VMStatePresentation(
             status: status, parts: parts + owed.map(\.displayName), activity: activity, tint: tint, notes: notes)
     }

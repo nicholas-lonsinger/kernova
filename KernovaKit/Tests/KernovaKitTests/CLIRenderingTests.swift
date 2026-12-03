@@ -100,14 +100,17 @@ struct CLIRenderingTests {
             ),
             (
                 VMStateReport(
-                    status: .stopped, failure: VMFailureReport(kind: .stoppedWithError, message: "The guest stopped."),
+                    status: .stopped,
+                    failure: VMFailureReport(
+                        kind: .stoppedWithError, title: "Session Ended With an Error", message: "The guest stopped."),
                     operation: nil, owed: [], session: nil, network: nil, agentStatus: nil, address: .notRunning),
-                "Stopped, Stopped With an Error",
+                "Stopped, Session Ended With an Error",
                 ["Failure": "The guest stopped.", "Session": nil, "Network": "nat, common", "IP Address": "None"]
             ),
             (
                 VMStateReport(
-                    status: .suspended, failure: VMFailureReport(kind: .resume, message: "The restore failed."),
+                    status: .suspended,
+                    failure: VMFailureReport(kind: .resume, title: "Resume Failed", message: "The restore failed."),
                     operation: nil, owed: [], session: nil, network: nil, agentStatus: nil, address: .notRunning),
                 "Suspended, Resume Failed",
                 ["Failure": "The restore failed."]

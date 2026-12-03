@@ -61,8 +61,7 @@ enum VMState: String, AppEnum {
     }
 }
 
-/// What a VM's recorded failure is of, titled as ``VMFailureKind/displayName``
-/// reads it.
+/// What a VM's recorded failure is of.
 enum VMFailureKindOption: String, AppEnum {
     case start
     case resume
@@ -75,7 +74,7 @@ enum VMFailureKindOption: String, AppEnum {
         .start: "Start Failed",
         .resume: "Resume Failed",
         .suspend: "Suspend Failed",
-        .stoppedWithError: "Stopped With an Error",
+        .stoppedWithError: "Session Ended With an Error",
     ]
 
     /// The case naming `kind`.

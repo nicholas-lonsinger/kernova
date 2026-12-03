@@ -470,7 +470,7 @@ extension VMCommandCore {
         if let failure = bringUpFailedAttachment(from: error, verb: verb, on: instance) {
             return .failed(verb: verb, error: error, recovery: .removeStartFailedAttachment(failure))
         }
-        if let explained = explainedFailure(for: error, verb: verb, on: instance) {
+        if let explained = instance.explainedFailure(of: error, verb: verb) {
             return .operationFailed(
                 verb: verb, title: explained.title, message: explained.message)
         }
@@ -519,45 +519,6 @@ extension VMCommandCore {
             message: builderError.localizedDescription)
     }
 
-    /// Maps a bring-up or install failure to a title and message naming its
-    /// cause, or `nil` when the error's own description — and the title it
-    /// names (``TitledError``) — is the right surface.
-    private func explainedFailure(
-        for error: Error, verb: VMVerb, on instance: VMInstance
-    ) -> (title: String, message: String)? {
-        guard VirtualizationFailure.isVirtualMachineLimitExceeded(error) else { return nil }
-        let action = Self.bringUpLabel(for: instance, verb: verb)
-        // The heading names the operation, the message names the control: a
-        // resumed download's button says "Resume Download" and the operation is
-        // still a download.
-        let operation: String
-        switch instance.startAction {
-        case .start: operation = verb == .resume ? "Resume" : "Start"
-        case .install, .resumeInstall: operation = "Install"
-        case .download, .resumeDownload: operation = "Download"
-        }
-        let message: String
-        switch instance.configuration.guestOS {
-        case .macOS:
-            message =
-                "macOS allows at most two macOS virtual machines to run at once. Stop another macOS VM, then click \(action) to try again."
-        case .linux:
-            message =
-                "The limit on running virtual machines has been reached. Stop another virtual machine, then click \(action) to try again."
-        }
-        return (title: "Couldn't \(operation) \u{201C}\(instance.name)\u{201D}", message: message)
-    }
-
-    /// What the control that brings this VM up is called: the Resume a VM
-    /// holding a saved state offers, and the Start, Install or Download every
-    /// other state does.
-    ///
-    /// `verb` is the bring-up that was asked for, so copy about a failed one
-    /// names the control the user actually clicked.
-    private static func bringUpLabel(for instance: VMInstance, verb: VMVerb) -> String {
-        verb == .resume ? "Resume" : instance.startAction.label
-    }
-
     // MARK: - Guest Setup
 
     /// Starts the guest-setup pipeline an `.initialBoot` VM owes and, on
@@ -594,7 +555,7 @@ extension VMCommandCore {
             )
             return []
         case .failure(let error):
-            if let explained = explainedFailure(for: error, verb: .start, on: instance) {
+            if let explained = instance.explainedFailure(of: error, verb: .start) {
                 report(
                     .operationFailed(
                         verb: .start, title: explained.title, message: explained.message),

@@ -13,13 +13,21 @@ extension VMInstance {
         case download
         case resumeDownload
 
+        /// What the control is labelled.
         package var label: String {
             switch self {
+            case .start, .install, .download: operationName
+            case .resumeInstall, .resumeDownload: "\(AppCommandTitle.resume) \(operationName)"
+            }
+        }
+
+        /// What the operation the control performs is called in a heading:
+        /// a resumed install is still an install.
+        package var operationName: String {
+            switch self {
             case .start: AppCommandTitle.start
-            case .install: "Install"
-            case .resumeInstall: "Resume Install"
-            case .download: "Download"
-            case .resumeDownload: "Resume Download"
+            case .install, .resumeInstall: "Install"
+            case .download, .resumeDownload: "Download"
             }
         }
     }

@@ -320,7 +320,7 @@ struct VirtualizationServiceTests {
         // And the VM rests stopped, the error beside it, rather than claiming
         // a session nothing holds.
         #expect(instance.status == .stopped)
-        #expect(instance.failure == VMFailureReport(kind: .stoppedWithError, message: "The guest stopped."))
+        #expect(instance.failure == VMFailureReport.titled(.stoppedWithError, "The guest stopped."))
         #expect(!instance.hasLiveVirtualMachine)
         #expect(instance.activity.decide(.start(recovery: false), posture: .commit) == .admit)
         #expect(instance.activity.decide(.sessionAction(.requestStop), posture: .commit) != .admit)

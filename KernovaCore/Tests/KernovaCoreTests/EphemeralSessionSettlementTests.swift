@@ -57,7 +57,7 @@ struct EphemeralSessionSettlementTests {
 
     /// Where a VM's session ending with an error leaves it.
     enum CrashedVM: CaseIterable, Sendable {
-        /// Not in Ephemeral Mode: failed, with the error's message.
+        /// Not in Ephemeral Mode: stopped.
         case notEphemeral
         /// Back at a cold baseline: stopped.
         case coldBaseline
@@ -86,16 +86,16 @@ struct EphemeralSessionSettlementTests {
         try await harness.library.waitForRevertsToSettle()
 
         let message = "Internal Virtualization error. The virtual machine stopped unexpectedly."
+        // Settled where it rests, owed nothing, and holding the crash's record
+        // — the baseline revert that settles the session's end keeps it.
+        var settled: VMLifecycle = vm == .warmBaseline ? .suspended : .stopped
+        settled.failure = instance.lifecycle.failure
+        #expect(instance.lifecycle == settled)
+        #expect(instance.failure == VMFailureReport.titled(.stoppedWithError, message))
         switch vm {
         case .notEphemeral:
-            #expect(instance.lifecycle.standing == .rests(.stopped))
-            #expect(instance.failure == VMFailureReport(kind: .stoppedWithError, message: message))
             #expect(virtualization.revertedSnapshots.isEmpty)
-        case .coldBaseline:
-            #expect(instance.lifecycle.standing == .rests(.stopped))
-            #expect(virtualization.revertedSnapshots.map(\.id) == [baseline.id])
-        case .warmBaseline:
-            #expect(instance.lifecycle.standing == .rests(.suspended))
+        case .coldBaseline, .warmBaseline:
             #expect(virtualization.revertedSnapshots.map(\.id) == [baseline.id])
         }
         #expect(alerts.errors == [message])

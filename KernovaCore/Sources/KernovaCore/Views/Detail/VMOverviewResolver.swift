@@ -17,7 +17,7 @@ package final class VMOverviewResolver {
     /// How many macOS guests macOS itself will run at the same time.
     ///
     /// The cap is the platform's, enforced by VZ — a start past it fails, which
-    /// is what ``VMLibraryViewModel/explainedFailure(for:on:)`` explains after
+    /// is what ``VMInstance/explainedFailure(of:verb:)`` explains after
     /// the fact. Here it is read ahead of time, off the marked set.
     static let concurrentMacOSGuestLimit = 2
 

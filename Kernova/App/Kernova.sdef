@@ -177,10 +177,10 @@
 			<property name="state group" code="KvSg" type="VM state group" access="r" description="Its coarse state, as the library&#8217;s filter groups it, which its state decides.">
 				<cocoa key="stateGroup"/>
 			</property>
-			<property name="failure kind" code="KvFk" type="text" access="r" description="What its last start, resume or suspend left, whatever it has done since: start, resume or suspend for the one that failed, or stoppedWithError when its last session stopped with an error; missing value once the next start, resume, suspend or revert is under way.">
+			<property name="failure kind" code="KvFk" type="text" access="r" description="What its last start, resume or suspend left, whatever it has done since: start, resume or suspend for the one that failed, or stoppedWithError when its last session stopped with an error; missing value once the next start, resume, suspend or revert is under way, other than the return to the Ephemeral baseline that follows a session&#8217;s end and the save a quit makes, and once this copy of Kernova finds another holding it.">
 				<cocoa key="failureKind"/>
 			</property>
-			<property name="failure message" code="KvFm" type="text" access="r" description="What the error its failure kind names said, or missing value.">
+			<property name="failure message" code="KvFm" type="text" access="r" description="The message Kernova gave for the failure its failure kind names, or missing value.">
 				<cocoa key="failureMessage"/>
 			</property>
 			<property name="operation" code="KvOp" type="text" access="r" description="The operation holding it — starting, restoringSavedState, installingMacOS, downloadingInstallerImage, revertingToSnapshot, revertingToBaseline, pausing, resuming, suspending, takingSnapshot, deletingSnapshot, attachingUSBAccessory, detachingUSBAccessory, updatingRemovableMedia, forceStopping, discardingSavedState, deleting, creatingStorageDisk, removingStorageDisk, creatingRemovableDisk or cloning; for one a create, clone or import is still writing, creating, creatingClone, importing, or cancelling once its cancel is taken — or missing value while none does.">
