@@ -21,7 +21,6 @@ struct VMLifecyclePhaseTests {
         /// The phase presented, or `nil` for the phase itself.
         let presented: VMLifecyclePhase?
         let sessionID: UUID?
-        let hasLiveSession: Bool
         let holdsLiveIdentity: Bool
         let hasActiveDisplay: Bool
         let isAtRest: Bool
@@ -36,91 +35,91 @@ struct VMLifecyclePhaseTests {
         return [
             // Settled.
             Row(
-                status: .stopped, presented: nil, sessionID: nil, hasLiveSession: false, holdsLiveIdentity: false,
+                status: .stopped, presented: nil, sessionID: nil, holdsLiveIdentity: false,
                 hasActiveDisplay: false, isAtRest: true),
             Row(
-                status: .initialBoot, presented: nil, sessionID: nil, hasLiveSession: false, holdsLiveIdentity: false,
+                status: .initialBoot, presented: nil, sessionID: nil, holdsLiveIdentity: false,
                 hasActiveDisplay: false, isAtRest: true),
             Row(
-                status: .error, presented: nil, sessionID: nil, hasLiveSession: false, holdsLiveIdentity: false,
+                status: .error, presented: nil, sessionID: nil, holdsLiveIdentity: false,
                 hasActiveDisplay: false, isAtRest: true),
             Row(
-                status: .suspended, presented: nil, sessionID: nil, hasLiveSession: false, holdsLiveIdentity: false,
+                status: .suspended, presented: nil, sessionID: nil, holdsLiveIdentity: false,
                 hasActiveDisplay: true, isAtRest: true),
             Row(
-                status: .running, presented: nil, sessionID: s, hasLiveSession: true, holdsLiveIdentity: true,
+                status: .running, presented: nil, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
             Row(
-                status: .paused, presented: nil, sessionID: s, hasLiveSession: true, holdsLiveIdentity: true,
+                status: .paused, presented: nil, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
             Row(
-                status: .stopped, presented: nil, sessionID: nil, hasLiveSession: false, holdsLiveIdentity: false,
+                status: .stopped, presented: nil, sessionID: nil, holdsLiveIdentity: false,
                 hasActiveDisplay: false, isAtRest: false),
             // Starting, before and after it bound its session.
             Row(
-                status: .starting, presented: nil, sessionID: nil, hasLiveSession: false, holdsLiveIdentity: true,
+                status: .starting, presented: nil, sessionID: nil, holdsLiveIdentity: true,
                 hasActiveDisplay: false, isAtRest: false),
             Row(
-                status: .starting, presented: nil, sessionID: s, hasLiveSession: false, holdsLiveIdentity: true,
+                status: .starting, presented: nil, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: false, isAtRest: false),
             // Restoring a saved state.
             Row(
-                status: .restoring, presented: nil, sessionID: nil, hasLiveSession: false, holdsLiveIdentity: true,
+                status: .restoring, presented: nil, sessionID: nil, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
             // Setting up.
             Row(
-                status: .installing, presented: nil, sessionID: nil, hasLiveSession: false, holdsLiveIdentity: true,
+                status: .installing, presented: nil, sessionID: nil, holdsLiveIdentity: true,
                 hasActiveDisplay: false, isAtRest: false),
             // Reverting a live VM.
             Row(
-                status: .restoring, presented: nil, sessionID: s, hasLiveSession: false, holdsLiveIdentity: true,
+                status: .restoring, presented: nil, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
             // Pausing and resuming present where they started.
             Row(
-                status: .running, presented: running, sessionID: s, hasLiveSession: true, holdsLiveIdentity: true,
+                status: .running, presented: running, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
             Row(
-                status: .paused, presented: livePaused, sessionID: s, hasLiveSession: true, holdsLiveIdentity: true,
+                status: .paused, presented: livePaused, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
             // Saving.
             Row(
-                status: .saving, presented: nil, sessionID: s, hasLiveSession: false, holdsLiveIdentity: true,
+                status: .saving, presented: nil, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
             // Capturing live, and cold.
             Row(
-                status: .snapshotting, presented: nil, sessionID: s, hasLiveSession: false, holdsLiveIdentity: true,
+                status: .snapshotting, presented: nil, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
             Row(
-                status: .snapshotting, presented: nil, sessionID: nil, hasLiveSession: false, holdsLiveIdentity: true,
+                status: .snapshotting, presented: nil, sessionID: nil, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
             // Snapshot delete, USB attach, media reconcile.
             Row(
-                status: .running, presented: running, sessionID: s, hasLiveSession: true, holdsLiveIdentity: true,
+                status: .running, presented: running, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
             Row(
-                status: .running, presented: running, sessionID: s, hasLiveSession: true, holdsLiveIdentity: true,
+                status: .running, presented: running, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
             Row(
-                status: .running, presented: running, sessionID: s, hasLiveSession: true, holdsLiveIdentity: true,
+                status: .running, presented: running, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
-            // A Force Stop waits on a session whose display is gone.
+            // A Force Stop waits on a session, whose display is shown until it ends.
             Row(
-                status: .forceStopping, presented: nil, sessionID: s, hasLiveSession: false, holdsLiveIdentity: true,
-                hasActiveDisplay: false, isAtRest: false),
+                status: .forceStopping, presented: nil, sessionID: s, holdsLiveIdentity: true,
+                hasActiveDisplay: true, isAtRest: false),
             // Deleting a stopped VM, and creating a disk on one.
             Row(
-                status: .stopped, presented: .stopped, sessionID: nil, hasLiveSession: false, holdsLiveIdentity: false,
+                status: .stopped, presented: .stopped, sessionID: nil, holdsLiveIdentity: false,
                 hasActiveDisplay: false, isAtRest: false),
             Row(
-                status: .stopped, presented: .stopped, sessionID: nil, hasLiveSession: false, holdsLiveIdentity: false,
+                status: .stopped, presented: .stopped, sessionID: nil, holdsLiveIdentity: false,
                 hasActiveDisplay: false, isAtRest: false),
             // Creating a removable disk on a running VM.
             Row(
-                status: .running, presented: running, sessionID: s, hasLiveSession: true, holdsLiveIdentity: true,
+                status: .running, presented: running, sessionID: s, holdsLiveIdentity: true,
                 hasActiveDisplay: true, isAtRest: false),
             // Deleting a snapshot of a stopped VM.
             Row(
-                status: .stopped, presented: .stopped, sessionID: nil, hasLiveSession: false, holdsLiveIdentity: false,
+                status: .stopped, presented: .stopped, sessionID: nil, holdsLiveIdentity: false,
                 hasActiveDisplay: false, isAtRest: false),
         ]
     }()
@@ -133,7 +132,6 @@ struct VMLifecyclePhaseTests {
             #expect(phase.status == row.status, "status of \(phase)")
             #expect(phase.presented == (row.presented ?? phase), "presented of \(phase)")
             #expect(phase.sessionID == row.sessionID, "sessionID of \(phase)")
-            #expect(phase.hasLiveSession == row.hasLiveSession, "hasLiveSession of \(phase)")
             #expect(phase.holdsLiveIdentity == row.holdsLiveIdentity, "holdsLiveIdentity of \(phase)")
             #expect(phase.hasActiveDisplay == row.hasActiveDisplay, "hasActiveDisplay of \(phase)")
             #expect(phase.isAtRest == row.isAtRest, "isAtRest of \(phase)")

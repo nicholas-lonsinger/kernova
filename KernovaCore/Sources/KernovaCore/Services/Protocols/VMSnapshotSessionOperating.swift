@@ -1,17 +1,21 @@
 import Foundation
 
-/// The VZ operations a save path or a restore drives on one live session — a
-/// suspend, a snapshot capture, and the restore of a saved state alike.
+/// The VZ operations that pause, resume, save or restore one live session's
+/// guest — a pause, a suspend, a snapshot capture, and the restore of a saved
+/// state alike.
 ///
-/// `pauseIfRunning`/`resumeIfPaused` answer VZ's own `state`, which carries no
-/// record of who paused the guest: a guest the user paused before asking for a
-/// snapshot is as resumable as one the capture paused itself.
+/// `pauseIfRunning`/`resumeIfPaused` answer VZ's own `state`, and say whether
+/// they acted.
 ///
-/// What has the guest execute takes a ``VMGuestExecution``, so no path resumes
-/// a guest whose session is not marked unsettled.
+/// What pauses the guest takes a ``VMGuestPause``, and what has it execute a
+/// ``VMGuestExecution``, so no path pauses or resumes a guest without the
+/// record of it, or resumes one whose session is not marked unsettled.
 package protocol VMSnapshotSessionOperating: Sendable {
-    func pauseIfRunning() async throws
-    func resumeIfPaused(_ execution: borrowing VMGuestExecution) async throws
+    func pause(_ grant: borrowing VMGuestPause) async throws
+    /// Pauses the guest when VZ reports it running, answering whether it did.
+    func pauseIfRunning(_ grant: borrowing VMGuestPause) async throws -> Bool
+    /// Resumes the guest when VZ reports it paused, answering whether it did.
+    func resumeIfPaused(_ execution: borrowing VMGuestExecution) async throws -> Bool
     /// Writes the guest's state into `url`. Only ``VMLiveStateCapture`` holds
     /// a ``VMLiveStateCapture/SaveGrant``, so every save is one of its entry
     /// points, which take the passthrough accessories off first.

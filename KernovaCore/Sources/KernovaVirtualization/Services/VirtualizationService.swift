@@ -87,7 +87,7 @@ package final class VirtualizationService {
         // A session that went away between VZ reporting the machine up and
         // here rests the VM where its end says; the route still answers,
         // because the guest did come up.
-        return .rest(.live(.running), route)
+        return .rest(.live, route)
     }
 
     // MARK: - Cold Boot
@@ -223,7 +223,7 @@ package final class VirtualizationService {
     ) async throws -> VMOperationEnding<Void> {
         guard let session = context.session else { throw VirtualizationError.noVirtualMachine }
         do {
-            try await session.pause()
+            try await context.pauseGuest(session)
         } catch {
             // The VM stays where it was, still holding the session, with Stop,
             // Force Stop and a retried Pause all offered; the failure reaches
@@ -235,7 +235,7 @@ package final class VirtualizationService {
             throw error
         }
         Self.logger.log(.notice, "Paused VM '\(instance.name, privacy: .public)'")
-        return .rest(.live(.paused), ())
+        return .rest(.live, ())
     }
 
     /// Resumes a live-paused guest from memory.
@@ -244,7 +244,7 @@ package final class VirtualizationService {
     ) async throws -> VMOperationEnding<Void> {
         guard let session = context.session else { throw VirtualizationError.noVirtualMachine }
         do {
-            try await session.resume(context.liveExecution())
+            try await context.resumeGuest(session)
         } catch {
             Self.logger.log(
                 .error,
@@ -253,7 +253,7 @@ package final class VirtualizationService {
             throw error
         }
         Self.logger.log(.notice, "Resumed VM '\(instance.name, privacy: .public)'")
-        return .rest(.live(.running), ())
+        return .rest(.live, ())
     }
 
     // MARK: - Save
@@ -588,7 +588,7 @@ package final class VirtualizationService {
         } catch {
             return .failed(.atRest(.stopped), VirtualizationError.revertResumeFailed(underlying: error))
         }
-        return .rest(.live(.running), ())
+        return .rest(.live, ())
     }
 
     // MARK: - Private Helpers

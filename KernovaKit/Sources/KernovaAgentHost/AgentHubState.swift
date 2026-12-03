@@ -60,8 +60,8 @@ struct ConnectionEntry: Sendable {
     var connection: any HostConnectionHandle
     /// The attachment that accepted it.
     var attachment: UInt64
-    /// Its peer, once its Hello joined the peer set; nil before, after a refused Hello, and once another
-    /// connection displaced it.
+    /// Its peer, once its Hello joined the peer set; nil before, after a refused Hello, once another
+    /// connection displaced it, and once the attachment that accepted it is detached.
     var peer: PeerRecord?
     /// What the owner of the hub's item events holds open on it.
     var items = HubOpenItems()
@@ -71,10 +71,10 @@ struct ConnectionEntry: Sendable {
 struct AgentHubState: Sendable {
     /// Every live connection, by its handle.
     var connections: [PeerHandle: ConnectionEntry] = [:]
-    /// The attached transport, and the acceptor admitting its connections.
-    var attachment: (transport: any GuestStreamTransport, acceptor: GuestStreamAcceptor)?
-    /// Counts attaches: which transport accepted a connection, so one an earlier attachment accepted, ending
-    /// after a later one began, is never remembered as away from the later one.
+    /// The attached transport, the acceptor admitting its connections, the tag its snapshots carry, and the
+    /// generation its connections are accepted under.
+    var attachment: (transport: any GuestStreamTransport, acceptor: GuestStreamAcceptor, tag: UUID, generation: UInt64)?
+    /// Counts attaches, numbering each attachment's generation: which transport accepted a connection.
     var attachmentGeneration: UInt64 = 0
     var republisher: GuestLogRepublisher?
     var bundles: [BundledPayload] = []
@@ -99,7 +99,7 @@ struct AgentHubState: Sendable {
     /// already hold its identity: every Hello is resolved as it arrives, so no two peers in
     /// the set share a key.
     mutating func helloReceived(_ handle: PeerHandle, claim: PeerClaim, state: PeerSessionState) -> HelloOutcome? {
-        guard connections[handle] != nil else { return nil }
+        guard let entry = connections[handle], entry.attachment == attachment?.generation else { return nil }
         nextConnectedOrder += 1
         let incoming = PeerRecord(handle: handle, claim: claim, state: state, connectedOrder: nextConnectedOrder)
         for existing in peers {
@@ -121,20 +121,25 @@ struct AgentHubState: Sendable {
     /// The connection ended: it leaves the hub. A peer the snapshot showed is remembered as away while the
     /// transport that accepted it is attached, with the standing it left with.
     mutating func closed(_ handle: PeerHandle) {
-        guard let entry = connections.removeValue(forKey: handle), let record = entry.peer else { return }
-        guard attachment != nil, entry.attachment == attachmentGeneration, record.features != nil else { return }
+        guard let record = connections.removeValue(forKey: handle)?.peer, record.features != nil else { return }
         nextAwayOrder += 1
         away[record.awayKey] = (summary(record), nextAwayOrder)
     }
 
-    /// The connections that said Hello and won any conflict.
+    /// The connections that said Hello and won any conflict: only ever ones the attached transport accepted.
     var peers: [PeerRecord] {
         connections.values.compactMap(\.peer)
     }
 
-    /// Forgets everything an attachment saw: the next one serves a new session of the guest.
-    mutating func resetAttachmentMemory() {
-        away = [:]
+    /// Ends the attachment, returning it: every connection it accepted leaves the peer set, to wait out its
+    /// `.closed`, and everything it saw is forgotten — the next one serves a new session of the guest.
+    mutating func detach() -> (transport: any GuestStreamTransport, acceptor: GuestStreamAcceptor)? {
+        defer {
+            attachment = nil
+            away = [:]
+            for handle in connections.keys { connections[handle]?.peer = nil }
+        }
+        return attachment.map { ($0.transport, $0.acceptor) }
     }
 
     /// The peers whose features are known: the ones the snapshot shows, and the only ones power and items
@@ -180,7 +185,7 @@ struct AgentHubState: Sendable {
             routing: power.progress, consolePeers: consolePeers,
             inBandUpdatesWithheld: ordered.contains {
                 BundledPayload.bundle(from: bundles, for: $0.claim).map { $0.offered == nil } ?? false
-            })
+            }, attachment: attachment?.tag)
     }
 
     /// The merged POWER entry for a shutdown, without waiting for apps when `ignoringApps`: the first candidate

@@ -36,7 +36,7 @@ public struct HostConfiguration: Sendable {
 
 /// What the hub tells one host endpoint; ids are the hub's.
 public enum HostCommand: Sendable, Equatable {
-    /// The VM was live-paused (`true`) or resumed.
+    /// The guest was paused (`true`) or executes again.
     case setPeerFrozen(Bool)
     /// Ask the peer to perform `action`, without waiting for apps when `ignoringApps`.
     case requestPower(PowerRequestID, PowerAction, ignoringApps: Bool = false)

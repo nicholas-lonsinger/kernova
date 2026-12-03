@@ -627,19 +627,32 @@ struct VMLibraryViewModelTests {
         #expect(preferences.ephemeralSettingsBannerDismissed == false)
     }
 
-    @Test("hasUninterruptibleWork covers transitioning VMs but not settled ones")
-    func hasUninterruptibleWorkCoversTransitions() {
+    @Test("hasUninterruptibleWork covers exactly the operations a quit interrupts")
+    func hasUninterruptibleWorkCoversInterruptedWork() {
         let (viewModel, _, _, _, _) = makeViewModel()
         let instance = viewModel.library.admitFixture()
 
-        for phase in Self.transitionalPhases {
+        // A quit ends these where they stand.
+        let live = VMLifecyclePhase.running(sessionID: UUID())
+        for phase in [
+            VMLifecyclePhase.operating(
+                .bringUp(.guestStart(.starting(recovery: false))), from: .stopped, boundSession: UUID()),
+            .operating(.bringUp(.guestStart(.restoringSavedState)), from: .suspended, boundSession: UUID()),
+            .operating(.bringUp(.settingUp(.macOSInstall)), from: .initialBoot),
+            .operating(.forceStopping, from: live),
+            .operating(.copyingOut(.stopped), from: .stopped),
+        ] {
             instance.activity.placeForTesting(phase)
             #expect(viewModel.hasUninterruptibleWork, "\(phase)")
         }
-        // Termination save-suspends these, so they must not hold a quit back.
+        // A quit save-suspends a live session and waits out the rest, so none
+        // of these holds a quit back.
         for phase in [
-            VMLifecyclePhase.running(sessionID: UUID()), .livePaused(sessionID: UUID()),
-            .suspended, .stopped,
+            live, .livePaused(sessionID: UUID()), .suspended, .stopped,
+            .operating(.saving, from: live),
+            .operating(.capturingSnapshot(.live), from: live),
+            .operating(.bringUp(.reverting(snapshotID: UUID(), resumesAfter: false)), from: .stopped),
+            .operating(.reconcilingMedia, from: live),
         ] {
             instance.activity.placeForTesting(phase)
             #expect(!viewModel.hasUninterruptibleWork, "\(phase)")
@@ -700,25 +713,6 @@ struct VMLibraryViewModelTests {
         #expect(instance.name == "New Name")
         #expect(viewModel.activeRename == nil)
         #expect(storage.saveConfigurationCallCount == 1)
-    }
-
-    // MARK: - Launch Auto-Start
-
-    /// Every mid-operation phase, each with the session identity its own case
-    /// admits.
-    /// An operation of every kind that shows a status of its own.
-    private static var transitionalPhases: [VMLifecyclePhase] {
-        let live = VMLifecyclePhase.running(sessionID: UUID())
-        return [
-            .operating(.bringUp(.guestStart(.starting(recovery: false))), from: .stopped, boundSession: UUID()),
-            .operating(.saving, from: live),
-            .operating(.capturingSnapshot(.live), from: live),
-            .operating(.capturingSnapshot(.stopped), from: .stopped),
-            .operating(.bringUp(.guestStart(.restoringSavedState)), from: .suspended, boundSession: UUID()),
-            .operating(
-                .bringUp(.reverting(snapshotID: UUID(), resumesAfter: false)), from: .stopped),
-            .operating(.bringUp(.settingUp(.macOSInstall)), from: .initialBoot),
-        ]
     }
 
     // MARK: - Import

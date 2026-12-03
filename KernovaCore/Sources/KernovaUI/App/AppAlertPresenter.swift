@@ -324,7 +324,7 @@ final class AppAlertPresenter {
         case .recoveryBoot(let vm):
             return capabilities.isApplicable(.startInRecovery, to: vm)
         case .stopPaused(let vm):
-            return vm.isLivePaused
+            return vm.lifecycle.guestIsPaused
         case .cancelRestart(_, let vm):
             return capabilities.isApplicable(.cancelRestart, to: vm)
         case .installerMounted, .error(_, _, .session, _):

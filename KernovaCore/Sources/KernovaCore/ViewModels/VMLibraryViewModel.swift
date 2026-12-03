@@ -917,8 +917,8 @@ package final class VMLibraryViewModel {
             self?.displayBootSurface?(instance)
         }
         commands.usbAccessoryPairings = usbAccessories
-        library.onSessionBecameAttachable = { [weak usbAccessories] instance in
-            usbAccessories?.sessionBecameAttachable(instance) ?? []
+        library.onSessionStarted = { [weak usbAccessories] instance in
+            usbAccessories?.sessionStarted(instance) ?? []
         }
         usbAccessories?.onPairingNeeded = { [weak self] request in
             self?.presentUSBAccessoryPairing(request)
@@ -1224,7 +1224,7 @@ package final class VMLibraryViewModel {
     /// The pause is read in the same main-actor turn the core reads it in
     /// before refusing, so the two cannot disagree.
     package func stop(_ instance: VMInstance) async {
-        guard !instance.isLivePaused else {
+        guard !instance.lifecycle.guestIsPaused else {
             presenter?.presentStopPaused(for: instance)
             return
         }

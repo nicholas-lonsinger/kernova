@@ -17,11 +17,14 @@ import KernovaLogging
 /// go once the VM rests again, so no other copy of Kernova acts on a VM this
 /// one holds.
 ///
-/// And the only holder of the VM's queue of ``VMFollowUp``s, which is non-empty
-/// outside a commit step only while an operation holds the VM: a follow-up on a
-/// settled VM drains at once, and the tail of every step that settles the VM
-/// drains the rest — so a queued follow-up always gets the freed VM before any
-/// other request can be decided against it.
+/// And the only holder of the work owed to the VM, its queue of
+/// ``VMFollowUp``s. One the VM is free for is queued outside a commit step only
+/// while an operation holds the VM: it drains at once on a settled VM, and the
+/// tail of every step that settles the VM drains the rest — so a queued
+/// follow-up always gets the freed VM before any other request can be decided
+/// against it. One owed to a session's end waits for that end.
+///
+/// What it stores, every reader reads as one value: ``lifecycle``.
 @MainActor
 @Observable
 package final class VMActivity {
@@ -92,13 +95,12 @@ package final class VMActivity {
     /// Wired by `VMLibrary.wireHooks(for:)`.
     @ObservationIgnored var onUnsettledSession: (@MainActor () -> [VMFollowUp])?
 
-    /// Fired on the edge where this VM becomes something a device can be
-    /// attached to — ``attachableSessionID`` going from `nil` to naming a
-    /// session — so it fires once per session, answering the follow-ups the
-    /// edge owes.
+    /// Fired once per session, on the edge where its guest first executes,
+    /// answering the follow-ups the edge owes — each queued for the session
+    /// and admitted once the VM is free.
     ///
     /// Wired by `VMLibrary.wireHooks(for:)`.
-    @ObservationIgnored var onSessionBecameAttachable: (@MainActor () -> [VMFollowUp])?
+    @ObservationIgnored var onSessionStarted: (@MainActor () -> [VMFollowUp])?
 
     /// Fired when this copy lets go of the run lock with the VM at rest —
     /// the end of every hold an operation took — so the bundle, which no
@@ -120,93 +122,76 @@ package final class VMActivity {
 
     // MARK: - Follow-ups
 
-    /// The follow-ups owed to this VM, restorations first and each rank in
-    /// arrival order.
-    @ObservationIgnored private var followUps: [VMFollowUp] = []
-
-    /// The boots owed as continuations of sessions (``follow(_:continuing:)``),
-    /// each with the session it continues, in arrival order — admitted by the
-    /// step that settles the VM after that session is gone, which drops them
-    /// all.
+    /// The work owed to this VM: the follow-ups the VM is free for —
+    /// restorations first, each rank in arrival order — and, among them in
+    /// arrival order, the boots owed to a session's end
+    /// (``VMFollowUp/Scope/afterSession(_:)``), which the drain passes over.
     ///
-    /// An admission resolving one of these outcomes for a session that has
-    /// ended is that continuation's own, and the only one that carries the
-    /// session's changes forward (``continuesEndedSession(_:)``).
-    private var continuations: [(session: UUID, boot: VMFollowUp)] = []
+    /// An admission resolving the outcome of a boot owed to a session that has
+    /// ended is that boot's own, and the only one that carries the session's
+    /// changes forward (``continuesEndedSession(_:)``).
+    private var followUps: [VMFollowUp] = []
 
-    /// Whether a restart is owed to the live session's end: a Restart,
-    /// Restart Anyway or Force Restart admitted on it, which nothing has
-    /// withdrawn, while that session goes on.
-    var restartPending: Bool {
-        guard let live = liveSessionID else { return false }
-        return continuations.contains { $0.session == live }
+    /// Whether `followUp` is one the VM's drain admits once it is free, rather
+    /// than one owed to a session's end.
+    private static func waitsForFreeVM(_ followUp: VMFollowUp) -> Bool {
+        switch followUp.scope {
+        case .vm, .session: true
+        case .afterSession: false
+        }
     }
 
     /// Whether `boot` is still owed to the end of the session it continues —
     /// neither admitted nor withdrawn.
     func owes(_ boot: VMFollowUp) -> Bool {
-        continuations.contains { $0.boot.outcome === boot.outcome }
+        followUps.contains {
+            guard case .afterSession = $0.scope else { return false }
+            return $0.outcome === boot.outcome
+        }
     }
 
-    /// Queues `followUp` and, on a settled VM, drains it at once.
+    /// Owes `followUp` to this VM and, on a settled VM, drains what is owed at
+    /// once.
     ///
     /// One scoped to a session that is no longer live ends refused as
     /// ``VMAdmission/Refusal/invalidState`` without being queued, and one the
     /// operation holding the VM joins, or one making the request a queued
     /// follow-up already makes, takes that outcome instead.
+    ///
+    /// One owed to the end of a session (``VMFollowUp/Scope/afterSession(_:)``)
+    /// is that session's continuation: the step that settles the VM once the
+    /// session is gone admits it before anything else, and the session's
+    /// changes pass to the session it brings up unsettled
+    /// (``VMSessionChanges/carried``) — so that end owes an Ephemeral Mode VM
+    /// no baseline revert, however the session ends. Another end someone asks
+    /// for, admitted on the session — a stop (``requestStop(_:)``,
+    /// ``forceStop(_:)``), a suspend or a revert
+    /// (``admit(_:origin:identity:outcome:)``) — first withdraws it, and so
+    /// does ``cancelRestart()``, which sends the guest nothing. Continuations
+    /// owed to one end are tried in arrival order until one holds the VM, and
+    /// the rest are queued behind it, where the boot they request joins it.
+    /// An end none of them is admitted at settles as every other end does.
     func follow(_ followUp: VMFollowUp) {
         enqueue([followUp])
         drain()
     }
 
-    /// Owes `boot` to the end of the session `sessionID` names as that
-    /// session's continuation: the step that settles the VM once the session
-    /// is gone admits it before anything else, and the session's changes pass
-    /// to the session the boot brings up unsettled
-    /// (``VMSessionChanges/carried``) — so that end owes an Ephemeral Mode VM
-    /// no baseline revert, however the session ends. Another end someone asks
-    /// for, admitted on the session — a stop (``requestStop(_:)``,
-    /// ``forceStop(_:)``), a suspend or a revert (``admit(_:origin:identity:outcome:)``)
-    /// — first withdraws it, and so does ``cancelRestart()``, which sends
-    /// the guest nothing.
-    ///
-    /// Continuations owed to one end are tried in arrival order until one
-    /// holds the VM, and the rest are queued behind it, where the boot they
-    /// request joins it. An end none of them is admitted at settles as every
-    /// other end does.
-    ///
-    /// Ends refused as ``VMAdmission/Refusal/invalidState`` at once when that
-    /// session is not live.
-    func follow(_ boot: VMFollowUp, continuing sessionID: UUID) {
-        guard sessionID == liveSessionID else {
-            boot.outcome.resolve(.failure(followUpRefusal(.invalidState, for: boot)))
-            return
-        }
-        continuations.append((sessionID, boot))
-    }
-
-    /// Takes `followUp` off the queue, or off what a session end owes,
-    /// resolving its outcome with `CancellationError` — answering whether it
-    /// did, which it does not once the follow-up has drained.
+    /// Takes `followUp` off what this VM owes, resolving its outcome with
+    /// `CancellationError` — answering whether it did, which it does not once
+    /// the follow-up has been admitted.
     @discardableResult
     func withdraw(_ followUp: VMFollowUp) -> Bool {
-        if let index = followUps.firstIndex(where: { $0.outcome === followUp.outcome }) {
-            followUps.remove(at: index).outcome.resolve(.failure(CancellationError()))
-            return true
-        }
-        if let index = continuations.firstIndex(where: { $0.boot.outcome === followUp.outcome }) {
-            continuations.remove(at: index).boot.outcome.resolve(.failure(CancellationError()))
-            return true
-        }
-        return false
+        guard let index = followUps.firstIndex(where: { $0.outcome === followUp.outcome }) else { return false }
+        followUps.remove(at: index).outcome.resolve(.failure(CancellationError()))
+        return true
     }
 
     /// Withdraws every continuation owed to the session `sessionID` names,
     /// ending each with `withdrawal`.
     private func withdrawContinuations(of sessionID: UUID, _ withdrawal: VMRestartWithdrawn) {
-        let withdrawn = continuations.filter { $0.session == sessionID }.map(\.boot)
+        let withdrawn = followUps.filter { $0.scope == .afterSession(sessionID) }
         guard !withdrawn.isEmpty else { return }
-        continuations.removeAll { $0.session == sessionID }
+        followUps.removeAll { $0.scope == .afterSession(sessionID) }
         for boot in withdrawn { boot.outcome.resolve(.failure(withdrawal)) }
         logger.log(
             .notice,
@@ -215,7 +200,8 @@ package final class VMActivity {
     }
 
     /// Cancel Restart: withdraws every restart owed to the live session's end
-    /// (``restartPending``), ending each with ``VMRestartWithdrawn/cancelled``.
+    /// (``VMLifecycle/restartPending``), ending each with
+    /// ``VMRestartWithdrawn/cancelled``.
     /// Nothing reaches the guest, so a shutdown request it already holds still
     /// stands, and the session's end — however it comes — settles as an end
     /// no restart is owed does.
@@ -225,24 +211,33 @@ package final class VMActivity {
         withdrawContinuations(of: live, .cancelled)
     }
 
+    /// The continuations owed to sessions that are no longer live, in arrival
+    /// order.
+    private var continuationsDue: [VMFollowUp] {
+        let live = liveSessionID
+        return followUps.filter {
+            guard case .afterSession(let id) = $0.scope else { return false }
+            return id != live
+        }
+    }
+
     /// Admits the continuations the sessions that are no longer live owe, in
     /// arrival order, each as the one admission carrying the ended session's
     /// changes forward, while the VM rests; once one holds the VM, the rest
     /// are queued behind it.
     private func passEndedSessions() {
-        let live = liveSessionID
-        let due = continuations.filter { $0.session != live }.map(\.boot)
-        for boot in due {
+        for boot in continuationsDue {
             if phase.isAtRest {
                 do {
                     try boot.admit(boot.outcome)
                 } catch {
                     boot.outcome.resolve(.failure(error))
                 }
+                followUps.removeAll { $0.outcome === boot.outcome }
             } else {
-                enqueue([boot])
+                followUps.removeAll { $0.outcome === boot.outcome }
+                enqueue([boot.rescoped(.vm)])
             }
-            continuations.removeAll { $0.boot.outcome === boot.outcome }
         }
     }
 
@@ -250,33 +245,45 @@ package final class VMActivity {
     /// ended resolves — so the admission resolving it carries that session's
     /// changes forward rather than settling them.
     private func continuesEndedSession(_ outcome: VMOutcome) -> Bool {
-        let live = liveSessionID
-        return continuations.contains { $0.session != live && $0.boot.outcome === outcome }
+        continuationsDue.contains { $0.outcome === outcome }
     }
 
-    /// Queues `items` behind every follow-up of their rank or better, without
-    /// draining: the step that queues them drains once it has settled.
+    /// Queues `items` — each the VM is free for behind every follow-up of its
+    /// rank or better, each owed to a session's end behind every other —
+    /// without draining: the step that queues them drains once it has
+    /// settled.
     private func enqueue(_ items: [VMFollowUp]) {
         for item in items {
-            if case .session(let id) = item.scope, id != liveSessionID {
-                item.outcome.resolve(.failure(followUpRefusal(.invalidState, for: item)))
+            switch item.scope {
+            case .vm:
+                break
+            case .session(let id), .afterSession(let id):
+                guard id == liveSessionID else {
+                    item.outcome.resolve(.failure(followUpRefusal(.invalidState, for: item)))
+                    continue
+                }
+            }
+            guard Self.waitsForFreeVM(item) else {
+                followUps.append(item)
                 continue
             }
             if joinsHolder(item) || joinsQueued(item) { continue }
-            let index = followUps.firstIndex { $0.rank > item.rank } ?? followUps.endIndex
+            let index =
+                followUps.firstIndex { Self.waitsForFreeVM($0) && $0.rank > item.rank } ?? followUps.endIndex
             followUps.insert(item, at: index)
         }
     }
 
-    /// Admits the queue's head while the VM stays settled, each decided
-    /// afresh against the phase it meets: an admitted follow-up holds the VM,
-    /// which ends the drain, and a refused one resolves its outcome with the
-    /// refusal. A removed VM refuses every one as
-    /// ``VMAdmission/Refusal/removed``. Whatever is still queued once a
-    /// follow-up holds the VM joins it where its operation declares the join.
+    /// Admits the first follow-up the VM is free for while the VM stays
+    /// settled, each decided afresh against the phase it meets: an admitted
+    /// follow-up holds the VM, which ends the drain, and a refused one
+    /// resolves its outcome with the refusal. A removed VM refuses every one
+    /// as ``VMAdmission/Refusal/removed``. Whatever the VM is free for that is
+    /// still queued once a follow-up holds the VM joins it where its operation
+    /// declares the join.
     private func drain() {
-        while phase.isSettled, !followUps.isEmpty {
-            let head = followUps.removeFirst()
+        while phase.isSettled, let index = followUps.firstIndex(where: Self.waitsForFreeVM) {
+            let head = followUps.remove(at: index)
             guard phase != .removed else {
                 head.outcome.resolve(.failure(followUpRefusal(.removed, for: head)))
                 continue
@@ -288,11 +295,8 @@ package final class VMActivity {
             }
         }
         guard phase.operation != nil else { return }
-        var waiting: [VMFollowUp] = []
-        for item in followUps where !joinsHolder(item) {
-            waiting.append(item)
-        }
-        followUps = waiting
+        let joined = followUps.filter { Self.waitsForFreeVM($0) && joinsHolder($0) }.map(\.outcome)
+        followUps.removeAll { item in joined.contains { $0 === item.outcome } }
     }
 
     /// Hands `followUp` the outcome of the operation holding the VM when
@@ -327,11 +331,18 @@ package final class VMActivity {
         return true
     }
 
-    /// Ends every follow-up scoped to a session, as the one live session ends.
+    /// Ends every follow-up the VM was free for only while a session lasted,
+    /// as the one live session ends.
     private func dropSessionFollowUps() {
-        let dropped = followUps.filter { $0.scope != .vm }
+        let dropped = followUps.filter {
+            guard case .session = $0.scope else { return false }
+            return true
+        }
         guard !dropped.isEmpty else { return }
-        followUps.removeAll { $0.scope != .vm }
+        followUps.removeAll {
+            guard case .session = $0.scope else { return false }
+            return true
+        }
         for item in dropped {
             item.outcome.resolve(.failure(followUpRefusal(.invalidState, for: item)))
         }
@@ -347,29 +358,21 @@ package final class VMActivity {
         return VMAdmissionRefusal(refusal: reason)
     }
 
-    #if DEBUG
-    /// How many follow-ups are queued; tests only.
-    var queuedFollowUpCountForTesting: Int { followUps.count }
-    #endif
+    // MARK: - Lifecycle
 
-    // MARK: - Liveness
+    /// This VM's lifecycle as one value — what every reader of its state
+    /// reads a fact from.
+    package var lifecycle: VMLifecycle {
+        VMLifecycle(phase: phase, owed: followUps.map(\.owed), stopRequestSession: stopRequestSession)
+    }
 
     /// The live session's identity — the token every asynchronous hand-off and
     /// delivered event carries, so one raised against a released session is
     /// dropped.
     var liveSessionID: UUID? { phase.sessionID }
 
+    /// Whether a `VZVirtualMachine` is in memory.
     var hasLiveVirtualMachine: Bool { liveSessionID != nil }
-
-    var hasLiveSession: Bool { phase.hasLiveSession }
-
-    /// The session a removable-media attach or detach acts on, or `nil` when
-    /// the VM presents none.
-    var attachableSessionID: UUID? { hasLiveSession ? liveSessionID : nil }
-
-    var isSuspended: Bool { phase.presented == .suspended }
-
-    var isLivePaused: Bool { phase.isLivePaused }
 
     var holdsLiveIdentity: Bool { phase.holdsLiveIdentity }
 
@@ -747,7 +750,7 @@ package final class VMActivity {
         guard let owner else { throw VMAdmissionRefusal(refusal: .invalidState) }
         // A continuation of a session that ended carries that session's
         // changes into the one it brings up rather than settling them
-        // (``follow(_:continuing:)``).
+        // (``VMFollowUp/Scope/afterSession(_:)``).
         let carries = kind.carriesGuestFilesForward && continuesEndedSession(outcome)
         let tookLock = try takeRunLock(on: owner)
         do {
@@ -765,7 +768,7 @@ package final class VMActivity {
             withdrawContinuations(of: live, .superseded(by: request))
         }
         commitOperation(kind, outcome: outcome, sessionChanges: carries ? .carried : .untouched)
-        if carries { continuations.removeAll { $0.boot.outcome === outcome } }
+        if carries { followUps.removeAll { $0.outcome === outcome } }
         return VMOperationContext(activity: self, kind: kind, owner: owner)
     }
 
@@ -885,12 +888,25 @@ package final class VMActivity {
         recordSessionChanges(.filesChanging)
     }
 
-    /// Whether the operation holding the VM holds a live session that
-    /// executes under its mark: one live when the operation took the VM, or
-    /// one this operation's own mark saw execute.
-    fileprivate var liveSessionExecutes: Bool {
-        guard let operation = phase.operation, operation.session != nil else { return false }
-        return operation.startedFrom.sessionID != nil || operation.sessionChanges == .guestExecuted
+    /// The live session of the operation holding the VM, once its guest has
+    /// executed in it — under its mark, which a session whose guest executed
+    /// always holds — or `nil`.
+    fileprivate var executedOperationSessionID: UUID? {
+        guard let session = phase.operation?.session, session.guest != .notStarted else { return nil }
+        return session.id
+    }
+
+    /// Records what the guest of the operation's live session is doing, as a
+    /// call that had it execute, pause or resume just returned: the session
+    /// `sessionID` names, or whichever the operation holds when `nil` — and
+    /// nothing once the operation holds no such session.
+    fileprivate func recordGuest(_ guest: VMGuestRunState, of sessionID: UUID?) {
+        guard case .operating(var operation) = phase, var session = operation.session,
+            sessionID == nil || session.id == sessionID, session.guest != guest
+        else { return }
+        session.guest = guest
+        operation.sessionState = .live(session)
+        setPhase(.operating(operation))
     }
 
     /// Records a revert's files landed over the files it was changing; a
@@ -953,7 +969,10 @@ package final class VMActivity {
                 "A request on '\(self.name, privacy: .public)' waits for its return to the Ephemeral baseline"
             )
             follow(
-                VMFollowUp(scope: .vm, rank: .ordinary, request: request, outcome: outcome) {
+                VMFollowUp(
+                    scope: .vm, rank: .ordinary, work: .afterRestoration(request), request: request,
+                    outcome: outcome
+                ) {
                     [weak self] outcome in
                     guard let self else { throw CancellationError() }
                     try self.requireLanded(waiting.restoration)
@@ -1106,7 +1125,7 @@ package final class VMActivity {
     ) {
         let sessionState: VMOperationSessionState =
             switch phase {
-            case .running(let id): .live(VMOperationSession(id: id, guest: .running, stopping: stop))
+            case .running(let id): .live(VMOperationSession(id: id, guest: .executing, stopping: stop))
             case .livePaused(let id): .live(VMOperationSession(id: id, guest: .paused, stopping: stop))
             default: .none
             }
@@ -1186,7 +1205,7 @@ package final class VMActivity {
         // context it opened, with that context's pipes and security scopes.
         if !resting.isSettledLive, sessionContext != nil { releaseSession() }
         setPhase(resting)
-        if case .running = resting { owner?.operationDidSettleRunning(operation.kind) }
+        if case .running = resting { owner?.sessionDidSettleRunning() }
         enqueue(whenEnded?(result.map { _ in () }) ?? [])
         outcome.resolve(result.map { _ in () })
         // A session a complete slot parked has ended settled. A revert's own
@@ -1206,7 +1225,7 @@ package final class VMActivity {
 
     /// The tail of every step that settles the VM — out of an operation or a
     /// session, or into removal: admits the continuations the sessions that
-    /// ended owe (``follow(_:continuing:)``), then settles a session that
+    /// ended owe (``VMFollowUp/Scope/afterSession(_:)``), then settles a session that
     /// ended (``settlement(restoring:)``) when `sessionEnded` — which a VM a
     /// continuation now holds no longer owes — drains the follow-ups, and lets
     /// go of the run lock unless the VM no longer rests, so an operation the
@@ -1223,18 +1242,25 @@ package final class VMActivity {
     /// The settled phase `rest` names for `operation`.
     private func resolve(_ rest: VMOperationRest, for operation: VMOperation) -> VMLifecyclePhase {
         switch rest {
-        case .live(let guest):
+        case .live:
             guard let session = operation.session else { return restAfterSessionEnd(of: operation) }
-            switch guest {
-            case .running: return .running(sessionID: session.id)
+            switch session.guest {
+            case .executing: return .running(sessionID: session.id)
             case .paused: return .livePaused(sessionID: session.id)
+            case .notStarted:
+                // Every body that hands a session back live has had its guest
+                // execute (``VMOperationContext/executingGuest(_:)``).
+                logger.log(
+                    .fault,
+                    "An operation on '\(self.name, privacy: .public)' handed back a session whose guest never executed")
+                assertionFailure("An operation handed back a session whose guest never executed")
+                return .running(sessionID: session.id)
             }
         case .atRest(let fallback):
             return restingPhase(withoutSlot: fallback)
         case .asStarted:
             switch operation.startedFrom {
-            case .running: return resolve(.live(.running), for: operation)
-            case .livePaused: return resolve(.live(.paused), for: operation)
+            case .running, .livePaused: return resolve(.live, for: operation)
             case .initialBoot: return restingPhase(withoutSlot: .initialBoot)
             case .failed(let message): return restingPhase(withoutSlot: .failed(message: message))
             case .stopped, .suspended, .operating, .removed: return restingPhase(withoutSlot: .stopped)
@@ -1261,7 +1287,7 @@ package final class VMActivity {
     /// Takes no admission and moves no phase — a guest may take minutes to go
     /// down, or never, and the session-ended event is what rests the VM. The
     /// admitted request withdraws the continuations owed to the live session
-    /// (``follow(_:continuing:)``): a stop someone asks for cancels a Restart
+    /// (``VMFollowUp/Scope/afterSession(_:)``): a stop someone asks for cancels a Restart
     /// waiting on it.
     func requestStop(_ send: (_ session: UUID) async throws -> Void) async throws {
         try requireAdmitted(.sessionAction(.requestStop))
@@ -1272,7 +1298,7 @@ package final class VMActivity {
 
     /// A Restart's own graceful stop: admitted as ``requestStop(_:)`` is, but
     /// owing `boot` to the end of the live session as its continuation
-    /// (``follow(_:continuing:)``) rather than withdrawing any — so a second
+    /// (``VMFollowUp/Scope/afterSession(_:)``) rather than withdrawing any — so a second
     /// Restart's request, admitted once the first's `send` has returned, joins
     /// the first's end instead of cancelling it.
     func requestStop(
@@ -1280,8 +1306,16 @@ package final class VMActivity {
     ) async throws {
         try requireAdmitted(.sessionAction(.requestStop))
         guard let live = liveSessionID else { throw VMAdmissionRefusal(refusal: .invalidState) }
-        follow(boot, continuing: live)
+        oweBoot(boot, toEndOf: live)
         try await sending(on: live, send)
+    }
+
+    /// Owes `boot` to the end of the session `sessionID` names as that
+    /// session's continuation (``VMFollowUp/Scope/afterSession(_:)``) —
+    /// refused as ``VMAdmission/Refusal/invalidState`` at once when that
+    /// session is not live.
+    private func oweBoot(_ boot: VMFollowUp, toEndOf sessionID: UUID) {
+        enqueue([boot.rescoped(.afterSession(sessionID))])
     }
 
     /// The session whose graceful stop request is being sent: set from an
@@ -1289,9 +1323,6 @@ package final class VMActivity {
     /// refuses a second one on that session meanwhile
     /// (``VMAdmission/Refusal/stopRequestInFlight``).
     private var stopRequestSession: UUID?
-
-    /// Whether the live session's graceful stop request is being sent.
-    var isRequestingStop: Bool { stopRequestSession != nil && stopRequestSession == liveSessionID }
 
     /// Runs `send` as session `live`'s stop request in flight. Only the
     /// request that marked a session unmarks it, so one still returning from
@@ -1317,7 +1348,7 @@ package final class VMActivity {
     ///
     /// The admission — or the join of a Force Stop already under way —
     /// withdraws the continuations owed to the session
-    /// (``follow(_:continuing:)``), so the session's end settles as an end no
+    /// (``VMFollowUp/Scope/afterSession(_:)``), so the session's end settles as an end no
     /// Restart is owed does.
     func forceStop(_ send: () throws -> Void) throws -> VMOutcome {
         try forceStop(continuingWith: nil, send)
@@ -1325,7 +1356,7 @@ package final class VMActivity {
 
     /// Force Restart's own Force Stop: admitted as ``forceStop(_:)`` is, but
     /// owing `boot` to the end of the session it terminates as its
-    /// continuation (``follow(_:continuing:)``) rather than withdrawing any —
+    /// continuation (``VMFollowUp/Scope/afterSession(_:)``) rather than withdrawing any —
     /// so a Restart already waiting on that session restarts with it, as a
     /// second Restart's graceful stop joins the first's
     /// (``requestStop(continuingWith:_:)``).
@@ -1343,7 +1374,7 @@ package final class VMActivity {
             // Force Stop someone asks for cancels a Force Restart's.
             if let live = liveSessionID {
                 if let boot {
-                    follow(boot, continuing: live)
+                    oweBoot(boot, toEndOf: live)
                 } else {
                     withdrawContinuations(of: live, .superseded(by: .stop))
                 }
@@ -1375,7 +1406,7 @@ package final class VMActivity {
                 throw VMAdmissionRefusal(refusal: .invalidState)
             }
             if let boot {
-                follow(boot, continuing: sessionID)
+                oweBoot(boot, toEndOf: sessionID)
             } else {
                 withdrawContinuations(of: sessionID, .superseded(by: .stop))
             }
@@ -1490,18 +1521,24 @@ package final class VMActivity {
     }
     #endif
 
-    /// The one write of ``phase`` after construction, so the edge onto an
-    /// attachable session and a live pause's start and end are noticed
-    /// wherever the transition came from, and the follow-ups it owes queued
-    /// for the step's drain.
+    /// The one write of ``phase`` after construction, so every edge of a
+    /// session's guest is noticed wherever the transition came from — its
+    /// pause starting and ending, its beginning to run, and a session's first
+    /// execution, whose follow-ups are queued for the step's drain.
     private func setPhase(_ new: VMLifecyclePhase) {
-        let wasAttachable = attachableSessionID != nil
-        let wasLivePaused = isLivePaused
+        let before = phase.liveSession
         phase = new
         phaseCommits &+= 1
-        if wasLivePaused != isLivePaused { owner?.livePauseDidChange(isLivePaused) }
-        guard !wasAttachable, attachableSessionID != nil else { return }
-        enqueue(onSessionBecameAttachable?() ?? [])
+        let after = phase.liveSession
+        let wasPaused = before?.guest == .paused
+        let isPaused = after?.guest == .paused
+        if wasPaused != isPaused { owner?.guestPauseDidChange(isPaused) }
+        guard let after else { return }
+        let sameSession = before?.id == after.id
+        if after.guestRuns, !sameSession || before?.guestRuns != true { owner?.guestBeganRunning() }
+        if after.guest == .executing, !sameSession || before?.guest == .notStarted {
+            enqueue(onSessionStarted?() ?? [])
+        }
     }
 
     // MARK: - Session Events
@@ -1742,7 +1779,7 @@ package final class VMActivity {
             return nil
         }
         sessionContext.session = session
-        operation.sessionState = .live(VMOperationSession(id: session.id, guest: .running))
+        operation.sessionState = .live(VMOperationSession(id: session.id, guest: .notStarted))
         setPhase(.operating(operation))
         return sessionContext
     }
@@ -1753,7 +1790,7 @@ package final class VMActivity {
     /// does.
     fileprivate func bindSession(withoutMachine sessionID: UUID) {
         guard case .operating(var operation) = phase else { return }
-        operation.sessionState = .live(VMOperationSession(id: sessionID, guest: .running))
+        operation.sessionState = .live(VMOperationSession(id: sessionID, guest: .notStarted))
         setPhase(.operating(operation))
     }
     #endif
@@ -1909,7 +1946,7 @@ package struct VMOperationContext: ~Copyable, Sendable {
     /// start, a restored session's resume, an installer's run — handing it the
     /// ``VMGuestExecution`` that call takes, minted only once the session's
     /// changes are committed as unsettled, and recording the guest as executed
-    /// once it returns.
+    /// — and executing — once it returns.
     ///
     /// A mark that cannot be written throws before `execute` runs, and a mark
     /// `execute` threw after is retracted at the operation's ending, back to
@@ -1938,16 +1975,48 @@ package struct VMOperationContext: ~Copyable, Sendable {
         }
         activity.recordSessionChanges(.guestExecuted)
         if spent { bundle.removeSpentSaveFile() }
+        activity.recordGuest(.executing, of: nil)
         return value
     }
 
-    /// The ``VMGuestExecution`` a live session already executing under its
-    /// mark takes to execute again — a hot resume, or a capture handing a
-    /// guest it paused back — refused once that session is gone, or before a
-    /// bring-up's own guest has executed.
-    @MainActor package func liveExecution() throws -> VMGuestExecution {
-        guard activity.liveSessionExecutes else { throw VMAdmissionRefusal(refusal: .invalidState) }
-        return VMGuestExecution()
+    /// Pauses the operation's guest through `session`, recording it paused
+    /// once the pause returns — the one way a body pauses a guest.
+    @MainActor package func pauseGuest(_ session: any VMSnapshotSessionOperating) async throws {
+        let sessionID = activity.operationSessionID
+        try await session.pause(VMGuestPause())
+        activity.recordGuest(.paused, of: sessionID)
+    }
+
+    /// Pauses the operation's guest through `session` when Virtualization
+    /// reports it running, recording it paused once a pause returns.
+    @MainActor package func pauseGuestIfRunning(_ session: any VMSnapshotSessionOperating) async throws {
+        let sessionID = activity.operationSessionID
+        guard try await session.pauseIfRunning(VMGuestPause()) else { return }
+        activity.recordGuest(.paused, of: sessionID)
+    }
+
+    /// Resumes the operation's guest through `session` — a hot resume —
+    /// recording it executing once the resume returns. Refused once that
+    /// session is gone, or before a bring-up's own guest has executed, whose
+    /// first execution is ``executingGuest(_:)``'s.
+    @MainActor package func resumeGuest(_ session: any VMSnapshotSessionOperating) async throws {
+        guard let sessionID = activity.executedOperationSessionID else {
+            throw VMAdmissionRefusal(refusal: .invalidState)
+        }
+        try await session.resume(VMGuestExecution())
+        activity.recordGuest(.executing, of: sessionID)
+    }
+
+    /// Resumes the operation's guest through `session` when Virtualization
+    /// reports it paused — a capture handing back a guest it paused —
+    /// recording it executing once a resume returns. Refused as
+    /// ``resumeGuest(_:)`` is.
+    @MainActor package func resumeGuestIfPaused(_ session: any VMSnapshotSessionOperating) async throws {
+        guard let sessionID = activity.executedOperationSessionID else {
+            throw VMAdmissionRefusal(refusal: .invalidState)
+        }
+        guard try await session.resumeIfPaused(VMGuestExecution()) else { return }
+        activity.recordGuest(.executing, of: sessionID)
     }
 
     /// Commits the session's changes as unsettled before a revert replaces its
@@ -2113,11 +2182,23 @@ package struct VMRevertContext: ~Copyable, Sendable {
 /// suspend slot is still in place.
 ///
 /// Minted only by ``VMOperationContext/executingGuest(_:)``, once the mark is
-/// committed, and by ``VMOperationContext/liveExecution()`` for a session
-/// already executing under one: the initializer is `fileprivate`, which
-/// `@testable import` does not open. Non-copyable and passed borrowed, so it
-/// cannot outlive the call it was minted for.
+/// committed, and by ``VMOperationContext/resumeGuest(_:)`` and
+/// ``VMOperationContext/resumeGuestIfPaused(_:)`` for a session already
+/// executing under one — each recording the guest executing once its call
+/// returns: the initializer is `fileprivate`, which `@testable import` does
+/// not open. Non-copyable and passed borrowed, so it cannot outlive the call
+/// it was minted for.
 package struct VMGuestExecution: ~Copyable, Sendable {
+    fileprivate init() {}
+}
+
+/// What pausing a guest takes, so no path pauses one without the record of
+/// it (``VMOperationSession/guest``).
+///
+/// Minted only by ``VMOperationContext/pauseGuest(_:)`` and
+/// ``VMOperationContext/pauseGuestIfRunning(_:)``, which record the guest
+/// paused once the pause returns.
+package struct VMGuestPause: ~Copyable, Sendable {
     fileprivate init() {}
 }
 
@@ -2201,9 +2282,9 @@ extension VMOperationContext {
 /// Where an operation leaves the VM — a live phase or an at-rest one, never
 /// another operation or removal.
 package enum VMOperationRest: Sendable, Equatable {
-    /// Live with the operation's session — or, once that session ended, where
-    /// its end rests the VM.
-    case live(VMGuestRunState)
+    /// Live with the operation's session, its guest as the calls that ran it
+    /// recorded it — or, once that session ended, where its end rests the VM.
+    case live
     /// At rest: suspended while the slot is on disk, this phase otherwise.
     case atRest(VMRestPhase)
     /// Back where the operation started.
@@ -2286,7 +2367,7 @@ extension VMOperationKind {
 }
 
 /// What ends a boot owed as a session's continuation before that session
-/// ends (``VMActivity/follow(_:continuing:)``).
+/// ends (``VMFollowUp/Scope/afterSession(_:)``).
 package enum VMRestartWithdrawn: Error, Equatable, Sendable {
     /// Another end of the session was asked for and admitted on it.
     case superseded(by: VMSessionEndRequest)

@@ -59,8 +59,8 @@ struct StopAnywayTests {
         let instance = harness.wired.register(
             name: "Anyway", phase: phase ?? .running(sessionID: UUID()), guestOS: agents.guestOS,
             agentConnector: probe)
-        instance.agentHub.attach(
-            probe, policy: PolicySnapshot(), republisher: GuestLogRepublisher(vmLabel: instance.name))
+        instance.beginSessionContextForTesting()
+        instance.attachAgentTransport(probe)
         try await probe.changed.wait { probe.isStarted }
 
         let os: OSFamily = agents == .linux ? .linux : .macOS

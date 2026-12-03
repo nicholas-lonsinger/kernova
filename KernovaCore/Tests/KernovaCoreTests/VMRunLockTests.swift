@@ -61,7 +61,7 @@ struct VMRunLockTests {
             try await context.bringUp.operation.executingGuest { _ in
                 context.bringUp.bindSessionForTesting(UUID())
             }
-            return .rest(.live(.running), ())
+            return .rest(.live, ())
         }.resolved()
     }
 
@@ -183,16 +183,24 @@ struct VMRunLockTests {
         // A bring-up: held in the body, and while the guest runs.
         try await instance.activity.launchStartGuest(.starting(recovery: false)) { context in
             recorder.heldInBody = instance.activity.holdsRunLock
-            context.bringUp.bindSessionForTesting(UUID())
-            return .rest(.live(.running), ())
+            try await context.bringUp.operation.executingGuest { _ in
+                context.bringUp.bindSessionForTesting(UUID())
+            }
+            return .rest(.live, ())
         }.resolved()
         #expect(recorder.heldInBody == true)
         expectLockFollowsPhase(instance, store)
 
         // Live operations keep it.
-        try await instance.activity.perform(.pausing) { _ in .rest(.live(.paused), ()) }
+        try await instance.activity.perform(.pausing) { context in
+            try await context.pauseGuest(MockSnapshotSession(guestState: .running))
+            return .rest(.live, ())
+        }
         expectLockFollowsPhase(instance, store)
-        try await instance.activity.perform(.resuming) { _ in .rest(.live(.running), ()) }
+        try await instance.activity.perform(.resuming) { context in
+            try await context.resumeGuest(MockSnapshotSession(guestState: .paused))
+            return .rest(.live, ())
+        }
         expectLockFollowsPhase(instance, store)
 
         // A session ending rests the VM and lets it go.

@@ -1,4 +1,5 @@
 import Cocoa
+import KernovaCommandModel
 import KernovaCore
 import KernovaLogging
 import KernovaVirtualization
@@ -346,7 +347,7 @@ final class DetailContainerViewController: NSViewController {
 
         backing.update(
             display: display,
-            isPaused: instance.isLivePaused,
+            isPaused: instance.status == .paused,
             transitionText: instance.status.transitionLabel,
             processEnd: instance.processEndInstruction,
             settings: instance.displayViewSettings

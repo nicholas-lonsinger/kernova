@@ -16,9 +16,10 @@ package enum VMLiveStateCapture {
     /// ``captureLiveState(_:session:wasRunning:saveFileURL:captureDisks:)`` —
     /// and `copy` copies the disks beside it.
     ///
-    /// Answers the guest put back the way it was found, or — on a failure,
-    /// which leaves whatever `prepare` laid down for the caller to discard —
-    /// where ``guestAfterFailedWarmCapture(_:_:session:wasRunning:)`` left it.
+    /// Answers the guest handed back live — put back the way it was found,
+    /// or, on a failure, which leaves whatever `prepare` laid down for the
+    /// caller to discard, where
+    /// ``guestAfterFailedWarmCapture(_:_:session:wasRunning:)`` left it.
     package static func captureWarm<Prepared: Sendable>(
         _ instance: VMInstance, _ capture: borrowing VMCaptureContext,
         session: any VMSnapshotSessionOperating,
@@ -26,10 +27,7 @@ package enum VMLiveStateCapture {
         savingStateTo saveFileURL: (Prepared) -> URL,
         copy: (Prepared) async throws -> Void
     ) async -> VMOperationEnding<Void> {
-        let wasRunning =
-            capture.operation.sessionID.map {
-                instance.phase.operation?.startedFrom == .running(sessionID: $0)
-            } ?? false
+        let wasRunning = instance.lifecycle.guestIsExecuting
         do {
             let prepared = try await prepare()
             try await captureLiveState(
@@ -38,11 +36,11 @@ package enum VMLiveStateCapture {
                 try await copy(prepared)
             }
         } catch {
-            let guest = await guestAfterFailedWarmCapture(
+            await guestAfterFailedWarmCapture(
                 instance, capture.operation, session: session, wasRunning: wasRunning)
-            return .failed(.live(guest), error)
+            return .failed(.live, error)
         }
-        return .rest(.live(wasRunning ? .running : .paused), ())
+        return .rest(.live, ())
     }
 
     // MARK: Writing a live guest's state
@@ -79,9 +77,8 @@ package enum VMLiveStateCapture {
     /// back to the guest, which keeps running.
     ///
     /// The resume is conditional because `resumeIfPaused` reads VZ's `state`,
-    /// which does not record who paused the guest: an unconditional call
-    /// restarts a guest the user paused before asking for the snapshot, while
-    /// the VM is reported as paused.
+    /// which does not say who paused the guest: an unconditional call restarts
+    /// a guest the user paused before asking for the snapshot.
     package static func captureLiveState(
         _ capture: borrowing VMCaptureContext,
         session: any VMSnapshotSessionOperating,
@@ -89,15 +86,13 @@ package enum VMLiveStateCapture {
         saveFileURL: URL,
         captureDisks: () async throws -> Void
     ) async throws {
-        // Taken before the guest is touched: a session that ends while the
-        // disks copy still leaves a complete capture, which the resume, a no-op
-        // on a guest no longer paused, must not refuse.
-        let execution = try capture.operation.liveExecution()
         try await detachUSBAccessories(owingReturns: capture, session: session)
         try await writeState(capture.operation, session: session, to: saveFileURL)
         try await captureDisks()
-        if wasRunning {
-            try await session.resumeIfPaused(execution)
+        // A session that ended while the disks copied left a complete
+        // capture, and nothing to resume.
+        if wasRunning, capture.operation.sessionID != nil {
+            try await capture.operation.resumeGuestIfPaused(session)
         }
     }
 
@@ -110,7 +105,7 @@ package enum VMLiveStateCapture {
     private static func writeState(
         _ context: borrowing VMOperationContext, session: any VMSnapshotSessionOperating, to url: URL
     ) async throws {
-        try await session.pauseIfRunning()
+        try await context.pauseGuestIfRunning(session)
         try await session.saveMachineState(to: url, SaveGrant())
         let instance = context.instance
         do {
@@ -194,25 +189,23 @@ package enum VMLiveStateCapture {
         context.releaseAccessory(deviceID: item.deviceID)
     }
 
-    /// Where a live guest is left after a warm capture failed.
+    /// Puts a live guest back after a warm capture failed.
     ///
     /// The guest may be paused anywhere between the pause and the resume, so
-    /// the recovery is to put it back — and a guest that cannot be resumed is
-    /// left live-paused, which Resume retries.
+    /// the recovery is to resume one found executing — and a guest that
+    /// cannot be resumed is left paused, which Resume retries.
     package static func guestAfterFailedWarmCapture(
         _ instance: VMInstance, _ context: borrowing VMOperationContext,
         session: any VMSnapshotSessionOperating, wasRunning: Bool
-    ) async -> VMGuestRunState {
-        guard wasRunning, context.sessionID != nil else { return .paused }
+    ) async {
+        guard wasRunning, context.sessionID != nil else { return }
         do {
-            try await session.resumeIfPaused(context.liveExecution())
-            return .running
+            try await context.resumeGuestIfPaused(session)
         } catch {
             logger.log(
                 .warning,
                 "Could not resume '\(instance.name, privacy: .public)' after a failed capture: \(error.localizedDescription, privacy: .public)"
             )
-            return .paused
         }
     }
 }

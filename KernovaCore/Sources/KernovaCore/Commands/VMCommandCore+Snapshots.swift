@@ -316,7 +316,7 @@ extension VMCommandCore {
     /// is live goes back to being live once the files are in place, and a cold
     /// snapshot ends the session for good.
     private static func revertResumes(_ instance: VMInstance, to snapshot: VMSnapshot) -> Bool {
-        instance.phase.isSettledLive && snapshot.kind == .warm
+        instance.liveSessionID != nil && snapshot.kind == .warm
     }
 
     /// Waits for the revert `outcome` belongs to and throws how it failed.
@@ -344,7 +344,8 @@ extension VMCommandCore {
     /// nobody waits on is reported.
     func ephemeralBaselineRevert(for instance: VMInstance) -> VMFollowUp? {
         guard let baseline = instance.ephemeralBaselineSnapshot else { return nil }
-        return VMFollowUp(scope: .vm, rank: .restoration) { [weak self, weak instance] outcome in
+        return VMFollowUp(scope: .vm, rank: .restoration, work: .ephemeralBaselineRevert) {
+            [weak self, weak instance] outcome in
             guard let self, let instance else { throw CancellationError() }
             logger.log(
                 .notice,

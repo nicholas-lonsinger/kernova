@@ -39,7 +39,7 @@ final class WiredCommandCore {
     /// Present when the harness was given an accessory service: the core
     /// reports user attaches and detaches to it, and it is held here because
     /// the core reaches it weakly. Nothing wires
-    /// `library.onSessionBecameAttachable`, so a session coming up takes no
+    /// `library.onSessionStarted`, so a session coming up takes no
     /// paired accessory back.
     let pairingCoordinator: USBAccessoryCoordinator?
 

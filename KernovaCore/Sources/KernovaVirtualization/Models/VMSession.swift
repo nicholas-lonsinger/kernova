@@ -220,7 +220,8 @@ package actor VMSession: VMSessionOperating {
         try vm.requestStop()
     }
 
-    package func pause() async throws {
+    // periphery:ignore:parameters grant - a capability: its type admits the caller
+    package func pause(_ grant: borrowing VMGuestPause) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             vm.pause { result in
                 continuation.resume(with: result)
@@ -230,17 +231,19 @@ package actor VMSession: VMSessionOperating {
 
     /// Pauses only when the VM is running — a save's precondition, answered
     /// and acted on in one hop so no state can move in between.
-    package func pauseIfRunning() async throws {
-        guard vm.state == .running else { return }
-        try await pause()
+    package func pauseIfRunning(_ grant: borrowing VMGuestPause) async throws -> Bool {
+        guard vm.state == .running else { return false }
+        try await pause(grant)
+        return true
     }
 
     /// Resumes only when the VM is paused — the counterpart of
-    /// ``pauseIfRunning()``, answered and acted on in one hop so no state can
-    /// move in between.
-    package func resumeIfPaused(_ execution: borrowing VMGuestExecution) async throws {
-        guard vm.state == .paused else { return }
+    /// ``pauseIfRunning(_:)``, answered and acted on in one hop so no state
+    /// can move in between.
+    package func resumeIfPaused(_ execution: borrowing VMGuestExecution) async throws -> Bool {
+        guard vm.state == .paused else { return false }
         try await resume(execution)
+        return true
     }
 
     // periphery:ignore:parameters execution - a capability: its type admits the caller

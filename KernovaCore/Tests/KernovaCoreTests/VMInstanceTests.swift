@@ -130,17 +130,20 @@ struct VMInstanceTests {
 
     // MARK: - Network attachment notice
 
-    @Test("A detached VM offers Reconnect only once recovery has nothing scheduled and the session takes it")
+    @Test("A detached VM offers Reconnect only once recovery has nothing scheduled and its guest runs")
     func reconnectIsOfferedOnlyWhenSpentAndLive() throws {
-        let live = VMLifecyclePhase.running(sessionID: UUID())
-        let held = VMLifecyclePhase.operating(.capturingSnapshot(.live), from: live)
+        let session = UUID()
+        let live = VMLifecyclePhase.running(sessionID: session)
         let instance = VMInstanceFixture.make(phase: live)
         let context = instance.beginSessionContextForTesting()
         let rows: [(phase: VMLifecyclePhase, retrying: Bool, offersReconnect: Bool)] = [
             (live, true, false),
             (live, false, true),
-            (held, true, false),
-            (held, false, false),
+            // Whatever holds the VM, while its guest executes.
+            (.operating(.capturingSnapshot(.live), from: live), false, true),
+            (.livePaused(sessionID: session), false, false),
+            (.operating(.capturingSnapshot(.live), from: .livePaused(sessionID: session)), false, false),
+            (.operating(.forceStopping, from: live), false, false),
         ]
         for row in rows {
             instance.activity.placeForTesting(row.phase)

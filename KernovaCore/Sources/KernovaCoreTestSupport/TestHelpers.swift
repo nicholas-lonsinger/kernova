@@ -410,8 +410,8 @@ extension VMLifecyclePhase {
     /// phase ``VMActivity`` commits, for a test to place.
     ///
     /// The operation holds the settled live session `startedFrom` names, or the
-    /// running session `boundSession` names once a bring-up bound one; none once
-    /// `sessionEnd` says the session ended. A ``VMOperationKind/forceStopping``
+    /// session `boundSession` names once a bring-up bound one, its guest not
+    /// yet started; none once `sessionEnd` says the session ended. A ``VMOperationKind/forceStopping``
     /// session is stopping under the operation's own outcome, as every one
     /// ``VMActivity`` commits is.
     @MainActor
@@ -425,11 +425,11 @@ extension VMLifecyclePhase {
         if let sessionEnd {
             sessionState = .ended(sessionEnd)
         } else if let boundSession {
-            sessionState = .live(VMOperationSession(id: boundSession, guest: .running))
+            sessionState = .live(VMOperationSession(id: boundSession, guest: .notStarted))
         } else {
             switch startedFrom {
             case .running(let id):
-                sessionState = .live(VMOperationSession(id: id, guest: .running, stopping: stopping))
+                sessionState = .live(VMOperationSession(id: id, guest: .executing, stopping: stopping))
             case .livePaused(let id):
                 sessionState = .live(VMOperationSession(id: id, guest: .paused, stopping: stopping))
             default:
@@ -609,13 +609,12 @@ extension VMLibraryViewModel {
 // MARK: - VM idle
 
 extension VMInstance {
-    /// Whether this VM holds no operation and has none queued.
-    var isIdle: Bool { phase.isSettled && activity.queuedFollowUpCountForTesting == 0 }
+    /// Whether this VM holds no operation — which leaves nothing it is free
+    /// for owed: a settled VM drains each such follow-up in the step that
+    /// settles it.
+    var isIdle: Bool { phase.isSettled }
 
     /// Waits until ``isIdle``, so every follow-up this VM was handed has run.
-    ///
-    /// The queue is not observed, but it drains only as the observed `phase`
-    /// settles, so each check is woken by a `phase` change.
     func waitUntilIdle() async throws {
         try await waitForChange { [self] in isIdle }
     }

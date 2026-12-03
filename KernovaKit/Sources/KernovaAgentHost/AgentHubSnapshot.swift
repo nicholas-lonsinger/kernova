@@ -32,15 +32,19 @@ public struct AgentHubSnapshot: Sendable, Equatable {
     /// does not offer (`BundledPayload.offered` is nil — a payload signed with no team), so whatever UPDATE
     /// the peers offer, the host updates none of them in place. False with no peer, or none with a bundle.
     public var inBandUpdatesWithheld: Bool
+    /// The tag of the transport attachment this snapshot was taken under (`AgentHub.attach`), nil while none is
+    /// attached: what every peer here was accepted through.
+    public var attachment: UUID?
 
     /// A snapshot of these peers and merged features.
     public init(
         peers: [PeerSummary], features: FeatureStatusTable, away: [PeerSummary] = [],
         power: PowerProvision = .absent(.noAgent), powerIgnoringApps: PowerProvision = .absent(.noAgent),
         routing: PowerRoutingProgress? = nil, consolePeers: [FeatureID: PeerHandle] = [:],
-        inBandUpdatesWithheld: Bool = false
+        inBandUpdatesWithheld: Bool = false, attachment: UUID? = nil
     ) {
         self.inBandUpdatesWithheld = inBandUpdatesWithheld
+        self.attachment = attachment
         self.peers = peers
         self.features = features
         self.away = away
