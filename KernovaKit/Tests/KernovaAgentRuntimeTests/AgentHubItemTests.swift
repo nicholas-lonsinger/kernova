@@ -79,7 +79,7 @@ struct AgentHubItemTests {
         let harness = try await harness()
         let peer = HubPeer(harness, claim: Fixture.peerClaim, items: MemoryItems())
         let handle = try await harness.snapshot { $0.consolePeers.count == 3 }.peers[0].handle
-        peer.send(.offer(ItemRequestID(rawValue: 1), Self.offer, feature: .clipboard))
+        try await peer.offer(ItemRequestID(rawValue: 1), Self.offer, feature: .clipboard)
         var log = harness.itemLog.waiter()
         let received = try await log.next { if case .event(.items(_, .offerReceived)) = $0 { true } else { false } }
         guard case .event(.items(handle, .offerReceived(let header))) = received else {
@@ -118,7 +118,7 @@ struct AgentHubItemTests {
         let peer = HubPeer(harness, claim: Fixture.peerClaim, items: items)
         let handle = try await harness.snapshot { $0.consolePeers.count == 3 }.peers[0].handle
         let offer = SimItems.offer(1, Array(repeating: [SimItems.representation(.inline, size: 64)], count: count))
-        peer.send(.offer(ItemRequestID(rawValue: 1), offer, feature: .clipboard))
+        try await peer.offer(ItemRequestID(rawValue: 1), offer, feature: .clipboard)
         var log = harness.itemLog.waiter()
         _ = try await log.next { if case .event(.items(_, .offerReceived)) = $0 { true } else { false } }
         return (peer, handle)

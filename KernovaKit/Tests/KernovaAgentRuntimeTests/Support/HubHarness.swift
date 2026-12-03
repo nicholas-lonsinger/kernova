@@ -265,9 +265,14 @@ final class HubPeer: Sendable {
         driver.start()
     }
 
-    /// Feeds the endpoint `command`.
-    func send(_ command: ItemCommand) {
-        driver.handle(.itemCommand(command))
+    /// Feeds the endpoint `.offer(id, offer, feature:)` once the peer has said `feature` is usable: the hub's
+    /// snapshots are the host's view, which can show the peer before the host's policy has reached it.
+    func offer(
+        _ id: ItemRequestID, _ offer: ItemOffer, feature: FeatureID, fileID: String = #fileID, line: Int = #line
+    ) async throws {
+        var events = events.waiter()
+        _ = try await events.next(fileID: fileID, line: line) { $0 == .role(.itemFeatureUsable(feature, true)) }
+        driver.handle(.itemCommand(.offer(id, offer, feature: feature)))
     }
 }
 
