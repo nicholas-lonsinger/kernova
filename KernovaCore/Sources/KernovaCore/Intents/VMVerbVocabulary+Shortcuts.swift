@@ -28,6 +28,7 @@ extension VMVerbVocabulary {
         case .resume: [ResumeVMIntent.self]
         case .suspend: [SuspendVMIntent.self]
         case .restart: [RestartVMIntent.self]
+        case .cancelRestart: [CancelRestartIntent.self]
         case .wait: [WaitForVMIntent.self]
         case .reveal: [OpenVMIntent.self]
         case .takeSnapshot: [TakeSnapshotIntent.self]

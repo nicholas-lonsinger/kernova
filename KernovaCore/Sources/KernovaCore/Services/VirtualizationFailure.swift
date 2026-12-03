@@ -125,6 +125,9 @@ package enum VirtualizationError: LocalizedError {
     /// The file system turned the removal of the suspend slot down, so the VM
     /// is still resting on the session the discard was asked to end.
     case savedStateNotDiscarded
+    /// A suspend's session ended before its write returned, so the slot it
+    /// was writing was dropped.
+    case sessionEndedBeforeSave
     /// `hostLocked` is whether this Mac's protected data was unavailable when
     /// the restore failed: the VM helper's Secure Enclave key is when-unlocked
     /// class (`docs/research/2026-09-30-vz-restore-matches-machine-shape-and-device-set.md`),
@@ -147,6 +150,8 @@ package enum VirtualizationError: LocalizedError {
             // The VM still holds the session, so it is still offered — nothing
             // was lost, and the same command is the way to try again.
             "The saved state could not be deleted."
+        case .sessionEndedBeforeSave:
+            "The virtual machine\u{2019}s session ended before its state was saved, so nothing was saved."
         case .restoreFailed(let underlying, let hostLocked):
             // States what is known and stops. Nothing here can tell whether a
             // second attempt would fare better — after the device set has

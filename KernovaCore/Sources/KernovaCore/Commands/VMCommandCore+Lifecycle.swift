@@ -720,12 +720,13 @@ extension VMCommandCore {
     /// `.force` always asks: it loses what the guest hasn’t saved to disk. `.anyway` asks
     /// too, and refuses as a step a guest whose agents do not offer it.
     ///
-    /// `timeout` seconds bounds a wait for the guest to actually power off,
-    /// refusing with ``CommandError/timedOut(vm:verb:seconds:)`` and touching
-    /// nothing when it expires; `nil` returns as soon as the guest has been
-    /// asked to go down. Only a door whose caller is sitting there waiting
-    /// supplies one: a user watching a window can see the guest is taking its
-    /// time and stop it themselves.
+    /// `timeout` seconds bounds a wait for the session to end — the guest
+    /// powering off, or anything else ending it — refusing with
+    /// ``CommandError/timedOut(vm:verb:seconds:)`` and touching nothing when
+    /// it expires; `nil` returns as soon as the guest has been asked to go
+    /// down. Only a door whose caller is sitting there waiting supplies one: a
+    /// user watching a window can see the guest is taking its time and stop
+    /// it themselves.
     ///
     /// - Returns: The identifier of the VM it stopped.
     @discardableResult
@@ -1317,7 +1318,7 @@ extension VMCommandCore {
         do {
             try instance.activity.cancelRestart()
         } catch let refusal as VMAdmissionRefusal {
-            throw admissionRefusal(refusal.refusal, on: instance, verb: nil)
+            throw admissionRefusal(refusal.refusal, on: instance, verb: .cancelRestart)
         }
     }
 

@@ -184,7 +184,7 @@
 			<property name="operation" code="KvOp" type="text" access="r" description="The operation holding it — starting, restoringSavedState, installingMacOS, downloadingInstallerImage, revertingToSnapshot, revertingToBaseline, pausing, resuming, suspending, takingSnapshot, deletingSnapshot, attachingUSBAccessory, detachingUSBAccessory, updatingRemovableMedia, forceStopping, discardingSavedState, deleting, creatingStorageDisk, removingStorageDisk, creatingRemovableDisk or cloning; for one a create, clone or import is still writing, creating, creatingClone, importing, or cancelling once its cancel is taken — or missing value while none does.">
 				<cocoa key="operation"/>
 			</property>
-			<property name="owed work" code="KvOw" access="r" description="The requests someone made that Kernova still owes it, in the order they are owed: start, resume, restart, takeSnapshot or clone; a restart runs once its guest shuts down, the rest once nothing holds it.">
+			<property name="owed work" code="KvOw" access="r" description="The requests someone made that Kernova still owes it, in the order they are owed: start, resume, restart, takeSnapshot or clone; a restart runs once its guest shuts down, unless cancel restart withdraws it, and the rest once nothing holds it.">
 				<cocoa key="owedWork"/>
 				<type type="text" list="yes"/>
 			</property>
@@ -489,7 +489,7 @@
 			</property>
 		</class>
 
-		<command name="start" code="KrnvStrt" description="Start a virtual machine, running whatever guest setup it still owes first. Wrap a long wait in a with timeout block: AppleScript gives up on a reply after two minutes by default, and the command goes on in Kernova. Given several virtual machines, it takes them in turn and ends at the first one refused, leaving those before it started. Given a smart group or folder, it starts, restores or resumes each virtual machine in it whose state takes it, one after another, as Start All does, asking nothing, passing over one whose start would set up its guest, and taking no recovery mode or confirmation. One whose own start would ask something first, or fails, is left undone while the start goes on to the next; once each has had its turn, it errors with a line for each one left undone, and what it did to the others stands.">
+		<command name="start" code="KrnvStrt" description="Start a virtual machine, running whatever guest setup it still owes first; one that owes its setup returns once the setup has begun, and the setup carries on afterwards. Wrap a long wait in a with timeout block: AppleScript gives up on a reply after two minutes by default, and the command goes on in Kernova. Given several virtual machines, it takes them in turn and ends at the first one refused, leaving those before it started. Given a smart group or folder, it starts, restores or resumes each virtual machine in it whose state takes it, one after another, as Start All does, asking nothing, passing over one whose start would set up its guest, and taking no recovery mode or confirmation. One whose own start would ask something first, or fails, is left undone while the start goes on to the next; once each has had its turn, it errors with a line for each one left undone, and what it did to the others stands.">
 			<cocoa class="VMStartScriptCommand"/>
 			<direct-parameter description="The virtual machine to start, a list of them, or a smart group or folder.">
 				<type type="virtual machine"/>
@@ -509,7 +509,7 @@
 			</result>
 		</command>
 
-		<command name="stop" code="KrnvStop" description="Stop a virtual machine. Without giving up after, a normal or anyway stop returns once the guest has been asked to shut down; with giving up after, or method force, it returns once the guest is off, before an Ephemeral virtual machine's return to its baseline, which follows: its operation reads revertingToBaseline until it is back, and its state then reads stopped, or suspended on a warm baseline; a start sent meanwhile waits for it. A suspended virtual machine's stop discards its saved state instead, an Ephemeral one's by returning to its baseline, and returns once that is done. Wrap a long wait in a with timeout block: AppleScript gives up on a reply after two minutes by default, and the command goes on in Kernova. Given several virtual machines, it takes them in turn and ends at the first one refused, leaving those before it stopped. Given a smart group or folder, it asks each running guest in it to shut down, one after another, as Stop All does, asking nothing, passing over a paused or suspended one, and taking no method but normal, and no confirmation or giving up after. One whose own stop would ask something first, or fails, is left undone while the stop goes on to the next; once each has had its turn, it errors with a line for each one left undone, and what it did to the others stands.">
+		<command name="stop" code="KrnvStop" description="Stop a virtual machine. A normal or anyway stop returns once the guest has been asked to shut down, which it answers its own way; with giving up after, it then waits that many seconds for the guest&#8217;s session to end, by the shutdown or anything else, and errors, leaving it as it is, when it has not. Method force returns once the termination has finished. With giving up after, or method force, it returns before an Ephemeral virtual machine&#8217;s return to its baseline, which follows: its operation reads revertingToBaseline until it is back, and its state then reads stopped, or suspended on a baseline taken while it ran; a start sent meanwhile waits for it. A suspended virtual machine's stop discards its saved state instead, an Ephemeral one's by returning to its baseline, and returns once that is done. Wrap a long wait in a with timeout block: AppleScript gives up on a reply after two minutes by default, and the command goes on in Kernova. Given several virtual machines, it takes them in turn and ends at the first one refused, leaving those before it stopped. Given a smart group or folder, it stops each running guest in it, one after another, as Stop All does, asking nothing, passing over a paused or suspended one, and taking no method but normal, and no confirmation; giving up after bounds each one&#8217;s wait as it bounds one virtual machine&#8217;s. One whose own stop would ask something first, fails, or is still up once giving up after passes is left undone while the stop goes on to the next; once each has had its turn, it errors with a line for each one left undone, and what it did to the others stands.">
 			<cocoa class="VMStopScriptCommand"/>
 			<direct-parameter description="The virtual machine to stop, a list of them, or a smart group or folder.">
 				<type type="virtual machine"/>
@@ -523,16 +523,16 @@
 			<parameter name="confirmation" code="Kpcf" type="boolean" optional="yes" description="Supply the consent a destructive stop refuses without.">
 				<cocoa key="Confirmation"/>
 			</parameter>
-			<parameter name="giving up after" code="givu" type="integer" optional="yes" description="Seconds to wait for the guest to power off before giving up and leaving it as it was.">
+			<parameter name="giving up after" code="givu" type="real" optional="yes" description="Seconds to wait for its session to end before giving up and leaving it as it is.">
 				<cocoa key="GivingUpAfter"/>
 			</parameter>
-			<result description="The virtual machines it acted on, each as virtual machine id &#8220;&#8230;&#8221;: a reference for a reference to one virtual machine, and a list, in order, for a list of them, a reference to several, or a smart group or folder &#8212; for a group, those it asked to shut down.">
+			<result description="The virtual machines it acted on, each as virtual machine id &#8220;&#8230;&#8221;: a reference for a reference to one virtual machine, and a list, in order, for a list of them, a reference to several, or a smart group or folder &#8212; for a group, those it asked to shut down, or with giving up after, those whose session ended.">
 				<type type="specifier"/>
 				<type type="specifier" list="yes"/>
 			</result>
 		</command>
 
-		<command name="restart" code="KrnvRstr" description="Shut a virtual machine's guest down and start it again. Wrap a long wait in a with timeout block: AppleScript gives up on a reply after two minutes by default, and the command goes on in Kernova. Given several virtual machines, it takes them in turn and ends at the first one refused, leaving those before it restarted. Given a smart group or folder, it restarts every running guest in it at once, as Restart All does, asking nothing, passing over a paused or suspended one, and taking no method but normal, and no confirmation or giving up after. One whose own restart would ask something first, or fails, is left undone while the others restart; once each is back up or has failed, it errors with a line for each one left undone, and what it did to the others stands.">
+		<command name="restart" code="KrnvRstr" description="Shut a virtual machine's guest down and start it again once its session has ended, returning once that start has completed. Cancel restart, or another stop, suspend or revert of it, withdraws the start, and the restart errors. Wrap a long wait in a with timeout block: AppleScript gives up on a reply after two minutes by default, and the command goes on in Kernova. Given several virtual machines, it takes them in turn and ends at the first one refused, leaving those before it restarted. Given a smart group or folder, it restarts every running guest in it at once, as Restart All does, asking nothing, passing over a paused or suspended one, and taking no method but normal, and no confirmation; giving up after bounds each one&#8217;s shutdown as it bounds one virtual machine&#8217;s. One whose own restart would ask something first, fails, or is still up once giving up after passes is left undone while the others restart, and one whose start was withdrawn is not restarted and not left undone; once each one&#8217;s start has completed, failed or been withdrawn, it errors with a line for each one left undone, and what it did to the others stands.">
 			<cocoa class="VMRestartScriptCommand"/>
 			<direct-parameter description="The virtual machine to restart, a list of them, or a smart group or folder.">
 				<type type="virtual machine"/>
@@ -546,13 +546,24 @@
 			<parameter name="confirmation" code="Kpcf" type="boolean" optional="yes" description="Supply the consent a destructive restart refuses without, and start it again beside an active virtual machine with the same machine ID, where Kernova’s Settings allow starting one anyway.">
 				<cocoa key="Confirmation"/>
 			</parameter>
-			<parameter name="giving up after" code="givu" type="integer" optional="yes" description="Seconds to wait for the guest to power off before giving up and starting nothing.">
+			<parameter name="giving up after" code="givu" type="real" optional="yes" description="Seconds to wait for its session to end before giving up and starting nothing.">
 				<cocoa key="GivingUpAfter"/>
 			</parameter>
 			<result description="The virtual machines it acted on, each as virtual machine id &#8220;&#8230;&#8221;: a reference for a reference to one virtual machine, and a list, in order, for a list of them, a reference to several, or a smart group or folder &#8212; for a group, those it restarted.">
 				<type type="specifier"/>
 				<type type="specifier" list="yes"/>
 			</result>
+		</command>
+
+		<command name="cancel restart" code="KrnvCnRs" description="Withdraw the start a restart owes a virtual machine once its guest shuts down, and a restart waiting on it errors. The guest is sent nothing: the shutdown request it already has still stands, so it may still shut down, and the virtual machine stays where that leaves it. A virtual machine with no restart pending refuses, as does one whose restart Kernova is still sending the shutdown request for or terminating.">
+			<cocoa class="VMCancelRestartScriptCommand"/>
+			<direct-parameter description="The virtual machine whose restart to cancel, or a list of them.">
+				<type type="virtual machine"/>
+				<type type="virtual machine" list="yes"/>
+			</direct-parameter>
+			<parameter name="confirmation" code="Kpcf" type="boolean" optional="yes" description="Supply the consent an Ephemeral virtual machine&#8217;s cancel refuses without: its guest then shutting down returns it to its baseline.">
+				<cocoa key="Confirmation"/>
+			</parameter>
 		</command>
 
 		<command name="pause" code="KrnvPaus" description="Freeze a running guest in memory.">
@@ -622,7 +633,7 @@
 			<result type="any" description="The value each setting holds afterwards, or a list of them for several, which can differ from the one given: network.mac set to &quot;new&quot; answers the address it got."/>
 		</command>
 
-		<command name="cancel guest setup" code="KrnvCnGs" description="Interrupt the download, verification or install a virtual machine&#8217;s first start is running. The virtual machine and its bundle are kept, and its next start begins its guest setup again.">
+		<command name="cancel guest setup" code="KrnvCnGs" description="Interrupt the download, verification or install a virtual machine&#8217;s first start is running, returning once the cancel is taken, while the setup may still be ending. The virtual machine and its bundle are kept, and its next start begins its guest setup again.">
 			<cocoa class="VMCancelGuestSetupScriptCommand"/>
 			<direct-parameter description="The virtual machine whose guest setup to cancel, or a list of them.">
 				<type type="virtual machine"/>
@@ -664,7 +675,7 @@
 			</direct-parameter>
 		</command>
 
-		<command name="cancel copy" code="KrnvCnCp" description="Stop a new virtual machine that a duplicate, import or create is still writing, one whose state is preparing, and remove what it has written. A virtual machine whose copy has finished refuses, as does the one a clone is copied from.">
+		<command name="cancel copy" code="KrnvCnCp" description="Stop a new virtual machine that a duplicate, import or create is still writing, one whose state is preparing, and remove what it has written, returning once the cancel is taken, before the removal. A virtual machine whose copy has finished refuses, as does the one a clone is copied from.">
 			<cocoa class="VMCancelCopyScriptCommand"/>
 			<direct-parameter description="The virtual machine still being written, or a list of them.">
 				<type type="virtual machine"/>

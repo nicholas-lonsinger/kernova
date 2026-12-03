@@ -61,6 +61,15 @@ enum CLIExitCode: Int32, Sendable, Hashable, CaseIterable {
         }
     }
 
+    /// The code `kernova ip` exits with for `reading`, which holds no
+    /// address.
+    init(refusing reading: GuestAddressReading) {
+        switch reading {
+        case .heldByAnotherCopy: self = .busy
+        case .observed, .notSeen, .notRunning, .unobservable: self = .refusedByState
+        }
+    }
+
     /// The code an envelope refusal exits with.
     ///
     /// A version mismatch is `unavailable`, not a usage error: the command was

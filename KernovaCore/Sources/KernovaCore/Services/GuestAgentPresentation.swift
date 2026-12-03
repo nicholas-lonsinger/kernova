@@ -133,10 +133,12 @@ package struct GuestAgentPresentation: Equatable, Sendable {
         if let routing = snapshot.routing, routing.ignoringApps == ignoringApps {
             let detail =
                 switch routing.stage {
+                case .asking where routing.role == .systemPeer: "Asking the system service\u{2026}"
+                case .asking: "Asking the session agent\u{2026}"
+                case .accepted: "Shutting down\u{2026}"
                 case .askingApps: "Asking apps to quit\u{2026}"
                 case .waitingOnApps(let apps):
                     "Waiting on \(ListFormatter.localizedString(byJoining: apps.map(\.displayName)))"
-                case .asking, .accepted: "Shutting down\u{2026}"
                 }
             return CapabilityRow(title: title, isAvailable: true, detail: detail)
         }

@@ -12,6 +12,59 @@ import Testing
 @Suite("Live state capture", .caseScoped)
 @MainActor
 struct VMLiveStateCaptureTests {
+    // MARK: - Suspending
+
+    /// Suspends `instance` over `session` inside the save operation the VM
+    /// admits.
+    private func suspend(_ instance: VMInstance, over session: MockSnapshotSession) async throws {
+        try await instance.activity.perform(.saving) { context in
+            try await VMLiveStateCapture.suspend(instance, context, session: session)
+        }
+    }
+
+    /// How many times the session-end rule settled a VM's session.
+    @MainActor
+    private final class Settlements {
+        var count = 0
+    }
+
+    @Test("A suspend that completes its slot parks the session, settling it with no session-end rule")
+    func completeSuspendParksTheSession() async throws {
+        let instance = VMInstanceFixture.make(lifecycle: .running(sessionID: UUID()))
+        let settlements = Settlements()
+        instance.activity.onUnsettledSession = {
+            settlements.count += 1
+            return []
+        }
+        let session = MockSnapshotSession(guestState: .running, writesStateFile: true)
+
+        try await suspend(instance, over: session)
+
+        #expect(instance.lifecycle == .suspended)
+        #expect(!instance.hostState.hasUnsettledSession)
+        #expect(settlements.count == 0)
+    }
+
+    @Test("A suspend whose guest goes away mid-write parks nothing: its session's end is settled by the rule")
+    func suspendLosingItsGuestParksNothing() async throws {
+        let instance = VMInstanceFixture.make(lifecycle: .running(sessionID: UUID()))
+        let settlements = Settlements()
+        instance.activity.onUnsettledSession = {
+            settlements.count += 1
+            return []
+        }
+        let session = MockSnapshotSession(guestState: .running, writesStateFile: true)
+        await session.setAfterSave {
+            await MainActor.run { instance.activity.handleSessionEvent(.guestDidStop) }
+        }
+
+        await #expect(throws: VirtualizationError.self) { try await suspend(instance, over: session) }
+
+        #expect(instance.lifecycle == .stopped)
+        #expect(!instance.hasSaveFile)
+        #expect(settlements.count == 1)
+    }
+
     // MARK: - Detaching passthrough accessories before a save
 
     /// A VM in a library whose live session holds `count` passthrough

@@ -27,7 +27,7 @@ extension VMLibraryViewModel {
     package func performGroupAction(_ action: VMGroupAction, on group: VMGroupReference) async {
         let report: VMGroupActionReport
         do {
-            report = try await verbs().groupAction(action, on: group, catchingUp: false)
+            report = try await verbs().groupAction(action, on: group, timeout: nil, catchingUp: false)
         } catch let failure as CommandError {
             surfaceUnawaitedFailure(failure)
             return

@@ -80,6 +80,7 @@ struct VMCapabilityAgreementTests {
         case .stopAnyway:
             try await core.stop(vm, disposition: .anyway, consent: .none, timeout: nil)
         case .restart: try await core.restart(vm, disposition: .graceful, timeout: 1, consent: .none)
+        case .cancelRestart: try core.cancelRestart(vm, consent: .none)
         case .pause: try await core.pause(vm)
         case .resume: try await core.resume(vm, consent: .none)
         case .suspend: try await core.suspend(vm)
@@ -147,7 +148,7 @@ struct VMCapabilityAgreementTests {
         case .delete: try await core.delete(vm, permanently: false, alsoRemoving: [], consent: .none)
         case .showInFinder: try core.showInFinder(vm)
         case .toggleGuestAgentDisk: _ = try await core.mountGuestAgentDisk(vm, awaiting: nil)
-        case .startInRecovery, .cancelRestart, .removeRemovableMedia, .togglePopOut, .toggleFullscreen,
+        case .startInRecovery, .removeRemovableMedia, .togglePopOut, .toggleFullscreen,
             .copyGuestClipboardToMac, .copyMacClipboardToGuest, .showGuestAgentStatus, .toggleSettingsPane,
             .editTags:
             Issue.record("\(capability) has no verb to call")

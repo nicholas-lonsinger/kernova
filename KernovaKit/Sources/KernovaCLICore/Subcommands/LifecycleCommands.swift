@@ -99,7 +99,7 @@ extension KernovaCommand {
 
         /// The request this command line stands for.
         func verb() throws -> VMCommandRequest.Verb {
-            if let group = groups.target { return .groupAction(.start, group: group) }
+            if let group = groups.target { return .groupAction(.start, group: group, timeout: nil) }
             return .start(
                 try SelectorParsing.selector(from: vm ?? "", forcingID: options.id),
                 recovery: recovery, consent: options.consent)
@@ -117,29 +117,34 @@ extension KernovaCommand {
         static let configuration = CommandConfiguration(
             commandName: "stop",
             abstract: "Stop a virtual machine.",
-            discussion: "Returns as soon as the guest has been asked to shut down. --timeout "
-                + "waits for it to power off instead, and exits 7 leaving the virtual machine "
-                + "as it is when the guest is still up; --force is the escalation from there. "
+            discussion: "Returns once the guest has been asked to shut down, which it answers its "
+                + "own way. --timeout then waits up to that many seconds for its session to end "
+                + "\u{2014} by the shutdown or anything else \u{2014} and exits 7, leaving the "
+                + "virtual machine as it is, when it has not; --force is the escalation from there. "
                 + "--force waits for the termination to finish; with --timeout it exits 7 "
                 + "when it hasn\u{2019}t, printing the command that ends the virtual "
                 + "machine\u{2019}s process."
-                + "\n\n--timeout and --force return once the guest is off, before an Ephemeral virtual "
-                + "machine\u{2019}s return to its baseline, which follows: `kernova info` shows "
-                + "Reverting to Baseline as its status until it is back, then Stopped, or Suspended "
-                + "on a warm baseline; in --format json, state.operation reads revertingToBaseline "
-                + "until then and state.status where it rests. `kernova wait <vm> --until "
-                + "stopped` returns once it is back stopped, and a start sent meanwhile waits for it. A suspended virtual machine\u{2019}s stop discards "
+                + "\n\n--timeout and --force return once the session has ended, before an Ephemeral "
+                + "virtual machine\u{2019}s return to its baseline, which follows: `kernova info` "
+                + "shows Reverting to Baseline as its status until it is back, then Stopped, or "
+                + "Suspended on a baseline taken while it ran; in --format json, state.operation "
+                + "reads revertingToBaseline until then and state.status where it rests. `kernova "
+                + "wait <vm> --until stopped` returns once it is back Stopped; back Suspended, it "
+                + "is not stopped, and that wait exits 7 at its timeout. A start sent meanwhile "
+                + "waits for the return. A suspended virtual machine\u{2019}s stop discards "
                 + "its saved state instead, an Ephemeral one\u{2019}s by returning to its baseline, "
                 + "and returns once that is done."
                 + "\n\nA paused guest can\u{2019}t receive the request, so its stop is refused, "
                 + "naming `kernova resume` as the step to take first."
                 + "\n\n--anyway takes a macOS guest whose Kernova agent is installed \u{201C}For "
                 + "everyone\u{201D} and connected; any other guest refuses it."
-                + "\n\nWith --smart-group or --folder, asks each running guest in the group to shut "
-                + "down, one after another, and prints a line for each. A paused or suspended "
-                + "virtual machine is skipped, since a paused one takes a resume first and a "
-                + "suspended one\u{2019}s stop discards its saved state, and a group stop exits 10 "
-                + "when it leaves any it could act on undone.")
+                + "\n\nWith --smart-group or --folder, stops each running guest in the group this "
+                + "way, --timeout included, one after another, and prints a line for each: that it "
+                + "was asked to shut down, or with --timeout, that it is off or did not power off "
+                + "in time. A paused or suspended virtual machine is skipped, since a paused one "
+                + "takes a resume first and a suspended one\u{2019}s stop discards its saved state, "
+                + "and a group stop exits 10 when it leaves any it could act on undone, one still "
+                + "up at its timeout included.")
 
         /// Which virtual machine, by name or identifier; `nil` for a group.
         @Argument(
@@ -168,15 +173,12 @@ extension KernovaCommand {
         func validate() throws {
             try TimeoutOption.validate(timeout)
             try groups.validateTarget(
-                vm: vm,
-                singleVMFlags: [
-                    method.singleVMFlag, timeout != nil ? "--timeout" : nil, options.yes ? "--yes" : nil,
-                ].compactMap(\.self))
+                vm: vm, singleVMFlags: [method.singleVMFlag, options.yes ? "--yes" : nil].compactMap(\.self))
         }
 
         /// The request this command line stands for.
         func verb() throws -> VMCommandRequest.Verb {
-            if let group = groups.target { return .groupAction(.stop, group: group) }
+            if let group = groups.target { return .groupAction(.stop, group: group, timeout: timeout) }
             return .stop(
                 try SelectorParsing.selector(from: vm ?? "", forcingID: options.id),
                 disposition: method.disposition, consent: options.consent, timeout: timeout)
@@ -218,7 +220,7 @@ extension KernovaCommand {
 
         /// The request this command line stands for.
         func verb() throws -> VMCommandRequest.Verb {
-            if let group = groups.target { return .groupAction(.suspend, group: group) }
+            if let group = groups.target { return .groupAction(.suspend, group: group, timeout: nil) }
             return .suspend(try SelectorParsing.selector(from: vm ?? "", forcingID: options.id))
         }
 
@@ -288,9 +290,12 @@ extension KernovaCommand {
         static let configuration = CommandConfiguration(
             commandName: "restart",
             abstract: "Shut a guest down and start it again.",
-            discussion: "Nothing is brought in front of you, as with `start`; `kernova open` is "
-                + "the verb that puts a display there. --timeout bounds the shutdown half: a "
-                + "guest still up when it expires exits 7 and is not started again. A virtual "
+            discussion: "Starts the virtual machine again once its session has ended, and returns "
+                + "once that start has completed. Nothing is brought in front of you, as with "
+                + "`start`; `kernova open` is the verb that puts a display there. --timeout bounds "
+                + "the wait for the session to end: a guest still up when it expires exits 7 and "
+                + "is not started again. `kernova cancel-restart`, or another stop, suspend or "
+                + "revert of the virtual machine, withdraws the start, and the restart exits 1. A virtual "
                 + "machine with the same machine ID as one that is active is refused before the "
                 + "guest goes down, unless --yes starts it anyway where Kernova's Settings allow; "
                 + "there, no flag is needed while Kernova\u{2019}s question is turned off, with "
@@ -303,10 +308,13 @@ extension KernovaCommand {
                 + "as `kernova stop` does. --anyway takes a macOS guest whose Kernova agent is "
                 + "installed \u{201C}For everyone\u{201D} and connected; any other guest refuses it."
                 + "\n\nWith --smart-group or --folder, restarts every running guest in the group "
-                + "at once and, once each is back up or has failed, prints a line for each; a guest "
-                + "that never shuts down holds the report, not the others' restarts. A paused or suspended virtual machine is skipped, as a group stop skips "
-                + "it; one whose restart would ask something first is skipped too, and a group "
-                + "restart exits 10 when it leaves any it could act on undone.")
+                + "at once, each this way, --timeout included, and once each one\u{2019}s start has "
+                + "completed, failed or been withdrawn, prints a line for each; without --timeout, a "
+                + "guest that never shuts down holds the report, not the others\u{2019} restarts. A "
+                + "paused or suspended virtual machine is skipped, as a group stop skips it; one "
+                + "whose restart would ask something first is skipped too. One whose start was "
+                + "withdrawn is reported, not left undone, and a group restart exits 10 when it "
+                + "leaves any it could act on undone, one still up at its timeout included.")
 
         /// Which virtual machine, by name or identifier; `nil` for a group.
         @Argument(
@@ -335,15 +343,12 @@ extension KernovaCommand {
         func validate() throws {
             try TimeoutOption.validate(timeout)
             try groups.validateTarget(
-                vm: vm,
-                singleVMFlags: [
-                    method.singleVMFlag, timeout != nil ? "--timeout" : nil, options.yes ? "--yes" : nil,
-                ].compactMap(\.self))
+                vm: vm, singleVMFlags: [method.singleVMFlag, options.yes ? "--yes" : nil].compactMap(\.self))
         }
 
         /// The request this command line stands for.
         func verb() throws -> VMCommandRequest.Verb {
-            if let group = groups.target { return .groupAction(.restart, group: group) }
+            if let group = groups.target { return .groupAction(.restart, group: group, timeout: timeout) }
             return .restart(
                 try SelectorParsing.selector(from: vm ?? "", forcingID: options.id),
                 disposition: method.disposition, timeout: timeout, consent: options.consent)
@@ -355,6 +360,40 @@ extension KernovaCommand {
         }
     }
 
+    /// `kernova cancel-restart <vm>` — withdraw the start a restart owes.
+    struct CancelRestart: VerbCommand {
+        /// What `kernova cancel-restart --help` says.
+        static let configuration = CommandConfiguration(
+            commandName: "cancel-restart",
+            abstract: "Cancel the restart a virtual machine is waiting on.",
+            discussion: "Kernova no longer starts the virtual machine again when its guest shuts "
+                + "down, and a `kernova restart` waiting on it exits 1. The guest is sent nothing: "
+                + "the shutdown request it already has still stands, so it may still shut down, and "
+                + "the virtual machine stays where that leaves it. An Ephemeral virtual machine "
+                + "then returns to its baseline, so its cancel refuses without --yes. A virtual "
+                + "machine with no restart pending refuses, and so does one whose restart Kernova "
+                + "is still sending the shutdown request for, or terminating for a --force "
+                + "restart.")
+
+        /// Which virtual machine, by name or identifier.
+        @Argument(help: "The virtual machine's name or identifier.", completion: CompletionSource.vm)
+        var vm: String
+
+        /// The options every subcommand carries.
+        @OptionGroup var options: GlobalOptions
+
+        /// The request this command line stands for.
+        func verb() throws -> VMCommandRequest.Verb {
+            .cancelRestart(
+                try SelectorParsing.selector(from: vm, forcingID: options.id), consent: options.consent)
+        }
+
+        /// Withdraws the restart.
+        func run() throws {
+            try perform()
+        }
+    }
+
     /// `kernova cancel-setup <vm>` — interrupt the guest setup a first start
     /// began.
     struct CancelSetup: VerbCommand {
@@ -363,10 +402,11 @@ extension KernovaCommand {
             commandName: "cancel-setup",
             abstract: "Cancel the guest setup a virtual machine is running.",
             discussion: "Interrupts the download, verification or install the virtual machine's "
-                + "first start is running. The virtual machine and its bundle are kept, back in "
-                + "the state in which a start begins its guest setup. Refuses without --yes, "
-                + "saying what becomes of the step it interrupts. A virtual machine with no "
-                + "guest setup running refuses.")
+                + "first start is running, and returns once the cancel is taken, while the setup "
+                + "may still be ending. The virtual machine and its bundle are kept, and its next "
+                + "start begins its guest setup again. Refuses without --yes, saying what becomes "
+                + "of the step it interrupts. A virtual machine with no guest setup running "
+                + "refuses.")
 
         /// Which virtual machine, by name or identifier.
         @Argument(help: "The virtual machine's name or identifier.", completion: CompletionSource.vm)

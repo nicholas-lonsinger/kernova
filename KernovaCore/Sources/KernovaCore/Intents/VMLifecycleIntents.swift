@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import KernovaCommandModel
 
 struct StartVMIntent: ConsentingIntent {
     static let title: LocalizedStringResource = "Start Virtual Machine"
@@ -40,7 +41,7 @@ struct StartVMIntent: ConsentingIntent {
 struct StopVMIntent: ConsentingIntent {
     static let title: LocalizedStringResource = "Stop Virtual Machine"
     static let description: IntentDescription? = IntentDescription(
-        "Stops a virtual machine. Give Up After makes the action wait for the guest to power off, and fail, leaving the virtual machine as it is, if it hasn’t within that time; without it, a Normal or Anyway stop finishes once the guest has been asked to shut down, and a Force stop once the guest is terminated. With Give Up After, or Force, it finishes once the guest is off, before an Ephemeral virtual machine’s return to its baseline, which follows: its Operation reads Reverting to Baseline until it is back, and its State then reads Stopped, or Suspended on a baseline that kept its running state. Wait for Virtual Machine waits until it is back Stopped when it waits until it Is Stopped, and a start meanwhile waits for it. A suspended virtual machine’s stop discards its saved state instead, an Ephemeral one’s by returning to its baseline, and finishes once that is done. Confirm Before Stopping asks before a method that loses anything in the guest that isn’t saved to disk.",
+        "Stops a virtual machine. A Normal or Anyway stop finishes once the guest has been asked to shut down, which it answers its own way; with Give Up After, the action then waits for the guest’s session to end, by the shutdown or anything else, and fails, leaving the virtual machine as it is, if it hasn’t within that time. A Force stop finishes once the termination has finished. With Give Up After, or Force, it finishes before an Ephemeral virtual machine’s return to its baseline, which follows: its Operation reads Reverting to Baseline until it is back, and its State then reads Stopped, or Suspended on a baseline taken while it ran. Wait for Virtual Machine’s Is Stopped is met once it is back Stopped; back Suspended, it is not, and the wait runs until it gives up. A start meanwhile waits for the return. A suspended virtual machine’s stop discards its saved state instead, an Ephemeral one’s by returning to its baseline, and finishes once that is done. Confirm Before Stopping asks before a method that loses anything in the guest that isn’t saved to disk.",
         categoryName: "Virtual Machines")
 
     @Parameter(title: "Virtual Machine")
@@ -152,7 +153,7 @@ struct SuspendVMIntent: AppIntent {
 struct RestartVMIntent: ConsentingIntent {
     static let title: LocalizedStringResource = "Restart Virtual Machine"
     static let description: IntentDescription? = IntentDescription(
-        "Takes the guest down and starts it again once it has powered off. Give Up After limits how long the action waits for the power-off: a guest that hasn’t powered off by then is not started again. Confirm Before Restarting asks before a method that loses anything in the guest that isn’t saved to disk, and before starting it again beside an active virtual machine with the same machine ID, where Kernova’s Settings allow starting one anyway.",
+        "Takes the guest down, starts it again once its session has ended, and finishes once that start has completed. Give Up After limits how long the action waits for the session to end: a guest still up by then is not started again. Cancel Virtual Machine Restart, or another stop, suspend or revert of it, withdraws the start, and the action fails. Confirm Before Restarting asks before a method that loses anything in the guest that isn’t saved to disk, and before starting it again beside an active virtual machine with the same machine ID, where Kernova’s Settings allow starting one anyway.",
         categoryName: "Virtual Machines")
 
     @Parameter(title: "Virtual Machine")
@@ -188,10 +189,41 @@ struct RestartVMIntent: ConsentingIntent {
     }
 }
 
+struct CancelRestartIntent: ConsentingIntent {
+    static let title: LocalizedStringResource = "Cancel Virtual Machine Restart"
+    static let description: IntentDescription? = IntentDescription(
+        "Withdraws the start a restart owes a virtual machine once its guest shuts down, and a Restart Virtual Machine waiting on it fails. The guest is sent nothing: the shutdown request it already has still stands, so it may still shut down, and the virtual machine stays where that leaves it. Fails for a virtual machine with no restart pending, and for one whose restart Kernova is still sending the shutdown request for or terminating. Confirm Before Cancelling asks first for an Ephemeral virtual machine, which its guest then shutting down returns to its baseline.",
+        categoryName: "Virtual Machines")
+
+    @Parameter(title: "Virtual Machine")
+    var vm: VMEntity
+
+    @Parameter(title: "Confirm Before Cancelling", default: true)
+    var confirmsFirst: Bool
+
+    @Dependency private var gateway: VMIntentGateway
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Cancel the restart of \(\.$vm)") {
+            \.$confirmsFirst
+        }
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await runWithConsent { consent in
+            try await gateway.cancelRestart(vm.id, consent: consent)
+        }
+        return .result()
+    }
+}
+
 struct WaitForVMIntent: AppIntent {
     static let title: LocalizedStringResource = "Wait for Virtual Machine"
+    // "five minutes" is `CommandTimeout.waitDefault`: a description is a
+    // literal the metadata processor reads.
     static let description: IntentDescription? = IntentDescription(
-        "Waits until a virtual machine is running, is stopped, or has its guest agent connected and up to date, or until Kernova has seen its guest use an IP address, and returns the virtual machine as it is then. Fails if the virtual machine fails or leaves the library first. Is Running waits until its guest is executing with no operation holding the virtual machine. Is Stopped waits until the virtual machine is at rest, stopped, with no operation holding it, so it is not met while an operation still holds one that reads Stopped, nor by a restart: the step that powers the guest off starts it again, and Restart Virtual Machine finishes once it is running again. An IP address is returned once the Mac has seen the guest use it since the virtual machine started, which can be before the guest answers on it; waiting for the guest agent waits for a guest that has booted. While another virtual machine keeps the network up, one restarted, or stopped and started, can return the address its guest used before it went down, before it is back. Waiting for an IP address fails at once for a virtual machine that is not running (stopped, suspended or failed) or that Kernova can see no address for, as for one that is bridged. A wait already under way also fails when the virtual machine it is waiting for comes to rest. One an operation holds, such as starting, restoring or setting up, is waited for. With Give Up After, fails once that time passes; without it, waits with no limit.",
+        "Waits until a virtual machine is running, is stopped, or has its guest agent connected and up to date, or until Kernova has seen its guest use an IP address, and returns the virtual machine as it is then. Fails once Give Up After passes first, or five minutes without it, and when the virtual machine fails while it waits or leaves the library. Is Running is met once its guest is executing with no operation holding the virtual machine. Is Stopped is met once the virtual machine is at rest, stopped, with no operation holding it: not while an operation still holds one that reads Stopped, nor by a restart, whose step that powers the guest off starts it again — Restart Virtual Machine finishes once Kernova has started it again. One at rest anywhere else (suspended, not yet booted, or failed before the wait began), or that another copy of Kernova is using, is not stopped, and the wait runs until it gives up. An IP address is returned once the Mac has seen the guest use it since the virtual machine started, which can be before the guest answers on it; waiting for the guest agent waits for a guest that has booted. While another virtual machine keeps the network up, one restarted, or stopped and started, can return the address its guest used before it went down, before it is back. Waiting for an IP address fails at once for a virtual machine that is not running (stopped, suspended or failed), that another copy of Kernova is using, or that Kernova can see no address for, as for one that is bridged; one under way also fails when its virtual machine comes to rest. One an operation holds, such as starting, restoring or setting up, is waited for.",
         categoryName: "Virtual Machines",
         resultValueName: "Virtual Machine")
 
@@ -217,7 +249,7 @@ struct WaitForVMIntent: AppIntent {
         .result(
             value: try await gateway.wait(
                 vm.id, until: condition.condition,
-                givingUpAfter: giveUpAfter?.converted(to: .seconds).value))
+                givingUpAfter: giveUpAfter?.converted(to: .seconds).value ?? CommandTimeout.waitDefault))
     }
 }
 

@@ -937,6 +937,33 @@ struct VMCommandCoreTests {
         #expect(harness.virtualization.startCallCount == 0)
     }
 
+    // MARK: - Suspend
+
+    @Test("A suspend whose guest goes away before its state is saved fails, leaving no saved state")
+    func suspendWhoseGuestLeavesFails() async throws {
+        let harness = makeHarness()
+        let session = UUID()
+        let instance = makeInstance(in: harness, name: "Leaving", lifecycle: .running(sessionID: session))
+        let write = MockSnapshotSession(guestState: .running, writesStateFile: true)
+        await write.setAfterSave {
+            await MainActor.run { instance.activity.deliverSessionEvent(.guestDidStop, from: session) }
+        }
+        harness.virtualization.saveSession = write
+
+        // A success here tells a script a saved state exists that the suspend
+        // dropped.
+        let error = try await #require(throws: CommandError.self) {
+            try await harness.core.suspend(.id(instance.id))
+        }
+
+        guard case .operationFailed(verb: .suspend, _, _, _) = error else {
+            Issue.record("Expected the suspend to fail, got \(error)")
+            return
+        }
+        #expect(!instance.hasSaveFile)
+        #expect(instance.status == .stopped)
+    }
+
     // MARK: - Deadlines on the power-off
 
     @Test("A deadline no wait can honor is refused before anything is asked of the guest")

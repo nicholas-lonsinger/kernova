@@ -63,7 +63,11 @@ final class MockVirtualizationService: VirtualizationProviding {
     /// Parks a start once its session is bound and before the guest is up, so
     /// a test can act while the bring-up still holds the VM.
     var startGate: GatedStep?
-    var saveError: (any Error)?
+    /// The session a suspend's write drives: the real suspend body runs over
+    /// it. `nil` drives a fresh one, found as the suspend found the guest,
+    /// that writes a stand-in saved state — every predicate a suspended VM is
+    /// judged by reads the file.
+    var saveSession: MockSnapshotSession?
     var takeSnapshotError: (any Error)?
     var revertToSnapshotError: (any Error)?
 
@@ -140,30 +144,16 @@ final class MockVirtualizationService: VirtualizationProviding {
         return .rest(.live, ())
     }
 
+    /// Runs the real suspend body over ``saveSession``.
     func save(
         _ instance: VMInstance, _ context: borrowing VMOperationContext
     ) async throws -> VMOperationEnding<Void> {
         saveCallCount += 1
-        if let error = saveError {
-            // A write that threw left a truncated slot, which the real service
-            // drops before it rests the VM.
-            context.bundle.removeSaveFile()
-            let rest: VMOperationRest =
-                context.sessionEnd == nil
-                ? .atRest(.failed(message: error.localizedDescription)) : .afterSessionEnd
-            return .failed(rest, error)
-        }
-        // The suspend slot is what makes the VM resumable, so the mock writes a
-        // real one: every predicate a suspended VM is judged by reads the file.
-        try VMInstanceFixture.writeSaveFile(for: instance)
-        guard context.sessionEnd == nil else {
-            // As the real one does: the slot is however far the write got.
-            context.bundle.removeSaveFile()
-            return .rest(.afterSessionEnd, ())
-        }
-        context.parkedSession()
-        context.endSession()
-        return .rest(.atRest(.stopped), ())
+        let session =
+            saveSession
+            ?? MockSnapshotSession(
+                guestState: instance.lifecycle.guestIsPaused ? .paused : .running, writesStateFile: true)
+        return try await VMLiveStateCapture.suspend(instance, context, session: session)
     }
 
     /// Captures in the mode the capture operation was admitted in, and leaves

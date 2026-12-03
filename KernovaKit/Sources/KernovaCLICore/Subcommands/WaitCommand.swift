@@ -14,16 +14,21 @@ extension KernovaCommand {
             discussion: "Race-free against a virtual machine already in the state: the app reads the "
                 + "state in the step that starts watching it, so nothing can land in between and be "
                 + "missed."
-                + "\n\nA virtual machine that fails while the wait runs ends it at exit 1, "
-                + "carrying what Kernova reported. One already failed when the "
-                + "wait starts does not: it can be started from there, so a wait for any "
-                + "condition but address goes on."
-                + "\n\n--until running waits until the guest is executing with no operation "
+                + "\n\nA wait not met within --timeout exits 7. Whatever it waits for, it exits 1 "
+                + "when the virtual machine fails while it runs, carrying what Kernova reported "
+                + "\u{2014} one already failed when the wait starts does not end it, since it can "
+                + "be started from there \u{2014} and 3 when the virtual machine leaves the library."
+                + "\n\n--until running is met once the guest is executing with no operation "
                 + "holding the virtual machine."
-                + "\n\n--until stopped waits until the virtual machine is at rest, stopped, with "
-                + "no operation holding it, so it is not met while an operation still holds one "
-                + "that reads stopped, nor by a restart: the step that powers the guest off starts "
-                + "it again. `kernova restart` returns once the virtual machine is running again."
+                + "\n\n--until stopped is met once the virtual machine is at rest, stopped, with "
+                + "no operation holding it: not while an operation still holds one that reads "
+                + "stopped, nor by a restart, whose step that powers the guest off starts it again "
+                + "\u{2014} `kernova restart` returns once Kernova has started it again. One at rest "
+                + "anywhere else \u{2014} suspended, not yet booted, or failed before the wait "
+                + "began \u{2014} or that another copy of Kernova is using is not stopped, and the "
+                + "wait exits 7 at its timeout."
+                + "\n\n--until agent is met once a guest agent is connected and up to date with "
+                + "the one this Kernova bundles."
                 + "\n\n--until address " + addressWait
                 + " `kernova ip --wait` prints the address it waited for.")
 
@@ -35,11 +40,12 @@ extension KernovaCommand {
             + "`kernova wait --until agent` waits for a guest that has booted. While another "
             + "virtual machine keeps the network up, one restarted, or stopped and started, can "
             + "report the address its guest used before it went down, before it is back."
-            + "\n\nIt exits 5 at once for a virtual machine that is not running — stopped, "
-            + "suspended or failed — or that Kernova can see no address for, as for "
-            + "one that is bridged. A wait already under way also exits 5 when the virtual "
-            + "machine it is waiting for comes to rest. One an operation holds, such as "
-            + "starting, restoring or setting up, is waited for."
+            + "\n\nA wait for an address exits 5 at once for a virtual machine that is not "
+            + "running \u{2014} stopped, suspended or failed \u{2014} or that Kernova can see no "
+            + "address for, as for one that is bridged, and 6 at once for one another copy of "
+            + "Kernova is using. One under way also exits 5 when its virtual machine comes to "
+            + "rest. One an operation holds, such as starting, restoring or setting up, is "
+            + "waited for."
 
         /// Which virtual machine, by name or identifier.
         @Argument(help: "The virtual machine's name or identifier.", completion: CompletionSource.vm)
@@ -51,7 +57,7 @@ extension KernovaCommand {
 
         /// How long to wait before giving up.
         @Option(name: .long, help: "Seconds to wait before giving up.")
-        var timeout: Double = TimeoutOption.waitDefault
+        var timeout: Double = CommandTimeout.waitDefault
 
         /// The options every subcommand carries.
         @OptionGroup var options: GlobalOptions

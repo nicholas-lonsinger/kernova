@@ -105,6 +105,7 @@ package enum VMCapability: CaseIterable, Hashable {
         case .cancelGuestSetup: .cancelGuestSetup
         case .stop, .forceStop, .stopAnyway, .discardSavedState: .stop
         case .restart: .restart
+        case .cancelRestart: .cancelRestart
         case .pause: .pause
         case .resume: .resume
         case .suspend: .suspend
@@ -128,7 +129,7 @@ package enum VMCapability: CaseIterable, Hashable {
         case .delete: .delete
         case .showInFinder: .showInFinder
         case .toggleGuestAgentDisk: .guestAgentDisk
-        case .startInRecovery, .cancelRestart, .removeRemovableMedia, .togglePopOut, .toggleFullscreen,
+        case .startInRecovery, .removeRemovableMedia, .togglePopOut, .toggleFullscreen,
             .copyGuestClipboardToMac, .copyMacClipboardToGuest, .showGuestAgentStatus, .toggleSettingsPane,
             .editTags:
             nil

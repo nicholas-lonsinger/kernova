@@ -135,7 +135,7 @@ struct DeleteVMIntent: ConsentingIntent {
 struct CancelPreparingIntent: ConsentingIntent {
     static let title: LocalizedStringResource = "Cancel Virtual Machine Copy"
     static let description: IntentDescription? = IntentDescription(
-        "Stops a create, clone, or import that is still writing, removing what it has written.",
+        "Stops a create, clone, or import that is still writing, removing what it has written. Finishes once the cancel is taken, before the removal.",
         categoryName: "Virtual Machines")
 
     @Parameter(title: "Virtual Machine")
@@ -164,7 +164,7 @@ struct CancelPreparingIntent: ConsentingIntent {
 struct CancelGuestSetupIntent: ConsentingIntent {
     static let title: LocalizedStringResource = "Cancel Guest Setup"
     static let description: IntentDescription? = IntentDescription(
-        "Interrupts the install, download, or verification a virtual machine's first start is running.",
+        "Interrupts the install, download, or verification a virtual machine's first start is running. Finishes once the cancel is taken, while the setup may still be ending; the virtual machine and its bundle are kept, and its next start begins its guest setup again.",
         categoryName: "Virtual Machines")
 
     @Parameter(title: "Virtual Machine")

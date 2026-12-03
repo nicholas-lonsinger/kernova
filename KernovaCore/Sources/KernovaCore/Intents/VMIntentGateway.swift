@@ -277,10 +277,17 @@ package final class VMIntentGateway {
         }
     }
 
+    /// Withdraws the restart the VM is owed.
+    func cancelRestart(_ id: UUID, consent: Consent) async throws {
+        try await perform(.cancelRestart, on: id) {
+            try self.commands.cancelRestart(.id(id), consent: consent)
+        }
+    }
+
     /// ``VMCommandCore/wait(_:until:timeout:)``, answering the VM as it stood
     /// when it met `condition`.
     func wait(
-        _ id: UUID, until condition: WaitCondition, givingUpAfter timeout: TimeInterval?
+        _ id: UUID, until condition: WaitCondition, givingUpAfter timeout: TimeInterval
     ) async throws -> VMEntity {
         try await perform(.wait, on: id) {
             VMEntity(try await self.commands.wait(.id(id), until: condition, timeout: timeout))
@@ -701,11 +708,13 @@ package final class VMIntentGateway {
     ///
     /// A VM the action concerned and left undone fails the intent
     /// (``VMGroupActionReport/undoneFailure(in:)``).
-    func groupAction(_ action: VMGroupAction, on group: VMGroupReference) async throws -> [VMEntity] {
+    func groupAction(
+        _ action: VMGroupAction, on group: VMGroupReference, givingUpAfter timeout: TimeInterval?
+    ) async throws -> [VMEntity] {
         try await perform(action.verb, on: nil) {
-            let report = try await self.commands.groupAction(action, on: group, catchingUp: true)
+            let report = try await self.commands.groupAction(action, on: group, timeout: timeout, catchingUp: true)
             if let failure = report.undoneFailure(in: .shortcuts) { throw failure }
-            return report.done.compactMap { self.entity(for: $0.vm.id, named: .beforeSuspension) }
+            return report.acted.compactMap { self.entity(for: $0.vm.id, named: .beforeSuspension) }
         }
     }
 

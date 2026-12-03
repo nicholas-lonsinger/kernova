@@ -652,6 +652,14 @@ final class VMScriptingGateway {
         }
     }
 
+    /// Withdraws the restart each VM is owed, with `confirmation` as the
+    /// consent an Ephemeral Mode VM's cancel refuses without.
+    func cancelRestart(_ selectors: [VMSelector], confirmation: Bool) async throws {
+        try await perform(.cancelRestart, on: selectors) { selector in
+            try self.commands.cancelRestart(selector, consent: Self.consent(confirmation))
+        }
+    }
+
     func pause(_ selectors: [VMSelector]) async throws {
         try await perform(.pause, on: selectors) {
             try await self.commands.pause($0)
@@ -1391,17 +1399,20 @@ final class VMScriptingGateway {
     }
 
     /// Takes `action` on every VM in `group` — a lifecycle command given a
-    /// smart group or folder — answering a reference to each VM it was done
-    /// to, in the group's order.
+    /// smart group or folder, its members' verbs giving up after `timeout`
+    /// seconds when given — answering a reference to each VM it acted on, in
+    /// the group's order.
     ///
     /// - Throws: The core's refusal of the group, before any VM is acted on,
     ///   and ``VMGroupActionReport/undoneFailure(in:)`` once every VM's turn
     ///   has come, when the action left one it concerned undone.
-    func groupAction(_ action: VMGroupAction, on group: VMGroupReference) async throws -> [NSScriptObjectSpecifier] {
+    func groupAction(
+        _ action: VMGroupAction, on group: VMGroupReference, givingUpAfter timeout: TimeInterval?
+    ) async throws -> [NSScriptObjectSpecifier] {
         try await perform(action.verb, on: [group], naming: \.name) { group in
-            let report = try await self.commands.groupAction(action, on: group, catchingUp: true)
+            let report = try await self.commands.groupAction(action, on: group, timeout: timeout, catchingUp: true)
             if let failure = report.undoneFailure(in: .appleScript) { throw failure }
-            return report.done.compactMap { VMScriptObject.specifier(for: $0.vm.id) }
+            return report.acted.compactMap { VMScriptObject.specifier(for: $0.vm.id) }
         }.first ?? []
     }
 

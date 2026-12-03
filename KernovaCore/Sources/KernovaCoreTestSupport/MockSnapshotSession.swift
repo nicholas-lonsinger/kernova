@@ -67,8 +67,16 @@ actor MockSnapshotSession: VMSnapshotSessionOperating {
         if let detachError { throw detachError }
     }
 
+    /// What a save throws, standing in for a state VZ fails to write.
+    private var saveError: (any Error)?
+
+    func setSaveError(_ error: any Error) {
+        saveError = error
+    }
+
     func saveMachineState(to url: URL, _ grant: VMLiveStateCapture.SaveGrant) async throws {
         calls.append("saveMachineState")
+        if let saveError { throw saveError }
         if writesStateFile {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

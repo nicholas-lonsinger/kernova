@@ -74,9 +74,12 @@ struct VMCommandCoreWaitTests {
     @Test("A Suspend that fails ends the wait with the words its caller was told")
     func aSuspendFailureEndsTheWait() async throws {
         let virtualization = MockVirtualizationService()
-        virtualization.saveError = NSError(
-            domain: "VZErrorDomain", code: 1,
-            userInfo: [NSLocalizedDescriptionKey: "The virtual machine's state could not be saved."])
+        let session = MockSnapshotSession(guestState: .running)
+        await session.setSaveError(
+            NSError(
+                domain: "VZErrorDomain", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "The virtual machine's state could not be saved."]))
+        virtualization.saveSession = session
         let clock = GatedEngineClock()
         let harness = makeHarness(virtualization: virtualization, clock: clock)
         let vm = harness.wired.register(name: "Unsaved", lifecycle: .running(sessionID: UUID()))
@@ -122,7 +125,7 @@ struct VMCommandCoreWaitTests {
 
         let wait = try await armedWait(in: harness, on: suspended.id, until: .running, clock: clock)
         let report = try await harness.core.groupAction(
-            .start, on: VMGroupReference(.folder, named: "Lab"), catchingUp: true)
+            .start, on: VMGroupReference(.folder, named: "Lab"), timeout: nil, catchingUp: true)
         guard case .failed(let error)? = report.results.first?.outcome else {
             Issue.record("reported \(String(describing: report.results.first?.outcome))")
             return

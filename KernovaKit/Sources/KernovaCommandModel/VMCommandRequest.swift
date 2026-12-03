@@ -10,7 +10,7 @@ public struct VMCommandRequest: Codable, Sendable, Hashable {
     /// What this build speaks. A peer answering a different number is talking
     /// about a different vocabulary, so the mismatch is refused rather than
     /// negotiated.
-    public static let currentProtocolVersion = 26
+    public static let currentProtocolVersion = 27
 
     /// The vocabulary this request is written in.
     public var protocolVersion: Int
@@ -52,9 +52,9 @@ public struct VMCommandRequest: Codable, Sendable, Hashable {
         /// Stops a VM taking one accessory back, naming it by the durable key
         /// `usbPairings` prints — the device itself is usually not plugged in.
         case forgetUSBPairing(VMSelector, key: String)
-        /// Answers the VM as it stands once it meets `until`. `timeout` bounds
-        /// the wait in seconds; `nil` leaves it unbounded.
-        case wait(VMSelector, until: WaitCondition, timeout: TimeInterval?)
+        /// Answers the VM as it stands once it meets `until`, or refuses once
+        /// `timeout` seconds pass first.
+        case wait(VMSelector, until: WaitCondition, timeout: TimeInterval)
 
         /// A VM that owes its guest a macOS account refuses with
         /// ``CommandErrorDTO/guestAccountPasswordRequired(prompt:)``: the wire
@@ -62,21 +62,26 @@ public struct VMCommandRequest: Codable, Sendable, Hashable {
         /// the refusal.
         case start(VMSelector, recovery: Bool, consent: Consent)
         case cancelGuestSetup(VMSelector, consent: Consent)
-        /// `timeout` bounds the wait for the guest to power off, in seconds;
-        /// `nil` returns as soon as the guest has been asked to go down.
+        /// `timeout` bounds the wait for the session to end, in seconds; `nil`
+        /// returns as soon as the guest has been asked to go down.
         case stop(
             VMSelector, disposition: StopDisposition, consent: Consent, timeout: TimeInterval?)
         case pause(VMSelector)
         case resume(VMSelector, consent: Consent)
         case suspend(VMSelector)
-        /// `disposition` is how the guest goes down before it starts again.
-        /// `timeout` bounds the shutdown half, in seconds; a guest still up
-        /// when it expires is not started again.
+        /// `disposition` is how the guest goes down before it starts again,
+        /// once its session has ended. `timeout` bounds the wait for that end,
+        /// in seconds; a guest still up when it expires is not started again.
         case restart(
             VMSelector, disposition: StopDisposition, timeout: TimeInterval?, consent: Consent)
-        /// `action` on every VM in `group`, one after another, asking nothing:
-        /// a VM whose own verb would ask a question is passed by and reported.
-        case groupAction(VMGroupAction, group: VMGroupReference)
+        /// Withdraws the restart owed to the end of the VM's live session,
+        /// sending its guest nothing.
+        case cancelRestart(VMSelector, consent: Consent)
+        /// `action` on every VM in `group`, asking nothing: a VM whose own verb
+        /// would ask a question is passed by and reported. `timeout` is each
+        /// member's own verb's, for an action that
+        /// ``VMGroupAction/takesTimeout``.
+        case groupAction(VMGroupAction, group: VMGroupReference, timeout: TimeInterval?)
         case open(VMSelector)
         case reveal(VMSelector)
         /// Selects the VM's bundle in the Finder, which is what comes forward.
@@ -155,7 +160,8 @@ public struct VMCommandRequest: Codable, Sendable, Hashable {
             case .resume: .resume
             case .suspend: .suspend
             case .restart: .restart
-            case .groupAction(let action, _): action.verb
+            case .cancelRestart: .cancelRestart
+            case .groupAction(let action, _, _): action.verb
             case .open: .open
             case .reveal: .reveal
             case .showInFinder: .showInFinder

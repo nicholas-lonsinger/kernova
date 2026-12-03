@@ -12,6 +12,11 @@ public enum CommandTimeout {
         seconds.isFinite && seconds > 0
     }
 
+    /// How long a wait for a VM's state waits when its caller names no bound:
+    /// `kernova wait`, `kernova ip --wait`, and Shortcuts' Wait for Virtual
+    /// Machine.
+    public static let waitDefault: TimeInterval = 300
+
     /// `seconds` written the way a person types a deadline: whole where it is
     /// whole, one decimal otherwise.
     static func text(_ seconds: TimeInterval) -> String {

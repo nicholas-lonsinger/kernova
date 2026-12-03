@@ -19,16 +19,6 @@ struct VirtualizationServiceTests {
         isProtectedDataAvailable: { true })
     private let scratch = TestScratchDirectory(prefix: "VirtualizationServiceTests")
 
-    // MARK: - Suspend
-
-    /// Suspends `instance` over `session` inside the save operation the VM
-    /// admits.
-    private func suspend(_ instance: VMInstance, over session: MockSnapshotSession) async throws {
-        try await instance.activity.perform(.saving) { context in
-            try await VirtualizationService.save(instance, context, session: session)
-        }
-    }
-
     // MARK: - A bundle that moves under an operation
 
     /// A VM placed at `lifecycle` holding a suspend slot, and the place its bundle moves
@@ -91,12 +81,6 @@ struct VirtualizationServiceTests {
             try? FileManager.default.setAttributes(
                 [.posixPermissions: 0o755], ofItemAtPath: bundlePath)
         }
-    }
-
-    /// What a session's marker read at some moment mid-operation.
-    @MainActor
-    private final class MarkerRecord {
-        var settlements = 0
     }
 
     /// Restores `instance` from its slot over `session` inside the bring-up the
@@ -279,42 +263,6 @@ struct VirtualizationServiceTests {
 
         #expect(try Data(contentsOf: copy) == Data("the saved copy".utf8))
         #expect(instance.configuration.removableMedia?.map(\.path) == [path])
-    }
-
-    @Test("A suspend that completes its slot parks the session, settling it with no session-end rule")
-    func completeSuspendParksTheSession() async throws {
-        let instance = VMInstanceFixture.make(lifecycle: .running(sessionID: UUID()))
-        let record = MarkerRecord()
-        instance.activity.onUnsettledSession = {
-            record.settlements += 1
-            return []
-        }
-        let session = MockSnapshotSession(guestState: .running, writesStateFile: true)
-
-        try await suspend(instance, over: session)
-
-        #expect(instance.lifecycle == .suspended)
-        #expect(!instance.hostState.hasUnsettledSession)
-        #expect(record.settlements == 0)
-    }
-
-    @Test("A suspend whose guest goes away mid-write parks nothing: its session's end is settled by the rule")
-    func suspendLosingItsGuestParksNothing() async throws {
-        let instance = VMInstanceFixture.make(lifecycle: .running(sessionID: UUID()))
-        let record = MarkerRecord()
-        instance.activity.onUnsettledSession = {
-            record.settlements += 1
-            return []
-        }
-        let session = MockSnapshotSession(guestState: .running)
-        await session.setAfterSave {
-            await MainActor.run { instance.activity.handleSessionEvent(.guestDidStop) }
-        }
-
-        try await suspend(instance, over: session)
-
-        #expect(instance.lifecycle == .stopped)
-        #expect(record.settlements == 1)
     }
 
     // MARK: - Warm capture over a session that goes away

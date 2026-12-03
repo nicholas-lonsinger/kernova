@@ -289,7 +289,8 @@ struct VMStateReportTests {
     func heldByAnotherCopyIsTheStatus() {
         for lifecycle in VMLifecycleFixtures.settled where lifecycle.isAtRest {
             let report = VMStateReport(
-                lifecycle: lifecycle, heldByAnotherCopy: true, network: nil, agentStatus: nil, address: .notRunning)
+                lifecycle: lifecycle, heldByAnotherCopy: true, network: nil, agentStatus: nil,
+                address: .heldByAnotherCopy)
             #expect(report.status == .heldByAnotherCopy, "\(lifecycle.standing)")
             #expect(report.failureMessage == nil, "\(lifecycle.standing)")
             #expect(report.status.group == .heldByAnotherCopy, "\(lifecycle.standing)")

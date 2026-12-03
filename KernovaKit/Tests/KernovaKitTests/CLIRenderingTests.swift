@@ -408,15 +408,16 @@ struct CLIRenderingTests {
     @Test("Only an observed address prints; every other reading refuses rather than print prose")
     func onlyAnObservedAddressPrints() throws {
         #expect(try KernovaCommand.IP.line(for: .observed("10.0.0.2"), vm: "Alpha") == "10.0.0.2")
-        let refusing: [GuestAddressReading] = [
-            .notSeen, .notRunning, .unobservable(.bridged), .unobservable(.notObservable),
+        let refusing: [(GuestAddressReading, CLIExitCode)] = [
+            (.notSeen, .refusedByState), (.notRunning, .refusedByState), (.heldByAnotherCopy, .busy),
+            (.unobservable(.bridged), .refusedByState), (.unobservable(.notObservable), .refusedByState),
         ]
-        for absent in refusing {
+        for (absent, code) in refusing {
             do {
                 _ = try KernovaCommand.IP.line(for: absent, vm: "Alpha")
                 Issue.record("expected a refusal for \(absent)")
             } catch let failure as CLIFailure {
-                #expect(failure.code == .refusedByState)
+                #expect(failure.code == code, "\(absent)")
                 #expect(failure.message.contains("Alpha"))
             }
         }
@@ -430,6 +431,7 @@ struct CLIRenderingTests {
             (.observed("192.168.64.111"), ["state": "observed", "address": "192.168.64.111"]),
             (.notSeen, ["state": "notSeen"]),
             (.notRunning, ["state": "notRunning"]),
+            (.heldByAnotherCopy, ["state": "heldByAnotherCopy"]),
             (.unobservable(.bridged), ["state": "unobservable", "reason": "bridged"]),
             (.unobservable(.notObservable), ["state": "unobservable", "reason": "notObservable"]),
         ]

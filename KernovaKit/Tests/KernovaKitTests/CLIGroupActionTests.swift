@@ -47,16 +47,17 @@ struct CLIGroupActionTests {
 
     @Test("start, suspend, stop and restart take a group in place of a VM, and send one group action")
     func groupTargetsParse() throws {
+        let lab = VMGroupReference(.folder, named: "Lab")
+        let linuxLab = VMGroupReference(.smartGroup, named: "Linux Lab")
         let cases: [([String], VMCommandRequest.Verb)] = [
-            (["start", "--folder", "Lab"], .groupAction(.start, group: VMGroupReference(.folder, named: "Lab"))),
+            (["start", "--folder", "Lab"], .groupAction(.start, group: lab, timeout: nil)),
+            (["suspend", "--smart-group", "Linux Lab"], .groupAction(.suspend, group: linuxLab, timeout: nil)),
+            (["stop", "--folder", "Lab"], .groupAction(.stop, group: lab, timeout: nil)),
+            (["stop", "--folder", "Lab", "--timeout", "2.5"], .groupAction(.stop, group: lab, timeout: 2.5)),
+            (["restart", "--smart-group", "Linux Lab"], .groupAction(.restart, group: linuxLab, timeout: nil)),
             (
-                ["suspend", "--smart-group", "Linux Lab"],
-                .groupAction(.suspend, group: VMGroupReference(.smartGroup, named: "Linux Lab"))
-            ),
-            (["stop", "--folder", "Lab"], .groupAction(.stop, group: VMGroupReference(.folder, named: "Lab"))),
-            (
-                ["restart", "--smart-group", "Linux Lab"],
-                .groupAction(.restart, group: VMGroupReference(.smartGroup, named: "Linux Lab"))
+                ["restart", "--smart-group", "Linux Lab", "--timeout", "30"],
+                .groupAction(.restart, group: linuxLab, timeout: 30)
             ),
         ]
         for (line, expected) in cases {
@@ -90,6 +91,11 @@ struct CLIGroupActionTests {
         let no = CommandErrorDTO.invalidArgument(message: "No.")
         let expected: [(VMGroupActionOutcome, String)] = [
             (.done(verb: .start), #"{"done":{"verb":"start"}}"#),
+            (.asked(verb: .stop), #"{"asked":{"verb":"stop"}}"#),
+            (
+                .withdrawn(verb: .restart, message: "Gone."),
+                #"{"withdrawn":{"message":"Gone.","verb":"restart"}}"#
+            ),
             (
                 .passedOver(reason: .state(standing: "stopped")),
                 #"{"passedOver":{"reason":{"state":{"standing":"stopped"}}}}"#
@@ -145,7 +151,7 @@ struct CLIGroupActionTests {
         let complete = VMGroupActionReport(
             action: .stop, groupKind: .smartGroup, groupID: UUID(), groupName: "Running",
             results: [
-                VMGroupActionResult(vm: summary("Web"), outcome: .done(verb: .stop)),
+                VMGroupActionResult(vm: summary("Web"), outcome: .asked(verb: .stop)),
                 VMGroupActionResult(
                     vm: summary("Off", status: .stopped), outcome: .passedOver(reason: .state(standing: "stopped"))),
                 VMGroupActionResult(

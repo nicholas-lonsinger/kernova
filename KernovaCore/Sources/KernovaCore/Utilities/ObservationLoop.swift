@@ -176,26 +176,12 @@ package func waitForObservedChange(
     return false
 }
 
-/// Suspends until `reading` answers a value, answering it.
+/// Suspends until `reading` answers a value, answering it, or until
+/// `deadline` passes as ``waitForObservedChange(until:before:)``'s does,
+/// answering `nil`.
 ///
 /// `reading`'s contract is ``waitForObservedChange(until:)``'s on its
 /// predicate. Unlike that wait, a cancelled caller ends this one.
-///
-/// - Throws: `CancellationError` when the caller is cancelled first.
-@MainActor
-package func waitForObservedValue<Value: Sendable>(
-    _ reading: @escaping @MainActor () -> Value?
-) async throws -> Value {
-    // With no deadline, a cancellation is the one other end.
-    guard case .read(let value) = await observe(reading, before: nil, endsOnCancellation: true) else {
-        throw CancellationError()
-    }
-    return value
-}
-
-/// ``waitForObservedValue(_:)`` bounded by `deadline` as
-/// ``waitForObservedChange(until:before:)`` is, answering `nil` once it passes
-/// first.
 ///
 /// - Throws: `CancellationError` when the caller is cancelled first.
 @MainActor
