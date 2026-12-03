@@ -10,25 +10,30 @@ import Testing
 struct CLIRenderingTests {
     private let alpha = VMSummary(
         id: UUID(uuidString: "11111111-2222-3333-4444-555555555555") ?? UUID(),
-        name: "Alpha", status: .runtime(.running), ipAddress: .observed("192.168.64.4"), heldByAnotherCopy: false)
+        name: "Alpha", status: .running, address: .observed("192.168.64.4"))
     private let longName = VMSummary(
         id: UUID(uuidString: "66666666-7777-8888-9999-000000000000") ?? UUID(),
-        name: "A Much Longer Name", status: .runtime(.initialBoot), ipAddress: .notObserved, heldByAnotherCopy: false)
+        name: "A Much Longer Name", status: .initialBoot, address: .notSeen)
 
     private func info(
-        ipAddress: GuestIPAddress = .observed("192.168.64.4"), memoryBytes: UInt64 = 8 << 30,
-        networkMembership: String = "common", networkName: VMNetworkName? = nil,
-        agentStatus: VMAgentStatus? = .agent(.current), agents: [VMAgentLine] = [],
+        state: VMStateReport? = nil, memoryBytes: UInt64 = 8 << 30,
+        networkMembership: String = "common", networkName: VMNetworkName? = nil, agents: [VMAgentLine] = [],
         hasSavedState: Bool = false, savedStateKernovaVersion: String? = nil
     ) -> VMInfo {
         VMInfo(
-            id: alpha.id, name: "Alpha", status: .runtime(.running), guestOS: .macOS, cpuCount: 4,
+            id: alpha.id, name: "Alpha",
+            state: state
+                ?? VMStateReport(
+                    status: .running, failureMessage: nil, operation: nil, owed: [],
+                    session: VMSessionReport(
+                        id: alpha.id, guest: .executing, pendingStop: nil, shutdownRequestInFlight: false),
+                    network: .attached, agentStatus: .agent(.current), address: .observed("192.168.64.4")),
+            guestOS: .macOS, cpuCount: 4,
             memoryBytes: memoryBytes, networkMode: .nat, networkMembership: networkMembership,
             networkName: networkName, macAddress: "aa:bb:cc:dd:ee:ff",
-            ipAddress: ipAddress, agentStatus: agentStatus,
             hasSavedState: hasSavedState, savedStateKernovaVersion: savedStateKernovaVersion, isEphemeral: true,
-            snapshotCount: 2, hasSnapshots: false, guestAgent: nil, stateBucket: .stopped,
-            bundlePath: "/Users/somebody/VMs/Alpha.kernova", heldByAnotherCopy: false, agents: agents,
+            snapshotCount: 2, hasSnapshots: false, guestAgent: nil,
+            bundlePath: "/Users/somebody/VMs/Alpha.kernova", agents: agents,
             tags: ["Lab", "CI"], createdAt: Date(timeIntervalSince1970: 1_760_000_000),
             lastRunAt: Date(timeIntervalSince1970: 1_765_000_000))
     }
@@ -52,36 +57,69 @@ struct CLIRenderingTests {
 
     // MARK: - Listing
 
-    @Test("A VM another copy holds reads as in use by it, in the listing and in info")
-    func heldByAnotherCopyReplacesTheStatus() throws {
-        let held = VMSummary(
-            id: alpha.id, name: "Alpha", status: .runtime(.stopped), ipAddress: .notObserved,
-            heldByAnotherCopy: true)
-        let listing = TableRenderer.render([held], quiet: false).components(separatedBy: "\n")
-        #expect(listing[1].contains("In use by another copy of Kernova"))
-        #expect(!listing[1].contains("Stopped"))
+    /// The value of the row `title` of `info`'s description, `nil` where it
+    /// prints none.
+    private func row(_ title: String, of info: VMInfo) -> String? {
+        TableRenderer.render(report(info)).components(separatedBy: "\n")
+            .first { $0.hasPrefix(title + " ") }
+            .map { String($0.dropFirst(title.count)).trimmingCharacters(in: .whitespaces) }
+    }
 
-        let base = info()
-        let heldInfo = VMInfo(
-            id: base.id, name: base.name, status: .runtime(.stopped), guestOS: base.guestOS,
-            cpuCount: base.cpuCount, memoryBytes: base.memoryBytes,
-            networkMode: base.networkMode, networkMembership: base.networkMembership, networkName: nil,
-            macAddress: base.macAddress, ipAddress: .notObserved,
-            agentStatus: base.agentStatus, hasSavedState: false, savedStateKernovaVersion: nil,
-            isEphemeral: base.isEphemeral,
-            snapshotCount: base.snapshotCount, hasSnapshots: base.hasSnapshots, guestAgent: base.guestAgent,
-            stateBucket: .heldByAnotherCopy,
-            bundlePath: base.bundlePath, heldByAnotherCopy: true, agents: [], tags: [],
-            createdAt: base.createdAt, lastRunAt: base.lastRunAt)
-        let status = try #require(
-            TableRenderer.render(report(heldInfo)).components(separatedBy: "\n")
-                .first { $0.hasPrefix("Status") })
-        #expect(status.hasSuffix("In use by another copy of Kernova"))
-
-        // A script reads the field itself.
-        let decoded = try JSONDecoder().decode(
-            VMSummary.self, from: try JSONEncoder().encode(held))
-        #expect(decoded.heldByAnotherCopy)
+    @Test(
+        "The listing and info state what Kernova is doing to a VM or what it is, the requests it owes, and each fact beside"
+    )
+    func stateReadsAsItsReport() throws {
+        let session = try #require(UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"))
+        let cases: [(state: VMStateReport, status: String, rows: [String: String?])] = [
+            (
+                VMStateReport(
+                    status: .paused, failureMessage: nil, operation: .takingSnapshot, owed: [.restart],
+                    session: VMSessionReport(
+                        id: session, guest: .paused, pendingStop: nil, shutdownRequestInFlight: false),
+                    network: .detachedRetrying, agentStatus: nil, address: .notSeen),
+                "Taking Snapshot, Restart Requested",
+                [
+                    "Failure": nil,
+                    "Session": nil,
+                    "Network": "nat, common (Not Connected, Trying Again)",
+                    "IP Address": "Not seen on the network",
+                ]
+            ),
+            (
+                VMStateReport(
+                    status: .running, failureMessage: nil, operation: .forceStopping, owed: [],
+                    session: VMSessionReport(
+                        id: session, guest: .executing, pendingStop: .forceStop, shutdownRequestInFlight: true),
+                    network: .bridgedFallback, agentStatus: nil, address: .observed("192.168.64.9")),
+                "Force Stopping",
+                [
+                    "Session": nil,
+                    "Network": "nat, common (On Its Own NAT Network)",
+                    "IP Address": "192.168.64.9",
+                ]
+            ),
+            (
+                VMStateReport(
+                    status: .failed, failureMessage: "The guest stopped.", operation: nil, owed: [],
+                    session: nil, network: nil, agentStatus: nil, address: .notRunning),
+                "Failed",
+                ["Failure": "The guest stopped.", "Session": nil, "Network": "nat, common", "IP Address": "None"]
+            ),
+            (.only(.heldByAnotherCopy), "In use by another copy of Kernova", ["Session": nil]),
+            (
+                .only(.stopped, address: .unobservable(.bridged)), "Stopped",
+                ["IP Address": "Assigned by your network"]
+            ),
+        ]
+        for (state, status, rows) in cases {
+            let listing = TableRenderer.render([VMSummary(id: alpha.id, name: "Alpha", state: state)], quiet: false)
+            #expect(listing.components(separatedBy: "\n")[1].hasPrefix("Alpha  \(status)  "), "\(status)")
+            let described = info(state: state)
+            #expect(row("Status", of: described) == status)
+            for (title, value) in rows {
+                #expect(row(title, of: described) == value, "\(title) of \(status)")
+            }
+        }
     }
 
     @Test("--quiet prints names alone, one per line")
@@ -388,17 +426,18 @@ struct CLIRenderingTests {
 
     @Test("A guest address's JSON names its state, and only an observed one carries an address")
     func addressJSONNamesItsState() throws {
-        let expected: [(GuestIPAddress, [String: String])] = [
+        let expected: [(GuestAddressReading, [String: String])] = [
             (.observed("192.168.64.111"), ["state": "observed", "address": "192.168.64.111"]),
-            (.notObserved, ["state": "notObserved"]),
-            (.externallyAssigned, ["state": "externallyAssigned"]),
-            (.unavailable, ["state": "unavailable"]),
+            (.notSeen, ["state": "notSeen"]),
+            (.notRunning, ["state": "notRunning"]),
+            (.unobservable(.bridged), ["state": "unobservable", "reason": "bridged"]),
+            (.unobservable(.notObservable), ["state": "unobservable", "reason": "notObservable"]),
         ]
         for (address, fields) in expected {
             let rendered = try JSONRenderer.render(address)
             let object = try JSONSerialization.jsonObject(with: Data(rendered.utf8))
             #expect(object as? [String: String] == fields)
-            #expect(try JSONDecoder().decode(GuestIPAddress.self, from: Data(rendered.utf8)) == address)
+            #expect(try JSONDecoder().decode(GuestAddressReading.self, from: Data(rendered.utf8)) == address)
         }
     }
 

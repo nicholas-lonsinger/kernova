@@ -148,8 +148,8 @@ package final class VMLibraryViewModel {
         instances.filter { $0 !== instance && instance.sharesMachineIdentity(with: $0) }.map(\.name)
     }
 
-    package func guestAddress(for instance: VMInstance) -> GuestIPAddress {
-        library.guestAddresses.address(for: instance)
+    package func guestAddress(for instance: VMInstance) -> GuestAddressReading {
+        library.guestAddresses.reading(for: instance)
     }
 
     // MARK: - Configuration Forwarding
@@ -1590,7 +1590,7 @@ package final class VMLibraryViewModel {
             if case .invalidState = error {
                 Self.logger.log(
                     .debug,
-                    "Clone skipped for '\(instance.name, privacy: .public)': status '\(instance.status.displayName, privacy: .public)' does not allow editing"
+                    "Clone skipped for '\(instance.name, privacy: .public)': its state does not allow it"
                 )
             } else {
                 present(error, about: .vm(instance))

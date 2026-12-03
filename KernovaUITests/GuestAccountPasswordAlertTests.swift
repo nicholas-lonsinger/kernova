@@ -4,6 +4,7 @@ import KernovaCommandModel
 import Testing
 
 @testable import KernovaCore
+@testable import KernovaCoreTestSupport
 @testable import KernovaUI
 @testable import KernovaVirtualization
 
@@ -18,9 +19,7 @@ struct GuestAccountPasswordAlertTests {
 
     private func makePrompt(fullName: String = "Ada Lovelace") -> GuestAccountPrompt {
         GuestAccountPrompt(
-            vm: VMSummary(
-                id: UUID(), name: "Sequoia", status: .runtime(.stopped), ipAddress: .unavailable,
-                heldByAnotherCopy: false),
+            vm: VMSummary(name: "Sequoia", status: .stopped),
             username: "ada", fullName: fullName,
             message: "\u{201C}Sequoia\u{201D} creates the macOS account.")
     }

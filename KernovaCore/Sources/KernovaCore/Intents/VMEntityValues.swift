@@ -11,82 +11,255 @@ import KernovaCommandModel
 // "Unsupported value for interpolated string segment: runtimeValue" (Xcode
 // 27B52).
 
-/// A VM's ``VMReportedStatus``, titled as
-/// ``VMReportedStatus/displayName(heldByAnotherCopy:)`` reads it for a VM no
-/// other copy of Kernova holds.
+/// A VM's ``VMStatus``, titled as ``VMStatus/displayName`` reads it.
 enum VMState: String, AppEnum {
     case stopped
-    case starting
+    case initialBoot
+    case failed
+    case suspended
     case running
     case paused
-    case suspended
-    case saving
-    case snapshotting
-    case cloning
-    case restoring
-    case installing
-    case forceStopping
-    case initialBoot
-    case error
+    case heldByAnotherCopy
     case preparing
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "State")
 
     static let caseDisplayRepresentations: [VMState: DisplayRepresentation] = [
         .stopped: "Stopped",
-        .starting: "Starting",
+        .initialBoot: "Initial Boot",
+        .failed: "Failed",
+        .suspended: "Suspended",
         .running: "Running",
         .paused: "Paused",
-        .suspended: "Suspended",
-        .saving: "Suspending",
-        .snapshotting: "Taking Snapshot",
-        .cloning: "Cloning",
-        .restoring: "Restoring",
-        .installing: "Installing",
-        .forceStopping: "Force Stopping",
-        .initialBoot: "Initial Boot",
-        .error: "Error",
+        .heldByAnotherCopy: "In use by another copy of Kernova",
         .preparing: "Preparing",
     ]
 
     /// The status this case names.
-    var reportedStatus: VMReportedStatus {
+    var status: VMStatus {
         switch self {
-        case .stopped: .runtime(.stopped)
-        case .starting: .runtime(.starting)
-        case .running: .runtime(.running)
-        case .paused: .runtime(.paused)
-        case .suspended: .runtime(.suspended)
-        case .saving: .runtime(.saving)
-        case .snapshotting: .runtime(.snapshotting)
-        case .cloning: .runtime(.cloning)
-        case .restoring: .runtime(.restoring)
-        case .installing: .runtime(.installing)
-        case .forceStopping: .runtime(.forceStopping)
-        case .initialBoot: .runtime(.initialBoot)
-        case .error: .runtime(.error)
+        case .stopped: .stopped
+        case .initialBoot: .initialBoot
+        case .failed: .failed
+        case .suspended: .suspended
+        case .running: .running
+        case .paused: .paused
+        case .heldByAnotherCopy: .heldByAnotherCopy
         case .preparing: .preparing
         }
     }
 
     /// The case naming `status`.
-    init(_ status: VMReportedStatus) {
+    init(_ status: VMStatus) {
         self =
             switch status {
-            case .runtime(.stopped): .stopped
-            case .runtime(.starting): .starting
-            case .runtime(.running): .running
-            case .runtime(.paused): .paused
-            case .runtime(.suspended): .suspended
-            case .runtime(.saving): .saving
-            case .runtime(.snapshotting): .snapshotting
-            case .runtime(.cloning): .cloning
-            case .runtime(.restoring): .restoring
-            case .runtime(.installing): .installing
-            case .runtime(.forceStopping): .forceStopping
-            case .runtime(.initialBoot): .initialBoot
-            case .runtime(.error): .error
+            case .stopped: .stopped
+            case .initialBoot: .initialBoot
+            case .failed: .failed
+            case .suspended: .suspended
+            case .running: .running
+            case .paused: .paused
+            case .heldByAnotherCopy: .heldByAnotherCopy
             case .preparing: .preparing
+            }
+    }
+}
+
+/// The ``VMHoldingOperation`` holding a VM, titled as
+/// ``VMHoldingOperation/displayName`` reads it.
+enum VMOperationOption: String, AppEnum {
+    case starting
+    case restoringSavedState
+    case installingMacOS
+    case downloadingInstallerImage
+    case revertingToSnapshot
+    case revertingToBaseline
+    case pausing
+    case resuming
+    case suspending
+    case takingSnapshot
+    case deletingSnapshot
+    case attachingUSBAccessory
+    case detachingUSBAccessory
+    case updatingRemovableMedia
+    case forceStopping
+    case discardingSavedState
+    case deleting
+    case creatingStorageDisk
+    case removingStorageDisk
+    case creatingRemovableDisk
+    case cloning
+    case creating
+    case creatingClone
+    case importing
+    case cancelling
+
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Operation")
+
+    static let caseDisplayRepresentations: [VMOperationOption: DisplayRepresentation] = [
+        .starting: "Starting",
+        .restoringSavedState: "Restoring",
+        .installingMacOS: "Installing macOS",
+        .downloadingInstallerImage: "Downloading Installer Image",
+        .revertingToSnapshot: "Reverting to Snapshot",
+        .revertingToBaseline: "Reverting to Baseline",
+        .pausing: "Pausing",
+        .resuming: "Resuming",
+        .suspending: "Suspending",
+        .takingSnapshot: "Taking Snapshot",
+        .deletingSnapshot: "Deleting Snapshot",
+        .attachingUSBAccessory: "Attaching USB Accessory",
+        .detachingUSBAccessory: "Detaching USB Accessory",
+        .updatingRemovableMedia: "Updating Removable Media",
+        .forceStopping: "Force Stopping",
+        .discardingSavedState: "Discarding Saved State",
+        .deleting: "Deleting",
+        .creatingStorageDisk: "Creating Storage Disk",
+        .removingStorageDisk: "Removing Storage Disk",
+        .creatingRemovableDisk: "Creating Removable Disk",
+        .cloning: "Cloning",
+        .creating: "Creating",
+        .creatingClone: "Cloning",
+        .importing: "Importing",
+        .cancelling: "Cancelling",
+    ]
+
+    /// The case naming `operation`.
+    init(_ operation: VMHoldingOperation) {
+        self =
+            switch operation {
+            case .starting: .starting
+            case .restoringSavedState: .restoringSavedState
+            case .installingMacOS: .installingMacOS
+            case .downloadingInstallerImage: .downloadingInstallerImage
+            case .revertingToSnapshot: .revertingToSnapshot
+            case .revertingToBaseline: .revertingToBaseline
+            case .pausing: .pausing
+            case .resuming: .resuming
+            case .suspending: .suspending
+            case .takingSnapshot: .takingSnapshot
+            case .deletingSnapshot: .deletingSnapshot
+            case .attachingUSBAccessory: .attachingUSBAccessory
+            case .detachingUSBAccessory: .detachingUSBAccessory
+            case .updatingRemovableMedia: .updatingRemovableMedia
+            case .forceStopping: .forceStopping
+            case .discardingSavedState: .discardingSavedState
+            case .deleting: .deleting
+            case .creatingStorageDisk: .creatingStorageDisk
+            case .removingStorageDisk: .removingStorageDisk
+            case .creatingRemovableDisk: .creatingRemovableDisk
+            case .cloning: .cloning
+            case .creating: .creating
+            case .creatingClone: .creatingClone
+            case .importing: .importing
+            case .cancelling: .cancelling
+            }
+    }
+}
+
+/// One request Kernova owes a VM, a ``VMOwedWork``, titled as ``VMOwedWork/displayName``
+/// reads it.
+enum VMOwedWorkOption: String, AppEnum {
+    case start
+    case resume
+    case restart
+    case takeSnapshot
+    case clone
+
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Owed Work")
+
+    static let caseDisplayRepresentations: [VMOwedWorkOption: DisplayRepresentation] = [
+        .start: "Start Requested",
+        .resume: "Resume Requested",
+        .restart: "Restart Requested",
+        .takeSnapshot: "Snapshot Requested",
+        .clone: "Clone Requested",
+    ]
+
+    /// The case naming `work`.
+    init(_ work: VMOwedWork) {
+        self =
+            switch work {
+            case .start: .start
+            case .resume: .resume
+            case .restart: .restart
+            case .takeSnapshot: .takeSnapshot
+            case .clone: .clone
+            }
+    }
+}
+
+/// What a VM's session's guest is doing, its ``VMGuestState``.
+enum VMGuestStateOption: String, AppEnum {
+    case notStarted
+    case executing
+    case paused
+
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Guest State")
+
+    static let caseDisplayRepresentations: [VMGuestStateOption: DisplayRepresentation] = [
+        .notStarted: "Not Started",
+        .executing: "Executing",
+        .paused: "Paused",
+    ]
+
+    /// The case naming `guest`.
+    init(_ guest: VMGuestState) {
+        self =
+            switch guest {
+            case .notStarted: .notStarted
+            case .executing: .executing
+            case .paused: .paused
+            }
+    }
+}
+
+/// The ``VMPendingStop`` in flight on a VM's session.
+enum VMPendingStopOption: String, AppEnum {
+    case forceStop
+    case byOperation
+
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Pending Stop")
+
+    static let caseDisplayRepresentations: [VMPendingStopOption: DisplayRepresentation] = [
+        .forceStop: "Force Stop",
+        .byOperation: "Operation’s Stop",
+    ]
+
+    /// The case naming `stop`.
+    init(_ stop: VMPendingStop) {
+        self =
+            switch stop {
+            case .forceStop: .forceStop
+            case .byOperation: .byOperation
+            }
+    }
+}
+
+/// A VM's live ``VMNetworkAttachment``.
+enum VMNetworkAttachmentOption: String, AppEnum {
+    case attached
+    case bridgedFallback
+    case detached
+    case detachedRetrying
+
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Network Attachment")
+
+    static let caseDisplayRepresentations: [VMNetworkAttachmentOption: DisplayRepresentation] = [
+        .attached: "Connected",
+        .bridgedFallback: "On Its Own NAT Network",
+        .detached: "Not Connected",
+        .detachedRetrying: "Not Connected, Trying Again",
+    ]
+
+    /// The case naming `attachment`.
+    init(_ attachment: VMNetworkAttachment) {
+        self =
+            switch attachment {
+            case .attached: .attached
+            case .bridgedFallback: .bridgedFallback
+            case .detached: .detached
+            case .detachedRetrying: .detachedRetrying
             }
     }
 }

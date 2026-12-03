@@ -41,7 +41,6 @@ struct SidebarViewControllerTests {
             installPromptDisabled: { false },
             agentDiskControl: { nil },
             agentNudgeDismissible: { false },
-            isBusy: { false },
             detail: { nil },
             tags: { [] },
             onCommitRename: onCommitRename,

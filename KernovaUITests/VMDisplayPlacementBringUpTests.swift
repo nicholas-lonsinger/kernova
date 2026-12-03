@@ -48,7 +48,7 @@ struct VMDisplayPlacementBringUpTests {
 
         let start = Task { await viewModel.start(instance) }
         try await gate.waitUntilEntered()
-        try #require(instance.status == .starting)
+        try #require(instance.stateReport.operation == .starting)
         let window = try #require(placement.window(for: instance.instanceID))
         let controller = try #require(window.windowController as? VMDisplayWindowController)
 

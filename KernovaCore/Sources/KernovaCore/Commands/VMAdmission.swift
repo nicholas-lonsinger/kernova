@@ -780,7 +780,7 @@ extension VMAdmission.Refusal {
     /// Why the VM refused the request, in words for the log.
     @MainActor var logDescription: String {
         switch self {
-        case .busy(let kind): "it is \(VMCommandCore.busyDescription(kind))"
+        case .busy(let kind): "an operation holds it (\(kind))"
         case .invalidState: "its state does not take the request"
         case .takesStoppedVM: "only a stopped virtual machine takes the change"
         case .removed: "it is no longer in the library"

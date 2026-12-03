@@ -749,18 +749,22 @@ extension VMCommandCore {
     /// separate decision with separate consent.
     ///
     /// A Force Stop is the termination itself, so its verb is waiting for it
-    /// to end (``awaitForceStop(_:of:within:verb:)``), which `timeout` bounds
+    /// to end (``awaitForceStop(_:of:within:)``), which `timeout` bounds
     /// when given.
     func stop(
         _ instance: VMInstance, disposition: StopDisposition, consent: Consent,
         timeout: TimeInterval?
     ) async throws {
-        if let forceStop = try await requestStop(instance, disposition: disposition, consent: consent) {
-            try await awaitForceStop(forceStop, of: instance, within: timeout, verb: .stop)
-            return
+        do {
+            if let forceStop = try await requestStop(instance, disposition: disposition, consent: consent) {
+                try await awaitForceStop(forceStop, of: instance, within: timeout)
+                return
+            }
+            guard let timeout else { return }
+            try await awaitPowerOff(instance, within: timeout)
+        } catch let passed as DeadlinePassed {
+            throw passed.refusal(vm: summary(instance), verb: .stop)
         }
-        guard let timeout else { return }
-        try await awaitPowerOff(instance, within: timeout, verb: .stop)
     }
 
     /// Asks the guest to go down the way `disposition` names, answering the
@@ -1267,16 +1271,20 @@ extension VMCommandCore {
         }
         do {
             try await endSession(instance, disposition: disposition, continuingWith: boot, within: timeout)
-            try await awaitPowerOff(instance, within: timeout, verb: .restart, owing: boot)
+            try await awaitPowerOff(instance, within: timeout, owing: boot)
         } catch {
             // The session ending is what the boot is owed to, so once it has
             // ended the boot is under way whatever this wait reported. While
             // it is live, a boot still owed goes with this failure, and one
             // another request withdrew meanwhile is what this restart reports.
+            // Either is reported as the VM stands once the boot is withdrawn.
             guard instance.activity.liveSessionID != sessionID else {
                 instance.activity.withdraw(boot)
-                guard case .failure(let withdrawn as VMRestartWithdrawn)? = boot.outcome.result else { throw error }
-                throw CommandError.restartWithdrawn(vm: summary(instance), withdrawn)
+                if case .failure(let withdrawn as VMRestartWithdrawn)? = boot.outcome.result {
+                    throw CommandError.restartWithdrawn(vm: summary(instance), withdrawn)
+                }
+                guard let passed = error as? DeadlinePassed else { throw error }
+                throw passed.refusal(vm: summary(instance), verb: .restart)
             }
         }
         do {
@@ -1357,7 +1365,7 @@ extension VMCommandCore {
         } catch {
             throw failure(error, verb: .stop, on: instance)
         }
-        try await awaitForceStop(forceStop, of: instance, within: timeout, verb: .restart)
+        try await awaitForceStop(forceStop, of: instance, within: timeout)
     }
 
     /// Refuses a deadline no wait can honor, before anything is asked of the
@@ -1377,12 +1385,11 @@ extension VMCommandCore {
     /// Kernova does behind the power-off is waited out separately, and without a
     /// deadline.
     ///
-    /// - Throws: ``CommandError/timedOut(vm:verb:seconds:)`` when the deadline
-    ///   passes first. Nothing is undone and nothing is escalated: the VM is
-    ///   exactly where the expiry found it.
+    /// - Throws: ``DeadlinePassed`` when the deadline passes first. Nothing
+    ///   is undone and nothing is escalated: the VM is exactly where the
+    ///   expiry found it.
     private func awaitPowerOff(
-        _ instance: VMInstance, within seconds: TimeInterval?, verb: VMVerb,
-        owing boot: VMFollowUp? = nil
+        _ instance: VMInstance, within seconds: TimeInterval?, owing boot: VMFollowUp? = nil
     ) async throws {
         let ended: @MainActor () -> Bool = {
             !instance.hasLiveVirtualMachine || boot.map { !instance.activity.owes($0) } == true
@@ -1398,7 +1405,7 @@ extension VMCommandCore {
                 .notice,
                 "'\(instance.name, privacy: .public)' had not powered off \(seconds, privacy: .public)s after the shutdown request"
             )
-            throw CommandError.timedOut(vm: summary(instance), verb: verb, seconds: seconds)
+            throw DeadlinePassed(seconds: seconds, processEnd: nil)
         }
     }
 
@@ -1406,11 +1413,10 @@ extension VMCommandCore {
     /// gone, or the stop failed — bounded by `seconds` when the caller named
     /// one, and rethrows how it failed.
     ///
-    /// - Throws: ``CommandError/timedOut(vm:verb:seconds:processEnd:)`` when
-    ///   the deadline passes first, carrying how the user ends the VM's
-    ///   process. The Force Stop stays pending.
+    /// - Throws: ``DeadlinePassed`` when the deadline passes first, carrying
+    ///   how the user ends the VM's process. The Force Stop stays pending.
     private func awaitForceStop(
-        _ stop: VMOutcome, of instance: VMInstance, within seconds: TimeInterval?, verb: VMVerb
+        _ stop: VMOutcome, of instance: VMInstance, within seconds: TimeInterval?
     ) async throws {
         if let seconds {
             let ended = await waitForObservedChange(
@@ -1421,9 +1427,7 @@ extension VMCommandCore {
                     .notice,
                     "'\(instance.name, privacy: .public)' was still force stopping \(seconds, privacy: .public)s after the Force Stop"
                 )
-                throw CommandError.timedOut(
-                    vm: summary(instance), verb: verb, seconds: seconds,
-                    processEnd: instance.processEndInstruction)
+                throw DeadlinePassed(seconds: seconds, processEnd: instance.processEndInstruction)
             }
         }
         do {
@@ -1516,5 +1520,19 @@ extension VMCommandCore {
     /// when the VM has no explicit list.
     func storageDisk(id: UUID, on instance: VMInstance) -> StorageDisk? {
         instance.effectiveStorageDisks.first { $0.id == id }
+    }
+}
+
+/// A stop's or a restart's deadline passed before what it waits for. The verb
+/// refuses with ``refusal(vm:verb:)`` once it has done what it does at the
+/// expiry, so the refusal reports the VM as the verb leaves it.
+private struct DeadlinePassed: Error {
+    let seconds: TimeInterval
+    /// How the user ends the VM's process, for a Force Stop still waiting on
+    /// it.
+    let processEnd: VMProcessEndInstruction?
+
+    func refusal(vm: VMSummary, verb: VMVerb) -> CommandError {
+        .timedOut(vm: vm, verb: verb, seconds: seconds, processEnd: processEnd)
     }
 }

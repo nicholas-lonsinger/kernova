@@ -70,7 +70,7 @@ struct VMCommandCoreTests {
             try await harness.core.start(.id(instance.id), recovery: false, consent: .none)
         }
         try await harness.virtualization.waitUntilSuspended()
-        #expect(instance.status == .starting)
+        #expect(instance.stateReport.operation == .starting)
 
         // The join is entered synchronously from the call below and parks with
         // its observation armed before the main actor is given up, so this
@@ -113,7 +113,7 @@ struct VMCommandCoreTests {
 
         let first = Task { @MainActor in try await harness.core.resume(.id(instance.id), consent: .none) }
         try await harness.virtualization.waitUntilSuspended()
-        #expect(instance.status == .restoring)
+        #expect(instance.stateReport.operation == .restoringSavedState)
 
         Task { @MainActor in harness.virtualization.resumeSuspended() }
         try await harness.core.resume(.id(instance.id), consent: .none)
@@ -135,20 +135,20 @@ struct VMCommandCoreTests {
             (
                 LifecycleFixture.operating(
                     .bringUp(.guestStart(.restoringSavedState)), from: .suspended, boundSession: UUID()),
-                ForceStopRefusal.invalidState(current: .restoring)
+                ForceStopRefusal.invalidState(status: .suspended)
             ),
             (
                 .operating(.saving, from: .running(sessionID: UUID())),
-                .busy(status: .saving, operation: "suspending")
+                .busy(status: .running, operation: "suspending")
             ),
             (
                 .operating(
                     .bringUp(.guestStart(.starting(recovery: false))), from: .stopped, boundSession: UUID()),
-                .invalidState(current: .starting)
+                .invalidState(status: .stopped)
             ),
             (
                 .operating(.capturingSnapshot(.live), from: .running(sessionID: UUID())),
-                .busy(status: .snapshotting, operation: "taking a snapshot")
+                .busy(status: .running, operation: "taking a snapshot")
             ),
         ])
     func forceStopRefusesWhereVirtualizationCannotStop(
@@ -165,11 +165,11 @@ struct VMCommandCoreTests {
         switch (expected, error) {
         case (.busy(let status, let operation), .busy(let vm, let actualOperation, _)):
             #expect(vm.id == instance.id)
-            #expect(vm.status == .runtime(status))
+            #expect(vm.state.status == status)
             #expect(actualOperation == operation)
-        case (.invalidState(let current), .invalidState(let vm, let actualCurrent, _, _, _)):
+        case (.invalidState(let status), .invalidState(let vm, _, _, _, _)):
             #expect(vm.id == instance.id)
-            #expect(actualCurrent == current)
+            #expect(vm.state.status == status)
         default:
             Issue.record("Expected \(expected), got \(error)")
         }
@@ -183,7 +183,7 @@ struct VMCommandCoreTests {
         /// busy doing.
         case busy(status: VMStatus, operation: String)
         /// Nothing to terminate: the VM's status.
-        case invalidState(current: VMStatus)
+        case invalidState(status: VMStatus)
     }
 
     /// A Recovery boot is a cold boot, and a bundle holding a slot takes the
@@ -222,12 +222,12 @@ struct VMCommandCoreTests {
             .cloning, named: "Copying", gate: gate)
 
         let error = try await #require(throws: CommandError.self) { try await harness.core.pause(.id(arrival.id)) }
-        guard case .busy(let vm, let operation, _) = error else {
+        guard case .busy(let vm, _, _) = error else {
             Issue.record("expected a busy refusal, got \(error)")
             return
         }
         #expect(vm.id == arrival.id)
-        #expect(operation == "clone")
+        #expect(vm.state.operation == .creatingClone)
         gate.release()
         try await arrival.settle()
     }
@@ -1049,7 +1049,7 @@ struct VMCommandCoreTests {
         #expect(seconds == 10)
         #expect(processEnd?.command.hasSuffix(" '\(bundlePath)')") == true)
         // The expiry stops the wait, not the Force Stop.
-        #expect(instance.status == .forceStopping)
+        #expect(instance.stateReport.operation == .forceStopping)
 
         // What the VM takes once stopped is busy; the rest it refuses by
         // state. Both name the way out.
@@ -1064,11 +1064,11 @@ struct VMCommandCoreTests {
         let refused = try await #require(throws: CommandError.self) {
             try await harness.core.suspend(.id(instance.id))
         }
-        guard case .invalidState(_, let current, _, _, let refusedProcessEnd) = refused else {
+        guard case .invalidState(let refusedVM, _, _, _, let refusedProcessEnd) = refused else {
             Issue.record("Expected a state refusal, got \(refused)")
             return
         }
-        #expect(current == .forceStopping)
+        #expect(refusedVM.state.operation == .forceStopping)
         #expect(refusedProcessEnd == processEnd)
 
         // The process ended from outside: the end the Force Stop asked for.

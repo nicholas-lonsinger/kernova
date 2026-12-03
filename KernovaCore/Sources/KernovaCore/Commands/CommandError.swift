@@ -37,16 +37,19 @@ package enum CommandError: Error, Sendable, Equatable {
     /// ``unsupportedByBuild(capability:)`` is one: naming a VM would describe
     /// something the caller never asked about.
     case itemNotFoundOnHost(item: String)
-    /// The VM's current state does not admit this verb; `allowed` names the
-    /// verbs it does admit, `settings` the assignments a refused
-    /// `setConfiguration` would have made, and `processEnd` how to end the
-    /// VM's process while that state is a Force Stop waiting on it.
+    /// The state admission decided this verb against does not admit it;
+    /// `standing` is that state as it reads after "is"
+    /// (``VMLifecycle/refusalStanding(heldByAnotherCopy:)``), `allowed`
+    /// names the verbs the VM admits now, `settings` the assignments a
+    /// refused `setConfiguration` would have made, and `processEnd` how to
+    /// end the VM's process while that state is a Force Stop waiting on it.
     case invalidState(
-        vm: VMSummary, current: VMStatus, allowed: [VMVerb], settings: [ConfigurationEntry] = [],
+        vm: VMSummary, standing: String, allowed: [VMVerb], settings: [ConfigurationEntry] = [],
         processEnd: VMProcessEndInstruction? = nil)
-    /// The VM's current state takes this verb, but not this change of it: only
+    /// The state admission decided this verb against, which `standing`
+    /// reads as after "is", takes this verb, but not this change of it: only
     /// a stopped VM takes `change`.
-    case changeTakesStoppedVM(vm: VMSummary, current: VMStatus, change: StoppedVMChange)
+    case changeTakesStoppedVM(vm: VMSummary, standing: String, change: StoppedVMChange)
     /// The VM has work in flight that this verb would race; `processEnd` is
     /// how to end the VM's process while that work is a Force Stop waiting on
     /// it.
@@ -180,10 +183,10 @@ extension CommandError {
             .itemNotFound(vm: vm, item: item)
         case .itemNotFoundOnHost(let item):
             .itemNotFoundOnHost(item: item)
-        case .invalidState(let vm, let current, let allowed, let settings, let processEnd):
-            .invalidState(vm: vm, current: current, allowed: allowed, settings: settings, processEnd: processEnd)
-        case .changeTakesStoppedVM(let vm, let current, let change):
-            .changeTakesStoppedVM(vm: vm, current: current, change: change)
+        case .invalidState(let vm, let standing, let allowed, let settings, let processEnd):
+            .invalidState(vm: vm, standing: standing, allowed: allowed, settings: settings, processEnd: processEnd)
+        case .changeTakesStoppedVM(let vm, let standing, let change):
+            .changeTakesStoppedVM(vm: vm, standing: standing, change: change)
         case .busy(let vm, let operation, let processEnd):
             .busy(vm: vm, operation: operation, processEnd: processEnd)
         case .heldByAnotherCopy(let vm):

@@ -305,7 +305,7 @@ final class VMToolbarManager: NSObject {
         _ = capabilities.clipboardCommandsGap(on: instance)
         // Read unconditionally: a predicate above can short-circuit before
         // reaching one of these, and each one also feeds a label.
-        _ = instance.status
+        _ = instance.lifecycle
         _ = instance.hasLiveVirtualMachine
         _ = instance.displayMode
         _ = instance.detailPaneMode

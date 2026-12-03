@@ -16,7 +16,7 @@ extension VMCommandCore {
     ///   ``CommandError/operationFailed(verb:title:message:recovery:)``
     ///   carrying the failure's own message — a create, clone or import's
     ///   included. A failure recorded before the wait began does not end it: a
-    ///   VM in the error status can be started from there.
+    ///   failed VM can be started from there.
     /// - when the VM leaves the library otherwise, with ``WaitEnding/removed``.
     /// - for ``WaitCondition/address``, at once — at the start included —
     ///   when Kernova can see no address for the guest as the VM is
@@ -121,35 +121,37 @@ extension VMCommandCore {
         let addresses = library.guestAddresses
         switch (condition, entry) {
         case (.running, .vm(let instance)):
-            return instance.status == .running ? .met : .unmet
+            // Its guest executing, and no operation holding the VM: one that
+            // holds it refuses as busy the verbs a caller waits to send.
+            return instance.lifecycle.settled == .live(.executing) ? .met : .unmet
         case (.stopped, .vm(let instance)):
-            // Not `status`: an operation holding the VM presents Stopped once
-            // the guest powers off under it, before the revert or boot it
-            // owes is admitted.
+            // At rest, and no operation holding the VM: one that holds it
+            // reads stopped once the guest powers off under it, before the
+            // revert or boot it owes is admitted.
             return instance.lifecycle.settled == .rests(.stopped) ? .met : .unmet
         case (.agent, .vm(let instance)):
             return instance.agentPresentation?.status.endsAWaitForTheAgent == true ? .met : .unmet
         case (.address, .vm(let instance)):
-            return Self.standing(of: addresses.reading(for: instance))
+            return Self.standing(of: addresses.reading(for: instance), atRest: instance.lifecycle.isAtRest)
         case (.address, .arriving(let arrival)):
-            return Self.standing(of: addresses.reading(arrivingAs: arrival.configuration))
+            return Self.standing(of: addresses.reading(arrivingAs: arrival.configuration), atRest: false)
         case (.running, .arriving), (.stopped, .arriving), (.agent, .arriving):
             return .unmet
         }
     }
 
-    /// How a guest address reading `reading` stands against
-    /// ``WaitCondition/address``.
+    /// How a guest address reading `reading`, of a VM `atRest` or not,
+    /// stands against ``WaitCondition/address``.
     ///
-    /// Reads no prediction of what comes next: a VM an operation holds is
-    /// unmet whether or not a start follows, because the step that ends an
-    /// operation admits the start owed after it before the VM can be read at
-    /// rest.
-    private static func standing(of reading: GuestAddressReading) -> WaitStanding {
+    /// Reads no prediction of what comes next: a VM with no guest that an
+    /// operation holds, or that is still being written, is unmet whether or
+    /// not a start follows, because the step that ends an operation admits
+    /// the start owed after it before the VM can be read at rest.
+    private static func standing(of reading: GuestAddressReading, atRest: Bool) -> WaitStanding {
         switch reading {
         case .observed: .met
         case .notSeen: .unmet
-        case .notRunning: .unreachable(.notRunning)
+        case .notRunning: atRest ? .unreachable(.notRunning) : .unmet
         case .unobservable(let reason): .unreachable(.noAddressToWaitFor(reason))
         }
     }

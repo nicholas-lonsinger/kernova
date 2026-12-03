@@ -86,9 +86,9 @@ struct VMCommandCoreGroupActionTests {
         let suspended = try await harness2.core.groupAction(.suspend, on: library2.folder, catchingUp: true)
         #expect(
             outcomes(suspended) == [
-                "Stopped": .passedOver(reason: .state), "Running": .done(verb: .suspend),
-                "Paused": .done(verb: .suspend), "Suspended": .passedOver(reason: .state),
-                "Fresh": .passedOver(reason: .state),
+                "Stopped": .passedOver(reason: .state(standing: "stopped")), "Running": .done(verb: .suspend),
+                "Paused": .done(verb: .suspend), "Suspended": .passedOver(reason: .state(standing: "suspended")),
+                "Fresh": .passedOver(reason: .state(standing: "not yet booted")),
             ])
         #expect(harness2.virtualization.saveCallCount == 2)
     }
@@ -129,8 +129,7 @@ struct VMCommandCoreGroupActionTests {
 
     @Test("A question is a VM to answer for; the quit and another copy's hold are nobody's failure; the rest fail")
     func refusalsMapToOutcomes() {
-        let vm = VMSummary(
-            id: UUID(), name: "VM", status: .runtime(.stopped), ipAddress: .unavailable, heldByAnotherCopy: false)
+        let vm = VMSummary(name: "VM", status: .stopped)
         let confirmation = CommandError.confirmationRequired(
             ConfirmationPrompt(
                 kind: .startBesideSharedMachineIdentity, title: "T", message: "M", confirmTitle: "C",
@@ -159,6 +158,8 @@ struct VMCommandCoreGroupActionTests {
         #expect(
             VMCommandCore.outcome(of: .busy(vm: vm, operation: "saving"), takenBy: .suspend)
                 == .failed(error: .busy(vm: vm, operation: "saving")))
-        #expect(VMCommandCore.outcome(of: .heldByAnotherCopy(vm: vm), takenBy: .start) == .passedOver(reason: .state))
+        #expect(
+            VMCommandCore.outcome(of: .heldByAnotherCopy(vm: vm), takenBy: .start)
+                == .passedOver(reason: .state(standing: "in use by another copy of Kernova")))
     }
 }

@@ -202,6 +202,29 @@ package final class VMInstance {
     /// watched.
     @ObservationIgnored var onNetworkAttachmentChanged: (@MainActor () -> Void)?
 
+    /// Reads how this VM's guest address stands
+    /// (``GuestAddressObserver/reading(for:)``), which ``stateReport`` carries.
+    ///
+    /// Wired by `VMLibrary.wireHooks(for:)`; a VM no library holds has nothing
+    /// that sees an address.
+    @ObservationIgnored var readGuestAddress: (@MainActor (VMInstance) -> GuestAddressReading)?
+
+    // MARK: - State Report
+
+    /// This VM's state as every surface reports it.
+    package var stateReport: VMStateReport {
+        VMStateReport(
+            lifecycle: lifecycle, heldByAnotherCopy: heldByAnotherCopy, network: reportedNetwork,
+            agentStatus: agentPresentation?.status.kind,
+            address: readGuestAddress?(self) ?? .unobservable(.notObservable))
+    }
+
+    /// This VM's state as every surface in the app shows it, its network
+    /// notice closing the notes.
+    package var statePresentation: VMStatePresentation {
+        stateReport.presentation(networkNotice: networkAttachmentNotice?.message)
+    }
+
     // MARK: - Session Projection
 
     /// What `scope`'s agent last reported on this VM: this session's when one
@@ -406,10 +429,10 @@ package final class VMInstance {
     /// `nil` while it reports nothing.
     package var networkAttachment: NetworkAttachmentState? { sessionContext?.networkAttachment }
 
-    /// `true` while a Bridged VM's live device is on its own NAT network
-    /// because its interface can't be bridged.
-    package var isOnBridgedFallback: Bool {
-        configuration.joinedNetwork == .bridged && networkAttachment == .attached(.bridgedFallback)
+    /// The live network device's attachment as every surface reports it,
+    /// `nil` while attachment recovery reports nothing.
+    var reportedNetwork: VMNetworkAttachment? {
+        networkAttachment.map { VMNetworkAttachment($0, joined: configuration.joinedNetwork) }
     }
 
     /// Whether attachment recovery acts on a trigger now — its coordinator's
@@ -676,8 +699,6 @@ package final class VMInstance {
     // Forwarded to ``activity``, which documents each.
 
     package var lifecycle: VMLifecycle { activity.lifecycle }
-    package var status: VMStatus { activity.status }
-    var errorMessage: String? { activity.errorMessage }
     var sessionContext: VMSessionContext? { activity.sessionContext }
     package var session: (any VMSessionOperating)? { activity.session }
     package var liveSessionID: UUID? { activity.liveSessionID }
@@ -836,14 +857,8 @@ package final class VMInstance {
     // MARK: - Wire Projection
 
     /// This VM as any refusal or listing names it.
-    ///
-    /// The address is a parameter because only ``GuestAddressObserver``
-    /// resolves one, and both callers already hold it — so a summary is built
-    /// one way whichever of them is naming the VM.
-    func summary(ipAddress: GuestIPAddress) -> VMSummary {
-        VMSummary(
-            id: instanceID, name: name, status: .runtime(status), ipAddress: ipAddress,
-            heldByAnotherCopy: heldByAnotherCopy)
+    var summary: VMSummary {
+        VMSummary(id: instanceID, name: name, state: stateReport)
     }
 
     // MARK: - Ephemeral Mode

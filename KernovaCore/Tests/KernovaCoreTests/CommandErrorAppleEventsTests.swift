@@ -5,12 +5,13 @@ import KernovaTestSupport
 import Testing
 
 @testable import KernovaCore
+@testable import KernovaCoreTestSupport
 
 /// What a script reads when a verb refuses.
 @Suite("Command error as an Apple event error", .caseScoped)
 struct CommandErrorAppleEventsTests {
     private func makeSummary(name: String = "Alpha") -> VMSummary {
-        VMSummary(id: UUID(), name: name, status: .runtime(.stopped), ipAddress: .unavailable, heldByAnotherCopy: false)
+        VMSummary(name: name, status: .stopped)
     }
 
     private func makePrompt(kind: ConfirmationKind = .forceStop) -> ConfirmationPrompt {
@@ -30,7 +31,7 @@ struct CommandErrorAppleEventsTests {
     func verbRefusalsAreEventFailed() {
         let vm = makeSummary()
         let refusals: [CommandError] = [
-            .invalidState(vm: vm, current: .running, allowed: [.stop]),
+            .invalidState(vm: vm, standing: "running", allowed: [.stop]),
             .unsupported(capability: "Recovery"),
             .conflict(vm: vm, with: vm, reason: .machineIdentity(overrideSettingOn: false)),
             .confirmationRequired(makePrompt()),

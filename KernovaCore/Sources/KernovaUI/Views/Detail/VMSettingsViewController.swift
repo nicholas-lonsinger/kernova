@@ -240,12 +240,12 @@ final class VMSettingsViewController: NSViewController {
                 // shows is the agent's report whether or not its write landed.
                 _ = self.instance.effectiveConfiguration
                 _ = self.instance.hostState
-                _ = self.instance.status
+                _ = self.instance.lifecycle
                 // The header names the hold, and every control another copy's
                 // hold refuses dims.
                 _ = self.instance.heldByAnotherCopy
-                // The header's status, which a restart owed rewords.
-                _ = self.instance.statusDisplayName
+                // The header's status line and dot.
+                _ = self.instance.statePresentation
                 _ = self.instance.snapshotManifest
                 _ = self.instance.unreadableFiles
                 // Every attachment row's missing badge, and the sizes the

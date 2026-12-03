@@ -117,7 +117,7 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
     /// probe stays good until either the VM or its run state moves.
     private struct SerialLogProbeKey: Equatable {
         let path: String
-        let status: VMStatus
+        let standing: VMLifecycle.Standing
     }
 
     private var renderedAudioWarning: MicWarningState?
@@ -568,7 +568,7 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
     /// refresh pass itself.
     private func probeSerialLog() {
         let key = SerialLogProbeKey(
-            path: instance.serialLogURL.path(percentEncoded: false), status: instance.status)
+            path: instance.serialLogURL.path(percentEncoded: false), standing: instance.lifecycle.standing)
         guard key != probedSerialLog else { return }
         probedSerialLog = key
         revealSerialLogButton.isEnabled = false

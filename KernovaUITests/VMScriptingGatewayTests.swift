@@ -160,7 +160,7 @@ struct VMScriptingGatewayTests {
         let (vm, suspended, onLab, held) = (vms[0], vms[1], vms[2], vms[3])
 
         #expect(vm.name == "Alpha")
-        #expect(vm.state == NSNumber(value: VMScriptState.running.code))
+        #expect(vm.state == NSNumber(value: FourCharCode(scriptingCode: "KsRn")))
         #expect(vm.guestOperatingSystem == "macOS")
         #expect(vm.processorCount == 6)
         #expect(vm.memory == 8)
@@ -174,7 +174,7 @@ struct VMScriptingGatewayTests {
         #expect(vm.ephemeral)
         #expect(vm.snapshotCount == 2)
         #expect(vm.bundlePath == alpha.bundleURL.path(percentEncoded: false))
-        #expect(suspended.state == NSNumber(value: VMScriptState.suspended.code))
+        #expect(suspended.state == NSNumber(value: FourCharCode(scriptingCode: "KsSu")))
         #expect(suspended.hasSavedState)
         // No session, so the agent status reaches a script as missing value.
         #expect(suspended.agentStatus == nil)
@@ -182,10 +182,11 @@ struct VMScriptingGatewayTests {
         #expect(onLab.networkMembership == lab.id.uuidString)
         #expect(onLab.networkName == "Lab")
 
-        #expect(vm.stateGroup == NSNumber(value: VMScriptState.running.code))
-        #expect(suspended.stateGroup == NSNumber(value: VMScriptState.suspended.code))
-        #expect(onLab.stateGroup == NSNumber(value: VMScriptState.stopped.code))
-        #expect(held.stateGroup == NSNumber(value: VMScriptStateGroup.heldByAnotherCopy.code))
+        #expect(vm.stateGroup == NSNumber(value: FourCharCode(scriptingCode: "KsRn")))
+        #expect(suspended.stateGroup == NSNumber(value: FourCharCode(scriptingCode: "KsSu")))
+        #expect(onLab.stateGroup == NSNumber(value: FourCharCode(scriptingCode: "KsSt")))
+        #expect(held.state == NSNumber(value: FourCharCode(scriptingCode: "KsHc")))
+        #expect(held.stateGroup == NSNumber(value: FourCharCode(scriptingCode: "KsHc")))
         #expect(suspended.savedStateVersion == "0.10.0 (412)")
         #expect(vm.savedStateVersion == nil)
         #expect(vm.hasSnapshots)

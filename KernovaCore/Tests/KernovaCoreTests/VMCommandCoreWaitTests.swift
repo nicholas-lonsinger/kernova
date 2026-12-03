@@ -56,7 +56,7 @@ struct VMCommandCoreWaitTests {
         let harness = makeHarness(virtualization: virtualization, clock: clock)
         let vm = harness.wired.register(name: "Flaky")
         _ = try? await harness.core.start(.id(vm.id), recovery: false, consent: .none)
-        #expect(vm.status == .error)
+        #expect(vm.status == .failed)
 
         let wait = try await armedWait(in: harness, on: vm.id, until: .running, clock: clock)
         // Transient, so the VM rests stopped rather than in the error status:
@@ -181,14 +181,14 @@ struct VMCommandCoreWaitTests {
         let wait = try await armedWait(in: harness, on: alpha.id, until: .running, clock: clock)
         virtualization.startError = VirtualizationError.noVirtualMachine
         _ = try? await harness.core.start(.id(beta.id), recovery: false, consent: .none)
-        #expect(beta.status == .error)
+        #expect(beta.status == .failed)
         try await harness.core.delete(.id(beta.id), permanently: false, alsoRemoving: [], consent: .all)
         virtualization.startError = nil
         try await harness.core.start(.id(alpha.id), recovery: false, consent: .none)
 
         let met = try await wait.joined()
         #expect(met.id == alpha.id)
-        #expect(met.status == .runtime(.running))
+        #expect(met.state.status == .running)
     }
 
     // MARK: - Stopped
@@ -199,7 +199,7 @@ struct VMCommandCoreWaitTests {
         var value = false
     }
 
-    @Test("A power-off under an operation showing its base status meets a wait for stopped only at rest")
+    @Test("A power-off under an operation meets a wait for stopped only at rest")
     func aWaitForStoppedWaitsOutTheOperationAndTheRevert() async throws {
         let kinds: [VMNonBringUpKind] = [
             .pausing, .resuming, .saving, .capturingSnapshot(.live), .capturingSnapshot(.stopped),
@@ -207,14 +207,10 @@ struct VMCommandCoreWaitTests {
             .reconcilingMedia, .discardingSavedState, .deleting, .creatingStorageDisk,
             .removingStorageDisk, .creatingRemovableMedia, .copyingOut(.live), .copyingOut(.stopped),
         ]
-        // The ones a guest can power off under that show the rest the
-        // session's end leaves the VM at while they still hold it.
-        let presentingRest = kinds.filter {
-            let declaration = $0.operationKind.declaration
-            return declaration.status == .base && declaration.toleratedSessionActions.contains(.requestStop)
-        }
-        try #require(!presentingRest.isEmpty)
-        for kind in presentingRest {
+        // The ones a guest can be asked to power off under.
+        let stoppable = kinds.filter { $0.operationKind.declaration.toleratedSessionActions.contains(.requestStop) }
+        try #require(!stoppable.isEmpty)
+        for kind in stoppable {
             let clock = GatedEngineClock()
             let virtualization = SuspendingMockVirtualizationService()
             virtualization.shouldSuspendOnStart = false
@@ -252,7 +248,7 @@ struct VMCommandCoreWaitTests {
 
             harness.virtualization.resumeSuspended()
             let met = try await wait.joined()
-            #expect(met.status == .runtime(.stopped), "\(kind)")
+            #expect(met.state.status == .stopped, "\(kind)")
             #expect(vm.lifecycle == .stopped, "\(kind)")
         }
     }
@@ -382,7 +378,7 @@ struct VMCommandCoreWaitTests {
             await harness.library.guestAddresses.readForTesting()
         }
         let met = try await harness.core.wait(.id(vm.id), until: .address, timeout: 60)
-        #expect(met.ipAddress == .observed("192.168.64.3"))
+        #expect(met.state.address == .observed("192.168.64.3"))
     }
 
     @Test("Waiting for an address on a VM still starting waits until its guest is seen")
@@ -399,7 +395,7 @@ struct VMCommandCoreWaitTests {
         }
         let start = Task { try await harness.core.start(.id(vm.id), recovery: false, consent: .none) }
         try await harness.virtualization.waitUntilSuspended()
-        try #require(vm.status == .starting)
+        try #require(vm.stateReport.operation == .starting)
 
         harness.arpTable.setTable([
             .scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff", expiry: ARPEntry.freshExpiry)
@@ -412,7 +408,7 @@ struct VMCommandCoreWaitTests {
             await harness.library.guestAddresses.readForTesting()
         }
         let met = try await harness.core.wait(.id(vm.id), until: .address, timeout: 60)
-        #expect(met.ipAddress == .observed("192.168.64.3"))
+        #expect(met.state.address == .observed("192.168.64.3"))
     }
 
     @Test("Waiting for the address of a VM restarting ends only on what the Mac sees of its new session")
@@ -431,13 +427,13 @@ struct VMCommandCoreWaitTests {
             .scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff", expiry: ARPEntry.freshExpiry)
         ])
         await harness.library.guestAddresses.readForTesting()
-        try #require(harness.library.guestAddresses.address(for: vm) == .observed("192.168.64.3"))
+        try #require(harness.library.guestAddresses.reading(for: vm) == .observed("192.168.64.3"))
 
         let restart = Task {
             try await harness.core.restart(.id(vm.id), disposition: .graceful, timeout: 60, consent: .none)
         }
         try await harness.virtualization.waitUntilSuspended()
-        try #require(vm.status == .starting)
+        try #require(vm.stateReport.operation == .starting)
 
         // The network's run ended with its last guest, taking the entry with
         // it, and the guest coming back up takes another lease.
@@ -452,7 +448,7 @@ struct VMCommandCoreWaitTests {
             await harness.library.guestAddresses.readForTesting()
         }
         let met = try await harness.core.wait(.id(vm.id), until: .address, timeout: 60)
-        #expect(met.ipAddress == .observed("192.168.64.4"))
+        #expect(met.state.address == .observed("192.168.64.4"))
     }
 
     // MARK: - The Agent

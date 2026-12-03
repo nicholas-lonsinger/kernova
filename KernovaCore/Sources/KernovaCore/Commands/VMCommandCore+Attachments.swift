@@ -625,8 +625,7 @@ extension VMCommandCore {
             return capability
         case .changesSharingDevice:
             let error = CommandError.changeTakesStoppedVM(
-                vm: summary(instance), current: instance.status,
-                change: .firstOrLastSharedDirectory)
+                vm: summary(instance), standing: refusalStanding(instance), change: .firstOrLastSharedDirectory)
             logger.log(
                 .notice,
                 "Refused \(VMVerb.editSharedDirectory.rawValue, privacy: .public) for '\(instance.name, privacy: .public)': \(error.message(in: .log), privacy: .public)"
@@ -877,7 +876,7 @@ extension VMCommandCore {
         } catch {
             logger.log(
                 .notice,
-                "Guest agent installer stays as it was on '\(instance.name, privacy: .public)' (\(instance.status.rawValue, privacy: .public)): \(String(describing: error), privacy: .public)"
+                "Guest agent installer stays as it was on '\(instance.name, privacy: .public)': \(String(describing: error), privacy: .public)"
             )
             return
         }

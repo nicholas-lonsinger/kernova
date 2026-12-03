@@ -155,7 +155,7 @@ struct VMLibraryViewModelEphemeralTests {
     func launchRevertsAnUnsettledSession() async throws {
         let harness = try await makeHarness(unsettled: true)
 
-        #expect(harness.instance.status == .restoring)
+        #expect(harness.instance.stateReport.operation == .revertingToBaseline)
         try await settleEphemeralRevert(harness)
 
         #expect(harness.virtualization.revertedSnapshots == [harness.baseline])

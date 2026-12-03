@@ -15,7 +15,7 @@ struct CLIGroupActionTests {
     }
 
     private func summary(_ name: String, status: VMStatus = .running) -> VMSummary {
-        VMSummary(id: UUID(), name: name, status: .runtime(status), ipAddress: .unavailable, heldByAnotherCopy: false)
+        VMSummary(name: name, status: status)
     }
 
     /// One VM of each outcome a group start can report, in that order.
@@ -29,7 +29,7 @@ struct CLIGroupActionTests {
             results: [
                 VMGroupActionResult(vm: summary("Web"), outcome: .done(verb: .start)),
                 VMGroupActionResult(vm: summary("Paused"), outcome: .done(verb: .resume)),
-                VMGroupActionResult(vm: summary("Up"), outcome: .passedOver(reason: .state)),
+                VMGroupActionResult(vm: summary("Up"), outcome: .passedOver(reason: .state(standing: "running"))),
                 VMGroupActionResult(
                     vm: summary("Fresh", status: .initialBoot), outcome: .passedOver(reason: .guestSetup)),
                 VMGroupActionResult(
@@ -90,7 +90,10 @@ struct CLIGroupActionTests {
         let no = CommandErrorDTO.invalidArgument(message: "No.")
         let expected: [(VMGroupActionOutcome, String)] = [
             (.done(verb: .start), #"{"done":{"verb":"start"}}"#),
-            (.passedOver(reason: .state), #"{"passedOver":{"reason":"state"}}"#),
+            (
+                .passedOver(reason: .state(standing: "stopped")),
+                #"{"passedOver":{"reason":{"state":{"standing":"stopped"}}}}"#
+            ),
             (.passedOver(reason: .guestSetup), #"{"passedOver":{"reason":"guestSetup"}}"#),
             (.passedOver(reason: .cancelled), #"{"passedOver":{"reason":"cancelled"}}"#),
             (.passedOver(reason: .removed), #"{"passedOver":{"reason":"removed"}}"#),
@@ -118,18 +121,16 @@ struct CLIGroupActionTests {
             action: .stop, groupKind: .smartGroup, groupID: id, groupName: "Running",
             results: [
                 VMGroupActionResult(
-                    vm: VMSummary(
-                        id: id, name: "Web", status: .runtime(.stopped), ipAddress: .observed("192.168.64.4"),
-                        heldByAnotherCopy: false),
-                    outcome: .passedOver(reason: .state))
+                    vm: VMSummary(id: id, name: "Web", status: .stopped, address: .notRunning),
+                    outcome: .passedOver(reason: .state(standing: "stopped")))
             ])
         let reportJSON = String(decoding: try encoder.encode(report), as: UTF8.self)
         #expect(
             reportJSON
                 == #"{"action":"stop","groupID":"11111111-2222-3333-4444-555555555555","groupKind":"smartGroup","#
-                + #""groupName":"Running","results":[{"outcome":{"passedOver":{"reason":"state"}},"#
-                + #""vm":{"heldByAnotherCopy":false,"id":"11111111-2222-3333-4444-555555555555","#
-                + #""ipAddress":{"address":"192.168.64.4","state":"observed"},"name":"Web","status":"stopped"}}]}"#)
+                + #""groupName":"Running","results":[{"outcome":{"passedOver":{"reason":{"state":{"standing":"stopped"}}}},"#
+                + #""vm":{"id":"11111111-2222-3333-4444-555555555555","name":"Web","#
+                + #""state":{"address":{"state":"notRunning"},"owed":[],"status":"stopped"}}}]}"#)
     }
 
     // MARK: - Exit
@@ -145,7 +146,8 @@ struct CLIGroupActionTests {
             action: .stop, groupKind: .smartGroup, groupID: UUID(), groupName: "Running",
             results: [
                 VMGroupActionResult(vm: summary("Web"), outcome: .done(verb: .stop)),
-                VMGroupActionResult(vm: summary("Off", status: .stopped), outcome: .passedOver(reason: .state)),
+                VMGroupActionResult(
+                    vm: summary("Off", status: .stopped), outcome: .passedOver(reason: .state(standing: "stopped"))),
                 VMGroupActionResult(
                     vm: summary("Busy"),
                     outcome: .passedOver(reason: .refused(error: .busy(vm: summary("Busy"), operation: "suspending")))),

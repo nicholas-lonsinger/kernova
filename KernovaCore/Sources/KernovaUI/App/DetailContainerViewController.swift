@@ -120,7 +120,7 @@ final class DetailContainerViewController: NSViewController {
             return
         }
         if case .arriving(let arrival)? = viewModel.selectedEntry {
-            showStatusPlaceholder(label: arrival.displayLabel)
+            showStatusPlaceholder(label: arrival.statePresentation.text)
             return
         }
         if case .pending? = viewModel.selectedEntry {
@@ -246,9 +246,9 @@ final class DetailContainerViewController: NSViewController {
                 // never leave `unloadedLibraryView`.
                 _ = self.viewModel.hasLoadedLibrary
                 _ = self.viewModel.selectedInstance
-                // A selected arrival's label follows its stage ("Cancelling…").
-                _ = self.viewModel.selectedEntry?.arrival?.displayLabel
-                _ = self.viewModel.selectedInstance?.status
+                // A selected arrival's label follows its stage (Cancelling).
+                _ = self.viewModel.selectedEntry?.arrival?.statePresentation
+                _ = self.viewModel.selectedInstance?.displayOverlays
                 _ = self.viewModel.selectedInstance?.displayMode
                 _ = self.viewModel.selectedInstance?.detailPaneMode
                 _ = self.viewModel.selectedInstance?.hasLiveVirtualMachine
@@ -263,7 +263,7 @@ final class DetailContainerViewController: NSViewController {
                 _ = self.viewModel.instances.count
                 for id in self.backingViews.keys {
                     if let inst = self.viewModel.instances.first(where: { $0.id == id }) {
-                        _ = inst.status
+                        _ = inst.displayOverlays
                         _ = inst.hasLiveVirtualMachine
                         _ = inst.hasActiveDisplay
                         _ = inst.displayMode
@@ -345,10 +345,11 @@ final class DetailContainerViewController: NSViewController {
         }
         activeBackingViewID = instance.id
 
+        let overlays = instance.displayOverlays
         backing.update(
             display: display,
-            isPaused: instance.status == .paused,
-            transitionText: instance.status.transitionLabel,
+            isPaused: overlays.isPaused,
+            transitionText: overlays.transitionText,
             processEnd: instance.processEndInstruction,
             settings: instance.displayViewSettings
         )

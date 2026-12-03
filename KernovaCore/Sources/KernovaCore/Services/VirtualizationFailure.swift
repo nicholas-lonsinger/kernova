@@ -120,7 +120,6 @@ package enum VirtualizationFailure {
 // MARK: - Errors
 
 package enum VirtualizationError: LocalizedError {
-    case invalidStateTransition(from: VMStatus, action: String)
     case noVirtualMachine
     case noSaveFile
     /// The file system turned the removal of the suspend slot down, so the VM
@@ -140,8 +139,6 @@ package enum VirtualizationError: LocalizedError {
 
     package var errorDescription: String? {
         switch self {
-        case .invalidStateTransition(let status, let action):
-            "Cannot \(action) VM in \(status.displayName) state."
         case .noVirtualMachine:
             "No virtual machine instance is available."
         case .noSaveFile:

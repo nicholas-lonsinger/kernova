@@ -88,6 +88,7 @@ struct KernovaScriptingDefinitionTests {
             (
                 "virtual machine", VMScriptObject.self,
                 VMInfo.Field.allCases.compactMap(VMScriptObject.key(carrying:))
+                    + VMStateReport.Field.allCases.flatMap(VMScriptObject.keys(carrying:))
                     + [
                         VMScriptObject.storageDisksKey, VMScriptObject.snapshotsKey, VMScriptObject.settingsKey,
                         VMScriptObject.sharedDirectoriesKey, VMScriptObject.usbAccessoriesKey,
@@ -268,19 +269,18 @@ struct KernovaScriptingDefinitionTests {
     func everyStateHasAnEnumerator() throws {
         let declared = try enumerators("VM state")
 
-        let terms: [VMScriptState: String] = [
-            .stopped: "stopped", .starting: "starting", .running: "running", .paused: "paused",
-            .suspended: "suspended", .saving: "saving", .snapshotting: "snapshotting", .cloning: "cloning",
-            .restoring: "restoring", .installing: "installing", .forceStopping: "force stopping",
-            .initialBoot: "initial boot", .failed: "failed", .preparing: "preparing",
+        let terms: [VMStatus: String] = [
+            .stopped: "stopped", .initialBoot: "initial boot", .failed: "failed", .suspended: "suspended",
+            .running: "running", .paused: "paused", .heldByAnotherCopy: "held by another copy",
+            .preparing: "preparing",
         ]
 
-        // `VMScriptState` covers every `VMReportedStatus` by an exhaustive
+        // `VMStatus.scriptingCode` covers every status by an exhaustive
         // switch, so a new status cannot compile without landing here.
-        #expect(declared.count == VMScriptState.allCases.count)
-        for state in VMScriptState.allCases {
-            let term = try #require(terms[state], "No term for \(state)")
-            #expect(declared[term] == state.code, "No \(term) enumerator")
+        #expect(declared.count == VMStatus.allCases.count)
+        for status in VMStatus.allCases {
+            let term = try #require(terms[status], "No term for \(status)")
+            #expect(declared[term] == status.scriptingCode, "No \(term) enumerator")
         }
     }
 
@@ -297,7 +297,7 @@ struct KernovaScriptingDefinitionTests {
         #expect(declared.count == VMStateBucket.allCases.count)
         for bucket in VMStateBucket.allCases {
             let term = try #require(terms[bucket], "No term for \(bucket)")
-            #expect(declared[term] == VMScriptStateGroup(bucket).code, "No \(term) enumerator")
+            #expect(declared[term] == bucket.scriptingCode, "No \(term) enumerator")
             if let state = states[term] { #expect(declared[term] == state, "\(term) carries two codes") }
         }
         let suite = try loadSuite()

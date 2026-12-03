@@ -40,8 +40,28 @@ struct VMFollowUp {
         /// The automatic pass-through of the host USB accessory
         /// `registryID` names.
         case accessoryAttach(registryID: UInt64)
-        /// `request`, waiting out the VM's return to its Ephemeral baseline.
-        case afterRestoration(VMAdmission.Request?)
+        /// A request someone made, waiting out the VM's return to its
+        /// Ephemeral baseline.
+        case afterRestoration(Waiting)
+    }
+
+    /// A request that waits out a VM's return to its Ephemeral baseline.
+    enum Waiting: Sendable, Equatable {
+        case start(recovery: Bool)
+        case resume
+        case takeSnapshot
+        case clone
+
+        /// The request the waiting follow-up makes of admission: one a second
+        /// of the same joins (``VMFollowUp/request``), `nil` for a snapshot
+        /// or a clone, of which each asked for is its own.
+        var request: VMAdmission.Request? {
+            switch self {
+            case .start(let recovery): .start(recovery: recovery)
+            case .resume: .resume
+            case .takeSnapshot, .clone: nil
+            }
+        }
     }
 
     /// Where a follow-up drains among the others queued with it: every

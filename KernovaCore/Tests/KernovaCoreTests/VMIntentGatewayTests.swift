@@ -135,9 +135,24 @@ struct VMIntentGatewayTests {
     /// it asked for.
     @Test("Each Shortcuts picker value stands for the library value of its own name, both ways")
     func pickerValuesStandForTheirLibraryValues() {
-        for status in VMReportedStatus.allCases {
+        for status in VMStatus.allCases {
             #expect(VMState(status).rawValue == status.rawValue)
-            #expect(VMState(status).reportedStatus == status)
+            #expect(VMState(status).status == status)
+        }
+        for operation in VMHoldingOperation.allCases {
+            #expect(VMOperationOption(operation).rawValue == operation.rawValue)
+        }
+        for work in VMOwedWork.allCases {
+            #expect(VMOwedWorkOption(work).rawValue == work.rawValue)
+        }
+        for guest in VMGuestState.allCases {
+            #expect(VMGuestStateOption(guest).rawValue == guest.rawValue)
+        }
+        for stop in VMPendingStop.allCases {
+            #expect(VMPendingStopOption(stop).rawValue == stop.rawValue)
+        }
+        for attachment in VMNetworkAttachment.allCases {
+            #expect(VMNetworkAttachmentOption(attachment).rawValue == attachment.rawValue)
         }
         for status in VMAgentStatus.allCases {
             #expect(VMGuestAgentStatus(status).rawValue == status.rawValue)

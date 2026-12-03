@@ -370,7 +370,7 @@ struct VirtualizationServiceTests {
         #expect(store.capturedPaths[snapshot.id] != nil)
         // And the VM rests where the session's end put it rather than claiming
         // a session nothing holds.
-        #expect(instance.status == .error)
+        #expect(instance.status == .failed)
         #expect(!instance.hasLiveVirtualMachine)
         #expect(instance.activity.decide(.start(recovery: false), posture: .commit) == .admit)
         #expect(instance.activity.decide(.sessionAction(.requestStop), posture: .commit) != .admit)

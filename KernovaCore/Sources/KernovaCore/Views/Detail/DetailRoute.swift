@@ -20,20 +20,21 @@ package enum DetailRoute: Equatable {
     case error(message: String?)
     /// A guest setup is running; show the setup-progress UI.
     case setup
-    /// A transient status (starting, suspending, restoring, …) with no editable
+    /// An operation (starting, suspending, restoring, …) with no editable
     /// content yet; show a spinner with `label`.
     case transition(label: String)
     /// The VM has a live display and the user has the display pane selected.
     case display
 
     /// Resolves the route the detail pane should display for a VM whose
-    /// lifecycle is `lifecycle`.
+    /// lifecycle is `lifecycle`, shown as `presentation`.
     package static func resolve(
         lifecycle: VMLifecycle,
+        presentation: VMStatePresentation,
         hasSetupState: Bool,
         detailPaneMode: DetailPaneMode
     ) -> DetailRoute {
-        let label = lifecycle.status.displayName
+        let label = presentation.activity ?? presentation.text
         let displayRoute: DetailRoute
         if lifecycle.hasActiveDisplay {
             displayRoute = detailPaneMode == .settings ? .settings : .display
@@ -41,7 +42,7 @@ package enum DetailRoute: Equatable {
             displayRoute = .transition(label: label)
         }
         switch lifecycle.shown {
-        case .operation(_, let kind, let hasSession):
+        case .operation(let kind, let hasSession):
             if case .bringUp(.settingUp) = kind {
                 return hasSetupState ? .setup : .transition(label: label)
             }

@@ -247,21 +247,18 @@ package final class VMCommandCore {
 
     /// The refusal every VM verb addressed to an arrival raises.
     func busy(_ arrival: VMArrival) -> CommandError {
-        .busy(vm: summary(arrival), operation: arrival.kind.displayNoun.lowercased())
+        .busy(vm: summary(arrival), operation: arrival.operation.phrase)
     }
 
     func summary(_ instance: VMInstance) -> VMSummary {
-        instance.summary(
-            ipAddress: library.guestAddresses.address(for: instance))
+        instance.summary
     }
 
-    /// An arrival as a listing names it: ``VMReportedStatus/preparing``, and
-    /// the address its configuration answers with nothing live.
+    /// An arrival as a listing names it: preparing, under what is writing it.
     func summary(_ arrival: VMArrival) -> VMSummary {
         VMSummary(
-            id: arrival.id, name: arrival.name, status: .preparing,
-            ipAddress: GuestAddressObserver.unwatchedAddress(of: arrival.configuration),
-            heldByAnotherCopy: false)
+            id: arrival.id, name: arrival.name,
+            state: arrival.stateReport(address: library.guestAddresses.reading(arrivingAs: arrival.configuration)))
     }
 
     func summary(_ entry: AddressableEntry) -> VMSummary {
@@ -274,7 +271,7 @@ package final class VMCommandCore {
     // MARK: - State Gates
 
     /// The verbs `instance` accepts in the state it is in right now — what an
-    /// ``CommandError/invalidState(vm:current:allowed:)`` refusal names.
+    /// ``CommandError/invalidState(vm:allowed:settings:processEnd:)`` refusal names.
     ///
     /// A projection of ``VMCapabilityCatalog``, in ``VMCapability``'s
     /// declaration order. Three capabilities carry ``VMVerb/stop``, so the
@@ -349,12 +346,12 @@ package final class VMCommandCore {
         switch reason {
         case .busy(let kind):
             .busy(
-                vm: summary(instance), operation: Self.busyDescription(kind),
+                vm: summary(instance), operation: instance.lifecycle.holdingOperation(kind).phrase,
                 processEnd: instance.processEndInstruction)
         case .invalidState:
             invalidState(instance)
         case .takesStoppedVM(let change):
-            .changeTakesStoppedVM(vm: summary(instance), current: instance.status, change: change)
+            .changeTakesStoppedVM(vm: summary(instance), standing: refusalStanding(instance), change: change)
         case .removed:
             .notFound(.id(instance.id))
         case .identityConflict(let conflict) where conflict.reason == .macAddress:
@@ -420,38 +417,18 @@ package final class VMCommandCore {
         }
     }
 
-    /// What a VM held by an operation of `kind` is busy doing, as a refusal
-    /// reads it out ("is busy \(…)").
-    static func busyDescription(_ kind: VMOperationKind) -> String {
-        switch kind {
-        case .bringUp(.guestStart(.starting)): "starting"
-        case .bringUp(.guestStart(.restoringSavedState)): "restoring its saved state"
-        case .bringUp(.settingUp(.macOSInstall)): "installing macOS"
-        case .bringUp(.settingUp(.linuxImageDownload)): "downloading its installer image"
-        case .bringUp(.reverting): "reverting to a snapshot"
-        case .pausing: "pausing"
-        case .resuming: "resuming"
-        case .saving: "suspending"
-        case .capturingSnapshot: "taking a snapshot"
-        case .deletingSnapshot: "deleting a snapshot"
-        case .attachingUSB: "attaching a USB accessory"
-        case .detachingUSB: "detaching a USB accessory"
-        case .reconcilingMedia: "updating its removable media"
-        case .forceStopping: "force stopping"
-        case .discardingSavedState: "discarding its saved state"
-        case .deleting: "being deleted"
-        case .creatingStorageDisk: "creating a storage disk"
-        case .removingStorageDisk: "removing a storage disk"
-        case .creatingRemovableMedia: "creating a removable disk"
-        case .copyingOut: "being cloned"
-        }
-    }
-
-    /// The refusal for a verb the VM's current state does not admit.
+    /// The refusal for a verb the state admission decided it against does
+    /// not admit.
     func invalidState(_ instance: VMInstance) -> CommandError {
         .invalidState(
-            vm: summary(instance), current: instance.status,
-            allowed: allowedVerbs(for: instance), processEnd: instance.processEndInstruction)
+            vm: summary(instance), standing: refusalStanding(instance), allowed: allowedVerbs(for: instance),
+            processEnd: instance.processEndInstruction)
+    }
+
+    /// The state a request on `instance` is decided against, as a refusal by
+    /// state names it.
+    func refusalStanding(_ instance: VMInstance) -> String {
+        instance.lifecycle.refusalStanding(heldByAnotherCopy: instance.heldByAnotherCopy)
     }
 
     /// The refusal for something the verb named on a VM that has no such thing
@@ -695,7 +672,7 @@ package final class VMCommandCore {
         return VMInfo(
             id: instance.instanceID,
             name: instance.name,
-            status: .runtime(instance.status),
+            state: instance.stateReport,
             guestOS: config.guestOS,
             cpuCount: config.cpuCount,
             memoryBytes: config.memorySizeInBytes,
@@ -703,17 +680,13 @@ package final class VMCommandCore {
             networkMembership: config.effectiveNetworkMembership?.rawValue,
             networkName: library.networks.networkName(of: config),
             macAddress: config.macAddress,
-            ipAddress: library.guestAddresses.address(for: instance),
-            agentStatus: instance.agentPresentation?.status.kind,
             hasSavedState: instance.hasSaveFile,
             savedStateKernovaVersion: instance.savedStateVersion,
             isEphemeral: subject.isEphemeral,
             snapshotCount: instance.snapshotManifest.snapshots.count,
             hasSnapshots: subject.hasSnapshots,
             guestAgent: subject.guestAgent,
-            stateBucket: subject.state,
             bundlePath: instance.bundleURL.path(percentEncoded: false),
-            heldByAnotherCopy: instance.heldByAnotherCopy,
             agents: Self.agentLines(of: instance),
             tags: context.tagNames(of: instance.hostState),
             createdAt: config.createdAt,
@@ -732,7 +705,7 @@ package final class VMCommandCore {
         return VMInfo(
             id: arrival.id,
             name: arrival.name,
-            status: .preparing,
+            state: summary(arrival).state,
             guestOS: config.guestOS,
             cpuCount: config.cpuCount,
             memoryBytes: config.memorySizeInBytes,
@@ -740,17 +713,13 @@ package final class VMCommandCore {
             networkMembership: config.effectiveNetworkMembership?.rawValue,
             networkName: library.networks.networkName(of: config),
             macAddress: config.macAddress,
-            ipAddress: GuestAddressObserver.unwatchedAddress(of: config),
-            agentStatus: nil,
             hasSavedState: false,
             savedStateKernovaVersion: nil,
             isEphemeral: subject.isEphemeral,
             snapshotCount: 0,
             hasSnapshots: subject.hasSnapshots,
             guestAgent: subject.guestAgent,
-            stateBucket: subject.state,
             bundlePath: arrival.destinationURL.path(percentEncoded: false),
-            heldByAnotherCopy: false,
             agents: [],
             tags: context.tagNames(of: arrival.starting.hostState),
             createdAt: config.createdAt,

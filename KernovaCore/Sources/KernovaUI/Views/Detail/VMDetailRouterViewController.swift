@@ -102,6 +102,7 @@ final class VMDetailRouterViewController: NSViewController {
         guard isViewLoaded else { return }
         let route = DetailRoute.resolve(
             lifecycle: instance.lifecycle,
+            presentation: instance.statePresentation,
             hasSetupState: instance.setupState != nil,
             detailPaneMode: instance.detailPaneMode)
         let showsSettings =
