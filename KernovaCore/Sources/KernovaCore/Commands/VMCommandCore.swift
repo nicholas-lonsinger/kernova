@@ -247,22 +247,18 @@ package final class VMCommandCore {
 
     /// The refusal every VM verb addressed to an arrival raises.
     func busy(_ arrival: VMArrival) -> CommandError {
-        .busy(vm: summary(arrival), operation: arrival.kind.displayNoun.lowercased())
+        .busy(vm: summary(arrival), operation: arrival.operation.phrase)
     }
 
     func summary(_ instance: VMInstance) -> VMSummary {
         instance.summary
     }
 
-    /// An arrival as a listing names it: ``VMStatus/preparing``.
+    /// An arrival as a listing names it: preparing, under what is writing it.
     func summary(_ arrival: VMArrival) -> VMSummary {
-        VMSummary(id: arrival.id, name: arrival.name, state: state(of: arrival))
-    }
-
-    /// The state of an arrival: preparing, with the address its configuration
-    /// answers.
-    private func state(of arrival: VMArrival) -> VMStateReport {
-        .preparing(address: library.guestAddresses.reading(arrivingAs: arrival.configuration))
+        VMSummary(
+            id: arrival.id, name: arrival.name,
+            state: arrival.stateReport(address: library.guestAddresses.reading(arrivingAs: arrival.configuration)))
     }
 
     func summary(_ entry: AddressableEntry) -> VMSummary {
@@ -702,7 +698,7 @@ package final class VMCommandCore {
         return VMInfo(
             id: arrival.id,
             name: arrival.name,
-            state: state(of: arrival),
+            state: summary(arrival).state,
             guestOS: config.guestOS,
             cpuCount: config.cpuCount,
             memoryBytes: config.memorySizeInBytes,

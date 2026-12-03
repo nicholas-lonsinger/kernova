@@ -4,16 +4,17 @@ import Foundation
 /// tooltip and spinner, `kernova`'s text, the Shortcuts subtitle — derived
 /// from its ``VMStateReport`` by one rule:
 ///
-/// The status says what the VM is; what Kernova is doing to it, then what
-/// Kernova owes it, stand beside the status and never in its place. The tint
-/// is the status's own while nothing stands beside it and the VM's network is
-/// the one chosen, and the warning color otherwise; the spinner turns exactly
-/// while Kernova is doing something.
+/// The status line names what Kernova is doing to the VM while it is doing
+/// something, and what the VM is otherwise; each request someone made that
+/// Kernova still owes stands beside either. The tint is the status's own
+/// while nothing holds the VM, nothing is owed and its network is the one
+/// chosen, and the warning color otherwise; the spinner turns exactly while
+/// Kernova is doing something.
 public struct VMStatePresentation: Equatable, Sendable {
-    /// What the VM is, the status line's first part.
+    /// What the VM is.
     public let status: VMStatus
-    /// The status line's parts, in order: the status, the operation, each
-    /// work owed.
+    /// The status line's parts, in order: the operation's name or the
+    /// status's, then each request owed.
     public let parts: [String]
     /// The operation's name, `nil` while none holds the VM — what a spinner
     /// stands for and what a view waiting on it is labelled with.
@@ -23,14 +24,16 @@ public struct VMStatePresentation: Equatable, Sendable {
     /// then the network notice's.
     public let notes: [String]
 
-    /// The status line.
-    public var text: String { parts.joined(separator: " \u{00B7} ") }
+    /// The status line. Its parts are joined by a comma, so the line stays
+    /// one unit inside a line that joins facts with a middle dot.
+    public var text: String { parts.joined(separator: ", ") }
 
     /// Whether a spinner turns: Kernova is doing something to the VM.
     public var isBusy: Bool { activity != nil }
 
-    /// Whether nothing stands beside the status.
-    public var showsStatusAlone: Bool { parts.count == 1 }
+    /// Whether the line names the status alone: nothing holds the VM and
+    /// nothing is owed.
+    public var showsStatusAlone: Bool { activity == nil && parts.count == 1 }
 
     /// The status line, then its notes on a line of their own.
     public var toolTip: String {
@@ -53,19 +56,20 @@ extension VMStateReport {
     /// app says of a ``network`` off the chosen network — closing its notes.
     public func presentation(networkNotice: String? = nil) -> VMStatePresentation {
         let activity = operation?.displayName
-        let besides = [activity].compactMap(\.self) + owed.map(\.displayName)
         let offNetwork = network.map { !$0.isOnChosenNetwork } ?? false
-        let tint = besides.isEmpty && !offNetwork ? status.tint : .warning
-        let notes =
-            [status.note(failureMessage: failureMessage)].compactMap(\.self)
-            + owed.compactMap(\.note) + [networkNotice].compactMap(\.self)
+        let tint = activity == nil && owed.isEmpty && !offNetwork ? status.tint : .warning
+        // The status's sentence goes with the status's name.
+        let lead = activity == nil ? status.note(failureMessage: failureMessage) : nil
+        let notes = [lead].compactMap(\.self) + owed.compactMap(\.note) + [networkNotice].compactMap(\.self)
         return VMStatePresentation(
-            status: status, parts: [status.displayName] + besides, activity: activity, tint: tint, notes: notes)
+            status: status, parts: [activity ?? status.displayName] + owed.map(\.displayName),
+            activity: activity, tint: tint, notes: notes)
     }
 }
 
 extension VMStatus {
-    /// The color this status is shown in while nothing stands beside it.
+    /// The color this status is shown in while nothing holds the VM and
+    /// nothing is owed.
     fileprivate var tint: VMStatusTint {
         switch self {
         case .stopped: .stopped
@@ -77,16 +81,15 @@ extension VMStatus {
         }
     }
 
-    /// The sentence this status needs beside its name, `nil` for one whose
-    /// name says it all.
+    /// The sentence this status's name needs, `nil` for one whose name says
+    /// it all.
     fileprivate func note(failureMessage: String?) -> String? {
         switch self {
         case .initialBoot: "Start sets up its guest first."
         case .failed: failureMessage
         case .suspended: "Its state is saved to disk."
         case .paused: "Its guest is paused in memory."
-        case .heldByAnotherCopy: "Another copy of Kernova is using it."
-        case .stopped, .running, .preparing: nil
+        case .stopped, .running, .heldByAnotherCopy, .preparing: nil
         }
     }
 }
@@ -97,9 +100,7 @@ extension VMOwedWork {
     fileprivate var note: String? {
         switch self {
         case .restart: "Kernova starts it again once its guest shuts down."
-        case .start, .resume, .baselineRevert, .pauseForSleep, .resumeAfterWake, .removableMediaUpdate,
-            .usbAccessoryAttach, .request:
-            nil
+        case .start, .resume, .takeSnapshot, .clone: nil
         }
     }
 }

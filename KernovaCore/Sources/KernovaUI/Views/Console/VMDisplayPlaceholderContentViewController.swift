@@ -82,12 +82,8 @@ final class VMDisplayPlaceholderContentViewController: NSViewController {
 
     private func observeInstance() {
         observation = observeRecurring(
-            track: { [weak self] in
-                guard let self else { return }
-                _ = self.instance.displayMode
-                _ = self.instance.lifecycle
-                _ = self.instance.hasLiveVirtualMachine
-            },
+            // The answer itself, so the read set is whatever it reads.
+            track: { [weak self] in _ = self?.consoleState() },
             apply: { [weak self] in
                 self?.apply()
             }
@@ -113,9 +109,9 @@ final class VMDisplayPlaceholderContentViewController: NSViewController {
         case .inline:
             // A session in memory is live, a restore's before its guest runs
             // included.
-            if instance.hasLiveVirtualMachine { return .live }
-            if instance.statePresentation.status == .suspended { return .suspended }
-            return .noDisplay
+            let report = instance.stateReport
+            if report.session != nil { return .live }
+            return report.status == .suspended ? .suspended : .noDisplay
         }
     }
 

@@ -47,7 +47,6 @@ enum TableRenderer {
         case identifier = "Identifier"
         case status = "Status"
         case failure = "Failure"
-        case session = "Session"
         case guest = "Guest"
         case cpus = "CPUs"
         case memory = "Memory"
@@ -116,26 +115,18 @@ enum TableRenderer {
         let state = info.state
         switch field {
         case .status: return (.status, [state.presentation().text])
-        // Status names them beside the status.
+        // The status line names them.
         case .operation, .owed: return nil
         case .failureMessage: return state.failureMessage.map { (.failure, [$0]) }
-        case .session: return state.session.map { (.session, [session($0)]) }
+        // Nothing in it is a person's to act on: its identity is a script's
+        // to compare, in JSON.
+        case .session: return nil
         // Network names it beside the network the VM joins.
         case .network: return nil
         case .agentStatus:
             return (.guestAgent, [state.agentStatus?.rawValue ?? "\u{2013}"] + info.agents.map(render))
         case .address: return (.ipAddress, [render(state.address)])
         }
-    }
-
-    /// A session as its row prints it: its identifier, then what its guest
-    /// is doing and any stop on its way.
-    private static func session(_ session: VMSessionReport) -> String {
-        [
-            session.id.uuidString, "Guest \(session.guest.displayName)",
-            session.pendingStop.map { "\($0.displayName) Pending" },
-            session.shutdownRequestInFlight ? "Shutdown Request Being Sent" : nil,
-        ].compactMap(\.self).joined(separator: ", ")
     }
 
     /// One storage disk as its line of the `Disks` field: its label, then

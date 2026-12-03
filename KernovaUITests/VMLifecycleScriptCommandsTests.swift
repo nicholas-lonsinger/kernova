@@ -119,15 +119,7 @@ struct VMLifecycleScriptCommandsTests {
             try await command.act(makeGateway(wired), on: [.name("Alpha")])
         }
 
-        // The refusal reports the VM as the expiry found it, with the restart
-        // still owed; the restart is withdrawn as the verb ends.
-        guard case .timedOut(let vm, let verb, let seconds, nil) = refusal else {
-            Issue.record("Expected a timeout refusal, got \(refusal)")
-            return
-        }
-        #expect(vm.id == alpha.id)
-        #expect(verb == .restart)
-        #expect(seconds == 20)
+        #expect(refusal == .timedOut(vm: wired.core.summary(alpha), verb: .restart, seconds: 20))
         #expect(alpha.status == .running)
     }
 

@@ -75,7 +75,7 @@ final class StatusMenuVMSection {
             switch entry {
             case .arriving(let arrival):
                 return StatusMenuVMRow(
-                    instanceID: arrival.id, title: "\(arrival.name) — \(arrival.displayLabel)")
+                    instanceID: arrival.id, title: "\(arrival.name) — \(arrival.statePresentation.text)")
             case .pendingImport(let pending):
                 return StatusMenuVMRow(
                     instanceID: pending.id, title: "\(pending.name) — \(PendingImport.statusText)")

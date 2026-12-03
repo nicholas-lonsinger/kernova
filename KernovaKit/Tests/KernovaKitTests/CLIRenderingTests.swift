@@ -65,7 +65,9 @@ struct CLIRenderingTests {
             .map { String($0.dropFirst(title.count)).trimmingCharacters(in: .whitespaces) }
     }
 
-    @Test("The listing and info state what a VM is, then what Kernova is doing and owes, and each fact beside")
+    @Test(
+        "The listing and info state what Kernova is doing to a VM or what it is, the requests it owes, and each fact beside"
+    )
     func stateReadsAsItsReport() throws {
         let session = try #require(UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"))
         let cases: [(state: VMStateReport, status: String, rows: [String: String?])] = [
@@ -75,10 +77,10 @@ struct CLIRenderingTests {
                     session: VMSessionReport(
                         id: session, guest: .paused, pendingStop: nil, shutdownRequestInFlight: false),
                     network: .detachedRetrying, agentStatus: nil, address: .notSeen),
-                "Paused \u{00B7} Taking Snapshot \u{00B7} Restart Requested",
+                "Taking Snapshot, Restart Requested",
                 [
                     "Failure": nil,
-                    "Session": "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE, Guest Paused",
+                    "Session": nil,
                     "Network": "nat, common (Not Connected, Trying Again)",
                     "IP Address": "Not seen on the network",
                 ]
@@ -89,11 +91,9 @@ struct CLIRenderingTests {
                     session: VMSessionReport(
                         id: session, guest: .executing, pendingStop: .forceStop, shutdownRequestInFlight: true),
                     network: .bridgedFallback, agentStatus: nil, address: .observed("192.168.64.9")),
-                "Running \u{00B7} Force Stopping",
+                "Force Stopping",
                 [
-                    "Session":
-                        "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE, Guest Executing, Force Stop Pending, "
-                        + "Shutdown Request Being Sent",
+                    "Session": nil,
                     "Network": "nat, common (On Its Own NAT Network)",
                     "IP Address": "192.168.64.9",
                 ]

@@ -119,7 +119,7 @@ public struct VMGroupActionResult: Codable, Sendable, Hashable {
         case .done:
             return "Started \(name)"
         case .passedOver(.state):
-            return "Skipped \(name): it is \(vm.state.status.phrase)."
+            return "Skipped \(name): it is \(vm.state.phrase)."
         case .passedOver(.refused(let error)):
             return "Skipped \(name): \(error.message(in: vocabulary))"
         case .passedOver(.guestSetup):

@@ -125,23 +125,28 @@ final class SidebarVMRowCellView: NSTableCellView {
         nameLine.orientation = .horizontal
         nameLine.alignment = .centerY
         nameLine.spacing = 0
+        nameLine.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        nameLine.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detailLabel.font = SidebarVMRowCellView.detailFont
         detailLabel.textColor = .secondaryLabelColor
         detailLabel.lineBreakMode = .byTruncatingTail
         detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detailLabel.isHidden = true
-        // The detail line sits under the name only; the trailing accessories
-        // stay centered on the row.
-        let nameColumn = NSStackView(views: [nameLine, detailLabel])
+        // The trailing accessories share the name's line, and the detail line
+        // takes the full width beneath both.
+        let firstLine = NSStackView(views: [nameLine, tagDots, ephemeralBadge, agentButton, unreadableWarning])
+        firstLine.orientation = .horizontal
+        firstLine.alignment = .centerY
+        firstLine.distribution = .fill
+        firstLine.spacing = Spacing.small
+        let nameColumn = NSStackView(views: [firstLine, detailLabel])
         nameColumn.orientation = .vertical
         nameColumn.alignment = .leading
         nameColumn.spacing = 0
         nameColumn.setContentHuggingPriority(.defaultLow, for: .horizontal)
         nameColumn.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let row = NSStackView(views: [
-            iconView, spinner, nameColumn, tagDots, ephemeralBadge, agentButton, unreadableWarning,
-        ])
+        let row = NSStackView(views: [iconView, spinner, nameColumn])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.distribution = .fill
@@ -162,10 +167,11 @@ final class SidebarVMRowCellView: NSTableCellView {
             row.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -2),
 
             iconView.widthAnchor.constraint(equalToConstant: Self.iconSlotWidth),
-            // The name line fills the column, so it keeps the full width the
-            // slow-second-click rename measures, and the detail line sits at
-            // the column's leading edge under it.
-            nameLine.widthAnchor.constraint(equalTo: nameColumn.widthAnchor),
+            // The first line fills the column, so the accessories sit at its
+            // trailing edge and the name line keeps every point up to them —
+            // the width the slow-second-click rename measures — and the
+            // detail line sits at the column's leading edge under both.
+            firstLine.widthAnchor.constraint(equalTo: nameColumn.widthAnchor),
             spinner.widthAnchor.constraint(equalToConstant: Self.iconSlotWidth),
             unreadableWarning.widthAnchor.constraint(
                 equalToConstant: SidebarUnreadableRowCellView.warningWidth),
@@ -395,30 +401,28 @@ final class SidebarVMRowCellView: NSTableCellView {
     /// which the caller adds — at which `name` stops truncating while its row is
     /// selected, which is the widest the name is ever drawn.
     ///
-    /// `detail` is the row's Show Details line, which the name column widens
-    /// to when it is the longer of the two; `tagCount` is how many tag dots
-    /// the row shows.
+    /// `detail` is the row's Show Details line, which spans the column under
+    /// the name and its accessories and widens it when it is the longer;
+    /// `tagCount` is how many tag dots the row shows.
     static func contentWidth(
         forName name: String, detail: String? = nil, showsAgentAccessory: Bool,
         showsEphemeralAccessory: Bool, showsUnreadableWarning: Bool = false, tagCount: Int = 0
     ) -> CGFloat {
-        let nameWidth = max(ceil(measuredNameWidth(for: name)), detail.map { ceil(measuredDetailWidth(for: $0)) } ?? 0)
-        var width =
-            Self.rowLeadingInset + Self.iconSlotWidth + Spacing.small + nameWidth
-            + Self.rowTrailingInset
+        var firstLine = ceil(measuredNameWidth(for: name))
         if tagCount > 0 {
-            width += Spacing.small + SidebarTagDotsView.width(forCount: tagCount)
+            firstLine += Spacing.small + SidebarTagDotsView.width(forCount: tagCount)
         }
         if showsEphemeralAccessory {
-            width += Spacing.small + SidebarEphemeralBadgeView.width
+            firstLine += Spacing.small + SidebarEphemeralBadgeView.width
         }
         if showsAgentAccessory {
-            width += Spacing.small + SidebarAgentStatusButtonView.width
+            firstLine += Spacing.small + SidebarAgentStatusButtonView.width
         }
         if showsUnreadableWarning {
-            width += Spacing.small + SidebarUnreadableRowCellView.warningWidth
+            firstLine += Spacing.small + SidebarUnreadableRowCellView.warningWidth
         }
-        return width
+        let column = max(firstLine, detail.map { ceil(measuredDetailWidth(for: $0)) } ?? 0)
+        return Self.rowLeadingInset + Self.iconSlotWidth + Spacing.small + column + Self.rowTrailingInset
     }
 
     /// A borderless field configured like the row's `nameLabel`, reused to

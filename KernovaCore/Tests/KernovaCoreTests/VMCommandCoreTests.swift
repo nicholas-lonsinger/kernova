@@ -227,7 +227,8 @@ struct VMCommandCoreTests {
             return
         }
         #expect(vm.id == arrival.id)
-        #expect(operation == "clone")
+        #expect(vm.state.operation == .creatingClone)
+        #expect(operation == "being created as a clone")
         gate.release()
         try await arrival.settle()
     }
@@ -1070,6 +1071,8 @@ struct VMCommandCoreTests {
         }
         #expect(refusedVM.state.operation == .forceStopping)
         #expect(refusedProcessEnd == processEnd)
+        // The sentence says what holds the VM, not the status it stands on.
+        #expect(refused.message(in: .log).hasPrefix("\u{201C}Frozen\u{201D} is force stopping."))
 
         // The process ended from outside: the end the Force Stop asked for.
         instance.activity.deliverSessionEvent(.didStopWithError(VirtualizationError.noVirtualMachine), from: session)

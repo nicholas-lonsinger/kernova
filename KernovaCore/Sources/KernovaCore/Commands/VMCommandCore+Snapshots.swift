@@ -91,7 +91,7 @@ extension VMCommandCore {
         let landed = CapturedSnapshot()
         let outcome = VMOutcome()
         do {
-            try instance.activity.attemptWaitingOutRestorations(nil, resolving: outcome) {
+            try instance.activity.attemptWaitingOutRestorations(.takeSnapshot, resolving: outcome) {
                 [weak self, weak instance] outcome in
                 guard let self, let instance else { throw CancellationError() }
                 try self.launchCapture(

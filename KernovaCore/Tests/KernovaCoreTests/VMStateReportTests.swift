@@ -14,8 +14,9 @@ import Testing
 struct VMStateReportTests {
     private static let session = VMLifecycleFixtures.session
 
-    /// What the report states of one lifecycle, written out independently of
-    /// the builder.
+    /// What the report states of one lifecycle, and how it shows with
+    /// nothing owed on the chosen network, written out independently of the
+    /// builder and the presentation.
     private struct Row {
         let status: VMStatus
         let operation: VMHoldingOperation?
@@ -23,39 +24,80 @@ struct VMStateReportTests {
         var pendingStop: VMPendingStop? = nil
         var shutdownRequestInFlight = false
         var failureMessage: String? = nil
+        /// The status line.
+        let line: String
+        let tint: VMStatusTint
+        /// The sentence the line's first part carries, if any.
+        var note: String? = nil
     }
+
+    private static let initialBootNote = "Start sets up its guest first."
+    private static let suspendedNote = "Its state is saved to disk."
+    private static let pausedNote = "Its guest is paused in memory."
+    private static let restartNote = "Kernova starts it again once its guest shuts down."
 
     /// One row per ``VMLifecycleFixtures/all`` entry, in its order.
     private static let fixtureRows: [Row] = [
         // Settled.
-        Row(status: .stopped, operation: nil, guest: nil),
-        Row(status: .initialBoot, operation: nil, guest: nil),
-        Row(status: .failed, operation: nil, guest: nil, failureMessage: "Boot failed."),
-        Row(status: .suspended, operation: nil, guest: nil),
-        Row(status: .running, operation: nil, guest: .executing),
-        Row(status: .paused, operation: nil, guest: .paused),
-        Row(status: .stopped, operation: nil, guest: nil),
+        Row(status: .stopped, operation: nil, guest: nil, line: "Stopped", tint: .stopped),
+        Row(
+            status: .initialBoot, operation: nil, guest: nil, line: "Initial Boot", tint: .warning,
+            note: initialBootNote),
+        Row(
+            status: .failed, operation: nil, guest: nil, failureMessage: "Boot failed.", line: "Failed", tint: .error,
+            note: "Boot failed."),
+        Row(status: .suspended, operation: nil, guest: nil, line: "Suspended", tint: .warning, note: suspendedNote),
+        Row(status: .running, operation: nil, guest: .executing, line: "Running", tint: .running),
+        Row(status: .paused, operation: nil, guest: .paused, line: "Paused", tint: .pausedInMemory, note: pausedNote),
+        Row(status: .stopped, operation: nil, guest: nil, line: "Stopped", tint: .stopped),
         // Starting, before and after it bound its session: nothing has run.
-        Row(status: .stopped, operation: .starting, guest: nil),
-        Row(status: .stopped, operation: .starting, guest: .notStarted),
+        Row(status: .stopped, operation: .starting, guest: nil, line: "Starting", tint: .warning),
+        Row(status: .stopped, operation: .starting, guest: .notStarted, line: "Starting", tint: .warning),
         // Restoring a saved state: its memory is still on disk.
-        Row(status: .suspended, operation: .restoringSavedState, guest: nil),
-        Row(status: .initialBoot, operation: .installingMacOS, guest: nil),
-        Row(status: .running, operation: .revertingToSnapshot, guest: .executing),
-        Row(status: .running, operation: .pausing, guest: .executing),
-        Row(status: .paused, operation: .resuming, guest: .paused),
-        Row(status: .running, operation: .suspending, guest: .executing),
-        Row(status: .running, operation: .takingSnapshot, guest: .executing),
-        Row(status: .stopped, operation: .takingSnapshot, guest: nil),
-        Row(status: .running, operation: .deletingSnapshot, guest: .executing),
-        Row(status: .running, operation: .attachingUSBAccessory, guest: .executing),
-        Row(status: .running, operation: .updatingRemovableMedia, guest: .executing),
-        Row(status: .running, operation: .forceStopping, guest: .executing, pendingStop: .forceStop),
-        Row(status: .stopped, operation: .deleting, guest: nil),
-        Row(status: .stopped, operation: .creatingStorageDisk, guest: nil),
-        Row(status: .running, operation: .creatingRemovableDisk, guest: .executing),
-        Row(status: .stopped, operation: .deletingSnapshot, guest: nil),
+        Row(status: .suspended, operation: .restoringSavedState, guest: nil, line: "Restoring", tint: .warning),
+        Row(status: .initialBoot, operation: .installingMacOS, guest: nil, line: "Installing macOS", tint: .warning),
+        Row(
+            status: .running, operation: .revertingToSnapshot, guest: .executing, line: "Reverting to Snapshot",
+            tint: .warning),
+        Row(status: .running, operation: .pausing, guest: .executing, line: "Pausing", tint: .warning),
+        Row(status: .paused, operation: .resuming, guest: .paused, line: "Resuming", tint: .warning),
+        Row(status: .running, operation: .suspending, guest: .executing, line: "Suspending", tint: .warning),
+        Row(status: .running, operation: .takingSnapshot, guest: .executing, line: "Taking Snapshot", tint: .warning),
+        Row(status: .stopped, operation: .takingSnapshot, guest: nil, line: "Taking Snapshot", tint: .warning),
+        Row(
+            status: .running, operation: .deletingSnapshot, guest: .executing, line: "Deleting Snapshot", tint: .warning
+        ),
+        Row(
+            status: .running, operation: .attachingUSBAccessory, guest: .executing, line: "Attaching USB Accessory",
+            tint: .warning),
+        Row(
+            status: .running, operation: .updatingRemovableMedia, guest: .executing,
+            line: "Updating Removable Media", tint: .warning),
+        Row(
+            status: .running, operation: .forceStopping, guest: .executing, pendingStop: .forceStop,
+            line: "Force Stopping", tint: .warning),
+        Row(status: .stopped, operation: .deleting, guest: nil, line: "Deleting", tint: .warning),
+        Row(
+            status: .stopped, operation: .creatingStorageDisk, guest: nil, line: "Creating Storage Disk", tint: .warning
+        ),
+        Row(
+            status: .running, operation: .creatingRemovableDisk, guest: .executing, line: "Creating Removable Disk",
+            tint: .warning),
+        Row(status: .stopped, operation: .deletingSnapshot, guest: nil, line: "Deleting Snapshot", tint: .warning),
     ]
+
+    /// `kind` admitted from `admittedFrom`, its session's guest placed at
+    /// `guest` — where the status and what the operation was admitted from
+    /// part ways.
+    private static func holding(
+        _ kind: VMOperationKind, from admittedFrom: VMLifecycle, guest: VMLifecycle.Session.Guest
+    ) -> VMLifecycle {
+        var lifecycle = VMLifecycle.operating(kind, from: admittedFrom)
+        guard case .operating(let operation, _) = lifecycle.state else { return lifecycle }
+        lifecycle.state = .operating(
+            operation, on: .live(VMLifecycle.Session(placedForTesting: session, guest: guest), stop: nil))
+        return lifecycle
+    }
 
     /// Lifecycles the fixtures hold none of, each with its row.
     private static func extraLifecycles() -> [(VMLifecycle, Row)] {
@@ -86,46 +128,100 @@ struct VMStateReportTests {
             .bringUp(.reverting(snapshotID: UUID(), resumesAfter: true)), from: live)
         revertTeardown.setOperationStop(.byOperation(VMOutcome()))
 
+        let start = VMOperationKind.bringUp(.guestStart(.starting(recovery: false)))
         return [
             (
                 deleteForceStopped,
-                Row(status: .running, operation: .forceStopping, guest: .executing, pendingStop: .forceStop)
+                Row(
+                    status: .running, operation: .forceStopping, guest: .executing, pendingStop: .forceStop,
+                    line: "Force Stopping", tint: .warning)
             ),
-            (baselineRevert, Row(status: .stopped, operation: .revertingToBaseline, guest: nil)),
-            (crashedStart, Row(status: .failed, operation: .starting, guest: nil, failureMessage: "Crashed.")),
-            (requested, Row(status: .running, operation: nil, guest: .executing, shutdownRequestInFlight: true)),
+            (
+                baselineRevert,
+                Row(
+                    status: .stopped, operation: .revertingToBaseline, guest: nil, line: "Reverting to Baseline",
+                    tint: .warning)
+            ),
+            (
+                crashedStart,
+                Row(
+                    status: .failed, operation: .starting, guest: nil, failureMessage: "Crashed.", line: "Starting",
+                    tint: .warning)
+            ),
+            (
+                requested,
+                Row(
+                    status: .running, operation: nil, guest: .executing, shutdownRequestInFlight: true, line: "Running",
+                    tint: .running)
+            ),
             (
                 revertTeardown,
-                Row(status: .running, operation: .revertingToSnapshot, guest: .executing, pendingStop: .byOperation)
+                Row(
+                    status: .running, operation: .revertingToSnapshot, guest: .executing, pendingStop: .byOperation,
+                    line: "Reverting to Snapshot", tint: .warning)
+            ),
+            // A guest paused under the operation writing its state.
+            (
+                holding(.saving, from: live, guest: .paused),
+                Row(status: .paused, operation: .suspending, guest: .paused, line: "Suspending", tint: .warning)
+            ),
+            (
+                holding(.capturingSnapshot(.live), from: live, guest: .paused),
+                Row(
+                    status: .paused, operation: .takingSnapshot, guest: .paused, line: "Taking Snapshot", tint: .warning
+                )
+            ),
+            (
+                holding(.copyingOut(.live), from: live, guest: .paused),
+                Row(status: .paused, operation: .cloning, guest: .paused, line: "Cloning", tint: .warning)
+            ),
+            // A bring-up whose guest has executed.
+            (
+                holding(start, from: .stopped, guest: .executing),
+                Row(status: .running, operation: .starting, guest: .executing, line: "Starting", tint: .warning)
+            ),
+            (
+                holding(.bringUp(.settingUp(.macOSInstall)), from: .initialBoot, guest: .executing),
+                Row(
+                    status: .running, operation: .installingMacOS, guest: .executing, line: "Installing macOS",
+                    tint: .warning)
+            ),
+            // A session ended under an operation that is no bring-up.
+            (
+                .operating(.capturingSnapshot(.live), from: live, sessionEnd: .poweredOff),
+                Row(status: .stopped, operation: .takingSnapshot, guest: nil, line: "Taking Snapshot", tint: .warning)
+            ),
+            (
+                .operating(
+                    .attachingUSB(registryID: 1), from: live, sessionEnd: .stoppedWithError(message: "Crashed.")),
+                Row(
+                    status: .failed, operation: .attachingUSBAccessory, guest: nil, failureMessage: "Crashed.",
+                    line: "Attaching USB Accessory", tint: .warning)
             ),
         ]
     }
 
-    /// Each kind of work a VM can be owed, and the name the report gives it.
-    private static let owedWork: [(VMFollowUp.Work, VMOwedWork)] = [
-        (.start, .start),
-        (.restartBoot, .restart),
-        (.ephemeralBaselineRevert, .baselineRevert),
-        (.sleepPause, .pauseForSleep),
-        (.wakeResume, .resumeAfterWake),
-        (.mediaReconcile, .removableMediaUpdate),
-        (.accessoryAttach(registryID: 7), .usbAccessoryAttach),
-        (.afterRestoration(.start(recovery: false)), .start),
-        (.afterRestoration(.resume), .resume),
-        (.afterRestoration(.operation(.copyingOut(.stopped))), .request),
+    /// Each kind of work a VM can be owed: the request the report names it
+    /// by, and what the line reads for it — none for work Kernova owes on its
+    /// own account.
+    private static let owedWork: [(VMFollowUp.Work, (VMOwedWork, String)?)] = [
+        (.start, (.start, "Start Requested")),
+        (.restartBoot, (.restart, "Restart Requested")),
+        (.ephemeralBaselineRevert, nil),
+        (.sleepPause, nil),
+        (.wakeResume, nil),
+        (.mediaReconcile, nil),
+        (.accessoryAttach(registryID: 7), nil),
+        (.afterRestoration(.start(recovery: false)), (.start, "Start Requested")),
+        (.afterRestoration(.resume), (.resume, "Resume Requested")),
+        (.afterRestoration(.takeSnapshot), (.takeSnapshot, "Snapshot Requested")),
+        (.afterRestoration(.clone), (.clone, "Clone Requested")),
     ]
 
     /// The coarse state each status is in — the one rule relating them.
     private static let groups: [VMStatus: VMStateBucket] = [
         .stopped: .stopped, .initialBoot: .stopped, .failed: .stopped, .suspended: .suspended,
         .running: .running, .paused: .running, .heldByAnotherCopy: .heldByAnotherCopy, .preparing: .preparing,
-    ]
-
-    /// The color each status is shown in while nothing stands beside it.
-    private static let ownTints: [VMStatus: VMStatusTint] = [
-        .stopped: .stopped, .initialBoot: .warning, .failed: .error, .suspended: .warning,
-        .running: .running, .paused: .pausedInMemory, .heldByAnotherCopy: .heldByAnotherCopy,
-        .preparing: .warning,
     ]
 
     private static func followUp(_ work: VMFollowUp.Work) -> VMFollowUp {
@@ -139,26 +235,30 @@ struct VMStateReportTests {
         let fixtures = VMLifecycleFixtures.all
         try #require(fixtures.count == Self.fixtureRows.count)
         let lifecycles = Array(zip(fixtures, Self.fixtureRows)) + Self.extraLifecycles()
-        // None, each kind alone, and two at once in arrival order.
-        let owedCases: [[(VMFollowUp.Work, VMOwedWork)]] =
-            [[]] + Self.owedWork.map { [$0] } + [[Self.owedWork[1], Self.owedWork[0]]]
+        // Owed, and what the report and the line make of it: none, each kind
+        // alone, two at once in arrival order, and one request owed twice.
+        let owedCases: [(work: [VMFollowUp.Work], named: [(VMOwedWork, String)])] =
+            [([], [])] + Self.owedWork.map { ([$0.0], [$0.1].compactMap(\.self)) } + [
+                ([.restartBoot, .start], [(.restart, "Restart Requested"), (.start, "Start Requested")]),
+                ([.start, .afterRestoration(.start(recovery: false))], [(.start, "Start Requested")]),
+            ]
         let networks: [VMNetworkAttachment?] = [nil] + VMNetworkAttachment.allCases
 
         for (lifecycle, row) in lifecycles {
             for owed in owedCases {
                 for network in networks {
                     var owing = lifecycle
-                    owing.owed = owed.map { Self.followUp($0.0) }
+                    owing.owed = owed.work.map(Self.followUp)
                     let report = VMStateReport(
                         lifecycle: owing, heldByAnotherCopy: false, network: network, agentStatus: nil,
                         address: .notSeen)
-                    let label = "\(lifecycle.standing) \(row.operation.map(\.rawValue) ?? "-") owing \(owed.map(\.1))"
+                    let label = "\(row.line) \(lifecycle.standing) owing \(owed.work) on \(String(describing: network))"
 
                     // What the report states.
                     #expect(report.status == row.status, "\(label)")
                     #expect(report.failureMessage == row.failureMessage, "\(label)")
                     #expect(report.operation == row.operation, "\(label)")
-                    #expect(report.owed == owed.map(\.1), "\(label)")
+                    #expect(report.owed == owed.named.map(\.0), "\(label)")
                     #expect(report.session?.guest == row.guest, "\(label)")
                     #expect(report.session?.id == (row.guest == nil ? nil : Self.session), "\(label)")
                     #expect(report.session?.pendingStop == row.pendingStop, "\(label)")
@@ -169,22 +269,17 @@ struct VMStateReportTests {
                     // The one rule relating the status and the coarse state.
                     #expect(report.status.group == Self.groups[report.status], "\(label)")
 
-                    // The one rule every surface shows it by: the status,
-                    // then what Kernova is doing, then what it owes.
+                    // How it shows.
                     let shown = report.presentation()
-                    let besides = [report.operation?.displayName].compactMap(\.self) + report.owed.map(\.displayName)
-                    #expect(shown.parts == [report.status.displayName] + besides, "\(label)")
-                    #expect(shown.status == report.status, "\(label)")
-                    #expect(shown.isBusy == (report.operation != nil), "\(label)")
-                    #expect(shown.activity == report.operation?.displayName, "\(label)")
-                    let offNetwork = network != nil && network != .attached
-                    let expectedTint = besides.isEmpty && !offNetwork ? Self.ownTints[report.status] : .warning
-                    #expect(shown.tint == expectedTint, "\(label)")
-                    // The tooltip leads with the line every other surface
-                    // shows, and explains an owed restart exactly when one is.
+                    #expect(shown.parts == [row.line] + owed.named.map(\.1), "\(label)")
+                    #expect(shown.status == row.status, "\(label)")
+                    #expect(shown.isBusy == (row.operation != nil), "\(label)")
+                    #expect(shown.activity == (row.operation == nil ? nil : row.line), "\(label)")
+                    let asChosen = owed.named.isEmpty && (network == nil || network == .attached)
+                    #expect(shown.tint == (asChosen ? row.tint : .warning), "\(label)")
+                    let restart = owed.named.contains { $0.0 == .restart } ? [Self.restartNote] : []
+                    #expect(shown.notes == [row.note].compactMap(\.self) + restart, "\(label)")
                     #expect(shown.toolTip.hasPrefix(shown.text), "\(label)")
-                    let restartNote = "Kernova starts it again once its guest shuts down."
-                    #expect(shown.notes.contains(restartNote) == report.owed.contains(.restart), "\(label)")
                 }
             }
         }

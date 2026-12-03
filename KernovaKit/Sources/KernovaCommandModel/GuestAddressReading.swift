@@ -7,11 +7,10 @@ import Foundation
 public enum GuestAddressReading: Codable, Sendable, Hashable {
     /// The address the host last saw the guest use on its network.
     case observed(String)
-    /// Kernova can see one, and has not yet: the VM is running, or an
-    /// operation holds it.
+    /// A session is in memory, and Kernova has not seen its guest use an
+    /// address: not yet, or its network device is on no network.
     case notSeen
-    /// The VM is at rest with no operation holding it, so it has no guest to
-    /// see.
+    /// No session is in memory, so there is no guest to see.
     case notRunning
     /// Kernova can see no address for the guest as the VM is configured and
     /// attached.

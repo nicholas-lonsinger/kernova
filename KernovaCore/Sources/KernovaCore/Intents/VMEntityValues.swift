@@ -89,6 +89,10 @@ enum VMOperationOption: String, AppEnum {
     case removingStorageDisk
     case creatingRemovableDisk
     case cloning
+    case creating
+    case creatingClone
+    case importing
+    case cancelling
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Operation")
 
@@ -114,6 +118,10 @@ enum VMOperationOption: String, AppEnum {
         .removingStorageDisk: "Removing Storage Disk",
         .creatingRemovableDisk: "Creating Removable Disk",
         .cloning: "Cloning",
+        .creating: "Creating",
+        .creatingClone: "Cloning",
+        .importing: "Importing",
+        .cancelling: "Cancelling",
     ]
 
     /// The case naming `operation`.
@@ -141,22 +149,22 @@ enum VMOperationOption: String, AppEnum {
             case .removingStorageDisk: .removingStorageDisk
             case .creatingRemovableDisk: .creatingRemovableDisk
             case .cloning: .cloning
+            case .creating: .creating
+            case .creatingClone: .creatingClone
+            case .importing: .importing
+            case .cancelling: .cancelling
             }
     }
 }
 
-/// One ``VMOwedWork`` Kernova owes a VM, titled as ``VMOwedWork/displayName``
+/// One request Kernova owes a VM, a ``VMOwedWork``, titled as ``VMOwedWork/displayName``
 /// reads it.
 enum VMOwedWorkOption: String, AppEnum {
     case start
     case resume
     case restart
-    case baselineRevert
-    case pauseForSleep
-    case resumeAfterWake
-    case removableMediaUpdate
-    case usbAccessoryAttach
-    case request
+    case takeSnapshot
+    case clone
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Owed Work")
 
@@ -164,12 +172,8 @@ enum VMOwedWorkOption: String, AppEnum {
         .start: "Start Requested",
         .resume: "Resume Requested",
         .restart: "Restart Requested",
-        .baselineRevert: "Baseline Revert Pending",
-        .pauseForSleep: "Sleep Pause Pending",
-        .resumeAfterWake: "Wake Resume Pending",
-        .removableMediaUpdate: "Removable Media Update Pending",
-        .usbAccessoryAttach: "USB Accessory Attach Pending",
-        .request: "Request Pending",
+        .takeSnapshot: "Snapshot Requested",
+        .clone: "Clone Requested",
     ]
 
     /// The case naming `work`.
@@ -179,12 +183,8 @@ enum VMOwedWorkOption: String, AppEnum {
             case .start: .start
             case .resume: .resume
             case .restart: .restart
-            case .baselineRevert: .baselineRevert
-            case .pauseForSleep: .pauseForSleep
-            case .resumeAfterWake: .resumeAfterWake
-            case .removableMediaUpdate: .removableMediaUpdate
-            case .usbAccessoryAttach: .usbAccessoryAttach
-            case .request: .request
+            case .takeSnapshot: .takeSnapshot
+            case .clone: .clone
             }
     }
 }

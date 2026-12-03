@@ -132,26 +132,26 @@ extension VMCommandCore {
         case (.agent, .vm(let instance)):
             return instance.agentPresentation?.status.endsAWaitForTheAgent == true ? .met : .unmet
         case (.address, .vm(let instance)):
-            return Self.standing(of: addresses.reading(for: instance))
+            return Self.standing(of: addresses.reading(for: instance), atRest: instance.lifecycle.isAtRest)
         case (.address, .arriving(let arrival)):
-            return Self.standing(of: addresses.reading(arrivingAs: arrival.configuration))
+            return Self.standing(of: addresses.reading(arrivingAs: arrival.configuration), atRest: false)
         case (.running, .arriving), (.stopped, .arriving), (.agent, .arriving):
             return .unmet
         }
     }
 
-    /// How a guest address reading `reading` stands against
-    /// ``WaitCondition/address``.
+    /// How a guest address reading `reading`, of a VM `atRest` or not,
+    /// stands against ``WaitCondition/address``.
     ///
-    /// Reads no prediction of what comes next: a VM an operation holds is
-    /// unmet whether or not a start follows, because the step that ends an
-    /// operation admits the start owed after it before the VM can be read at
-    /// rest.
-    private static func standing(of reading: GuestAddressReading) -> WaitStanding {
+    /// Reads no prediction of what comes next: a VM with no guest that an
+    /// operation holds, or that is still being written, is unmet whether or
+    /// not a start follows, because the step that ends an operation admits
+    /// the start owed after it before the VM can be read at rest.
+    private static func standing(of reading: GuestAddressReading, atRest: Bool) -> WaitStanding {
         switch reading {
         case .observed: .met
         case .notSeen: .unmet
-        case .notRunning: .unreachable(.notRunning)
+        case .notRunning: atRest ? .unreachable(.notRunning) : .unmet
         case .unobservable(let reason): .unreachable(.noAddressToWaitFor(reason))
         }
     }

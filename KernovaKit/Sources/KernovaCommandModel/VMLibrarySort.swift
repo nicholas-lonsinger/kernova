@@ -52,14 +52,13 @@ public enum VMLibrarySort: String, Codable, CaseIterable, Sendable {
         /// recorded none.
         case unrecorded
 
-        /// How a VM in `state`, whose run was last recorded at `lastRunAt`,
-        /// reads: ``live`` for a state a session may be live in, else when it
-        /// last ran.
-        public init(state: VMStateBucket, lastRunAt: Date?) {
-            switch state {
-            case .running, .heldByAnotherCopy: self = .live
-            case .stopped, .suspended, .preparing: self = lastRunAt.map { .ended($0) } ?? .unrecorded
-            }
+        /// How a VM reporting `state`, whose run was last recorded at
+        /// `lastRunAt`, reads: ``live`` while a session is in memory or
+        /// another copy holds it, else when it last ran.
+        public init(_ state: VMStateReport, lastRunAt: Date?) {
+            self =
+                state.session != nil || state.status == .heldByAnotherCopy
+                ? .live : lastRunAt.map { .ended($0) } ?? .unrecorded
         }
     }
 

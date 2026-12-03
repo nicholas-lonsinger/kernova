@@ -26,13 +26,12 @@ struct StatusWireNameTests {
             (.updatingRemovableMedia, "updatingRemovableMedia"), (.forceStopping, "forceStopping"),
             (.discardingSavedState, "discardingSavedState"), (.deleting, "deleting"),
             (.creatingStorageDisk, "creatingStorageDisk"), (.removingStorageDisk, "removingStorageDisk"),
-            (.creatingRemovableDisk, "creatingRemovableDisk"), (.cloning, "cloning"),
+            (.creatingRemovableDisk, "creatingRemovableDisk"), (.cloning, "cloning"), (.creating, "creating"),
+            (.creatingClone, "creatingClone"), (.importing, "importing"), (.cancelling, "cancelling"),
         ]
         let owed: [(VMOwedWork, String)] = [
-            (.start, "start"), (.resume, "resume"), (.restart, "restart"), (.baselineRevert, "baselineRevert"),
-            (.pauseForSleep, "pauseForSleep"), (.resumeAfterWake, "resumeAfterWake"),
-            (.removableMediaUpdate, "removableMediaUpdate"), (.usbAccessoryAttach, "usbAccessoryAttach"),
-            (.request, "request"),
+            (.start, "start"), (.resume, "resume"), (.restart, "restart"), (.takeSnapshot, "takeSnapshot"),
+            (.clone, "clone"),
         ]
         let guests: [(VMGuestState, String)] = [
             (.notStarted, "notStarted"), (.executing, "executing"), (.paused, "paused"),

@@ -17,7 +17,8 @@ public struct VMStateReport: Codable, Sendable, Hashable {
     /// The operation holding the VM — the one a request refused as busy
     /// names — `nil` while none does.
     public let operation: VMHoldingOperation?
-    /// The work Kernova owes the VM, in the order it is owed.
+    /// The requests someone made that Kernova owes the VM, in the order they
+    /// are owed.
     public let owed: [VMOwedWork]
     /// The session in memory, `nil` while none is.
     public let session: VMSessionReport?
@@ -55,13 +56,22 @@ public struct VMStateReport: Codable, Sendable, Hashable {
         self.address = address
     }
 
-    /// The report of a VM a create, clone or import is still writing, whose
-    /// guest's address reads `address`.
-    public static func preparing(address: GuestAddressReading) -> VMStateReport {
+    /// The report of a VM `operation` — a create, clone or import, or its
+    /// cancel — is still writing, whose guest's address reads `address`.
+    public static func arriving(_ operation: VMHoldingOperation, address: GuestAddressReading) -> VMStateReport {
         VMStateReport(
-            status: .preparing, failureMessage: nil, operation: nil, owed: [], session: nil, network: nil,
+            status: .preparing, failureMessage: nil, operation: operation, owed: [], session: nil, network: nil,
             agentStatus: nil, address: address)
     }
+
+    /// What holds the VM, as it reads after "is" in a sentence ("Tahoe is
+    /// taking a snapshot."): the operation while one does, and otherwise
+    /// what the VM is.
+    public var phrase: String { operation?.phrase ?? status.phrase }
+
+    /// Whether a display window has a session to show: one is in memory, or
+    /// an operation is bringing one up.
+    public var hasSessionToShow: Bool { session != nil || operation?.bringsUpASession == true }
 }
 
 /// The operation holding a VM, as every surface names it.
@@ -91,6 +101,14 @@ public enum VMHoldingOperation: String, Codable, CaseIterable, Sendable {
     case removingStorageDisk
     case creatingRemovableDisk
     case cloning
+    /// A create writing a new VM.
+    case creating
+    /// A clone writing the copy.
+    case creatingClone
+    /// An import writing the VM it brings in.
+    case importing
+    /// A create, clone or import being cancelled.
+    case cancelling
 
     /// What a person reads for it.
     public var displayName: String {
@@ -115,11 +133,15 @@ public enum VMHoldingOperation: String, Codable, CaseIterable, Sendable {
         case .creatingStorageDisk: "Creating Storage Disk"
         case .removingStorageDisk: "Removing Storage Disk"
         case .creatingRemovableDisk: "Creating Removable Disk"
-        case .cloning: "Cloning"
+        case .cloning, .creatingClone: "Cloning"
+        case .creating: "Creating"
+        case .importing: "Importing"
+        case .cancelling: "Cancelling"
         }
     }
 
-    /// What the VM is doing, as it reads after "is busy" in a sentence.
+    /// What the VM is doing, as it reads after "is" or "is busy" in a
+    /// sentence.
     public var phrase: String {
         switch self {
         case .starting: "starting"
@@ -143,32 +165,45 @@ public enum VMHoldingOperation: String, Codable, CaseIterable, Sendable {
         case .removingStorageDisk: "removing a storage disk"
         case .creatingRemovableDisk: "creating a removable disk"
         case .cloning: "being cloned"
+        case .creating: "being created"
+        case .creatingClone: "being created as a clone"
+        case .importing: "being imported"
+        case .cancelling: "being cancelled"
+        }
+    }
+
+    /// Whether the operation brings up a session: a start, a restore, a
+    /// guest setup or a revert.
+    public var bringsUpASession: Bool {
+        switch self {
+        case .starting, .restoringSavedState, .installingMacOS, .downloadingInstallerImage, .revertingToSnapshot,
+            .revertingToBaseline:
+            true
+        case .pausing, .resuming, .suspending, .takingSnapshot, .deletingSnapshot, .attachingUSBAccessory,
+            .detachingUSBAccessory, .updatingRemovableMedia, .forceStopping, .discardingSavedState, .deleting,
+            .creatingStorageDisk, .removingStorageDisk, .creatingRemovableDisk, .cloning, .creating, .creatingClone,
+            .importing, .cancelling:
+            false
         }
     }
 }
 
-/// Work Kernova owes a VM, which runs once nothing holds it — or, for a
-/// restart, once its session ends.
+/// A request someone made of a VM that Kernova still owes it: one waiting for
+/// nothing to hold the VM, or — a restart — for its session to end. Work
+/// Kernova owes on its own account (the Ephemeral baseline revert, the sleep
+/// pause and wake resume, a media update, a paired accessory's attach) is
+/// how it carries out what was asked, not a request, and is not reported.
 public enum VMOwedWork: String, Codable, CaseIterable, Sendable {
-    /// A Start someone asked for.
+    /// A Start, waiting for the VM to be free.
     case start
-    /// A Resume someone asked for, waiting out the return to the Ephemeral
-    /// baseline.
+    /// A Resume, waiting out the return to the Ephemeral baseline.
     case resume
     /// A Restart's boot, owed to the live session's end.
     case restart
-    /// The return to the Ephemeral Mode baseline a session's end owes.
-    case baselineRevert
-    /// The pause before the Mac sleeps.
-    case pauseForSleep
-    /// The resume after the Mac wakes of a guest its sleep paused.
-    case resumeAfterWake
-    /// The removable-media update an edit owes a live session.
-    case removableMediaUpdate
-    /// A remembered USB accessory's automatic attach.
-    case usbAccessoryAttach
-    /// Another request, waiting out the return to the Ephemeral baseline.
-    case request
+    /// A snapshot, waiting out the return to the Ephemeral baseline.
+    case takeSnapshot
+    /// A clone, waiting out the return to the Ephemeral baseline.
+    case clone
 
     /// What a person reads for it.
     public var displayName: String {
@@ -176,12 +211,8 @@ public enum VMOwedWork: String, Codable, CaseIterable, Sendable {
         case .start: "Start Requested"
         case .resume: "Resume Requested"
         case .restart: "Restart Requested"
-        case .baselineRevert: "Baseline Revert Pending"
-        case .pauseForSleep: "Sleep Pause Pending"
-        case .resumeAfterWake: "Wake Resume Pending"
-        case .removableMediaUpdate: "Removable Media Update Pending"
-        case .usbAccessoryAttach: "USB Accessory Attach Pending"
-        case .request: "Request Pending"
+        case .takeSnapshot: "Snapshot Requested"
+        case .clone: "Clone Requested"
         }
     }
 }
@@ -222,15 +253,6 @@ public enum VMGuestState: String, Codable, CaseIterable, Sendable {
     /// Paused with its memory held live — by Pause, the Mac's sleep, or an
     /// operation writing its state.
     case paused
-
-    /// What a person reads for it.
-    public var displayName: String {
-        switch self {
-        case .notStarted: "Not Started"
-        case .executing: "Executing"
-        case .paused: "Paused"
-        }
-    }
 }
 
 /// A stop in flight on a session, which ends it.
@@ -240,14 +262,6 @@ public enum VMPendingStop: String, Codable, CaseIterable, Sendable {
     /// The operation holding the session ending it itself — a revert's
     /// teardown, the installer's own stop.
     case byOperation
-
-    /// What a person reads for it.
-    public var displayName: String {
-        switch self {
-        case .forceStop: "Force Stop"
-        case .byOperation: "Operation\u{2019}s Stop"
-        }
-    }
 }
 
 /// A live network device as its attachment last reported it.

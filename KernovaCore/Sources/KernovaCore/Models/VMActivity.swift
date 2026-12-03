@@ -931,33 +931,33 @@ package final class VMActivity {
     // MARK: - Waiting Out Restorations
 
     /// Runs `attempt`, resolving `outcome`; when it meets a baseline revert it
-    /// waits out (``VMAwaitsRestoration``), queues it behind that revert as a
-    /// follow-up making `request` — run again in the step the revert ends if
+    /// waits out (``VMAwaitsRestoration``), queues it behind that revert as the
+    /// follow-up `waiting` names — run again in the step the revert ends if
     /// it landed, and failing with ``VMRestorationFailed`` otherwise.
     ///
     /// The one way a request waits out its VM's return to the Ephemeral
     /// baseline: the attempt run again is decided afresh in the step the
     /// revert ends, before anything else can be.
     func attemptWaitingOutRestorations(
-        _ request: VMAdmission.Request?, resolving outcome: VMOutcome,
+        _ waiting: VMFollowUp.Waiting, resolving outcome: VMOutcome,
         _ attempt: @escaping @MainActor (VMOutcome) throws -> Void
     ) throws {
         do {
             try attempt(outcome)
-        } catch let waiting as VMAwaitsRestoration {
+        } catch let awaits as VMAwaitsRestoration {
             logger.log(
                 .notice,
                 "A request on '\(self.name, privacy: .public)' waits for its return to the Ephemeral baseline"
             )
             follow(
                 VMFollowUp(
-                    scope: .vm, rank: .ordinary, work: .afterRestoration(request), request: request,
+                    scope: .vm, rank: .ordinary, work: .afterRestoration(waiting), request: waiting.request,
                     outcome: outcome
                 ) {
                     [weak self] outcome in
                     guard let self else { throw CancellationError() }
-                    try self.requireLanded(waiting.restoration)
-                    try self.attemptWaitingOutRestorations(request, resolving: outcome, attempt)
+                    try self.requireLanded(awaits.restoration)
+                    try self.attemptWaitingOutRestorations(waiting, resolving: outcome, attempt)
                 })
         }
     }

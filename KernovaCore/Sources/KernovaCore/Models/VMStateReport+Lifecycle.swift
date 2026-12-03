@@ -19,7 +19,7 @@ extension VMStateReport {
         let (status, failureMessage) = Self.status(of: lifecycle, heldByAnotherCopy: heldByAnotherCopy)
         self.init(
             status: status, failureMessage: failureMessage, operation: lifecycle.holdingOperation,
-            owed: lifecycle.owed.map { VMOwedWork($0.work) }, session: lifecycle.sessionReport, network: network,
+            owed: lifecycle.owedRequests, session: lifecycle.sessionReport, network: network,
             agentStatus: agentStatus, address: address)
     }
 
@@ -103,22 +103,28 @@ extension VMHoldingOperation {
     }
 }
 
+extension VMLifecycle {
+    /// The requests someone made that Kernova owes the VM, in the order they
+    /// are owed, each named once.
+    fileprivate var owedRequests: [VMOwedWork] {
+        owed.compactMap { VMOwedWork($0.work) }.reduce(into: []) { named, work in
+            if !named.contains(work) { named.append(work) }
+        }
+    }
+}
+
 extension VMOwedWork {
-    /// The name of a follow-up doing `work`: a request waiting out the
-    /// return to the Ephemeral baseline by the request.
-    init(_ work: VMFollowUp.Work) {
-        self =
-            switch work {
-            case .start, .afterRestoration(.start?): .start
-            case .afterRestoration(.resume?): .resume
-            case .afterRestoration: .request
-            case .restartBoot: .restart
-            case .ephemeralBaselineRevert: .baselineRevert
-            case .sleepPause: .pauseForSleep
-            case .wakeResume: .resumeAfterWake
-            case .mediaReconcile: .removableMediaUpdate
-            case .accessoryAttach: .usbAccessoryAttach
-            }
+    /// The request a follow-up doing `work` carries out, `nil` for work
+    /// Kernova owes on its own account.
+    init?(_ work: VMFollowUp.Work) {
+        switch work {
+        case .start, .afterRestoration(.start): self = .start
+        case .afterRestoration(.resume): self = .resume
+        case .afterRestoration(.takeSnapshot): self = .takeSnapshot
+        case .afterRestoration(.clone): self = .clone
+        case .restartBoot: self = .restart
+        case .ephemeralBaselineRevert, .sleepPause, .wakeResume, .mediaReconcile, .accessoryAttach: return nil
+        }
     }
 }
 

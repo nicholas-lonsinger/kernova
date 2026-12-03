@@ -1037,7 +1037,7 @@ extension CommandErrorDTO {
             // run: when that leaves none of the admitted verbs, neither
             // sentence about them is true.
             {
-                let state = vm.state.status.phrase
+                let state = vm.state.phrase
                 let refused = settings.enumerated().map { index, entry in
                     index == 0
                         ? "\(entry.key) cannot be set to \u{201C}\(entry.value)\u{201D}"
@@ -1059,7 +1059,7 @@ extension CommandErrorDTO {
                 return [opening, accepted, processEnd?.text].compactMap(\.self).joined(separator: " ")
             }()
         case .changeTakesStoppedVM(let vm, let change):
-            "\u{201C}\(vm.name)\u{201D} is \(vm.state.status.phrase). " + change.sentence
+            "\u{201C}\(vm.name)\u{201D} is \(vm.state.phrase). " + change.sentence
         case .busy(let vm, let operation, let processEnd):
             "\u{201C}\(vm.name)\u{201D} is busy \(operation). Wait for it to finish, then try again."
                 + (processEnd.map { " " + $0.text } ?? "")

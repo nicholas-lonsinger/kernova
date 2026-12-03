@@ -47,7 +47,7 @@ public enum VMStatus: String, Codable, CaseIterable, Sendable {
         switch self {
         case .stopped: "stopped"
         case .initialBoot: "not yet booted"
-        case .failed: "failed"
+        case .failed: "stopped after a failure"
         case .suspended: "suspended"
         case .running: "running"
         case .paused: "paused"

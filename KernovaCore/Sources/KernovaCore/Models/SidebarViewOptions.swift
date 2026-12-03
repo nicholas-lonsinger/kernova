@@ -62,7 +62,7 @@ extension LibraryEntry {
     /// no run recorded.
     var lastRun: VMLibrarySort.LastRun {
         guard case .vm(let instance) = self else { return .unrecorded }
-        return VMLibrarySort.LastRun(state: instance.stateBucket, lastRunAt: instance.hostState.lastRunAt)
+        return VMLibrarySort.LastRun(instance.stateReport, lastRunAt: instance.hostState.lastRunAt)
     }
 
     /// What a person reads for this entry's status.
@@ -71,7 +71,7 @@ extension LibraryEntry {
         case .vm(let instance):
             instance.statePresentation.text
         case .arriving(let arrival):
-            arrival.displayLabel
+            arrival.statePresentation.text
         case .unreadable:
             UnreadableVM.statusText
         case .pending:
@@ -104,24 +104,29 @@ extension VMLibrarySort {
                 "Created \($0.createdAt.formatted(date: .abbreviated, time: .omitted))"
             } ?? entry.statusName
         case .lastRun:
-            switch entry.lastRun {
-            case .live:
-                // A session settled running states when it started — not how
-                // long it ran, which pauses and host sleep would overstate;
-                // one paused, held by another copy, or with anything beside
-                // its status states its status.
-                if case .vm(let instance) = entry, case let shown = instance.statePresentation,
-                    shown.status == .running, shown.showsStatusAlone,
+            // A VM Kernova is doing something to, or owes a request, states
+            // that; one settled running states when it started — not how
+            // long it ran, which pauses and host sleep would overstate; one
+            // paused, or held by another copy, states its status.
+            if case .vm(let instance) = entry, case let shown = instance.statePresentation,
+                !shown.showsStatusAlone || entry.lastRun == .live
+            {
+                if shown.showsStatusAlone, shown.status == .running,
                     let started = instance.sessionContext?.runningSince
                 {
                     "Started \(Self.ago(started, now: now(), calendar: calendar))"
                 } else {
-                    entry.statusName
+                    shown.text
                 }
-            case .ended(let date):
-                "Last run \(Self.ago(date, now: now(), calendar: calendar))"
-            case .unrecorded:
-                "No run recorded"
+            } else {
+                switch entry.lastRun {
+                case .live:
+                    entry.statusName
+                case .ended(let date):
+                    "Last run \(Self.ago(date, now: now(), calendar: calendar))"
+                case .unrecorded:
+                    "No run recorded"
+                }
             }
         }
     }

@@ -68,10 +68,12 @@ final class GuestAddressObserver {
     }
 
     /// How `instance`'s guest address stands — the one answer every surface
-    /// states: the address a read begun during its live session found, else
-    /// why there is none — its live network device is on no network, Kernova
-    /// can see none as the VM is configured and attached, the VM is at rest,
-    /// or not seen yet.
+    /// states, decided in this order: Kernova can see none for the guest as
+    /// this build and the VM's configuration stand; no session is in memory,
+    /// so there is no guest; its live network device is on no network; the
+    /// device is on a network Kernova cannot see — a Bridged VM on its
+    /// bridge; and otherwise the address a read begun during the session
+    /// found, or not seen yet.
     ///
     /// The entry a read finds is the host's, which no session owns: a guest
     /// leaving the bridge flushes only the bridge's forwarding table (XNU
@@ -80,18 +82,35 @@ final class GuestAddressObserver {
     /// the previous session's guest refreshed is still there, and nothing the
     /// table reports tells the two guests apart.
     func reading(for instance: VMInstance) -> GuestAddressReading {
-        // A detached device is on no network to be seen on, whichever network
-        // the configuration names.
+        let config = instance.configuration
+        guard canEverObserve(config) else { return .unobservable(Self.unobservability(of: config)) }
+        guard let session = instance.lifecycle.sessionID else { return .notRunning }
+        // A detached device is on no network to be seen on; a Bridged VM's
+        // comes back on its bridge or on its own NAT network, which Kernova
+        // sees.
         if case .detached? = instance.networkAttachment { return .notSeen }
-        guard key(for: instance) != nil else { return .unobservable(Self.unobservability(of: instance.configuration)) }
-        if let watch = watch(of: instance), let seen = sightings[watch] { return .observed(seen) }
-        return instance.isAtRest ? .notRunning : .notSeen
+        guard let key = key(for: instance) else { return .unobservable(.bridged) }
+        return sightings[Watch(session: session, key: key)].map(GuestAddressReading.observed) ?? .notSeen
     }
 
     /// ``reading(for:)`` for a VM configured as `config` that is still being
-    /// written, which runs nothing and is not at rest.
+    /// written, which has no session.
     func reading(arrivingAs config: VMConfiguration) -> GuestAddressReading {
-        key(for: config, attachedTo: nil) == nil ? .unobservable(Self.unobservability(of: config)) : .notSeen
+        canEverObserve(config) ? .notRunning : .unobservable(Self.unobservability(of: config))
+    }
+
+    /// Whether this build can see an address for a guest configured as
+    /// `config` on some network its device can be on: one this build
+    /// realizes as an app-managed vmnet network, or Bridged, whose device
+    /// falls back to one of its own.
+    private func canEverObserve(_ config: VMConfiguration) -> Bool {
+        guard entitlements.supportsGuestAddressObservation, let mac = config.macAddress, EthernetAddress(mac) != nil,
+            let joined = config.joinedNetwork
+        else { return false }
+        switch entitlements.realization(of: joined) {
+        case .vmnet?, .bridged?: return true
+        case .systemNAT?, nil: return false
+        }
     }
 
     /// Why nothing here states an address for a guest configured as `config`

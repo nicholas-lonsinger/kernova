@@ -120,7 +120,7 @@ final class DetailContainerViewController: NSViewController {
             return
         }
         if case .arriving(let arrival)? = viewModel.selectedEntry {
-            showStatusPlaceholder(label: arrival.displayLabel)
+            showStatusPlaceholder(label: arrival.statePresentation.text)
             return
         }
         if case .pending? = viewModel.selectedEntry {
@@ -246,8 +246,8 @@ final class DetailContainerViewController: NSViewController {
                 // never leave `unloadedLibraryView`.
                 _ = self.viewModel.hasLoadedLibrary
                 _ = self.viewModel.selectedInstance
-                // A selected arrival's label follows its stage ("Cancelling…").
-                _ = self.viewModel.selectedEntry?.arrival?.displayLabel
+                // A selected arrival's label follows its stage (Cancelling).
+                _ = self.viewModel.selectedEntry?.arrival?.statePresentation
                 _ = self.viewModel.selectedInstance?.displayOverlays
                 _ = self.viewModel.selectedInstance?.displayMode
                 _ = self.viewModel.selectedInstance?.detailPaneMode

@@ -105,11 +105,12 @@ package final class VMArrival {
         case cloning
         case importing
 
-        var displayLabel: String {
+        /// The operation writing an arrival of this kind.
+        var operation: VMHoldingOperation {
             switch self {
-            case .creating: "Creating\u{2026}"
-            case .cloning: "Cloning\u{2026}"
-            case .importing: "Importing\u{2026}"
+            case .creating: .creating
+            case .cloning: .creatingClone
+            case .importing: .importing
             }
         }
 
@@ -240,8 +241,20 @@ package final class VMArrival {
     /// Whether a cancel was taken, before the rename or during it.
     var isCancelling: Bool { stage == .cancelling || stage == .withdrawing }
 
-    /// What a surface shows for this row.
-    package var displayLabel: String { isCancelling ? "Cancelling\u{2026}" : kind.displayLabel }
+    /// What is writing the arrival, as its report names it.
+    package var operation: VMHoldingOperation { isCancelling ? .cancelling : kind.operation }
+
+    /// The arrival's state as every surface reports it, its guest's address
+    /// reading `address`.
+    package func stateReport(address: GuestAddressReading) -> VMStateReport {
+        .arriving(operation, address: address)
+    }
+
+    /// The arrival's state as every surface in the app shows it — which
+    /// reads nothing of the address.
+    package var statePresentation: VMStatePresentation {
+        stateReport(address: .notRunning).presentation()
+    }
 
     @ObservationIgnored private let run: @MainActor (VMArrival) async throws -> VMInstance
 

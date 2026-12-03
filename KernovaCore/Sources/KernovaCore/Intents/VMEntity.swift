@@ -149,7 +149,7 @@ package struct VMEntity: IndexedEntity {
     /// each ``VMStateReport/Field``.
     init(_ info: VMInfo) {
         self.id = info.id
-        self.lastRun = VMLibrarySort.LastRun(state: info.state.status.group, lastRunAt: info.lastRunAt)
+        self.lastRun = VMLibrarySort.LastRun(info.state, lastRunAt: info.lastRunAt)
         self.stateText = info.state.presentation().text
         for field in VMInfo.Field.allCases {
             switch field {

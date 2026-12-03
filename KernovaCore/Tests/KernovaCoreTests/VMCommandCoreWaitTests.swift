@@ -199,7 +199,7 @@ struct VMCommandCoreWaitTests {
         var value = false
     }
 
-    @Test("A power-off under an operation showing its base status meets a wait for stopped only at rest")
+    @Test("A power-off under an operation meets a wait for stopped only at rest")
     func aWaitForStoppedWaitsOutTheOperationAndTheRevert() async throws {
         let kinds: [VMNonBringUpKind] = [
             .pausing, .resuming, .saving, .capturingSnapshot(.live), .capturingSnapshot(.stopped),
@@ -207,14 +207,10 @@ struct VMCommandCoreWaitTests {
             .reconcilingMedia, .discardingSavedState, .deleting, .creatingStorageDisk,
             .removingStorageDisk, .creatingRemovableMedia, .copyingOut(.live), .copyingOut(.stopped),
         ]
-        // The ones a guest can power off under that show the rest the
-        // session's end leaves the VM at while they still hold it.
-        let presentingRest = kinds.filter {
-            let declaration = $0.operationKind.declaration
-            return declaration.pane == .base && declaration.toleratedSessionActions.contains(.requestStop)
-        }
-        try #require(!presentingRest.isEmpty)
-        for kind in presentingRest {
+        // The ones a guest can be asked to power off under.
+        let stoppable = kinds.filter { $0.operationKind.declaration.toleratedSessionActions.contains(.requestStop) }
+        try #require(!stoppable.isEmpty)
+        for kind in stoppable {
             let clock = GatedEngineClock()
             let virtualization = SuspendingMockVirtualizationService()
             virtualization.shouldSuspendOnStart = false
