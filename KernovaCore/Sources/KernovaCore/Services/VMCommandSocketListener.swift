@@ -27,7 +27,7 @@ package final class VMCommandSocketListener {
         subsystem: "app.kernova", category: "VMCommandSocketListener")
 
     private let router: VMCommandEnvelopeRouter
-    private let authorizer: (any PeerAuthorizing)?
+    private let makeAuthorizer: @Sendable () -> (any PeerAuthorizing)?
     private let copyClaim: Result<AppCopyClaim, AppCopyClaim.Unavailable>
     private let awaitReady: @MainActor @Sendable () async -> Void
     private let prepareToSurface: @MainActor @Sendable () -> Void
@@ -45,32 +45,33 @@ package final class VMCommandSocketListener {
 
     /// Prepares the socket, which nothing binds until `start()`.
     ///
-    /// A `copyClaim` this build could not make, or a `nil` `authorizer`, is the
-    /// degraded build: `start()` binds nothing and says why once.
+    /// A `copyClaim` this build could not make, or a `makeAuthorizer` that
+    /// answers `nil`, is the degraded build: `start()` binds nothing and says
+    /// why once. `start()` runs `makeAuthorizer` off the main actor.
     ///
-    /// `awaitReady` is the app's first library read. The socket is bound before
-    /// that read lands, so a client that just launched the app finds something
-    /// to connect to, which means a verb answered eagerly would report an empty
-    /// library as the truth. Every request waits on it.
+    /// `awaitReady` is the app's first library read. The socket can be bound
+    /// before that read lands, so a client that just launched the app finds
+    /// something to connect to, which means a verb answered eagerly would
+    /// report an empty library as the truth. Every request waits on it.
     ///
     /// `prepareToSurface` readies the app to put a window on screen without
     /// activating it; the client that asked is the one that activates it.
     package init(
         router: VMCommandEnvelopeRouter,
-        authorizer: (any PeerAuthorizing)?,
+        makeAuthorizer: @Sendable @escaping () -> (any PeerAuthorizing)?,
         copyClaim: Result<AppCopyClaim, AppCopyClaim.Unavailable>,
         awaitReady: @MainActor @Sendable @escaping () async -> Void,
         prepareToSurface: @MainActor @Sendable @escaping () -> Void
     ) {
         self.router = router
-        self.authorizer = authorizer
+        self.makeAuthorizer = makeAuthorizer
         self.copyClaim = copyClaim
         self.awaitReady = awaitReady
         self.prepareToSurface = prepareToSurface
     }
 
     /// Binds the socket and begins accepting same-team clients.
-    package func start() {
+    package func start() async {
         let socketPath: String
         switch copyClaim {
         case .success(let claim):
@@ -93,7 +94,7 @@ package final class VMCommandSocketListener {
             )
             return
         }
-        guard let authorizer else {
+        guard let authorizer = await Self.resolve(makeAuthorizer) else {
             Self.logger.log(
                 .warning,
                 "No peer authorizer for this build's signature — the command socket stays closed")
@@ -133,6 +134,13 @@ package final class VMCommandSocketListener {
         Self.logger.log(
             .notice,
             "Listening for VM commands at \(socketPath, privacy: .public)")
+    }
+
+    @concurrent
+    nonisolated private static func resolve(
+        _ makeAuthorizer: @Sendable () -> (any PeerAuthorizing)?
+    ) async -> (any PeerAuthorizing)? {
+        makeAuthorizer()
     }
 
     #if DEBUG

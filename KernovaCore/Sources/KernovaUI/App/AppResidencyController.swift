@@ -96,7 +96,7 @@ final class AppResidencyController: WindowResidencyHosting {
     /// launch is answered rather than failing for a door that isn't there yet.
     ///
     /// Every door shares one ``LibraryReadiness`` and waits on it before any
-    /// verb: each is open before the app's first library read lands — which is
+    /// verb: none waits for the app's first library read to open — which is
     /// the point, so that a request arriving during launch finds something to
     /// answer it — and a verb run against a library that has not landed yet
     /// finds no VM to address.
@@ -122,11 +122,11 @@ final class AppResidencyController: WindowResidencyHosting {
         viewModel.attachSourceAuthority(PowerboxSourceAuthority())
         let socket = VMCommandSocketListener(
             router: VMCommandEnvelopeRouter(commands: viewModel.commandsLeavingEditsOpen),
-            authorizer: SameTeamPeerAuthorizer(),
+            makeAuthorizer: { SameTeamPeerAuthorizer() },
             copyClaim: copyClaim,
             awaitReady: { await readiness.ready() },
             prepareToSurface: { [weak self] in self?.prepareForExternalSurface() })
-        socket.start()
+        Task { await socket.start() }
         commandSocket = socket
 
         urlGateway = VMURLGateway(

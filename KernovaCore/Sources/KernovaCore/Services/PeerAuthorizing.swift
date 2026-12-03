@@ -73,6 +73,10 @@ package struct SameTeamPeerAuthorizer: PeerAuthorizing {
         subsystem: "app.kernova", category: "SameTeamPeerAuthorizer")
 
     /// Reads this build's own team, or fails when it has none.
+    ///
+    /// Off the main thread only: the team comes with the signing information,
+    /// whose certificate trust evaluation Security reports as a
+    /// `com.apple.runtime-issues` fault when it runs on the main thread.
     package init?() {
         // Read from this process's own signature, never written down: a
         // hardcoded team would admit the wrong peers in any build signed with
