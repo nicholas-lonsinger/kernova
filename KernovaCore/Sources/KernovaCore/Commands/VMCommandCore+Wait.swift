@@ -20,15 +20,15 @@ extension VMCommandCore {
     /// - when the VM leaves the library otherwise, with ``WaitEnding/removed``.
     /// - for ``WaitCondition/address``, at once — at the start included —
     ///   when Kernova can see no address for the guest as the VM is
-    ///   configured, with ``WaitEnding/noAddressToWaitFor(_:)``, and when the
-    ///   VM is at rest, with ``WaitEnding/notRunning``. It reads only where the
-    ///   VM is now: one an operation holds is waited through until it rests,
-    ///   whatever follows the operation.
-    /// - when `timeout` seconds pass first, with ``WaitEnding/timedOut(seconds:)``;
-    ///   a `nil` `timeout` leaves the wait unbounded.
+    ///   configured, with ``WaitEnding/noAddressToWaitFor(_:)``; when the VM
+    ///   is at rest, with ``WaitEnding/notRunning``; and when another copy of
+    ///   Kernova holds it, with ``CommandError/heldByAnotherCopy(vm:)``. It
+    ///   reads only where the VM is now: one an operation holds is waited
+    ///   through until it rests, whatever follows the operation.
+    /// - when `timeout` seconds pass first, with ``WaitEnding/timedOut(seconds:)``.
     /// - when the caller is cancelled, with `CancellationError`.
     package func wait(
-        _ selector: VMSelector, until condition: WaitCondition, timeout: TimeInterval?
+        _ selector: VMSelector, until condition: WaitCondition, timeout: TimeInterval
     ) async throws -> VMInfo {
         try Self.requireUsable(timeout)
         var start = try resolveEntry(selector)
@@ -52,19 +52,15 @@ extension VMCommandCore {
                 return nil
             case .unreachable(let ending):
                 return .ended(.waitEnded(vm: summary(entry), condition: condition, ending: ending))
+            case .heldByAnotherCopy:
+                return .ended(.heldByAnotherCopy(vm: summary(entry)))
             }
         }
-        let ended: WaitReading
-        if let timeout {
-            let deadline = ObservedChangeDeadline(seconds: timeout, clock: clock)
-            guard let read = try await waitForObservedValue(reading, before: deadline) else {
-                let current = library.entries.first(where: { $0.id == id })?.addressable ?? start
-                throw CommandError.waitEnded(
-                    vm: summary(current), condition: condition, ending: .timedOut(seconds: timeout))
-            }
-            ended = read
-        } else {
-            ended = try await waitForObservedValue(reading)
+        let deadline = ObservedChangeDeadline(seconds: timeout, clock: clock)
+        guard let ended = try await waitForObservedValue(reading, before: deadline) else {
+            let current = library.entries.first(where: { $0.id == id })?.addressable ?? start
+            throw CommandError.waitEnded(
+                vm: summary(current), condition: condition, ending: .timedOut(seconds: timeout))
         }
         switch ended {
         case .met(let info): return info
@@ -127,8 +123,10 @@ extension VMCommandCore {
         case (.stopped, .vm(let instance)):
             // At rest, and no operation holding the VM: one that holds it
             // reads stopped once the guest powers off under it, before the
-            // revert or boot it owes is admitted.
-            return instance.lifecycle.settled == .rests(.stopped) ? .met : .unmet
+            // revert or boot it owes is admitted. A VM another copy of Kernova
+            // holds rests here as this copy last read it, which says nothing
+            // of what that copy has done with it.
+            return instance.lifecycle.settled == .rests(.stopped) && !instance.heldByAnotherCopy ? .met : .unmet
         case (.agent, .vm(let instance)):
             return instance.agentPresentation?.status.endsAWaitForTheAgent == true ? .met : .unmet
         case (.address, .vm(let instance)):
@@ -152,6 +150,7 @@ extension VMCommandCore {
         case .observed: .met
         case .notSeen: .unmet
         case .notRunning: atRest ? .unreachable(.notRunning) : .unmet
+        case .heldByAnotherCopy: .heldByAnotherCopy
         case .unobservable(let reason): .unreachable(.noAddressToWaitFor(reason))
         }
     }
@@ -189,4 +188,7 @@ private enum WaitStanding {
     case unmet
     /// No change a wait can see meets it, as the ending says.
     case unreachable(WaitEnding)
+    /// Another copy of Kernova holds the VM, so this copy sees nothing of its
+    /// guest to meet the condition with.
+    case heldByAnotherCopy
 }

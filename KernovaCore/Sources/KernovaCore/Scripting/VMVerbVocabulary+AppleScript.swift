@@ -12,6 +12,7 @@ extension VMVerbVocabulary {
         case .start: "start"
         case .stop: "stop"
         case .restart: "restart"
+        case .cancelRestart: "cancel restart"
         case .pause: "pause"
         case .resume: "resume"
         case .suspend: "suspend"

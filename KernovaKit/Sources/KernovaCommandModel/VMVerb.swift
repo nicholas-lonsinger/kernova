@@ -27,6 +27,7 @@ public enum VMVerb: String, Codable, Sendable, Hashable, CaseIterable {
     case resume
     case suspend
     case restart
+    case cancelRestart
     case open
     case reveal
     case showInFinder
@@ -76,7 +77,7 @@ public enum VMVerb: String, Codable, Sendable, Hashable, CaseIterable {
             .showInFinder, .configurationKeys, .configuration, .setConfiguration,
             .groups, .networks, .createNetwork, .renameNetwork, .deleteNetwork, .quit:
             true
-        case .start, .cancelGuestSetup, .stop, .pause, .resume, .suspend, .restart, .open,
+        case .start, .cancelGuestSetup, .stop, .pause, .resume, .suspend, .restart, .cancelRestart, .open,
             .takeSnapshot, .revertToSnapshot, .deleteSnapshot, .renameSnapshot, .setSnapshotNotes,
             .create, .clone, .rename, .delete, .importVM, .cancelPreparing, .editStorageDisk,
             .editRemovableMedia, .editSharedDirectory, .editUSBAccessory,

@@ -1065,7 +1065,7 @@ extension CommandErrorDTO {
             "\u{201C}\(vm.name)\u{201D} is busy \(operation). Wait for it to finish, then try again."
                 + (processEnd.map { " " + $0.text } ?? "")
         case .heldByAnotherCopy(let vm):
-            "\u{201C}\(vm.name)\u{201D} is in use by another copy of Kernova."
+            Self.heldByAnotherCopyMessage(vm: vm.name)
         case .confirmationRequired(let prompt):
             prompt.message
         case .guestAccountPasswordRequired(let prompt):
@@ -1103,6 +1103,12 @@ extension CommandErrorDTO {
         case .filesKept(let kept):
             kept.message
         }
+    }
+
+    /// What a VM named `vm` that another copy of Kernova holds is refused
+    /// with, and what its address reads as here.
+    public static func heldByAnotherCopyMessage(vm: String) -> String {
+        "\u{201C}\(vm)\u{201D} is in use by another copy of Kernova."
     }
 
     /// What a ``conflict(vm:with:reason:)`` refusal of `vm` over `other` tells

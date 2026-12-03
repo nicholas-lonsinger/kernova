@@ -22,6 +22,7 @@ extension VMVerbVocabulary {
         case .resume: AppCommandTitle.resume
         case .stop: AppCommandTitle.stop
         case .restart: AppCommandTitle.restart
+        case .cancelRestart: AppCommandTitle.cancelRestart
         case .suspend: AppCommandTitle.suspend
         case .takeSnapshot: AppCommandTitle.takeSnapshot
         case .revertToSnapshot: AppCommandTitle.revertToSnapshot

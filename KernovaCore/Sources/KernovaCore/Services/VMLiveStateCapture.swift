@@ -43,6 +43,46 @@ package enum VMLiveStateCapture {
         return .rest(.live, ())
     }
 
+    // MARK: Suspending
+
+    /// A suspend's whole body over `session`: the guest's state written into
+    /// the bundle's suspend slot (``suspendState(_:session:to:)``), and the
+    /// session ended, parked on that slot.
+    ///
+    /// A write that returned is a complete slot, kept and parked on even when
+    /// Virtualization has ended the session since. A write that threw leaves
+    /// the slot however far it got — which a relaunch would offer as a
+    /// resumable session that cannot restore — so the slot is dropped and the
+    /// suspend fails; a session that ended rests the VM where its end says,
+    /// since a failure written over that end would report a state the save
+    /// did not produce.
+    package static func suspend(
+        _ instance: VMInstance, _ context: borrowing VMOperationContext,
+        session: any VMSnapshotSessionOperating
+    ) async throws -> VMOperationEnding<Void> {
+        guard context.sessionID != nil else { throw VirtualizationError.noVirtualMachine }
+        do {
+            try await suspendState(context, session: session, to: context.bundle.saveFileURL)
+        } catch {
+            logger.log(
+                .error,
+                "Failed to save VM '\(instance.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
+            )
+            context.bundle.removeSaveFile()
+            let rest: VMOperationRest =
+                context.sessionEnd == nil
+                ? .atRest(.failed(message: error.localizedDescription)) : .afterSessionEnd
+            return .failed(rest, error)
+        }
+        // No sidecar metadata is needed beside the save file: removable media
+        // carry stable UUIDs and storage disks stable virtio block identifiers
+        // in `config`, and VZ matches both on restore.
+        context.parkedSession()
+        context.endSession()
+        logger.log(.notice, "Saved state for VM '\(instance.name, privacy: .public)'")
+        return .rest(.atRest(.stopped), ())
+    }
+
     // MARK: Writing a live guest's state
 
     /// What `saveMachineState` takes, which only this file can make: the two

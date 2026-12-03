@@ -70,7 +70,8 @@ final class GuestAddressObserver {
     /// How `instance`'s guest address stands — the one answer every surface
     /// states, decided in this order: Kernova can see none for the guest as
     /// this build and the VM's configuration stand; no session is in memory,
-    /// so there is no guest; its live network device is on no network; the
+    /// so there is no guest — another copy of Kernova holding the VM, or none
+    /// running it; its live network device is on no network; the
     /// device is on a network Kernova cannot see — a Bridged VM on its
     /// bridge; and otherwise the address a read begun during the session
     /// found, or not seen yet.
@@ -84,7 +85,9 @@ final class GuestAddressObserver {
     func reading(for instance: VMInstance) -> GuestAddressReading {
         let config = instance.configuration
         guard canEverObserve(config) else { return .unobservable(Self.unobservability(of: config)) }
-        guard let session = instance.lifecycle.sessionID else { return .notRunning }
+        guard let session = instance.lifecycle.sessionID else {
+            return instance.heldByAnotherCopy ? .heldByAnotherCopy : .notRunning
+        }
         // A detached device is on no network to be seen on; a Bridged VM's
         // comes back on its bridge or on its own NAT network, which Kernova
         // sees.

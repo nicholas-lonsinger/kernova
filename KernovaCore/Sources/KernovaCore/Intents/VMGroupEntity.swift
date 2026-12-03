@@ -198,7 +198,7 @@ enum VMGroupActionChoice: String, AppEnum {
 struct RunVMGroupActionIntent: AppIntent {
     static let title: LocalizedStringResource = "Start, Suspend, Stop, or Restart a VM Group"
     static let description: IntentDescription? = IntentDescription(
-        "Starts, suspends, stops, or restarts each virtual machine in a smart group or folder, one after another, asking nothing. One whose own action would ask something first is skipped, and the action fails naming each virtual machine it left undone.",
+        "Starts or suspends each virtual machine in a smart group or folder, one after another, or stops or restarts every one at once, asking nothing: each takes its own action, and Give Up After bounds each Stop’s or Restart’s wait for its guest’s session to end. Without Give Up After, a Stop asks each guest to shut down and waits for nothing more. One whose own action would ask something first is skipped, and the action fails naming each virtual machine it left undone, one still up when Give Up After passes among them. One whose restart was withdrawn since, by Cancel Virtual Machine Restart or another stop, suspend or revert of it, is neither restarted nor left undone.",
         categoryName: "Groups",
         resultValueName: "Virtual Machines")
 
@@ -208,14 +208,27 @@ struct RunVMGroupActionIntent: AppIntent {
     @Parameter(title: "Group")
     var group: VMGroupEntity
 
+    @Parameter(title: "Give Up After", defaultUnit: .seconds, supportsNegativeNumbers: false)
+    var giveUpAfter: Measurement<UnitDuration>?
+
     @Dependency private var gateway: VMIntentGateway
 
     static var parameterSummary: some ParameterSummary {
-        Summary("\(\.$action) every VM in \(\.$group)")
+        When(\.$action, .oneOf, [.stop, .restart]) {
+            Summary("\(\.$action) every VM in \(\.$group)") {
+                \.$giveUpAfter
+            }
+        } otherwise: {
+            Summary("\(\.$action) every VM in \(\.$group)")
+        }
     }
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<[VMEntity]> {
-        .result(value: try await gateway.groupAction(action.action, on: group.reference))
+        let action = action.action
+        // A deadline set while the picker named Stop or Restart stays set,
+        // hidden, once it names an action that takes none.
+        let timeout = action.takesTimeout ? giveUpAfter?.converted(to: .seconds).value : nil
+        return .result(value: try await gateway.groupAction(action, on: group.reference, givingUpAfter: timeout))
     }
 }

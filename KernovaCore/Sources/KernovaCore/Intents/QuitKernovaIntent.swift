@@ -6,7 +6,7 @@ import Foundation
 struct QuitKernovaIntent: AppIntent {
     static let title: LocalizedStringResource = "Quit Kernova"
     static let description: IntentDescription? = IntentDescription(
-        "Quits Kernova, saving the session of every running or paused virtual machine first.",
+        "Asks Kernova to quit, which saves the session of every running or paused virtual machine on its way out. Finishes once Kernova has taken the request, before any of that is done.",
         categoryName: "Virtual Machines")
 
     @Dependency private var gateway: VMIntentGateway

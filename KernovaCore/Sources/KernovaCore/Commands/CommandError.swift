@@ -230,7 +230,7 @@ extension CommandError {
 
     /// What a restart caller reads once its boot was withdrawn: what did it,
     /// in words that name no verb.
-    private static func restartWithdrawnMessage(_ name: String, _ withdrawal: VMRestartWithdrawn) -> String {
+    static func restartWithdrawnMessage(_ name: String, _ withdrawal: VMRestartWithdrawn) -> String {
         let vm = "\u{201C}\(name)\u{201D}"
         return switch withdrawal {
         case .superseded(by: .stop): "Stopping \(vm) cancelled its restart."

@@ -256,60 +256,13 @@ package final class VirtualizationService {
 
     // MARK: - Save
 
-    /// Writes the guest's state to the bundle's suspend slot (pause, then
-    /// save) and ends the session.
+    /// Suspends the guest to the bundle's suspend slot
+    /// (``VMLiveStateCapture/suspend(_:_:session:)``).
     package func save(
         _ instance: VMInstance, _ context: borrowing VMOperationContext
     ) async throws -> VMOperationEnding<Void> {
         guard let session = context.session else { throw VirtualizationError.noVirtualMachine }
-        return try await Self.save(instance, context, session: session)
-    }
-
-    /// ``save(_:_:)`` over the VZ operations it needs rather than a concrete
-    /// session — like ``captureWarmSnapshot(_:_:snapshot:session:)``, so the
-    /// slot it drops when the write fails or the guest goes away under it is
-    /// reachable without a real `VZVirtualMachine`.
-    package static func save(
-        _ instance: VMInstance, _ context: borrowing VMOperationContext,
-        session: any VMSnapshotSessionOperating
-    ) async throws -> VMOperationEnding<Void> {
-        guard context.sessionID != nil else { throw VirtualizationError.noVirtualMachine }
-        do {
-            try await VMLiveStateCapture.suspendState(context, session: session, to: context.bundle.saveFileURL)
-        } catch {
-            logger.log(
-                .error,
-                "Failed to save VM '\(instance.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
-            )
-            // `saveMachineState` writes the slot in place, so a throw leaves it
-            // part-written — which a relaunch would offer as a resumable
-            // session that cannot restore.
-            context.bundle.removeSaveFile()
-            // A guest that went away under the write rests the VM where its
-            // end says; a failure written over it would report a state this
-            // save did not produce.
-            let rest: VMOperationRest =
-                context.sessionEnd == nil
-                ? .atRest(.failed(message: error.localizedDescription)) : .afterSessionEnd
-            return .failed(rest, error)
-        }
-        guard context.sessionEnd == nil else {
-            // The guest went away mid-write, so the slot on disk is however far
-            // VZ got.
-            context.bundle.removeSaveFile()
-            logger.log(
-                .notice,
-                "VM '\(instance.name, privacy: .public)' lost its session mid-suspend — its partial saved state was dropped"
-            )
-            return .rest(.afterSessionEnd, ())
-        }
-        // No sidecar metadata is needed beside the save file: removable media
-        // carry stable UUIDs and storage disks stable virtio block identifiers
-        // in `config`, and VZ matches both on restore.
-        context.parkedSession()
-        context.endSession()
-        logger.log(.notice, "Saved state for VM '\(instance.name, privacy: .public)'")
-        return .rest(.atRest(.stopped), ())
+        return try await VMLiveStateCapture.suspend(instance, context, session: session)
     }
 
     // MARK: - Snapshots

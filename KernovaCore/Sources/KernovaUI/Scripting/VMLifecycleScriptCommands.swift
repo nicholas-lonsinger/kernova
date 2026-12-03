@@ -262,7 +262,8 @@ extension VMGroupActionCommand {
                 return nil
             }
             let action = groupAction
-            return { try await gateway.groupAction(action, on: group) }
+            let timeout = seconds(Self.givingUpAfterKey)
+            return { try await gateway.groupAction(action, on: group, givingUpAfter: timeout) }
         }
     }
 }
@@ -331,7 +332,8 @@ final class VMSuspendScriptCommand: VMScriptCommand, VMGroupActionCommand {
 // MARK: - Commands
 
 extension VMScriptCommand {
-    /// The Cocoa key of `giving up after`, on `stop` and `restart`.
+    /// The Cocoa key of `giving up after`, on `stop` and `restart`, whose
+    /// value the dictionary declares a real.
     nonisolated static let givingUpAfterKey = "GivingUpAfter"
 
     /// The way down the `method` parameter asked for, `normal` when the script
@@ -349,14 +351,20 @@ extension VMScriptCommand {
 
     /// The first of `stop`'s or `restart`'s parameters given that changes
     /// only one VM's verb, as ``VMGroupActionCommand/parameterTakenByOneVM()``
-    /// answers it: a group
-    /// takes its guests down by `method normal`, asking nothing, with no
-    /// deadline.
+    /// answers it: a group takes its guests down by `method normal`, asking
+    /// nothing.
     func stopParameterTakenByOneVM() throws(CommandError) -> String? {
         let method = try stopMethod()
         if method != .normal { return method.phrase }
-        if flag(Self.confirmationKey) { return "with confirmation" }
-        return seconds(Self.givingUpAfterKey) != nil ? "giving up after" : nil
+        return flag(Self.confirmationKey) ? "with confirmation" : nil
+    }
+}
+
+/// `cancel restart virtual machine … [with confirmation]`
+@objc(VMCancelRestartScriptCommand)
+final class VMCancelRestartScriptCommand: VMScriptCommand {
+    override func run(_ gateway: VMScriptingGateway, on selectors: [VMSelector]) async throws {
+        try await gateway.cancelRestart(selectors, confirmation: flag(Self.confirmationKey))
     }
 }
 

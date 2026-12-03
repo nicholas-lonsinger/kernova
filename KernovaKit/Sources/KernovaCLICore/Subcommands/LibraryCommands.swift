@@ -145,7 +145,7 @@ extension KernovaCommand {
             commandName: "cancel-copy",
             abstract: "Cancel a new virtual machine that a clone, import or create is still writing.",
             discussion: "<vm> is the new virtual machine, the one `kernova list` shows as "
-                + "Preparing, not the one it is cloned from. Its copy is stopped and what it has "
+                + "Creating, Cloning or Importing, not the one it is cloned from. Its copy is stopped and what it has "
                 + "written is removed, so it leaves the library; a `kernova clone` or `kernova "
                 + "import` waiting for it exits 1. Returns once the cancel is requested, without "
                 + "waiting for the removal. Refuses without --yes. Any other virtual machine "

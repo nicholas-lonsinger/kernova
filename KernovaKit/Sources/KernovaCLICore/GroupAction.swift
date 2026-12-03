@@ -33,14 +33,14 @@ enum GroupActionOutput {
     /// One line per virtual machine in the group — what the action did to it,
     /// or why it did not — or the report itself as JSON.
     ///
-    /// `quiet` prints the names of the virtual machines the action was done
-    /// to, which a shell loop feeds to the next command.
+    /// `quiet` prints the names of the virtual machines the action acted on,
+    /// which a shell loop feeds to the next command.
     static func render(_ report: VMGroupActionReport, format: OutputFormat, quiet: Bool) throws -> String {
         switch format {
         case .json:
             return try JSONRenderer.render(report)
         case .table:
-            guard !quiet else { return report.done.map(\.vm.name).joined(separator: "\n") }
+            guard !quiet else { return report.acted.map(\.vm.name).joined(separator: "\n") }
             return report.results.map { $0.line(for: report.action, in: .commandLine) }
                 .joined(separator: "\n")
         }

@@ -141,7 +141,7 @@ extension KernovaCommand {
 
         /// How long `--wait` waits before giving up.
         @Option(name: .long, help: "Seconds to wait before giving up, with --wait.")
-        var timeout: Double = TimeoutOption.waitDefault
+        var timeout: Double = CommandTimeout.waitDefault
 
         /// The options every subcommand carries.
         @OptionGroup var options: GlobalOptions
@@ -180,7 +180,7 @@ extension KernovaCommand {
         /// The one line a reading prints, or the refusal it stands for: only
         /// an observed address prints, so a script never parses prose as one.
         static func line(for reading: GuestAddressReading, vm: String) throws -> String {
-            if let refusal = reading.refusal(vm: vm) { throw CLIFailure(.refusedByState, refusal) }
+            if let refusal = reading.refusal(vm: vm) { throw CLIFailure(CLIExitCode(refusing: reading), refusal) }
             return reading.address ?? ""
         }
     }

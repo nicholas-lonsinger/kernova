@@ -12,6 +12,9 @@ public enum GuestAddressReading: Codable, Sendable, Hashable {
     case notSeen
     /// No session is in memory, so there is no guest to see.
     case notRunning
+    /// Another copy of Kernova holds the VM, so this copy has no session of
+    /// it, and no guest of it to see.
+    case heldByAnotherCopy
     /// Kernova can see no address for the guest as the VM is configured and
     /// attached.
     case unobservable(UnobservableGuestAddress)
@@ -30,6 +33,7 @@ public enum GuestAddressReading: Codable, Sendable, Hashable {
         case .observed: nil
         case .notSeen: "Kernova has not seen \u{201C}\(vm)\u{201D} on its network."
         case .notRunning: WaitEnding.notRunning.message(vm: vm, condition: .address)
+        case .heldByAnotherCopy: CommandErrorDTO.heldByAnotherCopyMessage(vm: vm)
         case .unobservable(let reason): reason.sentence(vm: vm)
         }
     }
@@ -42,7 +46,7 @@ public enum GuestAddressReading: Codable, Sendable, Hashable {
         case .observed(let address): address
         case .notSeen: "Not seen on the network"
         case .unobservable(.bridged): "Assigned by your network"
-        case .unobservable(.notObservable), .notRunning: nil
+        case .unobservable(.notObservable), .notRunning, .heldByAnotherCopy: nil
         }
     }
 
@@ -51,7 +55,7 @@ public enum GuestAddressReading: Codable, Sendable, Hashable {
     }
 
     private enum State: String, Codable {
-        case observed, notSeen, notRunning, unobservable
+        case observed, notSeen, notRunning, heldByAnotherCopy, unobservable
     }
 
     /// Reads the shape ``encode(to:)`` writes.
@@ -61,6 +65,7 @@ public enum GuestAddressReading: Codable, Sendable, Hashable {
         case .observed: self = .observed(try container.decode(String.self, forKey: .address))
         case .notSeen: self = .notSeen
         case .notRunning: self = .notRunning
+        case .heldByAnotherCopy: self = .heldByAnotherCopy
         case .unobservable:
             self = .unobservable(try container.decode(UnobservableGuestAddress.self, forKey: .reason))
         }
@@ -79,6 +84,8 @@ public enum GuestAddressReading: Codable, Sendable, Hashable {
             try container.encode(State.notSeen, forKey: .state)
         case .notRunning:
             try container.encode(State.notRunning, forKey: .state)
+        case .heldByAnotherCopy:
+            try container.encode(State.heldByAnotherCopy, forKey: .state)
         case .unobservable(let reason):
             try container.encode(State.unobservable, forKey: .state)
             try container.encode(reason, forKey: .reason)

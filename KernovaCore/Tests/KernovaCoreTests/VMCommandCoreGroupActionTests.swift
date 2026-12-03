@@ -1,6 +1,7 @@
 import Foundation
 import KernovaCommandModel
 import KernovaTestSupport
+import KernovaTransferProgress
 import Testing
 
 @testable import KernovaCore
@@ -16,13 +17,15 @@ struct VMCommandCoreGroupActionTests {
     private typealias Harness = WiredCommandCore.Scripted<MockVirtualizationService>
 
     private func makeHarness(
+        virtualization: MockVirtualizationService = MockVirtualizationService(),
         networks: VMNetworkDirectory = VMNetworkDirectory(fileURL: nil),
-        organization: VMOrganizationDirectory = VMOrganizationDirectory(fileURL: nil)
+        organization: VMOrganizationDirectory = VMOrganizationDirectory(fileURL: nil),
+        clock: any EngineClock = makePlatformEngineClock()
     ) -> Harness {
         Harness(
             WiredCommandCore(
-                virtualization: MockVirtualizationService(), networks: networks, organization: organization,
-                preferences: preferences))
+                virtualization: virtualization, networks: networks, organization: organization,
+                preferences: preferences, clock: clock))
     }
 
     @discardableResult
@@ -73,9 +76,9 @@ struct VMCommandCoreGroupActionTests {
         let harness = makeHarness()
         let library = try makeLibrary(in: harness)
 
-        let stopped = try await harness.core.groupAction(.stop, on: library.folder, catchingUp: true)
-        #expect(outcomes(stopped)["Running"] == .done(verb: .stop))
-        #expect(stopped.results.filter { $0.outcome == .done(verb: .stop) }.count == 1)
+        let stopped = try await harness.core.groupAction(.stop, on: library.folder, timeout: nil, catchingUp: true)
+        #expect(outcomes(stopped)["Running"] == .asked(verb: .stop))
+        #expect(stopped.results.filter { $0.outcome == .asked(verb: .stop) }.count == 1)
         #expect(harness.virtualization.stopCallCount == 1)
         #expect(harness.virtualization.forceStopCallCount == 0)
         #expect(library.suspended.hasSaveFile)
@@ -83,7 +86,8 @@ struct VMCommandCoreGroupActionTests {
 
         let harness2 = makeHarness()
         let library2 = try makeLibrary(in: harness2)
-        let suspended = try await harness2.core.groupAction(.suspend, on: library2.folder, catchingUp: true)
+        let suspended = try await harness2.core.groupAction(
+            .suspend, on: library2.folder, timeout: nil, catchingUp: true)
         #expect(
             outcomes(suspended) == [
                 "Stopped": .passedOver(reason: .state(standing: "stopped")), "Running": .done(verb: .suspend),
@@ -91,6 +95,63 @@ struct VMCommandCoreGroupActionTests {
                 "Fresh": .passedOver(reason: .state(standing: "not yet booted")),
             ])
         #expect(harness2.virtualization.saveCallCount == 2)
+    }
+
+    @Test("Stop All with a deadline reports each guest off, or one still up as one VM's stop refuses it")
+    func stopAllWithADeadline() async throws {
+        // Past every deadline the moment its wait arms, so a guest still up
+        // when its wait begins is one the deadline finds up.
+        for ignoresShutdown in [false, true] {
+            let virtualization = MockVirtualizationService()
+            virtualization.guestIgnoresShutdownRequest = ignoresShutdown
+            let harness = makeHarness(virtualization: virtualization, clock: TestEngineClock())
+            let running = makeInstance(in: harness, name: "Running", lifecycle: .running(sessionID: UUID()))
+            let folder = try harness.library.organization.createFolder(named: "Lab", members: [running.id])
+
+            let report = try await harness.core.groupAction(
+                .stop, on: VMGroupReference(.folder, named: folder.id.uuidString), timeout: 30, catchingUp: true)
+
+            let outcome = try #require(report.results.first?.outcome)
+            if ignoresShutdown {
+                guard case .failed(.timedOut(_, .stop, 30, _)) = outcome else {
+                    Issue.record("Expected the stop's own timeout, got \(outcome)")
+                    continue
+                }
+                #expect(report.undone.count == 1)
+                #expect(running.status == .running)
+            } else {
+                #expect(outcome == .done(verb: .stop))
+                #expect(running.status == .stopped)
+            }
+        }
+    }
+
+    @Test("Restart All reports a member whose restart Cancel Restart withdrew as withdrawn, leaving nothing undone")
+    func restartAllWithAWithdrawnMember() async throws {
+        let virtualization = MockVirtualizationService()
+        virtualization.guestIgnoresShutdownRequest = true
+        let harness = makeHarness(virtualization: virtualization)
+        let running = makeInstance(in: harness, name: "Running", lifecycle: .running(sessionID: UUID()))
+        let folder = try harness.library.organization.createFolder(named: "Lab", members: [running.id])
+        let restartAll = Task {
+            try await harness.core.groupAction(
+                .restart, on: VMGroupReference(.folder, named: folder.id.uuidString), timeout: nil,
+                catchingUp: true)
+        }
+        try await virtualization.stopRequested.wait { virtualization.stopCallCount == 1 }
+        try await waitForChange { !(running.lifecycle.session?.stopRequestInFlight ?? false) }
+
+        try harness.core.cancelRestart(.id(running.id), consent: .none)
+        let report = try await restartAll.value
+
+        // Left undone, it exits 10 and errors in AppleScript and Shortcuts,
+        // though only someone's own Cancel Restart stopped it.
+        let outcome = try #require(report.results.first?.outcome)
+        guard case .withdrawn(.restart, _) = outcome else {
+            Issue.record("Expected the member withdrawn, got \(outcome)")
+            return
+        }
+        #expect(report.undone.isEmpty)
     }
 
     // MARK: - What it reports
@@ -110,7 +171,7 @@ struct VMCommandCoreGroupActionTests {
         // Counted: the question is the start's, asked only when it commits.
         #expect(try harness.core.concernedCounts(in: VMGroupReference(.folder, named: "Pair"))[.start] == 2)
         let report = try await harness.core.groupAction(
-            .start, on: VMGroupReference(.folder, named: "Pair"), catchingUp: true)
+            .start, on: VMGroupReference(.folder, named: "Pair"), timeout: nil, catchingUp: true)
 
         guard case .needsAnswer(.start, let question) = report.results[0].outcome,
             case .confirmationRequired(let prompt) = question

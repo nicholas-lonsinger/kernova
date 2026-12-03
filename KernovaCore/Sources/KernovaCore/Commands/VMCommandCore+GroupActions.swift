@@ -31,9 +31,13 @@ extension VMCommandCore {
             })
     }
 
-    /// Takes `action` on each VM in `group`, one after another, and reports
-    /// what it did to each — by ``take(_:on:)``, passing over a VM that other
-    /// work holds at its turn.
+    /// Takes `action` on each VM in `group` and reports what it did to each —
+    /// by ``take(_:on:)``, passing over a VM that other work holds at its
+    /// turn.
+    ///
+    /// Each VM's turn is its own verb with no consent, and with `timeout` for
+    /// an action that ``VMGroupAction/takesTimeout``: what it reports for the
+    /// VM is what that verb's success or failure means for one VM.
     ///
     /// Asks nothing and moves nothing on screen: a VM whose own verb would
     /// raise a question — a confirmation or its account's password — is
@@ -56,20 +60,26 @@ extension VMCommandCore {
     /// as the library holds them, waiting on no read: each operation still
     /// re-reads a VM's bundle as it takes its run lock.
     ///
-    /// - Throws: ``CommandError/itemNotFoundOnHost(item:)`` for a group the
-    ///   library does not list, and ``CommandError/operationFailed(verb:title:message:recovery:)``
-    ///   when the library's groups cannot be read — both before any VM is
+    /// - Throws: ``CommandError/invalidArgument(_:)`` for a `timeout` no wait
+    ///   can honor, or one given an action that takes none;
+    ///   ``CommandError/itemNotFoundOnHost(item:)`` for a group the library
+    ///   does not list; and ``CommandError/operationFailed(verb:title:message:recovery:)``
+    ///   when the library's groups cannot be read — each before any VM is
     ///   acted on.
     package func groupAction(
-        _ action: VMGroupAction, on group: VMGroupReference, catchingUp: Bool
+        _ action: VMGroupAction, on group: VMGroupReference, timeout: TimeInterval?, catchingUp: Bool
     ) async throws -> VMGroupActionReport {
+        try Self.requireUsable(timeout)
+        guard timeout == nil || action.takesTimeout else {
+            throw CommandError.invalidArgument("A group's \(action.rawValue) takes no timeout.")
+        }
         if catchingUp { await library.catchUpWithOtherCopies() }
         let resolved = try self.group(group, verb: action.verb)
         let set = MemberSet(
             members: entries(in: resolved.selection), description: "every VM in '\(resolved.name)'",
             catchesUp: catchingUp,
             holds: { [weak self] entry in self?.isStill(entry.id, in: resolved) ?? false })
-        let results = await take(Run(action), on: set)
+        let results = await take(Run(action, timeout: timeout), on: set)
         return VMGroupActionReport(
             action: action, groupKind: resolved.kind, groupID: resolved.id, groupName: resolved.name,
             results: results)
@@ -123,16 +133,21 @@ extension VMCommandCore {
         /// that work ends.
         case start(waitsOutBusyVMs: Bool)
         case suspend
-        case stop
-        case restart
+        /// Each VM's Stop, waiting up to `timeout` seconds for its session to
+        /// end when given.
+        case stop(timeout: TimeInterval?)
+        /// Each VM's Restart, its shutdown half bounded by `timeout` when
+        /// given.
+        case restart(timeout: TimeInterval?)
 
-        /// A group's action, which passes over a VM other work holds.
-        init(_ action: VMGroupAction) {
+        /// A group's `action`, which passes over a VM other work holds, its
+        /// members' verbs taking `timeout`.
+        init(_ action: VMGroupAction, timeout: TimeInterval?) {
             switch action {
             case .start: self = .start(waitsOutBusyVMs: false)
             case .suspend: self = .suspend
-            case .stop: self = .stop
-            case .restart: self = .restart
+            case .stop: self = .stop(timeout: timeout)
+            case .restart: self = .restart(timeout: timeout)
             }
         }
 
@@ -144,33 +159,17 @@ extension VMCommandCore {
             case .restart: .restart
             }
         }
-
-        /// Whether the run takes every member at once rather than one after
-        /// another.
-        ///
-        /// A restart waits for its guest to power off, which a guest can hold
-        /// for as long as it likes — an unsaved document's prompt, a desktop
-        /// that ignores the power button with nobody at its screen — so one
-        /// guest's wait must not hold back the next. The reasons the other runs
-        /// go in turn do not reach it: each guest it boots already held its
-        /// memory and its place under the platform's cap, and its identity was
-        /// live before the restart began.
-        var takesMembersAtOnce: Bool {
-            switch self {
-            case .restart: true
-            case .start, .suspend, .stop: false
-            }
-        }
     }
 
     /// Takes `run` on each VM in `set` and reports what it did to each, in the
     /// set's order, once every VM is done.
     ///
-    /// One VM after another, unless the run ``Run/takesMembersAtOnce``: each
-    /// guest commits its memory as it comes up, the platform's cap on running
-    /// macOS guests is met by the start that exceeds it, which then fails on
-    /// its own, and the machine-identity check every bring-up passes counts a
-    /// VM still coming up as live.
+    /// One VM after another, unless the action
+    /// ``VMGroupAction/takesMembersAtOnce``: each guest commits its memory as
+    /// it comes up, the platform's cap on running macOS guests is met by the
+    /// start that exceeds it, which then fails on its own, and the
+    /// machine-identity check every bring-up passes counts a VM still coming
+    /// up as live.
     ///
     /// Asks nobody and puts nothing in front of the user: each bring-up is
     /// ``StartPolicy/group``, which begins no guest setup and readies its
@@ -200,7 +199,7 @@ extension VMCommandCore {
             "\(action.rawValue, privacy: .public) on \(set.description, privacy: .public): \(set.members.count, privacy: .public) VM(s)"
         )
         var results: [VMGroupActionResult] = []
-        if run.takesMembersAtOnce {
+        if action.takesMembersAtOnce {
             results = await withTaskGroup(of: (Int, VMGroupActionResult).self) { group in
                 for (index, member) in set.members.enumerated() {
                     group.addTask { (index, await self.turnResult(of: run, on: member, in: set)) }
@@ -261,16 +260,18 @@ extension VMCommandCore {
             outcome = report(turn, ended: await launched.ended(), on: instance)
         case .suspend:
             outcome = await settle(.suspend, on: instance, in: set) { try await self.suspend(instance) }
-        case .stop:
-            outcome = await settle(.stop, on: instance, in: set) {
-                try await self.stop(instance, disposition: .graceful, consent: .none, timeout: nil)
+        case .stop(let timeout):
+            // Without a deadline the stop is the request alone, which the
+            // guest answers its own way.
+            outcome = await settle(.stop, on: instance, in: set, asksOnly: timeout == nil) {
+                try await self.stop(instance, disposition: .graceful, consent: .none, timeout: timeout)
             }
-        case .restart:
+        case .restart(let timeout):
             // The single-VM verb, asking nothing: a question it raises is
             // reported.
             outcome = await settle(.restart, on: instance, in: set) {
                 try await self.restart(
-                    .id(instance.id), disposition: .graceful, timeout: nil, consent: .none)
+                    .id(instance.id), disposition: .graceful, timeout: timeout, consent: .none)
             }
         }
         return VMGroupActionResult(vm: summary(instance), outcome: outcome)
@@ -314,9 +315,10 @@ extension VMCommandCore {
 
     /// What a suspend, a stop or a restart, `action`, does to `instance`,
     /// decided now: `act` — the plain verb, with no consent — when the
-    /// turn takes the VM, which it does by the action's one step.
+    /// turn takes the VM, which it does by the action's one step. Its
+    /// success is the VM asked when `asksOnly`, its verb done otherwise.
     private func settle(
-        _ action: VMGroupAction, on instance: VMInstance, in set: MemberSet,
+        _ action: VMGroupAction, on instance: VMInstance, in set: MemberSet, asksOnly: Bool = false,
         _ act: () async throws -> Void
     ) async -> VMGroupActionOutcome {
         if case .passesOver(let reason) = turn(of: action, on: instance, in: set) {
@@ -324,7 +326,7 @@ extension VMCommandCore {
         }
         do {
             try await act()
-            return .done(verb: action.verb)
+            return asksOnly ? .asked(verb: action.verb) : .done(verb: action.verb)
         } catch {
             return outcome(of: error, takenBy: action.verb, on: instance)
         }
@@ -427,11 +429,14 @@ extension VMCommandCore {
     /// A question becomes the VM's account of what to answer; the app quitting
     /// is nobody's failure, so nobody is told about it; a VM another copy of
     /// Kernova took after its turn read it free is passed over, as one found
-    /// held at its turn is; anything else failed.
+    /// held at its turn is; a restart withdrawn since is the withdrawal of
+    /// whoever asked for it, not a failure; anything else failed.
     static func outcome(of refusal: CommandError, takenBy verb: VMVerb) -> VMGroupActionOutcome {
         switch refusal {
         case .confirmationRequired, .guestAccountPasswordRequired:
             .needsAnswer(verb: verb, question: refusal.dto)
+        case .restartWithdrawn(let vm, let withdrawal):
+            .withdrawn(verb: verb, message: CommandError.restartWithdrawnMessage(vm.name, withdrawal))
         case .heldByAnotherCopy:
             .passedOver(reason: .state(standing: VMStatus.heldByAnotherCopy.phrase))
         case .terminating:
