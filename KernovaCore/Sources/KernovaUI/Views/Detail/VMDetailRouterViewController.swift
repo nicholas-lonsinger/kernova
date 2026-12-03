@@ -79,7 +79,7 @@ final class VMDetailRouterViewController: NSViewController {
         observation = observeRecurring(
             track: { [weak self] in
                 guard let self else { return }
-                _ = self.instance.phase
+                _ = self.instance.lifecycle
                 _ = self.instance.processEndInstruction
                 _ = self.instance.detailPaneMode
                 _ = self.instance.setupState
@@ -101,7 +101,7 @@ final class VMDetailRouterViewController: NSViewController {
     private func apply() {
         guard isViewLoaded else { return }
         let route = DetailRoute.resolve(
-            phase: instance.phase,
+            lifecycle: instance.lifecycle,
             hasSetupState: instance.setupState != nil,
             detailPaneMode: instance.detailPaneMode)
         let showsSettings =

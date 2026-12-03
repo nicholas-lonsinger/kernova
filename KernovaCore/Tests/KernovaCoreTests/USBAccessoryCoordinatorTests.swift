@@ -68,9 +68,7 @@ struct USBAccessoryCoordinatorTests {
     /// the same turn as the assignment or edge that asks for it, so once this
     /// holds after that turn no attach is pending and none can start.
     private func nothingPending(in h: Harness) -> Bool {
-        h.library.instances.allSatisfy {
-            $0.phase.isSettled && $0.activity.queuedFollowUpCountForTesting == 0
-        }
+        h.library.instances.allSatisfy { $0.lifecycle.isSettled && $0.lifecycle.owed.isEmpty }
     }
 
     /// Collects the prompts a coordinator raises, leaving each unanswered.
@@ -224,15 +222,15 @@ struct USBAccessoryCoordinatorTests {
 
     // MARK: - VM Start
 
-    @Test("A guest that becomes attachable takes back every accessory paired with it, one attach after another")
+    @Test("A session whose guest starts takes back every accessory paired with it, one attach after another")
     func aStartTakesBackItsAccessories() async throws {
         let service = MockUSBAccessoryService()
         let h = try makeHarness(service)
         let instance = makeStoppedInstance(in: h)
         let other = makeStoppedInstance(in: h, named: "Other")
         defer { withExtendedLifetime(h) {} }
-        instance.activity.onSessionBecameAttachable = { [weak coordinator = h.coordinator] in
-            coordinator?.sessionBecameAttachable(instance) ?? []
+        instance.activity.onSessionStarted = { [weak coordinator = h.coordinator] in
+            coordinator?.sessionStarted(instance) ?? []
         }
         let mine = MockUSBAccessoryService.accessory(registryID: 1, serial: "A")
         let theirs = MockUSBAccessoryService.accessory(registryID: 2, serial: "B")
@@ -246,8 +244,8 @@ struct USBAccessoryCoordinatorTests {
         instance.activity.placeForTesting(.running(sessionID: UUID()))
 
         // The first attach holds the VM; the second waits behind it.
-        #expect(instance.phase.operation?.kind == .attachingUSB(registryID: 1))
-        #expect(instance.activity.queuedFollowUpCountForTesting == 1)
+        #expect(instance.lifecycle.operation?.kind == .attachingUSB(registryID: 1))
+        #expect(instance.lifecycle.owed.map(\.work) == [.accessoryAttach(registryID: 3)])
         try await waitForChange { instance.liveUSBAccessories.count == 2 }
         #expect(service.attachedRegistryIDs == [1, 3])
     }

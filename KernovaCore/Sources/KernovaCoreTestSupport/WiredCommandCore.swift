@@ -39,7 +39,7 @@ final class WiredCommandCore {
     /// Present when the harness was given an accessory service: the core
     /// reports user attaches and detaches to it, and it is held here because
     /// the core reaches it weakly. Nothing wires
-    /// `library.onSessionBecameAttachable`, so a session coming up takes no
+    /// `library.onSessionStarted`, so a session coming up takes no
     /// paired accessory back.
     let pairingCoordinator: USBAccessoryCoordinator?
 
@@ -129,27 +129,27 @@ final class WiredCommandCore {
     }
 
     /// Registers a fixture VM in the library, wired as a load would have left
-    /// it — ``RegisteredVMInstanceFixture/register(name:phase:guestOS:snapshots:library:preferences:hostState:agentConnector:mutate:)``'s
+    /// it — ``RegisteredVMInstanceFixture/register(name:lifecycle:guestOS:snapshots:library:preferences:hostState:agentConnector:mutate:)``'s
     /// defaults, networking off unless `mutate` turns it back on.
     @discardableResult
     func register(
-        name: String = "Wired", phase: VMLifecyclePhase = .stopped, guestOS: VMGuestOS = .linux,
+        name: String = "Wired", lifecycle: VMLifecycle = .stopped, guestOS: VMGuestOS = .linux,
         snapshots: [VMSnapshot] = [], hostState: VMHostState = VMHostState(),
         agentConnector: (any HostConnectionMaking)? = nil,
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
         RegisteredVMInstanceFixture.register(
-            name: name, phase: phase, guestOS: guestOS, snapshots: snapshots, library: library,
+            name: name, lifecycle: lifecycle, guestOS: guestOS, snapshots: snapshots, library: library,
             preferences: preferences, hostState: hostState, agentConnector: agentConnector, mutate: mutate)
     }
 
     /// Registers a VM with a `kind` baseline snapshot and a cold `other` one,
     /// in Ephemeral Mode on the baseline when `ephemeral`, its last session
-    /// unsettled when `unsettled`, placed at `phase` — a live or suspended one
+    /// unsettled when `unsettled`, placed at `lifecycle` — a live or suspended one
     /// as a bring-up or a suspend leaves it.
     func registerWithBaseline(
         baseline kind: VMSnapshotKind = .warm, other otherKind: VMSnapshotKind = .cold,
-        ephemeral: Bool = true, unsettled: Bool = false, phase: VMLifecyclePhase = .stopped,
+        ephemeral: Bool = true, unsettled: Bool = false, lifecycle: VMLifecycle = .stopped,
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) throws -> (instance: VMInstance, baseline: VMSnapshot, other: VMSnapshot) {
         // The newer of the two, so it is the one an enable pins.
@@ -171,8 +171,8 @@ final class WiredCommandCore {
                 instance.configuration, id: snapshot.id, at: instance.bundleURL)
         }
         try instance.bundle.refresh()
-        if phase == .suspended { try VMInstanceFixture.writeSaveFile(for: instance) }
-        if phase != .stopped { instance.activity.placeForTesting(phase) }
+        if lifecycle == .suspended { try VMInstanceFixture.writeSaveFile(for: instance) }
+        if lifecycle != .stopped { instance.activity.placeForTesting(lifecycle) }
         return (instance, baseline, other)
     }
 }

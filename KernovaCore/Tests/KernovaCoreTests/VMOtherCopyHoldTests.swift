@@ -77,7 +77,7 @@ struct VMOtherCopyHoldTests {
         return VMInstance(
             bundle: VMBundle.Factory(machineFiles: MockVMBundleMachineFiles(files: access.store))
                 .make(VMInstanceFixture.read(url, from: access), identity: nil),
-            phase: .stopped, preferences: makeTestPreferences(),
+            rest: .stopped, preferences: makeTestPreferences(),
             hostPasteboard: FakePasteboard(), bundleProducts: .testing)
     }
 

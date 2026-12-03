@@ -34,11 +34,11 @@ struct VMCommandCoreAttachmentTests {
 
     @discardableResult
     private func makeInstance(
-        in harness: Harness, name: String = "Core VM", phase: VMLifecyclePhase = .stopped,
+        in harness: Harness, name: String = "Core VM", lifecycle: VMLifecycle = .stopped,
         guestOS: VMGuestOS = .linux, mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
         RegisteredVMInstanceFixture.register(
-            name: name, phase: phase, guestOS: guestOS, library: harness.library,
+            name: name, lifecycle: lifecycle, guestOS: guestOS, library: harness.library,
             preferences: preferences, mutate: mutate)
     }
 
@@ -183,11 +183,11 @@ struct VMCommandCoreAttachmentTests {
     private func makeRunningPair(
         in harness: Harness, a item: RemovableMediaItem, b bItems: [RemovableMediaItem] = []
     ) -> (a: VMInstance, b: VMInstance) {
-        let a = makeInstance(in: harness, name: "A", phase: .running(sessionID: UUID())) {
+        let a = makeInstance(in: harness, name: "A", lifecycle: .running(sessionID: UUID())) {
             $0.removableMedia = [item]
         }
         a.beginSessionContextForTesting()
-        let b = makeInstance(in: harness, name: "B", phase: .running(sessionID: UUID())) {
+        let b = makeInstance(in: harness, name: "B", lifecycle: .running(sessionID: UUID())) {
             $0.removableMedia = bItems.isEmpty ? nil : bItems
         }
         b.beginSessionContextForTesting()
@@ -362,7 +362,7 @@ struct VMCommandCoreAttachmentTests {
         serving: MacOSDirectoryShare? = nil
     ) throws -> VMInstance {
         let instance = makeInstance(
-            in: harness, name: name, phase: .running(sessionID: UUID()), guestOS: .macOS
+            in: harness, name: name, lifecycle: .running(sessionID: UUID()), guestOS: .macOS
         ) { $0.sharedDirectories = directories.isEmpty ? nil : NamedList(repairing: directories) }
         let context = instance.beginSessionContextForTesting()
         if !directories.isEmpty {
@@ -444,10 +444,10 @@ struct VMCommandCoreAttachmentTests {
     func runningMacOSGuestRefusesTheFirstAndLastShare() async throws {
         let harness = makeHarness()
         let empty = makeInstance(
-            in: harness, name: "Empty", phase: .running(sessionID: UUID()), guestOS: .macOS)
+            in: harness, name: "Empty", lifecycle: .running(sessionID: UUID()), guestOS: .macOS)
         let only = SharedDirectory(path: try folder("only"))
         let single = makeInstance(
-            in: harness, name: "Single", phase: .running(sessionID: UUID()), guestOS: .macOS
+            in: harness, name: "Single", lifecycle: .running(sessionID: UUID()), guestOS: .macOS
         ) { $0.sharedDirectories = [only] }
 
         for refusal in [
@@ -584,7 +584,7 @@ struct VMCommandCoreAttachmentTests {
         let disk = StorageDisk(path: path, label: "Scratch", isInternal: false)
         let keeper = StorageDisk(path: "AdditionalDisks/k.asif", label: "Keeper", isInternal: true)
         let instance = makeInstance(
-            in: harness, phase: .failed(message: "Boot failed."), guestOS: .macOS
+            in: harness, lifecycle: .failed(message: "Boot failed."), guestOS: .macOS
         ) {
             $0.storageDisks = [disk, keeper]
             $0.pendingGuestAccount = GuestAccountIntent(
@@ -619,7 +619,7 @@ struct VMCommandCoreAttachmentTests {
         let harness = makeHarness()
         let missing = RemovableMediaItem(path: externalPath("gone.dmg"), readOnly: true)
         let keeper = RemovableMediaItem(path: externalPath("keep.iso"), readOnly: true)
-        let instance = makeInstance(in: harness, phase: .suspended) {
+        let instance = makeInstance(in: harness, lifecycle: .suspended) {
             $0.removableMedia = [missing, keeper]
         }
         try VMInstanceFixture.writeSaveFile(for: instance)
@@ -632,7 +632,7 @@ struct VMCommandCoreAttachmentTests {
 
         #expect(instance.configuration.removableMedia?.map(\.id) == [keeper.id])
         #expect(instance.hasSaveFile)
-        #expect(instance.isSuspended)
+        #expect(instance.lifecycle == .suspended)
         #expect(harness.virtualization.startCallCount == 0)
     }
 
@@ -640,7 +640,7 @@ struct VMCommandCoreAttachmentTests {
     func removeStartFailedSharedFolderAlreadyGone() async throws {
         let harness = makeHarness()
         let keeper = SharedDirectory(path: externalPath("Kept"))
-        let instance = makeInstance(in: harness, phase: .suspended) {
+        let instance = makeInstance(in: harness, lifecycle: .suspended) {
             $0.sharedDirectories = [keeper]
         }
         try VMInstanceFixture.writeSaveFile(for: instance)
@@ -653,14 +653,14 @@ struct VMCommandCoreAttachmentTests {
 
         #expect(instance.configuration.sharedDirectories?.map(\.id) == [keeper.id])
         #expect(instance.hasSaveFile)
-        #expect(instance.isSuspended)
+        #expect(instance.lifecycle == .suspended)
     }
 
     @Test("A start-failed removal that refuses leaves the saved state alone")
     func aRefusedStartFailedRemovalKeepsTheSavedState() async throws {
         let harness = makeHarness()
         let sole = StorageDisk(path: externalPath("missing.img"), label: "Scratch", isInternal: false)
-        let instance = makeInstance(in: harness, phase: .suspended) { $0.storageDisks = [sole] }
+        let instance = makeInstance(in: harness, lifecycle: .suspended) { $0.storageDisks = [sole] }
         try VMInstanceFixture.writeSaveFile(for: instance)
 
         // A VM keeps at least one storage disk, so this removal is refused.
@@ -677,7 +677,7 @@ struct VMCommandCoreAttachmentTests {
         // The refusal is raised before the discard, so the session survives a
         // removal that was never going to happen.
         #expect(instance.hasSaveFile)
-        #expect(instance.isSuspended)
+        #expect(instance.lifecycle == .suspended)
     }
 
     /// The alert the recovery is confirmed from is window-modal, so every other
@@ -686,21 +686,21 @@ struct VMCommandCoreAttachmentTests {
     @Test(
         "A start-failed removal the VM can no longer take keeps both the saved state and the entry",
         arguments: [
-            PhaseFixture.operating(.bringUp(.guestStart(.restoringSavedState)), from: .suspended),
+            LifecycleFixture.operating(.bringUp(.guestStart(.restoringSavedState)), from: .suspended),
             .operating(.bringUp(.guestStart(.starting(recovery: false))), from: .stopped),
-            .settled(.running(sessionID: VMLifecyclePhaseFixtures.session)),
+            .settled(.running(sessionID: VMLifecycleFixtures.session)),
         ])
-    func aStartFailedRemovalRefusedByTheVMsStateKeepsEverything(phase: PhaseFixture) async throws {
+    func aStartFailedRemovalRefusedByTheVMsStateKeepsEverything(lifecycle: LifecycleFixture) async throws {
         let harness = makeHarness()
         let disk = StorageDisk(path: externalPath("missing.img"), label: "Scratch", isInternal: false)
         let keeper = StorageDisk(path: "AdditionalDisks/k.asif", label: "Keeper", isInternal: true)
-        let instance = makeInstance(in: harness, phase: .suspended) {
+        let instance = makeInstance(in: harness, lifecycle: .suspended) {
             $0.storageDisks = [disk, keeper]
         }
         try VMInstanceFixture.writeSaveFile(for: instance)
         // A bring-up another door issued while the alert was up — the slot is
         // still on disk, and VZ has not finished loading it.
-        let placed = phase.phase
+        let placed = lifecycle.lifecycle
         instance.activity.placeForTesting(placed)
 
         await #expect(throws: CommandError.self) {
@@ -714,7 +714,7 @@ struct VMCommandCoreAttachmentTests {
 
         #expect(instance.hasSaveFile)
         #expect(instance.configuration.storageDisks?.map(\.id) == [disk.id, keeper.id])
-        #expect(instance.phase == placed)
+        #expect(instance.lifecycle == placed)
     }
 
     /// The discard is the last thing the recovery does, so everything that can
@@ -725,7 +725,7 @@ struct VMCommandCoreAttachmentTests {
         let harness = makeHarness()
         let disk = StorageDisk(path: externalPath("missing.img"), label: "Scratch", isInternal: false)
         let keeper = StorageDisk(path: "AdditionalDisks/k.asif", label: "Keeper", isInternal: true)
-        let instance = makeInstance(in: harness, phase: .suspended) {
+        let instance = makeInstance(in: harness, lifecycle: .suspended) {
             $0.storageDisks = [disk, keeper]
         }
         try VMInstanceFixture.writeSaveFile(for: instance)
@@ -741,6 +741,6 @@ struct VMCommandCoreAttachmentTests {
         }
 
         #expect(instance.hasSaveFile)
-        #expect(instance.isSuspended)
+        #expect(instance.lifecycle == .suspended)
     }
 }

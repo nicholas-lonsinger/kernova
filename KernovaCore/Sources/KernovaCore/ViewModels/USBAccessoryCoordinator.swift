@@ -159,7 +159,7 @@ final class USBAccessoryCoordinator {
             )
             return
         }
-        guard let sessionID = paired.attachableSessionID else {
+        guard let sessionID = paired.liveSessionID else {
             Self.logger.log(
                 .notice,
                 "Holding USB accessory \(info.displayName, privacy: .public) for the host: '\(paired.name, privacy: .public)' is not running"
@@ -193,13 +193,12 @@ final class USBAccessoryCoordinator {
 
     // MARK: - VM Start
 
-    /// The attaches that hand `instance` every accessory paired with it that is
-    /// sitting with the host, now that it can take one.
+    /// The attaches that hand `instance`'s new session every accessory paired
+    /// with it that is sitting with the host.
     ///
-    /// Wired to ``VMActivity/onSessionBecameAttachable``, so it runs once per
-    /// session rather than on every arrival at a live phase.
-    func sessionBecameAttachable(_ instance: VMInstance) -> [VMFollowUp] {
-        guard let sessionID = instance.attachableSessionID else { return [] }
+    /// Wired to ``VMActivity/onSessionStarted``, so it runs once per session.
+    func sessionStarted(_ instance: VMInstance) -> [VMFollowUp] {
+        guard let sessionID = instance.liveSessionID else { return [] }
         let held = library.accessoryHolders.heldRegistryIDs
         let known = knownAccessories()
         let owed = service.accessories.filter { accessory in
@@ -240,7 +239,7 @@ final class USBAccessoryCoordinator {
     ) -> VMFollowUp {
         let registryID = accessory.registryID
         return VMFollowUp(
-            scope: .session(sessionID), rank: .ordinary,
+            scope: .session(sessionID), rank: .ordinary, work: .accessoryAttach(registryID: registryID),
             request: .operation(.attachingUSB(registryID: registryID))
         ) {
             [lifecycle, service, weak instance] outcome in
@@ -314,7 +313,7 @@ final class USBAccessoryCoordinator {
 
     /// Offers `info` to the running guests, or holds it when there are none.
     private func offerToRunningGuests(_ info: USBAccessoryInfo) {
-        guard !runningGuests().isEmpty else {
+        guard !runningGuests(taking: info).isEmpty else {
             Self.logger.log(
                 .notice,
                 "Holding USB accessory \(info.displayName, privacy: .public) for the host: no virtual machine is running"
@@ -347,7 +346,7 @@ final class USBAccessoryCoordinator {
             // Derived now, not when the accessory arrived: the guest that was
             // running then may have stopped, and one that was not may have
             // started.
-            let candidates = runningGuests()
+            let candidates = runningGuests(taking: info)
             guard !candidates.isEmpty else {
                 Self.logger.log(
                     .notice,
@@ -373,9 +372,12 @@ final class USBAccessoryCoordinator {
         }
     }
 
-    /// The guests an accessory could be handed to right now.
-    private func runningGuests() -> [VMInstance] {
-        library.instances.filter { $0.attachableSessionID != nil }
+    /// The guests `info` could be handed to right now: each whose attach of
+    /// it admission takes now.
+    private func runningGuests(taking info: USBAccessoryInfo) -> [VMInstance] {
+        library.instances.filter {
+            $0.activity.decide(.operation(.attachingUSB(registryID: info.registryID)), posture: .offer) == .admit
+        }
     }
 
     /// One accessory as a prompt names it, as a listing does

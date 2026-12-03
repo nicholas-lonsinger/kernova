@@ -13,8 +13,8 @@ struct SnapshotRevertMenuTests {
         @objc func revert(_: NSMenuItem) {}
     }
 
-    private func makeInstance(phase: VMLifecyclePhase = .stopped) -> VMInstance {
-        VMInstanceFixture.make(name: "Revert VM", phase: phase)
+    private func makeInstance(lifecycle: VMLifecycle = .stopped) -> VMInstance {
+        VMInstanceFixture.make(name: "Revert VM", lifecycle: lifecycle)
     }
 
     private func makeSnapshot(_ name: String, offsetSeconds: TimeInterval = 0) -> VMSnapshot {

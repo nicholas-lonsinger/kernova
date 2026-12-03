@@ -31,7 +31,7 @@ struct VMSharingIntentTests {
     /// A VM with a live session an accessory can be attached to.
     private func makeRunningInstance(in harness: WiredCommandCore) -> VMInstance {
         let instance = RegisteredVMInstanceFixture.register(
-            name: "Guest", phase: .running(sessionID: UUID()), guestOS: .linux,
+            name: "Guest", lifecycle: .running(sessionID: UUID()), guestOS: .linux,
             library: harness.library, preferences: preferences)
         instance.beginSessionContextForTesting()
         return instance

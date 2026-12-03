@@ -25,7 +25,7 @@ struct VMCommandCoreUSBAccessoryTests {
     @discardableResult
     private func makeRunningInstance(in harness: WiredCommandCore, name: String = "Core VM") -> VMInstance {
         let instance = RegisteredVMInstanceFixture.register(
-            name: name, phase: .running(sessionID: UUID()), guestOS: .linux,
+            name: name, lifecycle: .running(sessionID: UUID()), guestOS: .linux,
             library: harness.library, preferences: preferences)
         instance.beginSessionContextForTesting()
         return instance

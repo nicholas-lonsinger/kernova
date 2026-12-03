@@ -338,7 +338,7 @@ package final class AppTerminationController {
             shouldTerminateAgent: shouldTerminateOnQuit,
             isSavePassRunning: isRunningTerminationSavePass,
             quitMustWaitOut: viewModel.quitMustWaitOut,
-            hasInstancesToSave: viewModel.instances.contains(where: \.hasLiveSession)
+            hasInstancesToSave: viewModel.instances.contains { Self.sessionToSave(of: $0) != nil }
         ) {
         case .closeGUI:
             Self.logger.log(.notice, "GUI-origin quit — closing the GUI; app stays resident")
@@ -457,7 +457,7 @@ package final class AppTerminationController {
 
     // MARK: - Save Pass
 
-    /// Save-suspends every VM settled live, one session at a time, and waits
+    /// Save-suspends every VM a quit saves, one session at a time, and waits
     /// out whatever a quit must not exit through whenever nothing is left to
     /// save.
     ///
@@ -501,16 +501,22 @@ package final class AppTerminationController {
         )
     }
 
-    /// The first VM settled live on a session not in `handled`, and that
-    /// session.
+    /// The first VM a quit save-suspends on a session not in `handled`, and
+    /// that session.
     private func nextSessionToSave(excluding handled: Set<UUID>) -> (VMInstance, UUID)? {
         for instance in viewModel.instances {
-            guard instance.phase.isSettledLive, let sessionID = instance.phase.sessionID,
-                !handled.contains(sessionID)
+            guard let sessionID = Self.sessionToSave(of: instance), !handled.contains(sessionID)
             else { continue }
             return (instance, sessionID)
         }
         return nil
+    }
+
+    /// The session a quit save-suspends of `instance`
+    /// (``VMLifecycle/QuitStanding/savesSession(_:)``), or `nil`.
+    private static func sessionToSave(of instance: VMInstance) -> UUID? {
+        guard case .savesSession(let sessionID) = instance.lifecycle.quit else { return nil }
+        return sessionID
     }
 
     /// Save-suspends one VM for termination, force-stopping it when the save

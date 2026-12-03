@@ -2,28 +2,30 @@ import Foundation
 
 @testable import KernovaCore
 
-/// Every settled `VMLifecyclePhase` case, and an operation of each
-/// declaration shape, shared by the suites that sweep all of them.
+/// Every settled standing, and an operation of each declaration shape, shared
+/// by the suites that sweep all of them.
 @MainActor
-enum VMLifecyclePhaseFixtures {
-    /// A stand-in session identity: a live phase names the `VZVirtualMachine`
-    /// it describes, and no CI test host can create one.
+enum VMLifecycleFixtures {
+    /// A stand-in session identity: a live session names the
+    /// `VZVirtualMachine` it describes, and no CI test host can create one.
     nonisolated static let session = UUID()
 
-    nonisolated static let settled: [VMLifecyclePhase] = [
-        .stopped,
-        .initialBoot,
-        .failed(message: "Boot failed."),
-        .suspended,
-        .running(sessionID: session),
-        .livePaused(sessionID: session),
-        .removed,
-    ]
+    nonisolated static var settled: [VMLifecycle] {
+        [
+            .stopped,
+            .initialBoot,
+            .failed(message: "Boot failed."),
+            .suspended,
+            .running(sessionID: session),
+            .livePaused(sessionID: session),
+            .removed,
+        ]
+    }
 
     /// One operation per declared status, identity and edit shape, with a
     /// bring-up both before and after it bound its session.
-    static let operations: [VMLifecyclePhase] = {
-        let live = VMLifecyclePhase.running(sessionID: session)
+    static let operations: [VMLifecycle] = {
+        let live = VMLifecycle.running(sessionID: session)
         return [
             .operating(.bringUp(.guestStart(.starting(recovery: false))), from: .stopped),
             .operating(.bringUp(.guestStart(.starting(recovery: false))), from: .stopped, boundSession: session),
@@ -49,5 +51,5 @@ enum VMLifecyclePhaseFixtures {
         ]
     }()
 
-    static let all: [VMLifecyclePhase] = settled + operations
+    static var all: [VMLifecycle] { settled + operations }
 }

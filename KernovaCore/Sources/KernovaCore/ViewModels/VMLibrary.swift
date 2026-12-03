@@ -18,7 +18,7 @@ import KernovaLogging
 /// Headless: it imports no AppKit and holds no presenter. Anything a user has
 /// to be told about leaves through ``onFailure``, and the `VMInstance` hooks
 /// whose handling belongs elsewhere — ``onCurrentAgentsArrived``,
-/// ``onUnsettledSession`` and ``onSessionBecameAttachable`` —
+/// ``onUnsettledSession`` and ``onSessionStarted`` —
 /// leave through their own closures.
 /// ``VMLibraryViewModel`` is the AppKit adapter that owns one of these and
 /// wires them all.
@@ -104,9 +104,9 @@ package final class VMLibrary: VMAdmissionPeers {
     /// — and just before — its row leaves the library.
     @ObservationIgnored var onArrivalFailed: ((VMArrival, any Error) -> Void)?
 
-    /// Fires when a VM reaches a state a device can be attached to, answering
+    /// Fires once per session of a VM, as its guest first executes, answering
     /// the attaches of the accessories paired with it.
-    @ObservationIgnored var onSessionBecameAttachable: ((VMInstance) -> [VMFollowUp])?
+    @ObservationIgnored var onSessionStarted: ((VMInstance) -> [VMFollowUp])?
 
     /// Fires when a read of the library finds a config file it cannot read
     /// that no earlier read reported — the cue to put the config check in
@@ -158,15 +158,14 @@ package final class VMLibrary: VMAdmissionPeers {
     /// `agentConnector` when one is given.
     @discardableResult
     func admitForTesting(
-        _ read: VMBundleRead, phase: VMLifecyclePhase, preferences: AppPreferences,
+        _ read: VMBundleRead, placedAt placement: VMLifecycle, preferences: AppPreferences,
         agentConnector: (any HostConnectionMaking)? = nil
     ) -> VMInstance {
         let instance = VMInstance(
             bundle: bundleFactory.make(read, identity: storageService.bundleIdentity(at: read.files.url)),
-            phase: phase, preferences: preferences, hostPasteboard: hostPasteboard, bundleProducts: bundleProducts,
-            agentConnector: agentConnector)
-        // A VM neither at rest nor removed holds its run lock.
-        if !phase.isAtRest, phase != .removed { instance.activity.takeRunLockForTesting() }
+            rest: .stopped, preferences: preferences, hostPasteboard: hostPasteboard,
+            bundleProducts: bundleProducts, agentConnector: agentConnector)
+        if placement != VMLifecycle(rest: .stopped) { instance.activity.placeForTesting(placement) }
         entries.append(.vm(instance))
         return instance
     }
@@ -488,29 +487,20 @@ package final class VMLibrary: VMAdmissionPeers {
     var selectedInstance: VMInstance? { selectedEntry?.vm }
 
     /// Whether anything is doing work that terminating would destroy rather
-    /// than suspend — a bundle still being created, cloned or imported, or a
-    /// VM held by an operation that shows a status of its own: a start,
-    /// restore, install, save, capture, revert or Force Stop.
-    ///
-    /// Excludes settled `.running` and `.paused` VMs, which termination
-    /// save-suspends, and operations that present the phase they started from.
+    /// than suspend or wait out — a bundle still being created, cloned or
+    /// imported, or a VM whose operation a quit interrupts
+    /// (``VMLifecycle/QuitStanding/interrupts``): a start, restore, install,
+    /// Force Stop or copy out of a VM at rest.
     var hasUninterruptibleWork: Bool {
-        !arrivals.isEmpty
-            || instances.contains {
-                guard let operation = $0.phase.operation else { return false }
-                return operation.kind.declaration.status != .base
-            }
+        !arrivals.isEmpty || instances.contains { $0.lifecycle.quit == .interrupts }
     }
 
-    /// Whether a quit has to wait before the process may exit: a VM held by an
-    /// operation whose kind declares ``VMOperationDeclaration/Quit/waitOut``,
-    /// or an arrival publishing or withdrawing its bundle.
-    ///
-    /// Narrower than ``hasUninterruptibleWork``, which the window reconcile uses
-    /// to hold back a quit nobody asked for.
+    /// Whether a quit has to wait before the process may exit: a VM whose
+    /// operation a quit waits out (``VMLifecycle/QuitStanding/waitsOut``), or
+    /// an arrival publishing or withdrawing its bundle.
     var quitMustWaitOut: Bool {
         arrivals.contains { $0.stage == .publishing || $0.stage == .withdrawing }
-            || instances.contains { $0.phase.operation?.kind.declaration.quit == .waitOut }
+            || instances.contains { $0.lifecycle.quit == .waitsOut }
     }
 
     /// Whether the app's termination has begun — from then on, admission
@@ -663,7 +653,7 @@ package final class VMLibrary: VMAdmissionPeers {
     /// to be separable: this is what crosses back from the reading task.
     struct ScannedBundle: Sendable {
         let read: VMBundleRead
-        let phase: VMLifecyclePhase
+        let rest: VMLifecycle.Rest
 
         var url: URL { read.files.url }
     }
@@ -813,7 +803,7 @@ package final class VMLibrary: VMAdmissionPeers {
     /// (``AppPreferences/vmBundleFileNumbers``).
     private func makeInstance(_ scanned: ScannedBundle, identity: VMBundleIdentity?) -> VMInstance {
         let instance = VMInstance(
-            bundle: bundleFactory.make(scanned.read, identity: identity), phase: scanned.phase,
+            bundle: bundleFactory.make(scanned.read, identity: identity), rest: scanned.rest,
             preferences: preferences, hostPasteboard: hostPasteboard, bundleProducts: bundleProducts)
         wireHooks(for: instance)
         recordUnreadable(of: scanned.read)
@@ -1041,12 +1031,12 @@ package final class VMLibrary: VMAdmissionPeers {
                 message, title: "\u{201C}\(instance.name)\u{201D} Stopped Because of an Error",
                 about: .vm(instance))
         }
-        // A guest that has just become attachable takes back the accessories
-        // paired with it, and is a running guest whose address can be watched.
-        instance.activity.onSessionBecameAttachable = { [weak self, weak instance] in
+        // A session whose guest has just started takes back the accessories
+        // paired with it, and is a guest whose address can be watched.
+        instance.activity.onSessionStarted = { [weak self, weak instance] in
             guard let self, let instance else { return [] }
             self.guestAddresses.watch()
-            return self.onSessionBecameAttachable?(instance) ?? []
+            return self.onSessionStarted?(instance) ?? []
         }
     }
 

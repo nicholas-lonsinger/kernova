@@ -41,7 +41,7 @@ struct VMCommandCoreWaitTests {
     /// An install-pending macOS VM: its start dispatches the setup and returns,
     /// so whatever happens next has no caller waiting on it.
     private func makeSetupPendingVM(in harness: Harness) -> VMInstance {
-        harness.wired.register(name: "Fresh", phase: .initialBoot, guestOS: .macOS) {
+        harness.wired.register(name: "Fresh", lifecycle: .initialBoot, guestOS: .macOS) {
             $0.installContext = MacOSInstallContext(source: .localFile, localIPSWPath: "/tmp/restore.ipsw")
         }
     }
@@ -79,7 +79,7 @@ struct VMCommandCoreWaitTests {
             userInfo: [NSLocalizedDescriptionKey: "The virtual machine's state could not be saved."])
         let clock = GatedEngineClock()
         let harness = makeHarness(virtualization: virtualization, clock: clock)
-        let vm = harness.wired.register(name: "Unsaved", phase: .running(sessionID: UUID()))
+        let vm = harness.wired.register(name: "Unsaved", lifecycle: .running(sessionID: UUID()))
 
         let wait = try await armedWait(in: harness, on: vm.id, until: .stopped, clock: clock)
         let thrown = try await #require(throws: CommandError.self) {
@@ -116,7 +116,7 @@ struct VMCommandCoreWaitTests {
             underlying: NSError(domain: "test", code: 1))
         let clock = GatedEngineClock()
         let harness = makeHarness(virtualization: virtualization, clock: clock)
-        let suspended = harness.wired.register(name: "Suspended", phase: .suspended)
+        let suspended = harness.wired.register(name: "Suspended", lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: suspended)
         try harness.library.organization.createFolder(named: "Lab", members: [suspended.id])
 
@@ -207,8 +207,8 @@ struct VMCommandCoreWaitTests {
             .reconcilingMedia, .discardingSavedState, .deleting, .creatingStorageDisk,
             .removingStorageDisk, .creatingRemovableMedia, .copyingOut(.live), .copyingOut(.stopped),
         ]
-        // The ones a guest can power off under that present the phase the
-        // session's end rests the VM at while they still hold it.
+        // The ones a guest can power off under that show the rest the
+        // session's end leaves the VM at while they still hold it.
         let presentingRest = kinds.filter {
             let declaration = $0.operationKind.declaration
             return declaration.status == .base && declaration.toleratedSessionActions.contains(.requestStop)
@@ -224,10 +224,10 @@ struct VMCommandCoreWaitTests {
                     virtualization: virtualization, usbAccessoryPassthrough: .available(MockUSBAccessoryService()),
                     preferences: preferences, clock: clock))
             let session = UUID()
-            let live: VMLifecyclePhase =
+            let live: VMLifecycle =
                 kind == .resuming ? .livePaused(sessionID: session) : .running(sessionID: session)
             // A cold baseline, which the revert brings back stopped.
-            let (vm, _, _) = try harness.wired.registerWithBaseline(baseline: .cold, phase: live)
+            let (vm, _, _) = try harness.wired.registerWithBaseline(baseline: .cold, lifecycle: live)
             let gate = GatedStep()
             let operation = try vm.activity.launch(kind) { _ in
                 try await gate.pass()
@@ -253,7 +253,7 @@ struct VMCommandCoreWaitTests {
             harness.virtualization.resumeSuspended()
             let met = try await wait.joined()
             #expect(met.status == .runtime(.stopped), "\(kind)")
-            #expect(vm.phase == .stopped, "\(kind)")
+            #expect(vm.lifecycle == .stopped, "\(kind)")
         }
     }
 
@@ -288,7 +288,7 @@ struct VMCommandCoreWaitTests {
                 virtualization: MockVirtualizationService(), entitlements: entitlements, preferences: preferences,
                 clock: clock))
         harness.vmnet.join(.common(.nat), on: "192.168.64.0")
-        let vm = harness.wired.register(name: "Unseen", phase: .running(sessionID: UUID())) {
+        let vm = harness.wired.register(name: "Unseen", lifecycle: .running(sessionID: UUID())) {
             $0.networkEnabled = unseen != .noNetwork
             $0.networkMode = unseen == .bridged ? .bridged : .nat
             $0.macAddress = "aa:bb:cc:dd:ee:ff"
@@ -312,7 +312,7 @@ struct VMCommandCoreWaitTests {
 
     @Test("Waiting for an address ends as not running on a VM at rest, at once or once it rests, whatever held it")
     func anAddressWaitEndsWhenTheVMRests() async throws {
-        for phase in VMLifecyclePhaseFixtures.all where phase != .removed {
+        for lifecycle in VMLifecycleFixtures.all where lifecycle != .removed {
             let clock = GatedEngineClock()
             let harness = makeHarness(clock: clock)
             harness.vmnet.join(.common(.nat), on: "192.168.64.0")
@@ -321,24 +321,24 @@ struct VMCommandCoreWaitTests {
                 $0.networkMode = .nat
                 $0.macAddress = "aa:bb:cc:dd:ee:ff"
             }
-            if phase == .suspended { try VMInstanceFixture.writeSaveFile(for: vm) }
-            vm.activity.placeForTesting(phase)
+            if lifecycle == .suspended { try VMInstanceFixture.writeSaveFile(for: vm) }
+            vm.activity.placeForTesting(lifecycle)
 
             // Run to its first suspension in this turn: a wait that outlived
             // its first read has armed its deadline by then. One live, or held
             // by an operation with nothing queued behind it, is waited
             // through until the VM rests.
             let wait = Task.immediate { try await harness.core.wait(.id(vm.id), until: .address, timeout: 60) }
-            guard clock.parked.isEmpty == phase.isAtRest else {
+            guard clock.parked.isEmpty == lifecycle.isAtRest else {
                 wait.cancel()
-                Issue.record("\(phase): the wait \(phase.isAtRest ? "outlived" : "ended at") its first read")
+                Issue.record("\(lifecycle): the wait \(lifecycle.isAtRest ? "outlived" : "ended at") its first read")
                 continue
             }
-            if !phase.isAtRest { vm.activity.placeForTesting(.stopped) }
+            if !lifecycle.isAtRest { vm.activity.placeForTesting(.stopped) }
 
-            let ended = try await #require(throws: CommandError.self, "\(phase)") { try await wait.joined() }
+            let ended = try await #require(throws: CommandError.self, "\(lifecycle)") { try await wait.joined() }
             guard case .waitEnded(_, .address, .notRunning) = ended else {
-                Issue.record("\(phase): expected not running, got \(ended)")
+                Issue.record("\(lifecycle): expected not running, got \(ended)")
                 continue
             }
         }
@@ -354,7 +354,7 @@ struct VMCommandCoreWaitTests {
             WiredCommandCore(virtualization: virtualization, preferences: preferences, clock: clock))
         harness.vmnet.join(.common(.nat), on: "192.168.64.0")
         let session = UUID()
-        let (vm, _, _) = try harness.wired.registerWithBaseline(phase: .running(sessionID: session)) {
+        let (vm, _, _) = try harness.wired.registerWithBaseline(lifecycle: .running(sessionID: session)) {
             $0.networkEnabled = true
             $0.networkMode = .nat
             $0.macAddress = "aa:bb:cc:dd:ee:ff"
@@ -368,7 +368,7 @@ struct VMCommandCoreWaitTests {
         let start = Task.immediate { @MainActor in
             try await harness.core.start(.id(vm.id), recovery: false, consent: .none)
         }
-        try #require(vm.activity.queuedFollowUpCountForTesting == 1)
+        try #require(vm.lifecycle.owed.map(\.work) == [.afterRestoration(.start(recovery: false))])
 
         harness.arpTable.setTable([
             .scripted("192.168.64.3", mac: "aa:bb:cc:dd:ee:ff", expiry: ARPEntry.freshExpiry)
@@ -422,7 +422,7 @@ struct VMCommandCoreWaitTests {
             WiredCommandCore(
                 virtualization: SuspendingMockVirtualizationService(), preferences: preferences, clock: clock))
         harness.vmnet.join(.common(.nat), on: "192.168.64.0")
-        let vm = harness.wired.register(name: "Rebooting", phase: .running(sessionID: UUID())) {
+        let vm = harness.wired.register(name: "Rebooting", lifecycle: .running(sessionID: UUID())) {
             $0.networkEnabled = true
             $0.networkMode = .nat
             $0.macAddress = "aa:bb:cc:dd:ee:ff"

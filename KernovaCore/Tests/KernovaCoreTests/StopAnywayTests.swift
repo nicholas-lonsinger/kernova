@@ -48,7 +48,7 @@ struct StopAnywayTests {
     /// A running VM whose hub sees `agents`; the system service answers each
     /// power request with `answering`'s results.
     private func makeFixture(
-        _ agents: Agents, phase: VMLifecyclePhase? = nil,
+        _ agents: Agents, lifecycle: VMLifecycle? = nil,
         answering: @escaping @Sendable (PowerAction) -> [PowerRequestResult] = { _ in
             [.accepted, .finished(.handedOff)]
         }
@@ -57,10 +57,10 @@ struct StopAnywayTests {
             WiredCommandCore(virtualization: MockVirtualizationService(), preferences: preferences))
         let probe = AgentHubProbe()
         let instance = harness.wired.register(
-            name: "Anyway", phase: phase ?? .running(sessionID: UUID()), guestOS: agents.guestOS,
+            name: "Anyway", lifecycle: lifecycle ?? .running(sessionID: UUID()), guestOS: agents.guestOS,
             agentConnector: probe)
-        instance.agentHub.attach(
-            probe, policy: PolicySnapshot(), republisher: GuestLogRepublisher(vmLabel: instance.name))
+        instance.beginSessionContextForTesting()
+        instance.attachAgentTransport(probe)
         try await probe.changed.wait { probe.isStarted }
 
         let os: OSFamily = agents == .linux ? .linux : .macOS

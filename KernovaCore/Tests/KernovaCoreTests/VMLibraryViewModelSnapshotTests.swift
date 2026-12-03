@@ -54,11 +54,11 @@ struct VMLibraryViewModelSnapshotTests {
     /// selector, so one outside the library resolves to nothing.
     private func makeInstance(
         in viewModel: VMLibraryViewModel, files: InMemoryVMBundleFiles,
-        phase: VMLifecyclePhase = .running(sessionID: UUID()),
+        lifecycle: VMLifecycle = .running(sessionID: UUID()),
         name: String = "Snapshot VM", _ mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
         viewModel.library.admitFixture(
-            name: name, phase: phase, preferences: preferences, files: files, mutate: mutate)
+            name: name, lifecycle: lifecycle, preferences: preferences, files: files, mutate: mutate)
     }
 
     private func makeSnapshot(name: String = "Before the update") -> VMSnapshot {
@@ -196,7 +196,7 @@ struct VMLibraryViewModelSnapshotTests {
     @Test("Snapshot-then-revert check-points a stopped VM cold before reverting")
     func snapshotThenRevertCheckPointsAStoppedVM() async {
         let harness = makeHarness()
-        let instance = makeInstance(in: harness.viewModel, files: harness.storage.files, phase: .stopped)
+        let instance = makeInstance(in: harness.viewModel, files: harness.storage.files, lifecycle: .stopped)
         var target = makeSnapshot()
         target.record.kind = .cold
         seed(harness.snapshots, instance, [target])

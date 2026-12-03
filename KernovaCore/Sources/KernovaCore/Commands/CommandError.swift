@@ -99,7 +99,7 @@ package enum CommandError: Error, Sendable, Equatable {
     case shutdownNotCarriedOut(GuestShutdownNotCarriedOut)
     /// The boot a restart owed to its session's end was withdrawn before that
     /// session ended — by another end someone asked for, from any door, or by
-    /// Cancel Restart (``VMActivity/follow(_:continuing:)``). It crosses a
+    /// Cancel Restart (``VMFollowUp/Scope/afterSession(_:)``). It crosses a
     /// wire as the restart that ran and did not complete, so a caller waiting
     /// on the restart is told; the app's own Restart, whose user asked for
     /// the withdrawal since, is not.

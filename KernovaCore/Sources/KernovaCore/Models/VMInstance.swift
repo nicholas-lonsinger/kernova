@@ -240,7 +240,7 @@ package final class VMInstance {
     }
 
     /// What every surface shows of the guest agents in this VM's session, from
-    /// ``agentHub``'s snapshot: `nil` until the session reaches its agents
+    /// ``agentHubSnapshot``: `nil` until the session reaches its agents
     /// (``reachesGuestAgent``). The single read site for the UI and automation.
     package var agentPresentation: GuestAgentPresentation? {
         guard reachesGuestAgent else { return nil }
@@ -258,28 +258,44 @@ package final class VMInstance {
     /// socket device attaches its transport, and the hub's peers outlive none.
     @ObservationIgnored package let agentHub: AgentHub
 
-    /// The hub's agents as every surface reads them: its latest snapshot, as
-    /// it publishes it to the main actor.
+    /// The hub's latest snapshot, as it publishes it to the main actor —
+    /// tagged with the transport attachment it was taken under.
     ///
-    /// Peers arriving whose payload is the one the host bundles for them fire
-    /// ``onCurrentAgentsArrived`` with their scopes, and each connected peer is
-    /// recorded by its scope (``recordHubPeers(_:)``).
-    package private(set) var agentHubSnapshot = AgentHubSnapshot.empty {
+    /// Peers arriving in this session whose payload is the one the host
+    /// bundles for them fire ``onCurrentAgentsArrived`` with their scopes, and
+    /// each connected peer is recorded by its scope (``recordHubPeers(_:)``).
+    private var publishedHubSnapshot = AgentHubSnapshot.empty {
         didSet {
-            let arrived = Self.currentPeerScopes(arriving: oldValue, to: agentHubSnapshot)
+            let arrived = Self.currentPeerScopes(
+                arriving: snapshot(oldValue, of: sessionContext), to: agentHubSnapshot)
             if !arrived.isEmpty { onCurrentAgentsArrived?(arrived) }
             if let sessionContext { recordHubPeers(sessionContext) }
         }
     }
 
-    /// Records what each scope's newest connected peer reports, and the guest
-    /// OS version the newest peer reports: in the session at once, and in the
-    /// configuration whenever it differs from the committed record.
+    /// The hub's agents as every surface reads them: its latest snapshot when
+    /// that was taken under this session's transport, and none otherwise — so
+    /// what a transport detached before reported is never read with a later
+    /// session.
+    package var agentHubSnapshot: AgentHubSnapshot { snapshot(publishedHubSnapshot, of: sessionContext) }
+
+    /// `snapshot` when it was taken under `context`'s transport
+    /// (``VMSessionContext/agentAttachment``), and no agent otherwise.
+    private func snapshot(_ snapshot: AgentHubSnapshot, of context: VMSessionContext?) -> AgentHubSnapshot {
+        guard let context, snapshot.attachment == context.agentAttachment else { return .empty }
+        return snapshot
+    }
+
+    /// Records what each scope's newest connected peer of `context`'s
+    /// transport reports, and the guest OS version the newest peer reports:
+    /// in the session at once, and in the configuration whenever it differs
+    /// from the committed record.
     private func recordHubPeers(_ context: VMSessionContext) {
-        for peer in agentHubSnapshot.peers.reversed() {
+        let peers = snapshot(publishedHubSnapshot, of: context).peers
+        for peer in peers.reversed() {
             context.observedAgents[GuestAgentScope(of: peer)] = GuestAgentSighting(peer)
         }
-        let osVersion = agentHubSnapshot.peers.first { !$0.osVersion.isEmpty }?.osVersion
+        let osVersion = peers.first { !$0.osVersion.isEmpty }?.osVersion
         commitAgentSightings(of: context, runEnded: false, osVersion: osVersion)
     }
 
@@ -318,9 +334,12 @@ package final class VMInstance {
     }
 
     #if DEBUG
-    /// Lands `snapshot` as the hub's publish does; tests only.
+    /// Lands `snapshot` as the hub's publish does, taken under the current
+    /// session's transport; tests only.
     func publishAgentHubSnapshotForTesting(_ snapshot: AgentHubSnapshot) {
-        agentHubSnapshot = snapshot
+        var tagged = snapshot
+        tagged.attachment = sessionContext?.agentAttachment
+        publishedHubSnapshot = tagged
     }
     #endif
 
@@ -370,19 +389,10 @@ package final class VMInstance {
 
     // MARK: - Network Attachment Recovery
 
-    /// Keeps the live network attachment realizing the configured mode;
-    /// created with the `VZVirtualMachine` for network-enabled VMs, activated
-    /// once the session reaches `.running`, torn down with the session.
+    /// The live session's attachment recovery
+    /// (``VMSessionContext/networkAttachmentCoordinator``).
     var networkAttachmentCoordinator: NetworkAttachmentCoordinator? {
         sessionContext?.networkAttachmentCoordinator
-    }
-
-    /// Reconciles the live attachment with the configured mode, once the
-    /// session has reached a state VZ will swap an attachment on.
-    ///
-    /// A no-op for a VM whose session has no network device — or none at all.
-    func activateNetworkAttachment() {
-        sessionContext?.networkAttachmentCoordinator?.activate()
     }
 
     /// Records what attachment recovery reports for `context`'s network
@@ -403,8 +413,11 @@ package final class VMInstance {
     }
 
     /// Whether attachment recovery acts on a trigger now — its coordinator's
-    /// eligibility, and so whether Reconnect would do anything.
-    package var reconcilesNetworkAttachment: Bool { hasLiveSession }
+    /// eligibility, and so whether Reconnect would do anything: while the
+    /// guest runs (``VMLifecycle/guestRuns``). Every edge where that turns
+    /// true reconciles (``guestBeganRunning()``), so a trigger dropped
+    /// meanwhile is answered then.
+    package var reconcilesNetworkAttachment: Bool { lifecycle.guestRuns }
 
     /// Has attachment recovery try the network the user chose now.
     package func reconnectNetwork() {
@@ -436,7 +449,7 @@ package final class VMInstance {
     /// A VM whose bundle is on disk, and whose clipboard publishes to and polls
     /// `hostPasteboard` and stages under `stagingRoot`.
     init(
-        bundle: VMBundle, phase: VMLifecyclePhase, preferences: AppPreferences,
+        bundle: VMBundle, rest: VMLifecycle.Rest, preferences: AppPreferences,
         hostPasteboard: any ClipboardPasteboard, bundleProducts: AppBundleProducts,
         agentConnector: (any HostConnectionMaking)? = nil,
         stagingRoot: ProcessStagingRoot = ClipboardFileStaging.processRoot
@@ -444,7 +457,7 @@ package final class VMInstance {
         self.bundleProducts = bundleProducts
         self.instanceID = bundle.configuration.id
         self.bundle = bundle
-        self.activity = VMActivity(phase: phase)
+        self.activity = VMActivity(rest: rest)
         self.preferences = preferences
         let snapshots = AgentHubSnapshotRelay()
         let payloads = BundledGuestAgentPayloads(bundleProducts.guestAgents, guestOS: bundle.configuration.guestOS)
@@ -482,7 +495,7 @@ package final class VMInstance {
             payloads: payloads, logger: hubLogger,
             itemEvents: { itemRouter.deliver($0) }, publishingOn: .main
         ) { snapshot in
-            MainActor.assumeIsolated { snapshots.instance?.agentHubSnapshot = snapshot }
+            MainActor.assumeIsolated { snapshots.instance?.publishedHubSnapshot = snapshot }
         }
         dropService.attach(agentHub)
         dragOut.hub = agentHub
@@ -662,17 +675,13 @@ package final class VMInstance {
 
     // Forwarded to ``activity``, which documents each.
 
-    package var phase: VMLifecyclePhase { activity.phase }
+    package var lifecycle: VMLifecycle { activity.lifecycle }
     package var status: VMStatus { activity.status }
     var errorMessage: String? { activity.errorMessage }
     var sessionContext: VMSessionContext? { activity.sessionContext }
     package var session: (any VMSessionOperating)? { activity.session }
     package var liveSessionID: UUID? { activity.liveSessionID }
     package var hasLiveVirtualMachine: Bool { activity.hasLiveVirtualMachine }
-    package var hasLiveSession: Bool { activity.hasLiveSession }
-    var attachableSessionID: UUID? { activity.attachableSessionID }
-    package var isSuspended: Bool { activity.isSuspended }
-    package var isLivePaused: Bool { activity.isLivePaused }
     var holdsLiveIdentity: Bool { activity.holdsLiveIdentity }
     package var heldByAnotherCopy: Bool { activity.heldByAnotherCopy }
     var isAtRest: Bool { activity.isAtRest }
@@ -727,22 +736,22 @@ package final class VMInstance {
     }
 
     package func adoptBuildProducts(
-        _ bringUp: borrowing VMBringUpContext, _ products: VMSessionBuildProducts
+        _ attempt: borrowing VMSessionAttempt, _ products: VMSessionBuildProducts
     ) {
-        activity.adoptBuildProducts(bringUp, products)
+        activity.adoptBuildProducts(attempt, products)
     }
 
     package func makeSessionEvents() -> VMSessionEvents {
         activity.makeSessionEvents()
     }
 
-    /// Binds `session` to the bring-up holding this VM
+    /// Binds `session` to the bring-up holding this VM through `attempt`
     /// (``VMActivity/beginSession(_:_:)``), answering the context that now
     /// holds it.
     package func beginSession(
-        _ bringUp: borrowing VMBringUpContext, _ session: any VMSessionOperating
-    ) -> VMSessionContext? {
-        activity.beginSession(bringUp, session)
+        _ attempt: consuming VMSessionAttempt, _ session: any VMSessionOperating
+    ) -> VMSessionContext {
+        activity.beginSession(attempt, session)
     }
 
     // MARK: - Admission Facts
@@ -767,9 +776,7 @@ package final class VMInstance {
             identityConflict: nil,
             accessoryHolder: nil,
             terminating: peers?.isTerminating ?? false,
-            heldByAnotherCopy: heldByAnotherCopy,
-            stopRequestInFlight: activity.isRequestingStop,
-            restartPending: activity.restartPending)
+            heldByAnotherCopy: heldByAnotherCopy)
     }
 
     /// The VM claiming the identity (``claimsIdentity``) that bringing this
@@ -808,10 +815,10 @@ package final class VMInstance {
     }
 
     /// `true` when the bundle holds a saved state and nothing is live — the VM
-    /// a Resume restores and a Discard Saved State empties, whatever phase it
-    /// rests at.
+    /// a Resume restores and a Discard Saved State empties, wherever it
+    /// rests.
     ///
-    /// The file rather than the phase, because the two can disagree: a
+    /// The file rather than the rest, because the two can disagree: a
     /// bring-up that gives up before the restore leaves the slot exactly as it
     /// found it, however that failure was classified.
     var holdsSuspendedSession: Bool { isAtRest && hasSaveFile }
@@ -873,10 +880,10 @@ package final class VMInstance {
     /// state — the state a revert produces, so reverting again changes nothing.
     ///
     /// Read as a computed value rather than tracked: the bundle's suspend slot
-    /// only changes as the VM changes phase — a suspend writes it, a discard
-    /// removes it, a revert clones the baseline's in — so an observer tracking
-    /// `phase` through the guard below re-reads this at every moment it can
-    /// differ.
+    /// only changes as the VM's lifecycle moves — a suspend writes it, a
+    /// discard removes it, a revert clones the baseline's in — so an observer
+    /// tracking `lifecycle` through the guard below re-reads this at every
+    /// moment it can differ.
     package var isRestingAtEphemeralBaseline: Bool {
         guard holdsSuspendedSession, let baseline = ephemeralBaselineSnapshot else { return false }
         return bundleLayout.saveFileIsCopyOfSnapshot(id: baseline.id)
@@ -918,21 +925,21 @@ package final class VMInstance {
     /// Opens the context one boot attempt's session state lives in — one
     /// that cold-boots a guest running no Kernova agent when
     /// `bootedWithoutAgents` (``VMSessionContext/bootedWithoutAgents``) — and
-    /// takes the security scopes its configuration build needs.
+    /// takes the security scopes its configuration build needs, answering the
+    /// attempt its build fills and its session binds through.
     ///
     /// Called at the top of every bring-up — including an install-time build,
     /// where a pre-install VM can already carry bookmarked external attachments
     /// from settings. The two are one call because a scope with no context to
     /// hold it is a leak, and a context with no scopes cannot build.
-    @discardableResult
     package func beginSessionContext(
         _ bringUp: borrowing VMBringUpContext, bootedWithoutAgents: Bool
-    ) -> VMSessionContext {
-        let context = activity.beginSessionContext(bringUp) {
+    ) -> VMSessionAttempt {
+        let attempt = activity.beginSessionContext(bringUp) {
             makeSessionContext(bootedWithoutAgents: bootedWithoutAgents)
         }
-        writeHeals(of: context, bringUp.operation.permit)
-        return context
+        writeHeals(of: attempt.context, bringUp.operation.permit)
+        return attempt
     }
 
     /// The configuration a cold boot builds: this VM's under the current
@@ -984,11 +991,20 @@ package final class VMInstance {
         commitAgentSightings(of: ended, runEnded: true)
     }
 
-    /// Called by ``activity`` when the presented phase enters or leaves a live
-    /// pause, host-sleep auto-pause included: a paused guest cannot run its
-    /// agents, so their silence is not judged.
-    func livePauseDidChange(_ isLivePaused: Bool) {
-        agentHub.setGuestFrozen(isLivePaused)
+    /// Called by ``activity`` when a session's guest becomes paused or stops
+    /// being paused (``VMLifecycle/guestIsPaused``), whoever paused it — a
+    /// pause, host sleep, a suspend, a live snapshot or clone: a paused guest
+    /// cannot run its agents, so their silence is not judged.
+    func guestPauseDidChange(_ isPaused: Bool) {
+        agentHub.setGuestFrozen(isPaused)
+    }
+
+    /// Called by ``activity`` on every edge where a session's guest begins to
+    /// run (``VMLifecycle/guestRuns``) — its first execution, each resume, a
+    /// stop that clears with the session still live — so attachment recovery
+    /// reconciles whatever moved while it could not.
+    func guestBeganRunning() {
+        networkAttachmentCoordinator?.activate()
     }
 
     /// Called by ``activity`` once a power-off has rested the VM, before the
@@ -1000,23 +1016,13 @@ package final class VMInstance {
         onGuestPoweredOff?()
     }
 
-    /// Called by ``activity`` once an operation of `kind` has ended with the
-    /// guest running.
-    func operationDidSettleRunning(_ kind: VMOperationKind) {
-        if let sessionContext, sessionContext.runningSince == nil {
-            let now = Date()
-            sessionContext.runningSince = now
-            recordLastRun(at: now)
-        }
-        switch kind {
-        case .bringUp(.guestStart), .bringUp(.reverting), .resuming:
-            activateNetworkAttachment()
-        case .bringUp(.settingUp), .pausing, .saving, .capturingSnapshot, .deletingSnapshot,
-            .attachingUSB, .detachingUSB, .reconcilingMedia, .forceStopping,
-            .discardingSavedState, .deleting, .creatingStorageDisk, .removingStorageDisk,
-            .creatingRemovableMedia, .copyingOut:
-            break
-        }
+    /// Called by ``activity`` once an operation has ended with the session
+    /// settled running.
+    func sessionDidSettleRunning() {
+        guard let sessionContext, sessionContext.runningSince == nil else { return }
+        let now = Date()
+        sessionContext.runningSince = now
+        recordLastRun(at: now)
     }
 
     // MARK: - Serial Console I/O
@@ -1107,12 +1113,12 @@ package final class VMInstance {
     }
 
     /// Attaches `transport` to the hub for this session, with the policy and
-    /// log label current now.
+    /// log label current now, under the session's tag.
     func attachAgentTransport(_ transport: any GuestStreamTransport) {
         guard let context = sessionContext else { return }
         agentHub.attach(
             transport, policy: agentHubPolicy(for: configuration),
-            republisher: GuestLogRepublisher(vmLabel: name))
+            republisher: GuestLogRepublisher(vmLabel: name), tag: context.agentAttachment)
         context.hasAgentTransport = true
     }
 
@@ -1171,15 +1177,13 @@ package final class VMInstance {
         }
         hubClipboard.setGate(Self.clipboardOfferGate(for: newConfig))
 
-        guard hasLiveSession else { return }
+        guard hasLiveVirtualMachine else { return }
 
-        // Ahead of the live-VM guard: the coordinator exists exactly while the
-        // session has a network device, which is the guard this hot swap needs.
+        // The coordinator exists exactly while the session has a network
+        // device, and acts only while it is eligible.
         if oldConfig.networkChoice != newConfig.networkChoice {
             networkAttachmentCoordinator?.configurationChanged()
         }
-
-        guard hasLiveVirtualMachine else { return }
 
         if oldConfig.serialSocketRelayEnabled != newConfig.serialSocketRelayEnabled {
             applyLiveSerialRelayPolicy(enabled: newConfig.serialSocketRelayEnabled)
@@ -1211,9 +1215,9 @@ enum VMSavedStateDiscard: Equatable {
     /// baseline holds it: the session's changes to its disks go too.
     case revertsToBaseline(VMSnapshot)
 
-    /// The phase the VM rests at once the discard lands, and whether it holds
-    /// a saved state there — a warm baseline's own.
-    var landing: (phase: VMLifecyclePhase, holdsSaveFile: Bool) {
+    /// Where the VM rests once the discard lands, and whether it holds a saved
+    /// state there — a warm baseline's own.
+    var landing: (rest: VMLifecycle.Rest, holdsSaveFile: Bool) {
         switch self {
         case .deletesSaveFile: (.stopped, false)
         case .revertsToBaseline(let baseline):

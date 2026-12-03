@@ -349,7 +349,7 @@ struct VMLibraryViewModelTests {
         let (viewModel, _, _, virtService, _) = makeViewModel()
         var measured: [VMOperationKind?] = []
         viewModel.displayBootSurface = {
-            measured.append($0.phase.operation?.kind)
+            measured.append($0.lifecycle.operation?.kind)
             return Self.retinaSurface
         }
         let instance = makeMatchWindowInstance(in: viewModel.library)
@@ -371,10 +371,10 @@ struct VMLibraryViewModelTests {
     /// the VM will own.
     private func makeInstanceWithDisks(
         in library: VMLibrary,
-        phase: VMLifecyclePhase = .stopped,
+        lifecycle: VMLifecycle = .stopped,
         storageDisks: (VMBundleLayout) -> [StorageDisk]
     ) -> VMInstance {
-        library.admitFixture(phase: phase) { config in
+        library.admitFixture(lifecycle: lifecycle) { config in
             config.storageDisks = NamedList(
                 repairing: storageDisks(VMBundleLayout(bundleURL: VMInstanceFixture.bundleURL(for: config.id))))
         }
@@ -415,7 +415,7 @@ struct VMLibraryViewModelTests {
         let virtService = MockVirtualizationService()
         let (viewModel, _, _, _, _) = makeViewModel(virtualizationService: virtService)
         let item = RemovableMediaItem(path: "/tmp/stale.iso", readOnly: true, label: "Stale ISO")
-        let instance = viewModel.library.admitFixture(phase: .suspended) { $0.removableMedia = [item] }
+        let instance = viewModel.library.admitFixture(lifecycle: .suspended) { $0.removableMedia = [item] }
         try VMInstanceFixture.writeSaveFile(for: instance)
         // A resume restoring a saved state assembles the same configuration a
         // boot does, so it fails over the same entry.
@@ -627,22 +627,35 @@ struct VMLibraryViewModelTests {
         #expect(preferences.ephemeralSettingsBannerDismissed == false)
     }
 
-    @Test("hasUninterruptibleWork covers transitioning VMs but not settled ones")
-    func hasUninterruptibleWorkCoversTransitions() {
+    @Test("hasUninterruptibleWork covers exactly the operations a quit interrupts")
+    func hasUninterruptibleWorkCoversInterruptedWork() {
         let (viewModel, _, _, _, _) = makeViewModel()
         let instance = viewModel.library.admitFixture()
 
-        for phase in Self.transitionalPhases {
-            instance.activity.placeForTesting(phase)
-            #expect(viewModel.hasUninterruptibleWork, "\(phase)")
-        }
-        // Termination save-suspends these, so they must not hold a quit back.
-        for phase in [
-            VMLifecyclePhase.running(sessionID: UUID()), .livePaused(sessionID: UUID()),
-            .suspended, .stopped,
+        // A quit ends these where they stand.
+        let live = VMLifecycle.running(sessionID: UUID())
+        for lifecycle in [
+            VMLifecycle.operating(
+                .bringUp(.guestStart(.starting(recovery: false))), from: .stopped, boundSession: UUID()),
+            .operating(.bringUp(.guestStart(.restoringSavedState)), from: .suspended, boundSession: UUID()),
+            .operating(.bringUp(.settingUp(.macOSInstall)), from: .initialBoot),
+            .operating(.forceStopping, from: live),
+            .operating(.copyingOut(.stopped), from: .stopped),
         ] {
-            instance.activity.placeForTesting(phase)
-            #expect(!viewModel.hasUninterruptibleWork, "\(phase)")
+            instance.activity.placeForTesting(lifecycle)
+            #expect(viewModel.hasUninterruptibleWork, "\(lifecycle)")
+        }
+        // A quit save-suspends a live session and waits out the rest, so none
+        // of these holds a quit back.
+        for lifecycle in [
+            live, .livePaused(sessionID: UUID()), .suspended, .stopped,
+            .operating(.saving, from: live),
+            .operating(.capturingSnapshot(.live), from: live),
+            .operating(.bringUp(.reverting(snapshotID: UUID(), resumesAfter: false)), from: .stopped),
+            .operating(.reconcilingMedia, from: live),
+        ] {
+            instance.activity.placeForTesting(lifecycle)
+            #expect(!viewModel.hasUninterruptibleWork, "\(lifecycle)")
         }
     }
 
@@ -651,18 +664,18 @@ struct VMLibraryViewModelTests {
         let (viewModel, _, _, _, _) = makeViewModel()
         let instance = viewModel.library.admitFixture()
 
-        for phase in VMLifecyclePhaseFixtures.all {
-            instance.activity.placeForTesting(phase)
-            let waitsOut = phase.operation?.kind.declaration.quit == .waitOut
-            #expect(viewModel.quitMustWaitOut == waitsOut, "\(phase)")
+        for lifecycle in VMLifecycleFixtures.all {
+            instance.activity.placeForTesting(lifecycle)
+            let waitsOut = lifecycle.operation?.kind.declaration.quit == .waitOut
+            #expect(viewModel.quitMustWaitOut == waitsOut, "\(lifecycle)")
         }
         // Spelled out, so the declarations above cannot drift unnoticed: a
         // quit exits through a bring-up, a copy out and a Force Stop — whose
         // process the exit ends — and waits out the writes a snapshot trash,
         // a delete and a revert make.
-        let live = VMLifecyclePhase.running(sessionID: UUID())
-        for phase in [
-            VMLifecyclePhase.operating(.saving, from: live),
+        let live = VMLifecycle.running(sessionID: UUID())
+        for lifecycle in [
+            VMLifecycle.operating(.saving, from: live),
             .operating(.capturingSnapshot(.live), from: live),
             .operating(.deletingSnapshot, from: live),
             .operating(.deleting, from: .stopped),
@@ -671,19 +684,19 @@ struct VMLibraryViewModelTests {
             .operating(.removingStorageDisk, from: .stopped),
             .operating(.creatingRemovableMedia, from: live),
         ] {
-            instance.activity.placeForTesting(phase)
-            #expect(viewModel.quitMustWaitOut, "\(phase)")
+            instance.activity.placeForTesting(lifecycle)
+            #expect(viewModel.quitMustWaitOut, "\(lifecycle)")
         }
-        for phase in [
-            VMLifecyclePhase.operating(
+        for lifecycle in [
+            VMLifecycle.operating(
                 .bringUp(.guestStart(.starting(recovery: false))), from: .stopped, boundSession: UUID()),
             .operating(.bringUp(.settingUp(.macOSInstall)), from: .initialBoot),
             .operating(.copyingOut(.stopped), from: .stopped),
             .operating(.forceStopping, from: live),
             live, .suspended, .stopped,
         ] {
-            instance.activity.placeForTesting(phase)
-            #expect(!viewModel.quitMustWaitOut, "\(phase)")
+            instance.activity.placeForTesting(lifecycle)
+            #expect(!viewModel.quitMustWaitOut, "\(lifecycle)")
         }
     }
 
@@ -700,25 +713,6 @@ struct VMLibraryViewModelTests {
         #expect(instance.name == "New Name")
         #expect(viewModel.activeRename == nil)
         #expect(storage.saveConfigurationCallCount == 1)
-    }
-
-    // MARK: - Launch Auto-Start
-
-    /// Every mid-operation phase, each with the session identity its own case
-    /// admits.
-    /// An operation of every kind that shows a status of its own.
-    private static var transitionalPhases: [VMLifecyclePhase] {
-        let live = VMLifecyclePhase.running(sessionID: UUID())
-        return [
-            .operating(.bringUp(.guestStart(.starting(recovery: false))), from: .stopped, boundSession: UUID()),
-            .operating(.saving, from: live),
-            .operating(.capturingSnapshot(.live), from: live),
-            .operating(.capturingSnapshot(.stopped), from: .stopped),
-            .operating(.bringUp(.guestStart(.restoringSavedState)), from: .suspended, boundSession: UUID()),
-            .operating(
-                .bringUp(.reverting(snapshotID: UUID(), resumesAfter: false)), from: .stopped),
-            .operating(.bringUp(.settingUp(.macOSInstall)), from: .initialBoot),
-        ]
     }
 
     // MARK: - Import

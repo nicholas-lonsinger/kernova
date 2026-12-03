@@ -27,7 +27,7 @@ struct VMCommandCoreArrivalTests {
 
     private func makeSource(in harness: Harness) -> VMInstance {
         RegisteredVMInstanceFixture.register(
-            name: "Source", phase: .stopped, guestOS: .linux, library: harness.library,
+            name: "Source", lifecycle: .stopped, guestOS: .linux, library: harness.library,
             preferences: preferences)
     }
 
@@ -207,11 +207,11 @@ struct VMCommandCoreArrivalTests {
     // MARK: - A Clone of a Suspended or Live VM
 
     private func register(
-        _ phase: VMLifecyclePhase, in harness: Harness,
+        _ lifecycle: VMLifecycle, in harness: Harness,
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
         RegisteredVMInstanceFixture.register(
-            name: "Source", phase: phase, guestOS: .linux, library: harness.library,
+            name: "Source", lifecycle: lifecycle, guestOS: .linux, library: harness.library,
             preferences: preferences, mutate: mutate)
     }
 
@@ -256,15 +256,15 @@ struct VMCommandCoreArrivalTests {
 
         #expect(await session.calls == ["pauseIfRunning", "saveMachineState", "resumeIfPaused"])
         #expect(await session.guestState == .running)
-        #expect(source.phase == .running(sessionID: sessionID))
+        #expect(source.lifecycle == .running(sessionID: sessionID))
         let clone = try #require(harness.library.instances.first { $0.id == row.id })
         // Both outcomes save; only an Exact Copy keeps what was saved.
         switch outcome {
         case .exactCopy:
-            #expect(clone.phase == .suspended)
+            #expect(clone.lifecycle == .suspended)
             #expect(clone.hasSaveFile)
         case .newMachine:
-            #expect(clone.phase == .stopped)
+            #expect(clone.lifecycle == .stopped)
             #expect(!clone.hasSaveFile)
         }
     }

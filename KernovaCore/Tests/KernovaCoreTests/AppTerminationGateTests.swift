@@ -170,14 +170,14 @@ struct AppTerminationGateTests {
         live.activity.placeForTesting(.running(sessionID: UUID()))
 
         controller.requestFullQuit()
-        try await waitForChange { live.phase == .suspended }
-        #expect(stuck.phase.operation?.kind == .saving)
+        try await waitForChange { live.lifecycle == .suspended }
+        #expect(stuck.lifecycle.operation?.kind == .saving)
         #expect(spy.endings.isEmpty)
 
         gate.release()
         try await save.resolved()
         try await spy.ended.wait { spy.endings.count == 1 }
-        #expect(stuck.phase == .suspended)
+        #expect(stuck.lifecycle == .suspended)
     }
 
     @Test("A quit a script sent terminates and saves, whichever handler delivered it")

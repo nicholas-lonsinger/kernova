@@ -63,8 +63,6 @@ package protocol VMSessionOperating: AnyObject, VMSnapshotSessionOperating {
     /// Requests a graceful ACPI shutdown.
     func requestStop() async throws
 
-    func pause() async throws
-
     /// Attaches the disk image at `url` as a USB mass storage device on the
     /// XHCI controller, under `uuid` when given, answering the attached
     /// device's UUID.

@@ -15,8 +15,8 @@ import Testing
 struct VMAdmissionTests {
     nonisolated private static let session = UUID()
 
-    /// Every settled phase, with whether its bundle holds a suspend slot.
-    nonisolated private static let settledColumns: [(phase: VMLifecyclePhase, slot: Bool)] = [
+    /// Every settled standing, with whether its bundle holds a suspend slot.
+    nonisolated private static let settledColumns: [(lifecycle: VMLifecycle, slot: Bool)] = [
         (.stopped, false),
         (.initialBoot, false),
         (.failed(message: "boom"), false),
@@ -67,7 +67,7 @@ struct VMAdmissionTests {
             hasPendingGuestSetup: variant.pendingSetup, usbPassthroughGap: variant.usbPassthroughGap,
             writesOutsideBundle: variant.writesOutsideBundle, identityConflict: nil,
             accessoryHolder: nil, terminating: terminating,
-            heldByAnotherCopy: heldByAnotherCopy, stopRequestInFlight: false)
+            heldByAnotherCopy: heldByAnotherCopy)
     }
 
     private static func facts(slot: Bool = false, pendingSetup: Bool = false) -> VMAdmission.Facts {
@@ -111,9 +111,9 @@ struct VMAdmissionTests {
         expected.filter { $0 != " " }
     }
 
-    // MARK: - Settled phases × requests
+    // MARK: - Settled standings × requests
 
-    /// The settled answers where a fact other than the phase decides: the same
+    /// The settled answers where a fact other than the standing decides: the same
     /// columns, under the named variant.
     nonisolated private static let settledFactTable: [(Variant, VMAdmission.Request, String)] = [
         // Recovery is macOS's; a plain Start and the guest-agent disk are
@@ -163,9 +163,9 @@ struct VMAdmissionTests {
     ]
 
     @Test(
-        "A settled phase decides as the table states under every fact varied",
+        "A settled lifecycle decides as the table states under every fact varied",
         arguments: settledFactTable.indices)
-    func settledPhaseDecisionsUnderFacts(row: Int) {
+    func settledDecisionsUnderFacts(row: Int) {
         let (variant, request, expected) = Self.settledFactTable[row]
         #expect(Self.settledCells(request, variant) == expected, "\(request) \(variant)")
     }
@@ -179,7 +179,7 @@ struct VMAdmissionTests {
             settledColumns.map { column in
                 code(
                     VMAdmission.decide(
-                        request, origin: origin, posture: posture, phase: column.phase,
+                        request, origin: origin, posture: posture, lifecycle: column.lifecycle,
                         facts: facts(
                             slot: column.slot, variant, terminating: terminating,
                             heldByAnotherCopy: heldByAnotherCopy)),
@@ -231,7 +231,7 @@ struct VMAdmissionTests {
         func decide(_ kind: VMOperationKind) -> VMAdmission.Decision {
             VMAdmission.decide(
                 .edit(.liveShares), posture: .commit,
-                phase: .operating(kind, from: Self.live, boundSession: nil), facts: facts)
+                lifecycle: .operating(kind, from: Self.live, boundSession: nil), facts: facts)
         }
         for kind: VMOperationKind in [
             .attachingUSB(registryID: 7), .reconcilingMedia, .deletingSnapshot,
@@ -248,20 +248,16 @@ struct VMAdmissionTests {
     @Test("Whether a media change owes a reconcile is exactly whether the reconcile would not join")
     func owedReconcileAgreesWithTheJoin() {
         let facts = Self.facts(slot: false, .plain)
-        let stoppingReconcile = VMLifecyclePhase.operating(
-            VMOperation(
-                kind: .reconcilingMedia, startedFrom: Self.live,
-                sessionState: .live(
-                    VMOperationSession(id: Self.session, guest: .running, stopping: VMOutcome())),
-                outcome: VMOutcome()))
-        let phases: [VMLifecyclePhase] =
-            VMLifecyclePhaseFixtures.all + [stoppingReconcile]
-        for phase in phases where phase.sessionID != nil {
+        let stoppingReconcile = VMLifecycle.operating(.reconcilingMedia, from: Self.live)
+            .forceStopPending()
+        let lifecycles: [VMLifecycle] =
+            VMLifecycleFixtures.all + [stoppingReconcile]
+        for lifecycle in lifecycles where lifecycle.sessionID != nil {
             let decision = VMAdmission.decide(
-                .operation(.reconcilingMedia), posture: .commit, phase: phase, facts: facts)
+                .operation(.reconcilingMedia), posture: .commit, lifecycle: lifecycle, facts: facts)
             let joins: Bool
             if case .join = decision { joins = true } else { joins = false }
-            #expect(VMAdmission.owesMediaReconcile(phase) == !joins, "\(phase)")
+            #expect(VMAdmission.owesMediaReconcile(lifecycle) == !joins, "\(lifecycle)")
         }
         // A Force Stop terminating a reconcile's session holds the VM as
         // `.forceStopping`, which carries no change: the reconcile is owed, not
@@ -306,7 +302,7 @@ struct VMAdmissionTests {
 
     private struct HeldRow: Sendable {
         let kind: VMOperationKind
-        let startedFrom: VMLifecyclePhase
+        let admittedFrom: VMLifecycle
         var slot = false
         /// How the operation's session ended, when it already has.
         var sessionEnd: VMSessionEnd? = nil
@@ -314,126 +310,127 @@ struct VMAdmissionTests {
         let expected: String
     }
 
-    nonisolated private static let live = VMLifecyclePhase.running(sessionID: session)
+    nonisolated private static let live = VMLifecycle.running(sessionID: session)
 
     nonisolated private static let heldTable: [HeldRow] = [
         HeldRow(
-            kind: .bringUp(.guestStart(.starting(recovery: false))), startedFrom: .stopped,
+            kind: .bringUp(.guestStart(.starting(recovery: false))), admittedFrom: .stopped,
             expected: "JBI IIIIII BIIB BBB BBB BBBBAAAAA IIIB AIIIII"),
         // A plain Start joins a Recovery boot; Start in Recovery joins nothing.
         HeldRow(
-            kind: .bringUp(.guestStart(.starting(recovery: true))), startedFrom: .stopped,
+            kind: .bringUp(.guestStart(.starting(recovery: true))), admittedFrom: .stopped,
             expected: "JBI IIIIII BIIB BBB BBB BBBBAAAAA IIIB AIIIII"),
         HeldRow(
-            kind: .bringUp(.guestStart(.restoringSavedState)), startedFrom: .suspended, slot: true,
+            kind: .bringUp(.guestStart(.restoringSavedState)), admittedFrom: .suspended, slot: true,
             expected: "JIJ IIIIII IBBI BBB III IBIIAAAAA IIIB AAIIII"),
         HeldRow(
-            kind: .bringUp(.settingUp(.macOSInstall)), startedFrom: .initialBoot,
+            kind: .bringUp(.settingUp(.macOSInstall)), admittedFrom: .initialBoot,
             variant: .pendingSetup,
             expected: "BII IIIIII IIIB BBB BBB BBBBAAAAA IIAB AIIIII"),
         HeldRow(
-            kind: .bringUp(.settingUp(.linuxImageDownload)), startedFrom: .initialBoot,
+            kind: .bringUp(.settingUp(.linuxImageDownload)), admittedFrom: .initialBoot,
             variant: .linuxPendingSetup,
             expected: "BII IIIIII IIIB BBB BBB BBBBAAAAA IIAB AIIIII"),
         HeldRow(
             kind: .bringUp(.reverting(snapshotID: session, resumesAfter: true)),
-            startedFrom: live,
-            expected: "III BBBBBB IIII BBI IIB IBBBABAAA BBII AAIIII"),
+            admittedFrom: live,
+            expected: "III BBBBBB IIII BBI IIB IBBBABAAA BBII AAAABA"),
         HeldRow(
             kind: .bringUp(.reverting(snapshotID: session, resumesAfter: false)),
-            startedFrom: .stopped,
+            admittedFrom: .stopped,
             expected: "BBI IIIIII BIIB BBB BBB BBBBABAAA IIIB AAIIII"),
         // A removable-media edit, the guest-agent disk among them, is taken,
         // and the reconcile it owes waits for the operation to end.
         HeldRow(
-            kind: .pausing, startedFrom: live,
+            kind: .pausing, admittedFrom: live,
             expected: "III BBBBBB IIII BBI IIB IAAAAAAAA AAII AAAAAA"),
         HeldRow(
-            kind: .resuming, startedFrom: .livePaused(sessionID: session),
+            kind: .resuming, admittedFrom: .livePaused(sessionID: session),
             expected: "IIB IBBBBB IIII BBI IIB IAAAAAAAA AAII AAAIAA"),
         HeldRow(
-            kind: .saving, startedFrom: live,
-            expected: "III BBBBBB IIII BBI IIB IBBBAAAAA BBII AAIIII"),
+            kind: .saving, admittedFrom: live,
+            expected: "III BBBBBB IIII BBI IIB IBBBAAAAA BBII AAAABA"),
         HeldRow(
-            kind: .capturingSnapshot(.live), startedFrom: live,
-            expected: "III BBBBBB IIII BBI IIB IBBBAAAAA BBII AAIIII"),
+            kind: .capturingSnapshot(.live), admittedFrom: live,
+            expected: "III BBBBBB IIII BBI IIB IBBBAAAAA BBII AAAABA"),
         HeldRow(
-            kind: .capturingSnapshot(.stopped), startedFrom: .stopped,
+            kind: .capturingSnapshot(.stopped), admittedFrom: .stopped,
             expected: "BBI IIIIII BIIB BBB BBB BBBBAAAAA IIIB AAIIII"),
         HeldRow(
-            kind: .capturingSnapshot(.suspended), startedFrom: .suspended, slot: true,
+            kind: .capturingSnapshot(.suspended), admittedFrom: .suspended, slot: true,
             expected: "BIB IIIIII IBBI BBB III IBIIAAAAA IIIB AAIIII"),
         HeldRow(
-            kind: .deletingSnapshot, startedFrom: live,
+            kind: .deletingSnapshot, admittedFrom: live,
             expected: "III BBBBBB IIII BBI IIB IAAAAABAA AAII AAAAAA"),
         HeldRow(
-            kind: .attachingUSB(registryID: 7), startedFrom: live,
+            kind: .attachingUSB(registryID: 7), admittedFrom: live,
             expected: "III BBBBBB IIII BBI IIB IAAAAAAAA AAII AAAAAA"),
         HeldRow(
-            kind: .detachingUSB(deviceID: session), startedFrom: live,
+            kind: .detachingUSB(deviceID: session), admittedFrom: live,
             expected: "III BBBBBB IIII BBI IIB IAAAAAAAA AAII AAAAAA"),
         // Removable-media edits, the guest-agent disk among them, coalesce
         // into the pass, and so does the reconcile one owes.
         HeldRow(
-            kind: .reconcilingMedia, startedFrom: live,
+            kind: .reconcilingMedia, admittedFrom: live,
             expected: "III BBBBJB IIII BBI IIB IAAAAAAAA AAII AAAAAA"),
         // Answered as the powered-off VM will answer, with a second Force Stop
-        // joining the first and presentation and metadata edits taken; nothing
-        // of the guest is presented, its display gone with the stop.
+        // joining the first and presentation and metadata edits taken; the
+        // session's display is shown and its agents reached until it ends, and
+        // its guest, being stopped, takes no clipboard.
         HeldRow(
-            kind: .forceStopping, startedFrom: live,
-            expected: "BBI IIIIII BIIB BBB BBB BBBBAAAAA IJIB AIIIII"),
+            kind: .forceStopping, admittedFrom: live,
+            expected: "BBI IIIIII BIIB BBB BBB BBBBAAAAA IJIB AAAIBA"),
         HeldRow(
-            kind: .discardingSavedState, startedFrom: .suspended, slot: true,
+            kind: .discardingSavedState, admittedFrom: .suspended, slot: true,
             expected: "BIB IIIIII IBBI BBB III IBIIBBBBB IIIB AAIIII"),
         HeldRow(
-            kind: .deleting, startedFrom: .stopped,
+            kind: .deleting, admittedFrom: .stopped,
             expected: "BBI IIIIII BIIB BBB BBB BBBBBBBBB IIIB AIIIII"),
         HeldRow(
-            kind: .creatingStorageDisk, startedFrom: .stopped,
+            kind: .creatingStorageDisk, admittedFrom: .stopped,
             expected: "BBI IIIIII BIIB BBB BBB BAAAAAAAA IIIB AIIIII"),
         HeldRow(
-            kind: .removingStorageDisk, startedFrom: .stopped,
+            kind: .removingStorageDisk, admittedFrom: .stopped,
             expected: "BBI IIIIII BIIB BBB BBB BAAAAAAAA IIIB AIIIII"),
         // A live guest keeps taking a stop while the image is written and
         // attached.
         HeldRow(
-            kind: .creatingRemovableMedia, startedFrom: live,
+            kind: .creatingRemovableMedia, admittedFrom: live,
             expected: "III BBBBBB IIII BBI IIB IAAAAAAAA AAII AAAAAA"),
         HeldRow(
-            kind: .creatingRemovableMedia, startedFrom: .stopped,
+            kind: .creatingRemovableMedia, admittedFrom: .stopped,
             expected: "BBI IIIIII BIIB BBB BBB BAAAAAAAA IIIB AIIIII"),
         HeldRow(
-            kind: .copyingOut(.stopped), startedFrom: .stopped,
+            kind: .copyingOut(.stopped), admittedFrom: .stopped,
             expected: "BBI IIIIII BIIB BBB BBB BAAAAAAAA IIIB AIIIII"),
         // The slot stays for the copy's length, so neither a restore nor a
         // discard takes it.
         HeldRow(
-            kind: .copyingOut(.suspended), startedFrom: .suspended, slot: true,
+            kind: .copyingOut(.suspended), admittedFrom: .suspended, slot: true,
             expected: "BIB IIIIII IBBI BBB III IAIIAAAAA IIIB AAIIII"),
         // A live copy pins the guest as a live capture does.
         HeldRow(
-            kind: .copyingOut(.live), startedFrom: live,
-            expected: "III BBBBBB IIII BBI IIB IBBBAAAAA BBII AAIIII"),
+            kind: .copyingOut(.live), admittedFrom: live,
+            expected: "III BBBBBB IIII BBI IIB IBBBAAAAA BBII AAAABA"),
 
         // Facts varied under a held operation.
 
         // A process without USB passthrough refuses it as unavailable whatever
         // holds the VM.
         HeldRow(
-            kind: .deletingSnapshot, startedFrom: live, variant: .noUSB,
+            kind: .deletingSnapshot, admittedFrom: live, variant: .noUSB,
             expected: "III BBBUBB IIII BBI IIB IAAAAABUA AAII AAAAAA"),
         HeldRow(
-            kind: .deleting, startedFrom: .stopped, variant: .noUSB,
+            kind: .deleting, admittedFrom: .stopped, variant: .noUSB,
             expected: "BBI IIIUII BIIB BBB BBB BBBBBBBUB IIIB AIIIII"),
         // Once the session ended, requests answer as the rest that end
         // implies: suspended where the slot survived it…
         HeldRow(
-            kind: .saving, startedFrom: live, slot: true, sessionEnd: .endedByOperation,
+            kind: .saving, admittedFrom: live, slot: true, sessionEnd: .endedByOperation,
             expected: "BIB IIIIII IBBI BBB III IBIIAAAAA IIIB AAIIII"),
         // …and failed after Virtualization stopped the guest with an error.
         HeldRow(
-            kind: .pausing, startedFrom: live, sessionEnd: .stoppedWithError(message: "boom"),
+            kind: .pausing, admittedFrom: live, sessionEnd: .stoppedWithError(message: "boom"),
             expected: "BII IIIIII IIIB BBB BBB AAAAAAAAA IIIB AIIIII"),
     ]
 
@@ -442,18 +439,18 @@ struct VMAdmissionTests {
         arguments: heldTable.indices)
     func heldKindDecisions(row: Int) {
         let held = Self.heldTable[row]
-        let phase = VMLifecyclePhase.operating(
-            held.kind, from: held.startedFrom, sessionEnd: held.sessionEnd)
+        let lifecycle = VMLifecycle.operating(
+            held.kind, from: held.admittedFrom, sessionEnd: held.sessionEnd)
         let facts = Self.facts(slot: held.slot, held.variant)
         let actual = String(
             Self.heldColumns.map {
                 Self.code(
-                    VMAdmission.decide($0, posture: .commit, phase: phase, facts: facts),
+                    VMAdmission.decide($0, posture: .commit, lifecycle: lifecycle, facts: facts),
                     held: held.kind)
             })
         #expect(
             actual == Self.cells(held.expected),
-            "\(held.kind) from \(held.startedFrom), \(String(describing: held.sessionEnd)), \(held.variant)")
+            "\(held.kind) from \(held.admittedFrom), \(String(describing: held.sessionEnd)), \(held.variant)")
     }
 
     // MARK: - Facts
@@ -467,22 +464,22 @@ struct VMAdmissionTests {
             vm: mine, other: other, reason: .macAddress, configuration: mine.configuration)
         let conflict = VMAdmission.Decision.refuse(.identityConflict(facts.identityConflict!))
         #expect(
-            VMAdmission.decide(.start(recovery: false), posture: .commit, phase: .stopped, facts: facts)
+            VMAdmission.decide(.start(recovery: false), posture: .commit, lifecycle: .stopped, facts: facts)
                 == conflict)
         #expect(
             VMAdmission.decide(
                 .operation(.bringUp(.guestStart(.starting(recovery: false)))), posture: .commit,
-                phase: .stopped, facts: facts) == conflict)
+                lifecycle: .stopped, facts: facts) == conflict)
         // A revert that resumes brings the snapshot's configuration up; one
         // that rests brings nothing up.
         #expect(
             VMAdmission.decide(
                 .operation(.bringUp(.reverting(snapshotID: Self.session, resumesAfter: true))),
-                posture: .commit, phase: Self.live, facts: facts) == conflict)
+                posture: .commit, lifecycle: Self.live, facts: facts) == conflict)
         #expect(
             VMAdmission.decide(
                 .operation(.bringUp(.reverting(snapshotID: Self.session, resumesAfter: false))),
-                posture: .commit, phase: .stopped, facts: facts) == .admit)
+                posture: .commit, lifecycle: .stopped, facts: facts) == .admit)
     }
 
     @Test("A bring-up that runs the guest is refused while the bundle holds a symbolic link; a revert to rest is not")
@@ -495,31 +492,31 @@ struct VMAdmissionTests {
         }
         let refused = VMAdmission.Decision.refuse(.symbolicLinkInBundle(link))
         #expect(
-            VMAdmission.decide(.start(recovery: false), posture: .commit, phase: .stopped, facts: facts())
+            VMAdmission.decide(.start(recovery: false), posture: .commit, lifecycle: .stopped, facts: facts())
                 == refused)
         #expect(
-            VMAdmission.decide(.start(recovery: true), posture: .commit, phase: .stopped, facts: facts())
+            VMAdmission.decide(.start(recovery: true), posture: .commit, lifecycle: .stopped, facts: facts())
                 == refused)
         #expect(
-            VMAdmission.decide(.resume, posture: .commit, phase: .suspended, facts: facts(slot: true))
+            VMAdmission.decide(.resume, posture: .commit, lifecycle: .suspended, facts: facts(slot: true))
                 == refused)
         #expect(
             VMAdmission.decide(
-                .start(recovery: false), posture: .commit, phase: .initialBoot,
+                .start(recovery: false), posture: .commit, lifecycle: .initialBoot,
                 facts: facts(pendingSetup: true)) == refused)
         #expect(
             VMAdmission.decide(
                 .operation(.bringUp(.reverting(snapshotID: Self.session, resumesAfter: true))),
-                posture: .commit, phase: Self.live, facts: facts()) == refused)
+                posture: .commit, lifecycle: Self.live, facts: facts()) == refused)
         // The revert to rest replaces what the snapshot holds, and a hot
         // resume opens nothing.
         #expect(
             VMAdmission.decide(
                 .operation(.bringUp(.reverting(snapshotID: Self.session, resumesAfter: false))),
-                posture: .commit, phase: .stopped, facts: facts()) == .admit)
+                posture: .commit, lifecycle: .stopped, facts: facts()) == .admit)
         #expect(
             VMAdmission.decide(
-                .resume, posture: .commit, phase: .livePaused(sessionID: Self.session), facts: facts())
+                .resume, posture: .commit, lifecycle: .livePaused(sessionID: Self.session), facts: facts())
                 == .admit)
     }
 }

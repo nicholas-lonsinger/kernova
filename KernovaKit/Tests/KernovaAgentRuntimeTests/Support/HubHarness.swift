@@ -143,7 +143,7 @@ final class HubHarness: Sendable {
             },
             publishingOn: publishQueue
         ) { snapshots.record($0) }
-        hub.attach(transport, policy: policy, republisher: republisher)
+        hub.attach(transport, policy: policy, republisher: republisher, tag: UUID())
     }
 
     /// Waits until the transport is accepting.

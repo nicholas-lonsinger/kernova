@@ -33,7 +33,7 @@ struct AgentHubAuthorityTests {
                 logger: Fixture.logger, itemEvents: { items.record($0) },
                 publishingOn: DispatchQueue(label: "app.kernova.tests.authority-publish")
             ) { _ in }
-            hub.attach(transport, policy: PolicySnapshot(), republisher: GuestLogRepublisher(vmLabel: "t"))
+            hub.attach(transport, policy: PolicySnapshot(), republisher: GuestLogRepublisher(vmLabel: "t"), tag: UUID())
             try await flush(hub.queue)
         }
     }

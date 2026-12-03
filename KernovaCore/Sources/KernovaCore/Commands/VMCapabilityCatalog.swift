@@ -168,7 +168,7 @@ package enum VMCapability: CaseIterable, Hashable {
 
     /// The request admission decides for this capability on `instance`, or
     /// `nil` when the VM's state names none — a capture or a clone from a
-    /// phase no mode is taken from.
+    /// state no mode is taken from.
     @MainActor
     func request(on instance: VMInstance) -> VMAdmission.Request? {
         switch self {
@@ -184,7 +184,7 @@ package enum VMCapability: CaseIterable, Hashable {
             // Virtualization refuses the shutdown request to a paused guest:
             // restart resumes it first, and the stop verb refuses as a step,
             // which the app's Stop takes as a resume and then a stop.
-            return instance.isLivePaused ? .resume : .sessionAction(.requestStop)
+            return instance.lifecycle.guestIsPaused ? .resume : .sessionAction(.requestStop)
         case .cancelRestart:
             return .cancelRestart
         case .stopAnyway:
@@ -206,7 +206,7 @@ package enum VMCapability: CaseIterable, Hashable {
         case .takeSnapshot:
             guard
                 let mode = VMAdmission.settledCaptureMode(
-                    phase: instance.phase, facts: instance.admissionFacts)
+                    lifecycle: instance.lifecycle, facts: instance.admissionFacts)
             else { return nil }
             return .operation(.capturingSnapshot(mode))
         case .revertToSnapshot:
@@ -231,7 +231,7 @@ package enum VMCapability: CaseIterable, Hashable {
         case .clone:
             guard
                 let mode = VMAdmission.settledCloneMode(
-                    phase: instance.phase, facts: instance.admissionFacts)
+                    lifecycle: instance.lifecycle, facts: instance.admissionFacts)
             else { return nil }
             return .operation(.copyingOut(mode))
         case .delete:
@@ -306,7 +306,7 @@ package struct VMCapabilityCatalog {
     ) -> VMAdmission.Decision? {
         guard let request = capability.request(on: instance) else { return nil }
         let decision = instance.activity.decide(request, posture: posture)
-        if capability == .stopAnyway, decision == .admit, instance.isLivePaused {
+        if capability == .stopAnyway, decision == .admit, instance.lifecycle.guestIsPaused {
             return .refuse(.guestPaused)
         }
         return decision
@@ -555,7 +555,7 @@ package struct VMCapabilityCatalog {
                 {
                     return .owesGuestSetup
                 }
-                if step == .stop || step == .restart, instance.isLivePaused { return .passedOverByState }
+                if step == .stop || step == .restart, instance.lifecycle.guestIsPaused { return .passedOverByState }
                 return .acts(step)
             case .refuse(.invalidState), .refuse(.heldByAnotherCopy), .join, .wait, nil:
                 continue

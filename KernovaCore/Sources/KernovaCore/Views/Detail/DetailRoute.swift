@@ -1,8 +1,8 @@
 import Foundation
 import KernovaCommandModel
 
-/// Which content the detail pane shows for a given VM, derived purely from the
-/// VM's lifecycle phase and related flags.
+/// Which content the detail pane shows for a given VM, derived purely from
+/// what its lifecycle shows (`VMLifecycle+Display.swift`) and related flags.
 ///
 /// Whether a form it shows takes edits is the catalog's answer, not the
 /// route's (`VMDetailRouterViewController`).
@@ -26,30 +26,23 @@ package enum DetailRoute: Equatable {
     /// The VM has a live display and the user has the display pane selected.
     case display
 
-    /// Resolves the route the detail pane should display.
+    /// Resolves the route the detail pane should display for a VM whose
+    /// lifecycle is `lifecycle`.
     package static func resolve(
-        phase: VMLifecyclePhase,
+        lifecycle: VMLifecycle,
         hasSetupState: Bool,
         detailPaneMode: DetailPaneMode
     ) -> DetailRoute {
-        let label = phase.status.displayName
+        let label = lifecycle.status.displayName
         let displayRoute: DetailRoute
-        if phase.hasActiveDisplay {
+        if lifecycle.hasActiveDisplay {
             displayRoute = detailPaneMode == .settings ? .settings : .display
         } else {
             displayRoute = .transition(label: label)
         }
-        // An operation that presents the phase it started from routes as that
-        // phase.
-        switch phase.presented {
-        case .stopped:
-            return .settings
-        case .failed(let message):
-            return .error(message: message)
-        case .initialBoot:
-            return .initialBoot
-        case .operating(let operation):
-            if case .bringUp(.settingUp) = operation.kind {
+        switch lifecycle.shown {
+        case .operation(_, let kind, let hasSession):
+            if case .bringUp(.settingUp) = kind {
                 return hasSetupState ? .setup : .transition(label: label)
             }
             // An operation claims an active display only while it still has a
@@ -57,9 +50,14 @@ package enum DetailRoute: Equatable {
             // cold capture never had one. Without this they route to the
             // display pane, which replaces the Settings form with the backing
             // view for the length of the copy.
-            guard operation.session != nil else { return .transition(label: label) }
-            return displayRoute
-        case .suspended, .running, .livePaused, .removed:
+            return hasSession ? displayRoute : .transition(label: label)
+        case .standing(.rests(.stopped)):
+            return .settings
+        case .standing(.rests(.failed(let message))):
+            return .error(message: message)
+        case .standing(.rests(.initialBoot)):
+            return .initialBoot
+        case .standing(.rests(.suspended)), .standing(.live), .standing(.removed):
             return displayRoute
         }
     }

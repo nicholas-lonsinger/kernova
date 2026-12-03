@@ -12,10 +12,10 @@ struct EphemeralModeInstanceTests {
     private let preferences = makeTestPreferences()
 
     private func makeInstance(
-        phase: VMLifecyclePhase = .stopped, _ hostState: VMHostState = VMHostState()
+        lifecycle: VMLifecycle = .stopped, _ hostState: VMHostState = VMHostState()
     ) -> VMInstance {
         VMInstanceFixture.make(
-            name: "Throwaway", phase: phase, preferences: preferences, hostState: hostState)
+            name: "Throwaway", lifecycle: lifecycle, preferences: preferences, hostState: hostState)
     }
 
     @Test("A VM with the mode off has no baseline")

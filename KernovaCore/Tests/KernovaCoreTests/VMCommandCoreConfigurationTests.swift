@@ -20,12 +20,12 @@ struct VMCommandCoreConfigurationTests {
 
     @discardableResult
     private func makeInstance(
-        in harness: WiredCommandCore, name: String = "Alpha", phase: VMLifecyclePhase = .stopped,
+        in harness: WiredCommandCore, name: String = "Alpha", lifecycle: VMLifecycle = .stopped,
         guestOS: VMGuestOS = .linux, snapshots: [VMSnapshot] = [],
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
         RegisteredVMInstanceFixture.register(
-            name: name, phase: phase, guestOS: guestOS, snapshots: snapshots,
+            name: name, lifecycle: lifecycle, guestOS: guestOS, snapshots: snapshots,
             library: harness.library, preferences: preferences,
             mutate: mutate)
     }

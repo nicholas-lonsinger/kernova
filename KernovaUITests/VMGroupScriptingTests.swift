@@ -42,8 +42,8 @@ struct VMGroupScriptingTests {
     func aGroupActionLandsOnItsOwnGroup(kind: VMGroupKind) async throws {
         let virtualization = MockVirtualizationService()
         let wired = WiredCommandCore(virtualization: virtualization)
-        let beta = wired.register(name: "Beta", phase: .running(sessionID: UUID()))
-        let delta = wired.register(name: "Delta", phase: .running(sessionID: UUID()))
+        let beta = wired.register(name: "Beta", lifecycle: .running(sessionID: UUID()))
+        let delta = wired.register(name: "Delta", lifecycle: .running(sessionID: UUID()))
         let alpha = wired.register(name: "Alpha")
         // Two groups called Lab: the folder holds Beta and Alpha, the smart
         // group every running VM, Beta and Delta.
@@ -100,8 +100,8 @@ struct VMGroupScriptingTests {
         arguments: ["Strt", "Stop", "Susp", "Rstr"], VMForm.allCases)
     func aVerbAnswersTheVMsItActedOn(verb: String, form: VMForm) async throws {
         let wired = WiredCommandCore(virtualization: MockVirtualizationService())
-        let phase: VMLifecyclePhase = verb == "Strt" ? .stopped : .running(sessionID: UUID())
-        let vms = ["Alpha", "Beta", "Gamma"].map { wired.register(name: $0, phase: phase) }
+        let lifecycle: VMLifecycle = verb == "Strt" ? .stopped : .running(sessionID: UUID())
+        let vms = ["Alpha", "Beta", "Gamma"].map { wired.register(name: $0, lifecycle: lifecycle) }
         let host = ScriptHost()
         let gateway = await makeGateway(wired, host: host)
         let (reference, named) = form.reference(beta: vms[1].id)
@@ -123,7 +123,9 @@ struct VMGroupScriptingTests {
         preferences.allowsDuplicateMachineIDOverride = true
         let wired = WiredCommandCore(virtualization: MockVirtualizationService(), preferences: preferences)
         let identity = Data([7, 7, 7])
-        wired.register(name: "Live", phase: .running(sessionID: UUID())) { $0.genericMachineIdentifierData = identity }
+        wired.register(name: "Live", lifecycle: .running(sessionID: UUID())) {
+            $0.genericMachineIdentifierData = identity
+        }
         let twin = wired.register(name: "Twin") { $0.genericMachineIdentifierData = identity }
         let other = wired.register(name: "Other")
         try wired.library.organization.createFolder(named: "Pair", members: [twin.id, other.id])

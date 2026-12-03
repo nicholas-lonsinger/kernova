@@ -87,7 +87,7 @@ package final class VirtualizationService {
         // A session that went away between VZ reporting the machine up and
         // here rests the VM where its end says; the route still answers,
         // because the guest did come up.
-        return .rest(.live(.running), route)
+        return .rest(.live, route)
     }
 
     // MARK: - Cold Boot
@@ -164,12 +164,10 @@ package final class VirtualizationService {
     ) async throws {
         // Per attempt, not once per start: the lock-contention retry loop ends
         // the session between attempts, taking this context's scopes with it.
-        instance.beginSessionContext(context, bootedWithoutAgents: bootIntoRecovery)
+        let attempt = instance.beginSessionContext(context, bootedWithoutAgents: bootIntoRecovery)
         let result = try await buildConfiguration(
             try instance.coldBootConfiguration(context), context.operation)
-        guard let session = await instance.bringUpSession(context, with: result) else {
-            throw VirtualizationError.noVirtualMachine
-        }
+        let session = await instance.bringUpSession(attempt, with: result)
         try await context.operation.executingGuest { execution in
             // Made here, so the options are sent to the session from the one
             // region that holds them.
@@ -223,7 +221,7 @@ package final class VirtualizationService {
     ) async throws -> VMOperationEnding<Void> {
         guard let session = context.session else { throw VirtualizationError.noVirtualMachine }
         do {
-            try await session.pause()
+            try await context.pauseGuest(session)
         } catch {
             // The VM stays where it was, still holding the session, with Stop,
             // Force Stop and a retried Pause all offered; the failure reaches
@@ -235,7 +233,7 @@ package final class VirtualizationService {
             throw error
         }
         Self.logger.log(.notice, "Paused VM '\(instance.name, privacy: .public)'")
-        return .rest(.live(.paused), ())
+        return .rest(.live, ())
     }
 
     /// Resumes a live-paused guest from memory.
@@ -244,7 +242,7 @@ package final class VirtualizationService {
     ) async throws -> VMOperationEnding<Void> {
         guard let session = context.session else { throw VirtualizationError.noVirtualMachine }
         do {
-            try await session.resume(context.liveExecution())
+            try await context.resumeGuest(session)
         } catch {
             Self.logger.log(
                 .error,
@@ -253,7 +251,7 @@ package final class VirtualizationService {
             throw error
         }
         Self.logger.log(.notice, "Resumed VM '\(instance.name, privacy: .public)'")
-        return .rest(.live(.running), ())
+        return .rest(.live, ())
     }
 
     // MARK: - Save
@@ -355,7 +353,7 @@ package final class VirtualizationService {
     /// The guest's memory plus the bundle's disks, from a live VM, over the VZ
     /// operations it needs rather than a concrete session.
     ///
-    /// Takes the session as a parameter so the resting phase it answers — the
+    /// Takes the session as a parameter so the rest it answers — the
     /// one place a capture can hand the VM back to a session that is no longer
     /// there — is reachable without the virtualization entitlement a real
     /// `VZVirtualMachine` needs.
@@ -537,7 +535,7 @@ package final class VirtualizationService {
         // A live guest's memory and disks are exactly what the revert replaces,
         // and the user confirmed losing them — so terminate rather than save.
         do {
-            try await context.bringUp.operation.stopSession()
+            try await context.bringUp.stopSession()
         } catch {
             Self.logger.log(
                 .warning,
@@ -588,7 +586,7 @@ package final class VirtualizationService {
         } catch {
             return .failed(.atRest(.stopped), VirtualizationError.revertResumeFailed(underlying: error))
         }
-        return .rest(.live(.running), ())
+        return .rest(.live, ())
     }
 
     // MARK: - Private Helpers
@@ -669,11 +667,9 @@ package final class VirtualizationService {
     private func restoreFromSaveFileAttempt(
         _ instance: VMInstance, _ context: borrowing VMBringUpContext
     ) async throws {
-        instance.beginSessionContext(context, bootedWithoutAgents: false)
+        let attempt = instance.beginSessionContext(context, bootedWithoutAgents: false)
         let result = try await buildConfiguration(instance.effectiveConfiguration, context.operation)
-        guard let session = await instance.bringUpSession(context, with: result) else {
-            throw VirtualizationError.noVirtualMachine
-        }
+        let session = await instance.bringUpSession(attempt, with: result)
         try await Self.restoreSavedState(
             instance, context.operation, session: session,
             isProtectedDataAvailable: isProtectedDataAvailable)

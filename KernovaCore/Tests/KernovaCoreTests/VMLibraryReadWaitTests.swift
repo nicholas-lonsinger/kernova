@@ -224,7 +224,7 @@ struct VMLibraryReadWaitTests {
         let storage = MockVMStorageService()
         let library = makeLibrary(storage: storage)
         let core = makeCore(over: library, storage: storage)
-        let instance = try library.registerOnDiskFixture(name: "Dev", phase: .running(sessionID: UUID()))
+        let instance = try library.registerOnDiskFixture(name: "Dev", lifecycle: .running(sessionID: UUID()))
         let bundleURL = instance.bundleURL
         // A Finder Replace: the bundle leaves, and another takes its name.
         try FileManager.default.createDirectory(at: scratch.url, withIntermediateDirectories: true)

@@ -25,15 +25,15 @@ struct VMCommandCoreMACConflictTests {
     private static let sharedMAC = "02:4b:4e:56:0c:01"
 
     /// An active VM on `mode`'s common network at ``sharedMAC``, and a second
-    /// VM in `phase` carrying the same address on the same network.
+    /// VM placed at `lifecycle` carrying the same address on the same network.
     @discardableResult
     private func makePair(
         in harness: Harness, mode: VMNetworkMode = .nat,
-        phase: VMLifecyclePhase = .stopped, savedState: Bool = false,
+        lifecycle: VMLifecycle = .stopped, savedState: Bool = false,
         identity: Data? = nil, snapshots: [VMSnapshot] = [], hostState: VMHostState = VMHostState()
     ) throws -> (vm: VMInstance, other: VMInstance) {
         let other = RegisteredVMInstanceFixture.register(
-            name: "Source", phase: .running(sessionID: UUID()), guestOS: .linux,
+            name: "Source", lifecycle: .running(sessionID: UUID()), guestOS: .linux,
             library: harness.library, preferences: preferences
         ) {
             $0.networkEnabled = true
@@ -42,7 +42,7 @@ struct VMCommandCoreMACConflictTests {
             $0.genericMachineIdentifierData = identity
         }
         let vm = RegisteredVMInstanceFixture.register(
-            name: "Clone", phase: phase, guestOS: .linux, snapshots: snapshots,
+            name: "Clone", lifecycle: lifecycle, guestOS: .linux, snapshots: snapshots,
             library: harness.library, preferences: preferences, hostState: hostState
         ) {
             $0.networkEnabled = true
@@ -80,7 +80,7 @@ struct VMCommandCoreMACConflictTests {
     @Test("A suspended Host Only VM is not routed to a network of its own, which no restore was measured on")
     func suspendedHostOnlyVMIsNotRoutedToItsOwnNetwork() async throws {
         let harness = makeHarness()
-        let (vm, _) = try makePair(in: harness, mode: .hostOnly, phase: .suspended, savedState: true)
+        let (vm, _) = try makePair(in: harness, mode: .hostOnly, lifecycle: .suspended, savedState: true)
 
         let started = try #require(
             try await #require(throws: CommandError.self) {
@@ -119,7 +119,7 @@ struct VMCommandCoreMACConflictTests {
         let harness = makeHarness()
         let baseline = VMSnapshot(name: "Baseline", kind: .warm, macAddress: Self.sharedMAC)
         let (vm, _) = try makePair(
-            in: harness, mode: .hostOnly, phase: .suspended, savedState: true, snapshots: [baseline],
+            in: harness, mode: .hostOnly, lifecycle: .suspended, savedState: true, snapshots: [baseline],
             hostState: VMHostState(ephemeralModeEnabled: true, ephemeralBaselineSnapshotID: baseline.id))
 
         let refused = try #require(
@@ -141,7 +141,7 @@ struct VMCommandCoreMACConflictTests {
         let harness = makeHarness()
         let baseline = VMSnapshot(name: "Baseline", kind: .cold, macAddress: Self.sharedMAC)
         let (vm, _) = try makePair(
-            in: harness, phase: .suspended, savedState: true, snapshots: [baseline],
+            in: harness, lifecycle: .suspended, savedState: true, snapshots: [baseline],
             hostState: VMHostState(ephemeralModeEnabled: true, ephemeralBaselineSnapshotID: baseline.id))
         let clone = harness.core.summary(vm)
         let ephemeral =
@@ -177,7 +177,7 @@ struct VMCommandCoreMACConflictTests {
     func sharedMachineIdentityIsAnsweredBeforeTheRoute() async throws {
         let harness = makeHarness()
         let (vm, _) = try makePair(
-            in: harness, phase: .suspended, savedState: true, identity: Data([3, 1, 4]))
+            in: harness, lifecycle: .suspended, savedState: true, identity: Data([3, 1, 4]))
 
         // The setting off: the machine ID refuses outright, and nothing is
         // routed or written.

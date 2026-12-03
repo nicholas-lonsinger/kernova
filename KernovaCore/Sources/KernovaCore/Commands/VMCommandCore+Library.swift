@@ -209,7 +209,7 @@ extension VMCommandCore {
     ///
     /// ``VMOperationKind/copyingOut(_:)`` holds the source only while its files
     /// and state are copied into the staged bundle, in the mode the source's
-    /// phase admits (``VMAdmission/cloneMode(phase:facts:)``); the arrival's
+    /// state admits (``VMAdmission/cloneMode(settled:facts:)``); the arrival's
     /// write then lays down the clone's configuration. An Exact Copy of a
     /// suspended or live source arrives suspended on the source's saved
     /// state, and every other clone arrives stopped.
@@ -313,7 +313,7 @@ extension VMCommandCore {
     }
 
     /// Holds `instance` for a clone's copy into `staged`, in the mode its
-    /// phase admits now, and lays down the clone's configuration over the one
+    /// state admits now, and lays down the clone's configuration over the one
     /// the copy took — carrying the identity the clone was `registered` under —
     /// resolving `outcome` once both are written.
     ///
@@ -328,7 +328,7 @@ extension VMCommandCore {
         // The settled mode, as the catalog offers Clone in: an operation in
         // flight then refuses the copy as busy.
         let mode =
-            VMAdmission.settledCloneMode(phase: instance.phase, facts: instance.admissionFacts)
+            VMAdmission.settledCloneMode(lifecycle: instance.lifecycle, facts: instance.admissionFacts)
             ?? .stopped
         // Run directly rather than on the bounded `copyQueue`: the source is
         // held for as long as the copy takes, and an APFS clone takes

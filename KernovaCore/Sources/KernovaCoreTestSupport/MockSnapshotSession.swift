@@ -2,12 +2,12 @@ import Foundation
 
 @testable import KernovaCore
 
-/// Stands in for a `VMSession` during a snapshot capture, modelling VZ's own
-/// `state` rather than the capture's intent.
+/// Stands in for a `VMSession`'s guest during a pause, a resume, a suspend or a
+/// snapshot capture, modelling VZ's own `state` rather than the caller's
+/// intent.
 ///
-/// `pauseIfRunning` and `resumeIfPaused` act on whatever the guest is doing —
-/// VZ keeps no record of who paused it — which is the behaviour the capture has
-/// to work around, so the mock reproduces it exactly.
+/// `pauseIfRunning` and `resumeIfPaused` act on whatever the guest is doing,
+/// as VZ's do.
 actor MockSnapshotSession: VMSnapshotSessionOperating {
     enum GuestState: Sendable {
         case running
@@ -36,16 +36,23 @@ actor MockSnapshotSession: VMSnapshotSessionOperating {
         afterSave = work
     }
 
-    func pauseIfRunning() async throws {
-        calls.append("pauseIfRunning")
-        guard guestState == .running else { return }
+    func pause(_ grant: borrowing VMGuestPause) async throws {
+        calls.append("pause")
         guestState = .paused
     }
 
-    func resumeIfPaused(_ execution: borrowing VMGuestExecution) async throws {
+    func pauseIfRunning(_ grant: borrowing VMGuestPause) async throws -> Bool {
+        calls.append("pauseIfRunning")
+        guard guestState == .running else { return false }
+        guestState = .paused
+        return true
+    }
+
+    func resumeIfPaused(_ execution: borrowing VMGuestExecution) async throws -> Bool {
         calls.append("resumeIfPaused")
-        guard guestState == .paused else { return }
+        guard guestState == .paused else { return false }
         guestState = .running
+        return true
     }
 
     private var detachError: (any Error)?

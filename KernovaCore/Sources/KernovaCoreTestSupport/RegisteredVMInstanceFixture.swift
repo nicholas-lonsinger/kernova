@@ -17,13 +17,13 @@ enum RegisteredVMInstanceFixture {
     /// turned off, so it can turn it back on.
     @discardableResult
     static func register(
-        name: String, phase: VMLifecyclePhase, guestOS: VMGuestOS, snapshots: [VMSnapshot] = [],
+        name: String, lifecycle: VMLifecycle, guestOS: VMGuestOS, snapshots: [VMSnapshot] = [],
         library: VMLibrary, preferences: AppPreferences,
         hostState: VMHostState = VMHostState(), agentConnector: (any HostConnectionMaking)? = nil,
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
         library.registerFixture(
-            name: name, guestOS: guestOS, phase: phase, preferences: preferences, hostState: hostState,
+            name: name, guestOS: guestOS, lifecycle: lifecycle, preferences: preferences, hostState: hostState,
             snapshots: VMSnapshotManifest(snapshots: snapshots), agentConnector: agentConnector,
             mutate: {
                 $0.networkEnabled = false

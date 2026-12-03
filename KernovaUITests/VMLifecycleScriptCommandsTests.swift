@@ -61,7 +61,8 @@ struct VMLifecycleScriptCommandsTests {
     func stopStopAnywayRoutes() async throws {
         let virtualization = MockVirtualizationService()
         let wired = WiredCommandCore(virtualization: virtualization)
-        let alpha = wired.register(name: "Alpha", phase: .running(sessionID: UUID()), guestOS: .macOS)
+        let alpha = wired.register(name: "Alpha", lifecycle: .running(sessionID: UUID()), guestOS: .macOS)
+        alpha.beginSessionContextForTesting()
         func command(confirmation: Bool) throws -> VMStopScriptCommand {
             try makeCommand(
                 VMStopScriptCommand.init(commandDescription:), code: "Stop",
@@ -93,7 +94,7 @@ struct VMLifecycleScriptCommandsTests {
         let virtualization = MockVirtualizationService()
         virtualization.guestIgnoresShutdownRequest = true
         let wired = WiredCommandCore(virtualization: virtualization, clock: TestEngineClock())
-        let alpha = wired.register(name: "Alpha", phase: .running(sessionID: UUID()))
+        let alpha = wired.register(name: "Alpha", lifecycle: .running(sessionID: UUID()))
         let command = try makeCommand(
             VMStopScriptCommand.init(commandDescription:), code: "Stop", arguments: ["GivingUpAfter": 30])
 
@@ -110,7 +111,7 @@ struct VMLifecycleScriptCommandsTests {
         let virtualization = MockVirtualizationService()
         virtualization.guestIgnoresShutdownRequest = true
         let wired = WiredCommandCore(virtualization: virtualization, clock: TestEngineClock())
-        let alpha = wired.register(name: "Alpha", phase: .running(sessionID: UUID()))
+        let alpha = wired.register(name: "Alpha", lifecycle: .running(sessionID: UUID()))
         let command = try makeCommand(
             VMRestartScriptCommand.init(commandDescription:), code: "Rstr", arguments: ["GivingUpAfter": 20])
 
@@ -129,10 +130,10 @@ struct VMLifecycleScriptCommandsTests {
         preferences.allowsDuplicateMachineIDOverride = true
         let wired = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let identity = Data([4, 4, 4])
-        wired.register(name: "Twin", phase: .running(sessionID: UUID())) {
+        wired.register(name: "Twin", lifecycle: .running(sessionID: UUID())) {
             $0.genericMachineIdentifierData = identity
         }
-        let alpha = wired.register(name: "Alpha", phase: .running(sessionID: UUID())) {
+        let alpha = wired.register(name: "Alpha", lifecycle: .running(sessionID: UUID())) {
             $0.genericMachineIdentifierData = identity
         }
         let unconfirmed = try makeCommand(VMRestartScriptCommand.init(commandDescription:), code: "Rstr")
@@ -157,7 +158,7 @@ struct VMLifecycleScriptCommandsTests {
     func plainVerbsReachTheCore() async throws {
         let virtualization = MockVirtualizationService()
         let wired = WiredCommandCore(virtualization: virtualization)
-        let alpha = wired.register(name: "Alpha", phase: .running(sessionID: UUID()))
+        let alpha = wired.register(name: "Alpha", lifecycle: .running(sessionID: UUID()))
         let gateway = makeGateway(wired)
         let selector = VMSelector.name("Alpha")
 

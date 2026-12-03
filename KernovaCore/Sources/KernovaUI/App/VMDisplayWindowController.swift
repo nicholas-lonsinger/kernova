@@ -69,7 +69,7 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
         backing.transferHost = { [weak instance] in instance }
         backing.update(
             display: instance.session?.virtualMachineSession?.displayHandle,
-            isPaused: instance.isLivePaused,
+            isPaused: instance.status == .paused,
             transitionText: instance.status.transitionLabel,
             processEnd: instance.processEndInstruction,
             settings: instance.displayViewSettings
@@ -189,13 +189,13 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
             apply: { [weak self] in
                 guard let self else { return }
                 let status = self.instance.status
-                if status == .stopped || status == .error || self.instance.isSuspended {
+                if status == .stopped || status == .error || status == .suspended {
                     // The VM went away out from under the window.
                     self.onRequestDismissal?()
                 } else {
                     self.backingView.update(
                         display: self.instance.session?.virtualMachineSession?.displayHandle,
-                        isPaused: self.instance.isLivePaused,
+                        isPaused: status == .paused,
                         transitionText: status.transitionLabel,
                         processEnd: self.instance.processEndInstruction,
                         settings: self.instance.displayViewSettings

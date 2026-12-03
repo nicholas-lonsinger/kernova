@@ -1,297 +1,17 @@
 import Foundation
 import KernovaCommandModel
 
-// MARK: - Phase
-
-/// Where a VM is in its lifecycle — the one value ``VMActivity`` stores, and
-/// what its ``VMStatus``, its failure message and every liveness predicate
-/// project from.
-///
-/// Settled phases name where the VM rests or runs; ``operating(_:)`` names the
-/// one long operation that holds it. A live phase carries the session's
-/// identity, and ``VMActivity/sessionContext`` holds the session whose `id`
-/// equals it.
-package enum VMLifecyclePhase: Sendable, Equatable {
-    /// Powered off, with no saved state to come back on.
-    case stopped
-
-    /// In the library but never booted — Start runs the guest setup first.
-    case initialBoot
-
-    /// The last operation failed permanently. `message` is what the error
-    /// banner and the status tooltip read, so it cannot survive the move to any
-    /// other phase.
-    case failed(message: String)
-
-    /// Suspended to disk: the guest's memory is in the bundle's suspend slot
-    /// and nothing is live.
-    case suspended
-
-    case running(sessionID: UUID)
-
-    /// Paused with the `VZVirtualMachine` still in memory, which Resume takes
-    /// straight back — as opposed to ``suspended``.
-    case livePaused(sessionID: UUID)
-
-    /// Exactly one long operation holds the VM.
-    indirect case operating(VMOperation)
-
-    /// Evicted from the library; admits nothing.
-    case removed
-
-    // MARK: Settled
-
-    /// Whether this is a settled phase — anything but an operation.
-    var isSettled: Bool {
-        if case .operating = self { return false }
-        return true
-    }
-
-    /// Whether the VM is settled with nothing live — the phases a bring-up
-    /// begins from.
-    var isAtRest: Bool {
-        switch self {
-        case .stopped, .initialBoot, .failed, .suspended: true
-        case .running, .livePaused, .operating, .removed: false
-        }
-    }
-
-    /// Whether the VM is settled with a live session.
-    package var isSettledLive: Bool {
-        switch self {
-        case .running, .livePaused: true
-        case .stopped, .initialBoot, .failed, .suspended, .operating, .removed: false
-        }
-    }
-
-    /// The operation holding the VM, or `nil` in a settled phase.
-    package var operation: VMOperation? {
-        guard case .operating(let operation) = self else { return nil }
-        return operation
-    }
-
-    // MARK: Session Identity
-
-    /// The live session this phase names — a settled live phase's, or the
-    /// session an operation holds — or `nil`.
-    ///
-    /// A `VZVirtualMachine` is in memory exactly while this is non-`nil`.
-    package var sessionID: UUID? {
-        switch self {
-        case .running(let id), .livePaused(let id): id
-        case .operating(let operation): operation.session?.id
-        case .stopped, .initialBoot, .failed, .suspended, .removed: nil
-        }
-    }
-
-    // MARK: Presentation
-
-    /// The settled phase surfaces present: this phase, except for an operation
-    /// whose ``VMOperation/holder`` declares
-    /// ``VMOperationDeclaration/Status/base`` status, which presents the phase
-    /// it started from — so a USB attach or a media reconcile never changes
-    /// what the user sees.
-    ///
-    /// Once that operation's session has ended it presents the at-rest phase
-    /// the end names. Whether a suspend slot outlived the session is a bundle
-    /// fact no phase holds, so the ending commit is what settles on it.
-    var presented: VMLifecyclePhase {
-        guard case .operating(let operation) = self,
-            operation.holder.declaration.status == .base
-        else { return self }
-        switch operation.sessionState {
-        case .none:
-            return operation.startedFrom
-        case .live(let session):
-            switch session.guest {
-            case .running: return .running(sessionID: session.id)
-            case .paused: return .livePaused(sessionID: session.id)
-            }
-        case .ended(let end):
-            return end.rest.phase(slotOnDisk: false)
-        }
-    }
-
-    /// The vocabulary every automation surface and every label reads.
-    var status: VMStatus {
-        switch self {
-        case .stopped, .removed: .stopped
-        case .initialBoot: .initialBoot
-        case .failed: .error
-        case .running: .running
-        case .livePaused: .paused
-        case .suspended: .suspended
-        case .operating(let operation):
-            switch operation.holder.declaration.status {
-            case .shows(let status): status
-            case .base: presented.status
-            }
-        }
-    }
-
-    /// The permanent-failure message, or `nil` in every other phase.
-    var errorMessage: String? {
-        guard case .failed(let message) = self else { return nil }
-        return message
-    }
-
-    /// Whether a live session is presented as settled — the VMs a device can be
-    /// attached to, a display can pop out of, and a termination save-suspends.
-    var hasLiveSession: Bool { presented.isSettledLive }
-
-    /// Whether the presented phase is paused with the VM still in memory.
-    var isLivePaused: Bool {
-        if case .livePaused = presented { return true }
-        return false
-    }
-
-    /// Whether the VM counts as holding its machine identity and MAC address
-    /// against another VM's bring-up and a live network-mode switch.
-    var holdsLiveIdentity: Bool {
-        switch self {
-        case .running, .livePaused: true
-        case .stopped, .initialBoot, .failed, .suspended, .removed: false
-        case .operating(let operation):
-            switch operation.holder.declaration.holdsIdentity {
-            case .always: true
-            case .viaSession: operation.session != nil
-            case .never: false
-            }
-        }
-    }
-
-    /// Whether the VM has a display session a backing view should present.
-    var hasActiveDisplay: Bool {
-        switch self {
-        case .running, .livePaused, .suspended: true
-        case .stopped, .initialBoot, .failed, .removed: false
-        case .operating(let operation):
-            // On macOS 27.2.1 the VM process was seen destroying the guest's
-            // display within 150 ms of a stop, so a session a stop is pending
-            // on has no display left to show.
-            if operation.session?.stop != nil {
-                false
-            } else {
-                switch operation.holder.declaration.display {
-                case .shown: true
-                case .hidden: false
-                case .base: presented.hasActiveDisplay
-                }
-            }
-        }
-    }
-}
-
 // MARK: - Rest
 
-/// A phase a VM rests at with nothing live — the only kind of phase an
-/// operation's ending names.
+/// Where an operation's ending, or a session's end, rests a VM with nothing
+/// live, before the bundle's suspend slot is read.
 ///
 /// Suspension is not among them: a VM rests suspended exactly while its
-/// bundle's suspend slot is on disk, which ``phase(slotOnDisk:)`` reads.
-package enum VMRestPhase: Sendable, Equatable {
+/// bundle's suspend slot is on disk, which ``rest(slotOnDisk:)`` reads.
+package enum VMRestWithoutSlot: Sendable, Equatable {
     case stopped
     case initialBoot
     case failed(message: String)
-
-    /// Where the VM rests: suspended while the slot is on disk, this phase
-    /// otherwise.
-    func phase(slotOnDisk: Bool) -> VMLifecyclePhase {
-        guard !slotOnDisk else { return .suspended }
-        switch self {
-        case .stopped: return .stopped
-        case .initialBoot: return .initialBoot
-        case .failed(let message): return .failed(message: message)
-        }
-    }
-}
-
-extension VMLifecyclePhase {
-    /// Where a VM with nothing live rests as its bundle stands: never booted
-    /// while a guest setup — either guest's — survives, which outranks a
-    /// suspend slot, and otherwise suspended while the slot is on disk.
-    nonisolated static func atRest(
-        for configuration: VMConfiguration, layout: VMBundleLayout
-    ) -> VMLifecyclePhase {
-        if configuration.pendingGuestSetup != nil { return .initialBoot }
-        return layout.hasSaveFile ? .suspended : .stopped
-    }
-}
-
-// MARK: - Operation
-
-/// The one long operation holding a VM.
-package struct VMOperation: Sendable, Equatable {
-    let kind: VMOperationKind
-
-    /// The settled phase the operation was admitted from — what its base
-    /// status presents before any session end.
-    package let startedFrom: VMLifecyclePhase
-
-    var sessionState: VMOperationSessionState
-
-    /// What a caller joining the operation awaits.
-    let outcome: VMOutcome
-
-    /// Whether this is a revert to the VM's Ephemeral baseline, however it was
-    /// asked for — what a request carrying the guest's files forward waits out
-    /// rather than being refused as busy.
-    let restoresEphemeralBaseline: Bool
-
-    /// What the operation has done to its VM's session changes so far, which
-    /// its ending settles (``VMHostState/hasUnsettledSession``).
-    var sessionChanges: VMSessionChanges = .untouched
-
-    init(
-        kind: VMOperationKind, startedFrom: VMLifecyclePhase,
-        sessionState: VMOperationSessionState, outcome: VMOutcome,
-        restoresEphemeralBaseline: Bool = false, sessionChanges: VMSessionChanges = .untouched
-    ) {
-        self.kind = kind
-        self.startedFrom = startedFrom
-        self.sessionState = sessionState
-        self.outcome = outcome
-        self.restoresEphemeralBaseline = restoresEphemeralBaseline
-        self.sessionChanges = sessionChanges
-    }
-
-    /// The session the operation holds, or `nil` while it has none — before a
-    /// bring-up creates one, or once the session ended mid-operation.
-    var session: VMOperationSession? {
-        guard case .live(let session) = sessionState else { return nil }
-        return session
-    }
-
-    /// How the operation's session ended, once it has.
-    var sessionEnd: VMSessionEnd? {
-        guard case .ended(let end) = sessionState else { return nil }
-        return end
-    }
-
-    /// The kind whose declaration answers for the operation — what admission
-    /// decides against and every projection presents: its own, or
-    /// ``VMOperationKind/forceStopping`` while a Force Stop is terminating its
-    /// session.
-    ///
-    /// Not what a quit reads (``VMOperationDeclaration/quit``): that is the
-    /// operation's own body, whatever its session is doing.
-    var holder: VMOperationKind {
-        session?.stopping == nil ? kind : .forceStopping
-    }
-
-    /// The settled phase a request during the operation is classified against:
-    /// where the VM rests once its session has ended — or once the Force Stop
-    /// in flight on it lands — and the phase it started from otherwise.
-    func settledBasis(slotOnDisk: Bool) -> VMLifecyclePhase {
-        switch sessionState {
-        case .ended(let end):
-            return end.rest.phase(slotOnDisk: slotOnDisk)
-        case .live(let session) where session.stopping != nil:
-            return VMSessionEnd.poweredOff.rest.phase(slotOnDisk: slotOnDisk)
-        case .live, .none:
-            return startedFrom
-        }
-    }
 }
 
 /// What an operation has done to the changes a guest session makes to its
@@ -316,7 +36,7 @@ enum VMSessionChanges: Sendable, Equatable {
     /// A complete suspend slot holds the session, which is kept: settled.
     case parked
     /// The changes of a session that ended, passed unsettled to the bring-up
-    /// continuing it (``VMActivity/follow(_:continuing:)``) for the session it
+    /// continuing it (``VMFollowUp/Scope/afterSession(_:)``) for the session it
     /// brings up to carry forward.
     case carried
 
@@ -341,46 +61,14 @@ enum VMSessionChanges: Sendable, Equatable {
     }
 }
 
-/// The session an operation holds.
-enum VMOperationSessionState: Sendable, Equatable {
-    /// None yet: an operation admitted at rest, or a bring-up that has not
-    /// created one.
-    case none
-    case live(VMOperationSession)
-    /// The session ended mid-operation, and how.
-    case ended(VMSessionEnd)
-}
-
-/// A session an operation holds, whether its guest is executing, and the stop
-/// sent to it while one is in flight.
-struct VMOperationSession: Sendable, Equatable {
-    let id: UUID
-    var guest: VMGuestRunState
-    var stop: VMSessionStop?
-
-    /// A session holding the Force Stop `stopping`, when given.
-    init(id: UUID, guest: VMGuestRunState, stopping: VMOutcome? = nil) {
-        self.id = id
-        self.guest = guest
-        self.stop = stopping.map(VMSessionStop.forceStop)
-    }
-
-    /// The outcome of the Force Stop terminating this session, while one is
-    /// in flight; admission refuses new work on the session meanwhile.
-    var stopping: VMOutcome? {
-        guard case .forceStop(let outcome) = stop else { return nil }
-        return outcome
-    }
-}
-
 /// A stop sent to a live session, whose outcome resolves when the session
 /// ends — the stop's completion, or Virtualization ending it some other way
 /// first — or with the stop's error.
 ///
-/// Either way the VM process has been told to take the guest down, which it
-/// starts by destroying the guest's display: the session presents none, and a
+/// Either way the VM process has been told to take the guest down, so a
 /// session that ends meanwhile ended the way the stop asked, whichever
-/// callback reported it.
+/// callback reported it. On macOS 27.2.1 the VM process was seen destroying
+/// the guest's display within 150 ms of a stop.
 enum VMSessionStop: Sendable, Equatable {
     /// A Force Stop someone asked for, whose outcome every caller of it
     /// awaits; admission and every projection answer the VM as
@@ -390,12 +78,19 @@ enum VMSessionStop: Sendable, Equatable {
     /// teardown, the installer's VM — whose body awaits the outcome and then
     /// ends the session.
     case byOperation(VMOutcome)
-}
 
-/// Whether a live guest is executing.
-package enum VMGuestRunState: Sendable, Equatable {
-    case running
-    case paused
+    /// What whoever sent the stop awaits.
+    var outcome: VMOutcome {
+        switch self {
+        case .forceStop(let outcome), .byOperation(let outcome): outcome
+        }
+    }
+
+    /// The Force Stop's outcome, when this is one.
+    var forceStopOutcome: VMOutcome? {
+        guard case .forceStop(let outcome) = self else { return nil }
+        return outcome
+    }
 }
 
 /// How an operation's session ended.
@@ -408,7 +103,7 @@ package enum VMSessionEnd: Sendable, Equatable {
     case endedByOperation
 
     /// Where a VM rests once a session that ended this way is gone.
-    var rest: VMRestPhase {
+    var rest: VMRestWithoutSlot {
         guard case .stoppedWithError(let message) = self else { return .stopped }
         return .failed(message: message)
     }
@@ -533,24 +228,6 @@ package enum VMOperationKind: Sendable, Equatable {
         }
     }
 
-    /// The end of the live session it is admitted on that this operation is
-    /// someone's request for, and `nil` for one that keeps that session or
-    /// begins from rest — read by the one operation admission step
-    /// (``VMActivity/admit(_:origin:identity:outcome:)``), which a Force Stop
-    /// does not take: ``VMActivity/forceStop(_:)`` commits
-    /// ``forceStopping`` itself.
-    var sessionEndRequest: VMSessionEndRequest? {
-        switch self {
-        case .saving: .suspend
-        case .bringUp(.reverting): .revert
-        case .bringUp(.guestStart), .bringUp(.settingUp), .pausing, .resuming, .capturingSnapshot,
-            .deletingSnapshot, .attachingUSB, .detachingUSB, .reconcilingMedia, .forceStopping,
-            .discardingSavedState, .deleting, .creatingStorageDisk, .removingStorageDisk,
-            .creatingRemovableMedia, .copyingOut:
-            nil
-        }
-    }
-
     /// Whether this operation, admitted at rest, carries the guest's files
     /// forward as the bundle holds them — boots them, captures them, or copies
     /// them out — rather than replacing them, discarding them, or leaving them
@@ -606,6 +283,33 @@ enum VMNonBringUpKind: Sendable, Equatable {
         case .removingStorageDisk: .removingStorageDisk
         case .creatingRemovableMedia: .creatingRemovableMedia
         case .copyingOut(let mode): .copyingOut(mode)
+        }
+    }
+}
+
+/// An operation with a body of its own: every kind but
+/// ``VMOperationKind/forceStopping``, whose session's end is its end — the
+/// kinds the one operation admission step
+/// (``VMActivity/admit(_:origin:identity:outcome:)``) commits.
+enum VMBodyKind: Sendable, Equatable {
+    case bringUp(VMBringUpKind)
+    case nonBringUp(VMNonBringUpKind)
+
+    var operationKind: VMOperationKind {
+        switch self {
+        case .bringUp(let kind): .bringUp(kind)
+        case .nonBringUp(let kind): kind.operationKind
+        }
+    }
+
+    /// The end of the live session it is admitted on that this operation is
+    /// someone's request for, and `nil` for one that keeps that session or
+    /// begins from rest.
+    var sessionEndRequest: VMSessionEndRequest? {
+        switch self {
+        case .nonBringUp(.saving): .suspend
+        case .bringUp(.reverting): .revert
+        case .bringUp(.guestStart), .bringUp(.settingUp), .nonBringUp: nil
         }
     }
 }
@@ -755,7 +459,7 @@ struct VMOperationDeclaration: Sendable, Equatable {
     enum Status: Sendable, Equatable {
         /// The operation shows a status of its own.
         case shows(VMStatus)
-        /// The operation presents the phase it started from.
+        /// The operation shows where the VM stands (``VMLifecycle/standing``).
         case base
     }
 
@@ -782,17 +486,17 @@ struct VMOperationDeclaration: Sendable, Equatable {
     }
 
     enum Edits: Sendable, Equatable {
-        /// These classes, where the phase the operation started from admits
-        /// them.
+        /// These classes, where the VM's settled basis
+        /// (``VMLifecycle/settledBasis(slotOnDisk:)``) admits them.
         case only(VMEditClasses)
-        /// What the phase the operation started from admits, minus these.
+        /// What the VM's settled basis admits, minus these.
         case baseExcept(VMEditClasses)
     }
 
     /// A request that joins the operation instead of being refused as busy.
     ///
-    /// A Force Stop joins the one in flight through the session's
-    /// ``VMOperationSession/stopping`` mark, whatever operation holds it.
+    /// A Force Stop joins the one in flight on the session
+    /// (``VMLifecycle/pendingForceStop``), whatever operation holds it.
     enum Join: Sendable, Equatable {
         case start
         case resume
@@ -869,7 +573,7 @@ extension VMOperationKind {
             // A quit ends the VM process, which is what the stop waits for.
             return .init(
                 status: .shows(.forceStopping), holdsIdentity: .viaSession, quit: .interrupt,
-                display: .hidden, toleratedSessionActions: [], edits: .only(.presentationAndMetadata),
+                display: .shown, toleratedSessionActions: [], edits: .only(.presentationAndMetadata),
                 joinedBy: [])
         case .discardingSavedState:
             return .init(

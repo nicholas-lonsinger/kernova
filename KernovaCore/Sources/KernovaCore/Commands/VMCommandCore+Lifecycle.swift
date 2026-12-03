@@ -178,7 +178,7 @@ extension VMCommandCore {
     /// A failure is reported the way a direct start's is, the
     /// removable-attachment recovery included.
     func startFollowUp(_ instance: VMInstance, identity: VMIdentityOverride) -> VMFollowUp {
-        VMFollowUp(scope: .vm, rank: .ordinary, request: .start(recovery: false)) {
+        VMFollowUp(scope: .vm, rank: .ordinary, work: .start, request: .start(recovery: false)) {
             [weak self, weak instance] outcome in
             guard let self, let instance else { throw CancellationError() }
             try self.startNow(instance, recovery: false, policy: .command(identity), resolving: outcome)
@@ -782,7 +782,7 @@ extension VMCommandCore {
             // VZ rejects `requestStop()` on a paused VM ("Invalid virtual
             // machine state"), so a live-paused guest has to be resumed first
             // or terminated — each a request of its own.
-            if instance.isLivePaused {
+            if instance.lifecycle.guestIsPaused {
                 throw CommandError.stepRequired(pausedStopRefusal(instance))
             }
             guard consent.covers(.forceStop) || !instance.holdsSuspendedSession else {
@@ -840,7 +840,7 @@ extension VMCommandCore {
     private func requireStopAnyway(_ instance: VMInstance, for verb: VMVerb) throws {
         guard !capabilities.accepts(.stopAnyway, on: instance) else { return }
         try require(anyOf: [verb == .restart ? .restart : .stop], on: instance)
-        if instance.isLivePaused {
+        if instance.lifecycle.guestIsPaused {
             throw CommandError.stepRequired(pausedStopRefusal(instance))
         }
         throw CommandError.stepRequired(Self.stopAnywayUnavailable(instance, verb: verb))
@@ -908,7 +908,7 @@ extension VMCommandCore {
 
     /// What a restart's prompt says of an Ephemeral Mode VM, where the
     /// matching stop's says it returns to its baseline: the session the boot
-    /// continues keeps its changes (``VMActivity/follow(_:continuing:)``).
+    /// continues keeps its changes (``VMFollowUp/Scope/afterSession(_:)``).
     private static func restartKeepsEphemeralSession(_ instance: VMInstance) -> String {
         guard let baseline = instance.ephemeralBaselineSnapshot else { return "" }
         return " It is ephemeral, and a restart keeps its session rather than returning it to "
@@ -966,7 +966,7 @@ extension VMCommandCore {
     /// restart's first step, which the caller asked of a running VM whatever
     /// its pause.
     private func resumeForShutdown(_ instance: VMInstance) async throws {
-        guard instance.isLivePaused else { return }
+        guard instance.lifecycle.guestIsPaused else { return }
         do {
             try await lifecycle.launchResume(instance).value()
         } catch {
@@ -1028,7 +1028,7 @@ extension VMCommandCore {
         // it here would offer a refusal.
         let alternatives =
             instance.activity.decide(.sessionAction(.requestStop), posture: .commit) == .admit
-                && !instance.isLivePaused
+                && !instance.lifecycle.guestIsPaused
             ? [ConfirmationAlternative(title: "Stop", disposition: .graceful)]
             : []
         let title: String
@@ -1121,7 +1121,7 @@ extension VMCommandCore {
             break
         }
         // A restore readies the display as every start does.
-        if VMAdmission.resumeWork(phase: instance.phase) == .hot { readyDisplay?(instance, policy.presence) }
+        if VMAdmission.resumeWork(instance.lifecycle.settled) == .hot { readyDisplay?(instance, policy.presence) }
         try launchResumeOrRestore(instance, policy: policy, resolving: outcome)
     }
 
@@ -1132,7 +1132,7 @@ extension VMCommandCore {
     private func launchResumeOrRestore(
         _ instance: VMInstance, policy: StartPolicy, resolving outcome: VMOutcome = VMOutcome()
     ) throws -> VMOutcome {
-        switch VMAdmission.resumeWork(phase: instance.phase) {
+        switch VMAdmission.resumeWork(instance.lifecycle.settled) {
         case .restore:
             return try startNow(instance, recovery: false, policy: policy, resolving: outcome)
         case .hot:
@@ -1176,7 +1176,7 @@ extension VMCommandCore {
     /// two that are not graceful ask on every use, as their stops do.
     ///
     /// The boot is the continuation of the session being ended
-    /// (``VMActivity/follow(_:continuing:)``): the step that rests the VM
+    /// (``VMFollowUp/Scope/afterSession(_:)``): the step that rests the VM
     /// admits it before anything else, so nothing can be decided against the
     /// VM in between and nothing here waits for the VM to come free. The
     /// session's changes pass to the session the boot brings up, so a restart
@@ -1191,7 +1191,7 @@ extension VMCommandCore {
     /// Another end of the session someone asks for from any door — a Stop,
     /// Stop Anyway, Force Stop, Suspend or revert — cancels the restart, and
     /// so does Cancel Restart (``cancelRestart(_:consent:)``): its admission
-    /// withdraws the boot (``VMActivity/follow(_:continuing:)``), the
+    /// withdraws the boot (``VMFollowUp/Scope/afterSession(_:)``), the
     /// session's end settles as one no restart is owed does, and this refuses
     /// with ``CommandError/restartWithdrawn(vm:_:)``: at once while it waits
     /// for the power-off, and, withdrawn while its own shutdown request is
@@ -1254,7 +1254,10 @@ extension VMCommandCore {
         }
         // A start request, so a second restart's boot owed to the same end
         // joins this one rather than meeting the VM this one brought up.
-        let boot = VMFollowUp(scope: .vm, rank: .ordinary, request: .start(recovery: false)) {
+        let boot = VMFollowUp(
+            scope: .afterSession(sessionID), rank: .ordinary, work: .restartBoot,
+            request: .start(recovery: false)
+        ) {
             [weak self, weak instance] outcome in
             guard let self, let instance else { throw CancellationError() }
             // Asks nobody: the boot runs once the guest is down, after the
