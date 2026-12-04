@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-03 · **Host:** M1 Max (MacBookPro18,4), 32 GB, macOS 27.2.1
 (26B131), Xcode 27 SDK · **Binary:** Debug builds of `3ea60e32` and
-`46b77697`, sandboxed, each driven through its own `Contents/Helpers/kernova` ·
+`46b77697`, and for the unlock event `75276c6e` with its wait moved onto
+`NOTE_FUNLOCK`, sandboxed, each driven through its own
+`Contents/Helpers/kernova` ·
 **Guests:** a `--new-machine` clone of Ubuntu Desktop 26.04.1 (EFI boot) and
 the macOS 26.7.3 Ephemeral Mode VM, 4 vCPUs and 8 GB each
 
@@ -67,6 +69,13 @@ took 14 ms. The failed restore fell inside the 1.19 s.
   a read lock it reports only an exclusive one.
 - A raw image attached on the host with `hdiutil attach -nomount` is held
   exclusively by the disk-image process serving it.
+- A kqueue `EVFILT_VNODE` filter with `NOTE_FUNLOCK` (`DispatchSource`'s
+  `.funlock`) on the file fires within milliseconds of another process's
+  `flock` on it going: by `LOCK_UN`, by the holder exiting, and by the holder
+  being killed with `SIGKILL`. `man 2 kqueue` documents it as "the file was
+  unlocked by calling flock(2) or close(2)". It fires for the VM process's
+  release too: a build waiting on it between a suspend and an immediate
+  resume was woken 3, 9 and 33 ms after it began to wait.
 
 ## What else the store's refusal looks like
 
@@ -99,3 +108,8 @@ lock was released.
    `VZDiskImageStorageDeviceAttachment(url:readOnly:)` on a 64 MB raw image
    and a 64 MB ASIF image (`diskutil image create blank --format ASIF`) while
    a second process held `flock(LOCK_EX)` on each.
+6. The unlock event: a command-line program with a
+   `DispatchSource.makeFileSystemObjectSource(fileDescriptor:eventMask:)` for
+   `.funlock` on a scratch file, and three holders in turn, each taking
+   `flock(LOCK_EX)` for a second and then unlocking, exiting, or sending
+   itself `SIGKILL`.

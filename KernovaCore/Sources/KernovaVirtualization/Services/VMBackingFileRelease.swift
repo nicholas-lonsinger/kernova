@@ -23,9 +23,6 @@ enum VMBackingFileRelease {
     /// How long a bring-up waits before it ends on the lock.
     static let deadline: Duration = .seconds(5)
 
-    /// How long the wait leaves between two looks at the locks.
-    private static let pollInterval: Duration = .milliseconds(10)
-
     /// Returns once no other process holds a lock on any of `files`, off the
     /// caller's actor: each look opens the files.
     ///
@@ -39,23 +36,60 @@ enum VMBackingFileRelease {
     static func wait(for files: [URL], ofVMNamed name: String, bundleURL: URL) async throws {
         let clock = ContinuousClock()
         let start = clock.now
-        while let held = files.first(where: { (try? ExclusiveFileLock.isHeld(at: $0)) == true }) {
-            guard clock.now - start < deadline else {
+        var waited = false
+        while let held = files.first(where: isHeld) {
+            let remaining = deadline - (clock.now - start)
+            guard remaining > .zero else {
                 logger.log(
                     .error,
                     "Another process still holds a lock on '\(held.path(percentEncoded: false), privacy: .public)' after \(String(describing: clock.now - start), privacy: .public); not starting '\(name, privacy: .public)'"
                 )
                 throw VirtualizationError.fileLockHeld(label: label(for: held, bundleURL: bundleURL))
             }
-            try await clock.sleep(for: pollInterval)
+            try await unlock(of: held, within: remaining)
+            waited = true
         }
-        let waited = clock.now - start
-        if waited >= pollInterval {
+        if waited {
             logger.log(
                 .notice,
-                "Waited \(String(describing: waited), privacy: .public) for another process to release the files of '\(name, privacy: .public)'"
+                "Waited \(String(describing: clock.now - start), privacy: .public) for another process to release the files of '\(name, privacy: .public)'"
             )
         }
+    }
+
+    private static func isHeld(_ file: URL) -> Bool {
+        (try? ExclusiveFileLock.isHeld(at: file)) == true
+    }
+
+    /// Returns when a lock on `file` is next released — the kernel's
+    /// `NOTE_FUNLOCK`, which an unlock, a close and the holder's exit all
+    /// raise — at once when none is held, or after `limit`. Whether the file
+    /// is free then is the caller's to look at: another lock may remain.
+    ///
+    /// - Throws: `CancellationError` when the task is cancelled first; the
+    ///   `errno` of a file that cannot be opened to be watched.
+    private static func unlock(of file: URL, within limit: Duration) async throws {
+        let descriptor = open(file.path(percentEncoded: false), O_EVTONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let (unlocks, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: .funlock)
+        source.setEventHandler { continuation.yield() }
+        source.setCancelHandler {
+            close(descriptor)
+            continuation.finish()
+        }
+        source.resume()
+        defer { source.cancel() }
+        // Looked at only now the source is armed: a release since the caller's
+        // look raised no event here.
+        guard isHeld(file) else { return }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            defer { group.cancelAll() }
+            group.addTask { for await _ in unlocks { return } }
+            group.addTask { try await Task.sleep(for: limit) }
+            try await group.next()
+        }
+        try Task.checkCancellation()
     }
 
     /// What the lock-held error calls `file`: its name when it lies outside
