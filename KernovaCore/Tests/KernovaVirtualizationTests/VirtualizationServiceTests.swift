@@ -608,8 +608,8 @@ struct VirtualizationServiceTests {
     @Test(
         "Every bring-up failure over a kept suspend slot rests suspended, whatever it failed on, its failure beside it")
     func restAfterLifecycleFailureFollowsTheSaveFile() async throws {
-        // One builder failure, one raw VZ error, one lock-contention error, and
-        // the restore failure itself: the slot decides all four.
+        // One builder failure, one raw VZ error, and the restore failure itself:
+        // the slot decides all three.
         let failures: [(label: String, error: any Error)] = [
             (
                 "configuration build",
@@ -622,16 +622,6 @@ struct VirtualizationServiceTests {
                 NSError(
                     domain: VZError.errorDomain,
                     code: VZError.Code.invalidVirtualMachineConfiguration.rawValue)
-            ),
-            (
-                "lock contention",
-                NSError(
-                    domain: VZError.errorDomain,
-                    code: VZError.Code.invalidVirtualMachineConfiguration.rawValue,
-                    userInfo: [
-                        NSUnderlyingErrorKey: NSError(
-                            domain: NSPOSIXErrorDomain, code: Int(EAGAIN))
-                    ])
             ),
             ("restore", VirtualizationError.restoreFailed(underlying: NSError(domain: "t", code: 1))),
         ]

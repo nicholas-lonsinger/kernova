@@ -136,9 +136,6 @@ package final class VMSessionContext {
         serialOutputPipe = nil
         liveRemovableMedia = []
         directoryShare = nil
-        // Releasing the session releases the actor, its delegate adapter, and
-        // the `VZVirtualMachine`; the boot paths' file-lock retry covers the
-        // lagging deallocation of the VM's advisory locks.
         session = nil
         vmnetNetworks = nil
         fileAccess.releaseAll()

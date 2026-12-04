@@ -2,8 +2,7 @@ import Foundation
 import KernovaCommandModel
 
 /// How a failure Virtualization reported is classified: which is the running-VM
-/// cap, which are file-lock contention a start retries, and what a log line
-/// says about the chain beneath one.
+/// cap, and what a log line says about the chain beneath one.
 package enum VirtualizationFailure {
     /// `VZErrorDomain` and the `VZErrorCode`s classified here, as
     /// `Virtualization/VZError.h` declares them.
@@ -11,31 +10,8 @@ package enum VirtualizationFailure {
         static let errorDomain = "VZErrorDomain"
 
         enum Code: Int {
-            case invalidVirtualMachineConfiguration = 2
             case virtualMachineLimitExceeded = 6
         }
-    }
-
-    /// Detects VZ's advisory file-lock contention on a VM's backing files.
-    ///
-    /// Matches "Failed to lock auxiliary storage" (or the disk-image equivalent):
-    /// `.invalidVirtualMachineConfiguration` carrying a POSIX `EAGAIN` underneath,
-    /// which is what separates it from a genuinely invalid configuration (same VZ
-    /// code, no `EAGAIN`) — matching localized text would be locale-fragile. A
-    /// disk-image attach failure arrives wrapped in a `ConfigurationBuilderError`,
-    /// so unwrap before matching or the contention retry never fires.
-    package nonisolated static func isFileLockContention(_ error: Error) -> Bool {
-        if let builderError = error as? ConfigurationBuilderError,
-            let underlying = builderError.underlyingAttachError
-        {
-            return isFileLockContention(underlying)
-        }
-        let nsError = error as NSError
-        guard nsError.domain == Framework.errorDomain,
-            Framework.Code(rawValue: nsError.code) == .invalidVirtualMachineConfiguration,
-            let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
-        else { return false }
-        return underlying.domain == NSPOSIXErrorDomain && underlying.code == Int(EAGAIN)
     }
 
     /// How far an `NSUnderlyingErrorKey` walk follows the chain — framework
@@ -83,15 +59,6 @@ package enum VirtualizationFailure {
         else { return false }
         return true
     }
-
-    /// `error` with one `restoreFailed` wrapper peeled off, so the contention
-    /// and transience classifiers can read the VZ failure underneath.
-    package static func unwrappedRestoreFailure(_ error: Error) -> Error {
-        guard let virtualizationError = error as? VirtualizationError,
-            case .restoreFailed(let underlying, _) = virtualizationError
-        else { return error }
-        return underlying
-    }
 }
 
 // MARK: - Errors
@@ -109,10 +76,10 @@ package enum VirtualizationError: LocalizedError {
     case restoreFailed(underlying: any Error, hostLocked: Bool = false)
     /// The revert wrote the snapshot back, and bringing the VM up on it failed.
     case revertResumeFailed(underlying: any Error)
-    /// A start kept meeting VZ's lock on one of the VM's files
-    /// (``VirtualizationFailure/isFileLockContention(_:)``) until its retries
-    /// ran out. `label` names the attachment, `nil` for the VM's own files.
-    case fileLockHeld(label: String?, underlying: any Error)
+    /// Another process kept its lock on a file the VM writes for as long as a
+    /// bring-up waits for one. `label` names a file outside the VM's bundle,
+    /// `nil` for the VM's own files.
+    case fileLockHeld(label: String?)
 
     package var errorDescription: String? {
         switch self {
@@ -138,7 +105,7 @@ package enum VirtualizationError: LocalizedError {
             "The virtual machine was reverted to the snapshot, but it could not be "
                 + "resumed: \(underlying.localizedDescription)\n\n"
                 + "The reverted state was kept — choose Resume to try again."
-        case .fileLockHeld(let label, _):
+        case .fileLockHeld(let label):
             label.map {
                 "Couldn\u{2019}t open \u{201C}\($0)\u{201D} because another process is using it. "
                     + "If a virtual machine that uses it was just stopped, try again in a moment."
@@ -155,8 +122,7 @@ package enum VirtualizationError: LocalizedError {
 extension VirtualizationError: CustomNSError {
     package var errorUserInfo: [String: Any] {
         switch self {
-        case .restoreFailed(let underlying, _), .revertResumeFailed(let underlying),
-            .fileLockHeld(_, let underlying):
+        case .restoreFailed(let underlying, _), .revertResumeFailed(let underlying):
             [NSUnderlyingErrorKey: underlying as NSError]
         default:
             [:]

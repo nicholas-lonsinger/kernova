@@ -835,20 +835,14 @@ package final class VMActivity {
     }
 
     /// Commits the marker before the guest executes, recording what it
-    /// replaced for an ending that never sees the guest execute to restore — a
-    /// retried attempt keeps what the first one replaced. A write that fails
-    /// records nothing.
+    /// replaced for an ending that never sees the guest execute to restore. A
+    /// write that fails records nothing.
     fileprivate func markGuestStarting() throws {
         guard let operation = lifecycle.operation, let owner else {
             throw VMAdmissionRefusal(refusal: .invalidState)
         }
-        let changes: VMSessionChanges
-        if case .guestStarting = operation.sessionChanges {
-            changes = operation.sessionChanges
-        } else {
-            changes = .guestStarting(
-                prior: owner.hostState.hasUnsettledSession, before: operation.sessionChanges)
-        }
+        let changes = VMSessionChanges.guestStarting(
+            prior: owner.hostState.hasUnsettledSession, before: operation.sessionChanges)
         try writeUnsettledSession(true, as: .operation(operation.kind))
         recordSessionChanges(changes)
     }
@@ -1844,9 +1838,9 @@ package struct VMOperationContext: ~Copyable, Sendable {
     /// How the operation's session ended, once it has.
     @MainActor package var sessionEnd: VMSessionEnd? { activity.operationSessionEnd }
 
-    /// Ends the operation's session itself — a save, a revert, a retried boot
-    /// attempt — keeping the operation; before a bring-up has bound a session,
-    /// releases the context it opened.
+    /// Ends the operation's session itself — a save, a revert — keeping the
+    /// operation; before a bring-up has bound a session, releases the context
+    /// it opened.
     @MainActor package func endSession() {
         activity.endOperationSessionItself()
     }
