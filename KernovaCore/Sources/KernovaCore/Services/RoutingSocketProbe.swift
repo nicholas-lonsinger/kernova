@@ -131,26 +131,35 @@ public enum RoutingSocketProbe {
                 let table = try readTable()
                 failing = false
                 let now = Int(Date().timeIntervalSince1970)
-                if let last {
+                if var known = last {
                     for (key, neighbor) in table {
-                        if let old = last[key] {
-                            if old != neighbor {
+                        if let old = known[key] {
+                            // The reported expiry wobbles by a second between
+                            // reads of an untouched entry; only a real move is
+                            // a change, measured from the last one logged.
+                            let moved = old.mac != neighbor.mac || old.flags != neighbor.flags
+                                || abs(old.expiry - neighbor.expiry) > 3
+                            if moved {
+                                known[key] = neighbor
                                 say(
                                     "POLL CHANGED \(line(key, neighbor, now: now)) (was mac=\(old.mac) expiry=\(old.expiry) flags=\(flagNames(old.flags)))"
                                 )
                             }
                         } else {
+                            known[key] = neighbor
                             say("POLL ADDED \(line(key, neighbor, now: now))")
                         }
                     }
-                    for (key, neighbor) in last where table[key] == nil {
+                    for (key, neighbor) in known where table[key] == nil {
+                        known[key] = nil
                         say("POLL REMOVED \(line(key, neighbor, now: now))")
                     }
+                    last = known
                 } else {
                     say("POLL START \(table.count) entries")
                     for (key, neighbor) in table { say("POLL INITIAL \(line(key, neighbor, now: now))") }
+                    last = table
                 }
-                last = table
             } catch {
                 if !failing { say("POLL sysctl FAILED \(error)") }
                 failing = true
