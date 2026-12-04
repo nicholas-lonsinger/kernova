@@ -98,12 +98,12 @@ package final class VMActivity {
     /// Wired by `VMLibrary.wireHooks(for:)`.
     @ObservationIgnored var onRunLockReleased: (@MainActor () -> Void)?
 
-    /// Fired when a look finds another copy of Kernova no longer holding the
-    /// VM it last found held, once the bundle, which that copy may have
-    /// written, has been read again — with the files that read could not read.
+    /// Fired when a look that reads nothing on the main actor finds another
+    /// copy of Kernova no longer holding the VM it was reported holding, to
+    /// ask for a catch-up read of the bundle off the main actor.
     ///
     /// Wired by `VMLibrary.wireHooks(for:)`.
-    @ObservationIgnored var onReleasedByAnotherCopy: (@MainActor (_ unreadable: [UnreadableConfigFile]) -> Void)?
+    @ObservationIgnored var onCatchUpOwed: (@MainActor () -> Void)?
 
     /// Fired once for each session of this VM that ends because
     /// Virtualization stopped it with an error, with the error's description,
@@ -976,19 +976,18 @@ package final class VMActivity {
 
     /// Records what asking the bundle found about another copy's hold on it —
     /// only for a VM at rest holding no lock, the one case where a holder the
-    /// bundle reports can only be another copy — answering whether it read
-    /// the bundle again.
+    /// bundle reports can only be another copy.
     ///
     /// A hold the look found may have ended since, so the bundle is asked
-    /// again (``probeOtherCopyHold(reportedHeld:)``).
-    @discardableResult
-    func recordOtherCopyHold(heldElsewhere: Bool) -> Bool {
-        guard lifecycle.isAtRest, !hold.isThisCopy else { return false }
-        guard heldElsewhere else {
+    /// again (``probeOtherCopyHold(after:)``), reading nothing on the main
+    /// actor.
+    func recordOtherCopyHold(heldElsewhere: Bool) {
+        guard lifecycle.isAtRest, !hold.isThisCopy else { return }
+        if heldElsewhere {
+            probeOtherCopyHold(after: .reportedHold)
+        } else {
             setHold(.none)
-            return false
         }
-        return probeOtherCopyHold(reportedHeld: true)?.reread ?? false
     }
 
     /// Catches a VM at rest up with whether another copy of Kernova holds its
@@ -1004,48 +1003,62 @@ package final class VMActivity {
     }
 
     /// Asks the bundle of a VM at rest holding no lock whether another copy
-    /// of Kernova holds it, and records the answer: the bundle it asked,
-    /// `nil` when it asked none.
-    ///
-    /// A hold found is marked as ``markOtherCopyHold()`` marks it. A VM marked
-    /// held that is found free is read again
-    /// (``probeOtherCopyHold(reportedHeld:)``).
+    /// of Kernova holds it, for an admission, and records the answer: the
+    /// bundle it asked, `nil` when it asked none
+    /// (``probeOtherCopyHold(after:)``).
     @discardableResult
     func probeOtherCopyHold() -> VMBundle? {
-        probeOtherCopyHold(reportedHeld: false)?.bundle
+        probeOtherCopyHold(after: .admission)
     }
 
-    /// ``probeOtherCopyHold()`` for a VM an earlier look found held when
-    /// `reportedHeld`, answering also whether it read the bundle again.
+    /// What a probe of another copy's hold is made for
+    /// (``VMActivity/probeOtherCopyHold(after:)``).
+    private enum OtherCopyHoldLook {
+        /// An admission, which a request waits on and which reads the bundle
+        /// on the main actor anyway.
+        case admission
+        /// A report that another copy held the bundle: a look made earlier,
+        /// or that copy letting go of a lock.
+        case reportedHold
+    }
+
+    /// Asks the bundle of a VM at rest holding no lock whether another copy
+    /// of Kernova holds it, for `look`, and records the answer: the bundle it
+    /// asked, `nil` when it asked none. A hold found is marked as
+    /// ``markOtherCopyHold()`` marks it.
     ///
-    /// A bundle found free that another copy held at this copy's last look —
-    /// a VM marked held, or one `reportedHeld` — may hold what that copy
-    /// wrote after anything this copy read of it. It is read again
-    /// (``reread(_:)``) in the step that records it free, so nothing sees the
-    /// VM held by no copy with what was read before, and
-    /// ``onReleasedByAnotherCopy`` is handed the files that read could not
-    /// read.
-    private func probeOtherCopyHold(reportedHeld: Bool) -> (bundle: VMBundle, reread: Bool)? {
+    /// A mark of another copy's hold ends only in a step that also publishes
+    /// a read of the bundle, so nothing sees the VM held by no copy with what
+    /// was read before that copy wrote. An admission that finds a marked
+    /// bundle free reads it again (``reread(_:)``) and clears the mark in its
+    /// own step. Any other look reads nothing on the main actor: one that
+    /// finds free a bundle reported held leaves the hold as it is and asks
+    /// for a read off the main actor (``onCatchUpOwed``), whose landing clears
+    /// the mark with what it read (``catchUp(with:heldElsewhere:takenAt:)``).
+    @discardableResult
+    private func probeOtherCopyHold(after look: OtherCopyHoldLook) -> VMBundle? {
         guard lifecycle.isAtRest, !hold.isThisCopy, let owner else { return nil }
         let bundle = owner.bundle
         if hold.isAnotherCopy {
-            guard !bundle.isRunLockedElsewhere() else { return (bundle, false) }
+            guard !bundle.isRunLockedElsewhere() else { return bundle }
         } else {
             markOtherCopyHold()
-            guard !hold.isAnotherCopy, reportedHeld else { return (bundle, false) }
+            guard !hold.isAnotherCopy, look == .reportedHold else { return bundle }
         }
-        setHold(.none)
-        onReleasedByAnotherCopy?(reread(bundle))
-        return (bundle, true)
+        switch look {
+        case .admission:
+            setHold(.none)
+            reread(bundle)
+        case .reportedHold:
+            onCatchUpOwed?()
+        }
+        return bundle
     }
 
     /// Asks the bundle of a VM at rest holding no lock, and not marked held,
     /// whether another copy of Kernova holds it — a lock probe, which reads
     /// no file and waits on nothing — marking a hold it finds with the watch
     /// on that copy letting go (``VMBundle/watchOtherCopysHold(_:)``).
-    ///
-    /// A mark clears only with a read of the bundle
-    /// (``probeOtherCopyHold(reportedHeld:)``), which the watch asks for.
     func markOtherCopyHold() {
         guard lifecycle.isAtRest, !hold.isThisCopy, !hold.isAnotherCopy, let owner,
             let watch = owner.bundle.watchOtherCopysHold(otherCopysRelease)
@@ -1055,27 +1068,25 @@ package final class VMActivity {
 
     /// What a watch on another copy's hold calls, on any thread, each time a
     /// lock on the bundle is let go: the bundle is asked again on the main
-    /// actor (``probeOtherCopyHold()``) while the VM is still marked held.
+    /// actor (``probeOtherCopyHold(after:)``) while the VM is still marked
+    /// held.
     private var otherCopysRelease: @Sendable () -> Void {
         { [weak self] in
             Task { @MainActor in
                 guard let self, self.hold.isAnotherCopy else { return }
-                self.probeOtherCopyHold()
+                self.probeOtherCopyHold(after: .reportedHold)
             }
         }
     }
 
-    /// Re-reads `bundle`'s four state files and where the VM rests, answering
-    /// the files the re-read could not read.
-    @discardableResult
-    private func reread(_ bundle: VMBundle) -> [UnreadableConfigFile] {
+    /// Re-reads `bundle`'s four state files and where the VM rests.
+    private func reread(_ bundle: VMBundle) {
         do throws(UnreadableConfigFile) {
             try bundle.refresh()
         } catch {
             logRereadRefusal(error)
         }
         restAsRead()
-        return bundle.unreadableFiles
     }
 
     /// What a catch-up read of this VM's bundle that begins now off the main
@@ -1102,8 +1113,9 @@ package final class VMActivity {
     ) -> [UnreadableConfigFile]? {
         guard lifecycle.isAtRest, !hold.isThisCopy, let owner, owner.bundle.publish(survey, takenAt: ticket)
         else { return nil }
+        recordOtherCopyHold(heldElsewhere: heldElsewhere)
         if case .refused(let refusal, _, _) = survey { logRereadRefusal(refusal) }
-        if !recordOtherCopyHold(heldElsewhere: heldElsewhere) { restAsRead() }
+        restAsRead()
         return owner.bundle.unreadableFiles
     }
 

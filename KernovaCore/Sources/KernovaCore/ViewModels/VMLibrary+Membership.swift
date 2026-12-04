@@ -55,19 +55,21 @@ extension VMLibrary {
         organization.reload()
         recordUnreadableLibraryFiles()
         reportNewlyUnreadable()
-        for read in instances.compactMap(catchUpRead(of:)) { await read.land() }
+        for read in instances.compactMap(requestCatchUpRead(of:)) { await read.land() }
     }
 
     /// Catches `instance` alone up with what another copy of Kernova holds and
     /// wrote, through a read of its bundle, reading no library file.
     func catchUp(_ instance: VMInstance) async {
-        await catchUpRead(of: instance)?.land()
+        await requestCatchUpRead(of: instance)?.land()
     }
 
-    /// The read that catches `instance` up, `nil` for a VM a catch-up does
-    /// not re-read: one not at rest, or holding its run lock, whose bundle no
-    /// other copy can have written (``VMActivity/catchUpTicket()``).
-    private func catchUpRead(of instance: VMInstance) -> BundleRead? {
+    /// Asks for the read that catches `instance` up, answering it — `nil` for
+    /// a VM a catch-up does not re-read: one not at rest, or holding its run
+    /// lock, whose bundle no other copy can have written
+    /// (``VMActivity/catchUpTicket()``).
+    @discardableResult
+    func requestCatchUpRead(of instance: VMInstance) -> BundleRead? {
         guard instance.activity.catchUpTicket() != nil else { return nil }
         return requestRead(of: instance.bundleURL, purpose: .refresh)
     }
@@ -81,20 +83,6 @@ extension VMLibrary {
         if let file = organization.file {
             recordUnreadable([organization.state.unreadable].compactMap { $0 }, under: file.url)
         }
-    }
-
-    /// Records `unreadable`, the files a read of `instance`'s bundle at rest
-    /// could not read, and reports any newly unreadable — unless the
-    /// directory the VM was read from is no longer at its path, when
-    /// `unreadable` is not evaluated and the VM, at rest, leaves the library
-    /// on the next pass.
-    func recordReadAtRest(of instance: VMInstance, unreadable: @autoclosure () -> [UnreadableConfigFile]) {
-        guard instance.bundle.isAtItsPath else {
-            Task { self.reconcileWithDisk() }
-            return
-        }
-        recordUnreadable(unreadable(), under: instance.bundleURL)
-        reportNewlyUnreadable()
     }
 
     /// Removes what an interrupted revert or resume left — a revert's staging
