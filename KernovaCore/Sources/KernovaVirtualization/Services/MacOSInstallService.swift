@@ -70,7 +70,7 @@ package final class MacOSInstallService {
             bundleURL: context.operation.bundle.url
         )
 
-        let session = await instance.bringUpSession(attempt, with: result)
+        let session = try await instance.bringUpSession(attempt, with: result)
 
         try Task.checkCancellation()
 

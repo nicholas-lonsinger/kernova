@@ -5,16 +5,23 @@ import Virtualization
 /// The engine's half of a bring-up: creating the `VZVirtualMachine` a built
 /// configuration describes and handing its session to the VM to hold.
 extension VMInstance {
-    /// Brings a built configuration all the way up: adopts its pipes and media,
-    /// creates the `VZVirtualMachine`, and starts the serial and
-    /// agent-transport plumbing that rides it.
+    /// Brings a built configuration all the way up: waits until the files it
+    /// writes are free of another process's lock
+    /// (``VMBackingFileRelease``), adopts its pipes and media, creates the
+    /// `VZVirtualMachine`, and starts the serial and agent-transport plumbing
+    /// that rides it.
     ///
     /// The whole of what every boot path does between building a configuration
     /// and telling VZ to run, so a cold boot, a restore and an install cannot
     /// drift apart.
+    ///
+    /// - Throws: ``VirtualizationError/fileLockHeld(label:)`` when a lock
+    ///   outlasts the wait, with nothing adopted.
     func bringUpSession(
         _ attempt: consuming VMSessionAttempt, with result: sending ConfigurationBuilder.BuildResult
-    ) async -> VMSession {
+    ) async throws -> VMSession {
+        try await VMBackingFileRelease.wait(
+            for: result.configuration.writableBackingFiles, ofVMNamed: name, bundleURL: bundleURL)
         adoptBuildProducts(attempt, result.products)
         let session = await attachSession(attempt, from: result)
         startSerialReading()

@@ -1,7 +1,6 @@
 import Foundation
 import KernovaCommandModel
 import KernovaCore
-import KernovaKit
 import KernovaLogging
 import Virtualization
 
@@ -41,9 +40,8 @@ package final class VirtualizationService {
     /// Brings the guest up the way the bring-up holding the VM names: a cold
     /// boot, a Recovery boot, or the restore of the bundle's saved state.
     ///
-    /// `provisioning` is the account a cold boot creates inside the guest. The
-    /// same value goes into every file-lock retry, each of which is the same
-    /// boot trying again. A recovery boot and a restore from a save file both
+    /// `provisioning` is the account a cold boot creates inside the guest. A
+    /// recovery boot and a restore from a save file both
     /// read none, for the reason
     /// ``MacOSGuestProvisioning/macOSStartOptions(bootIntoRecovery:guestOS:provisioning:)``
     /// states.
@@ -62,7 +60,7 @@ package final class VirtualizationService {
             case .restoredSavedState:
                 try await restoreFromSaveFile(instance, context.bringUp)
             case .coldBoot, .recoveryBoot:
-                try await coldBootRetryingLockContention(
+                try await coldBoot(
                     instance, context.bringUp, bootIntoRecovery: route == .recoveryBoot,
                     provisioning: route.deliversGuestProvisioning ? provisioning : nil)
             }
@@ -93,102 +91,16 @@ package final class VirtualizationService {
 
     // MARK: - Cold Boot
 
-    /// Cold-boots `instance`, retrying with bounded backoff when the start fails on
-    /// VZ file-lock contention (see ``VirtualizationFailure/fileLockContention(_:)``),
-    /// and throwing ``VirtualizationError/fileLockHeld(label:underlying:)`` once
-    /// the retries run out.
-    ///
-    /// The contention it waits out is a session still going away: the process
-    /// Virtualization runs a VM in holds advisory locks on the VM's auxiliary
-    /// storage or EFI variable store and its disk images, and lets go of the
-    /// last of them only as it exits, after its `VZVirtualMachine` is
-    /// deallocated — which lags `vm.state == .stopped` by more the more guest
-    /// memory there is to tear down
-    /// (docs/research/2026-12-03-vz-efi-variable-store-lock.md).
-    /// No public VZ API observes the release, so gating on state cannot be
-    /// airtight; a bounded retry against the ground-truth failure is. Admission
-    /// refuses a start beside another active VM it can see, by path, has the
-    /// same image open (``VMLiveIdentities``); a hold it can't see — another
-    /// spelling of the file, a hold another copy of Kernova took since this copy
-    /// last caught up, a process outside Kernova — meets the lock here as a
-    /// session still deallocating does.
-    private func coldBootRetryingLockContention(
-        _ instance: VMInstance, _ context: borrowing VMBringUpContext, bootIntoRecovery: Bool,
-        provisioning: GuestProvisioningCredentials?
-    ) async throws {
-        var attempt = 0
-        while true {
-            do {
-                try await coldBoot(
-                    instance, context, bootIntoRecovery: bootIntoRecovery,
-                    provisioning: provisioning)
-                return
-            } catch let startError {
-                guard let contention = VirtualizationFailure.fileLockContention(startError) else {
-                    throw startError
-                }
-                let bundleURL = context.operation.bundle.url
-                guard let delay = Self.fileLockRetryDelay(forAttempt: attempt) else {
-                    throw Self.lockHeld(startError, contention, bundleURL: bundleURL)
-                }
-                attempt += 1
-                Self.logger.log(
-                    .warning,
-                    "Cold boot of '\(instance.name, privacy: .public)' hit file-lock contention; retry \(attempt, privacy: .public) in \(String(describing: delay), privacy: .public)"
-                )
-                context.operation.endSession()
-                do {
-                    try await Task.sleep(for: delay)
-                } catch {
-                    // Cancelled mid-backoff: surface the lock failure rather
-                    // than leak a `CancellationError` into the status/alert
-                    // classification paths, which aren't shaped for it.
-                    throw Self.lockHeld(startError, contention, bundleURL: bundleURL)
-                }
-            }
-        }
-    }
-
-    /// The error a start ends on once its retries of `failure` — which
-    /// ``VirtualizationFailure/fileLockContention(_:)`` classified as
-    /// `contention` — run out: the lock-held error, naming the attachment whose
-    /// open met the lock.
-    ///
-    /// An inaccessible EFI variable store is the lock-held error only while a
-    /// lock on the store is there to see, since VZ's report alone does not say
-    /// a lock is why; otherwise the start ends on `failure` as VZ worded it.
-    private static func lockHeld(
-        _ failure: any Error, _ contention: VirtualizationFailure.FileLockContention, bundleURL: URL
-    ) -> any Error {
-        switch contention {
-        case .lockRefused:
-            let label: String? =
-                switch failure as? ConfigurationBuilderError {
-                case .storageDiskAttachFailed(_, _, let label, _), .removableMediaAttachFailed(_, _, let label, _):
-                    label
-                default:
-                    nil
-                }
-            return VirtualizationError.fileLockHeld(label: label, underlying: failure)
-        case .efiVariableStoreInaccessible:
-            let storeURL = VMBundleLayout(bundleURL: bundleURL).efiVariableStoreURL
-            guard (try? ExclusiveFileLock.isHeld(at: storeURL)) == true else { return failure }
-            return VirtualizationError.fileLockHeld(label: nil, underlying: failure)
-        }
-    }
-
     /// Builds a fresh configuration and `VZVirtualMachine`, wires the session
-    /// plumbing, and starts the machine — one cold-boot attempt.
+    /// plumbing, and starts the machine.
     private func coldBoot(
         _ instance: VMInstance, _ context: borrowing VMBringUpContext, bootIntoRecovery: Bool,
         provisioning: GuestProvisioningCredentials?
     ) async throws {
-        // Per attempt, not once per start: the lock-contention retry loop ends
-        // the session between attempts, taking this context's scopes with it.
         let attempt = instance.beginSessionContext(context, bootedWithoutAgents: bootIntoRecovery)
         let result = try await buildConfiguration(
             try instance.coldBootConfiguration(context), context.operation)
-        let session = await instance.bringUpSession(attempt, with: result)
+        let session = try await instance.bringUpSession(attempt, with: result)
         try await context.operation.executingGuest { execution in
             // Made here, so the options are sent to the session from the one
             // region that holds them.
@@ -197,18 +109,6 @@ package final class VirtualizationService {
                 provisioning: provisioning)
             try await session.start(options: startOptions, execution: execution)
         }
-    }
-
-    /// Backoff before file-lock-contention cold-boot retry number `attempt`.
-    ///
-    /// `attempt` is 0-based; returns `nil` once the ~3.75 s budget is exhausted.
-    /// Escalates because the holder's teardown time scales with guest memory size.
-    static func fileLockRetryDelay(forAttempt attempt: Int) -> Duration? {
-        let delays: [Duration] = [
-            .milliseconds(250), .milliseconds(500), .seconds(1), .seconds(2),
-        ]
-        guard delays.indices.contains(attempt) else { return nil }
-        return delays[attempt]
     }
 
     // MARK: - Stop
@@ -579,79 +479,21 @@ package final class VirtualizationService {
         return try await configBuilder.build(from: config, bundleURL: context.bundle.url)
     }
 
-    /// Builds a `VZVirtualMachine`, restores from a save file, and resumes,
-    /// retrying with bounded backoff when the attempt fails on VZ file-lock
-    /// contention (see ``VirtualizationFailure/fileLockContention(_:)``) — the restore-path
-    /// counterpart of
-    /// ``coldBootRetryingLockContention(_:_:bootIntoRecovery:provisioning:)``,
-    /// answering the same teardown lag.
+    /// Builds a `VZVirtualMachine`, restores from a save file, and resumes.
     ///
-    /// A restore or resume failure surfaces as
-    /// ``VirtualizationError/restoreFailed(underlying:hostLocked:)`` with the save file
-    /// left in place — a cold boot over a suspended session destroys it, so
-    /// discarding the saved state stays an explicit user action. Contention that
-    /// outlasts the retries is one too, wrapping
-    /// ``VirtualizationError/fileLockHeld(label:underlying:)``.
+    /// A failure before the restore — a configuration build, a file another
+    /// process keeps locked — propagates as-is (the caller's attachment
+    /// explainers match on the first). A restore or resume failure surfaces as
+    /// ``VirtualizationError/restoreFailed(underlying:hostLocked:)``. Either
+    /// leaves the save file in place — a cold boot over a suspended session
+    /// destroys it, so discarding the saved state stays an explicit user
+    /// action.
     private func restoreFromSaveFile(
-        _ instance: VMInstance, _ context: borrowing VMBringUpContext
-    ) async throws {
-        var attempt = 0
-        while true {
-            do {
-                try await restoreFromSaveFileAttempt(instance, context)
-                return
-            } catch let attemptError {
-                let failure = VirtualizationFailure.unwrappedRestoreFailure(attemptError)
-                guard let contention = VirtualizationFailure.fileLockContention(failure) else {
-                    throw attemptError
-                }
-                let bundleURL = context.operation.bundle.url
-                guard let delay = Self.fileLockRetryDelay(forAttempt: attempt) else {
-                    // The restore failure logs itself only when the restore ran.
-                    Self.logger.log(
-                        .error,
-                        "Restore of '\(instance.name, privacy: .public)' still hit file-lock contention after \(attempt, privacy: .public) retries: \(failure.localizedDescription, privacy: .public)"
-                    )
-                    throw Self.restoreLockHeld(attemptError, failure, contention, bundleURL: bundleURL)
-                }
-                attempt += 1
-                Self.logger.log(
-                    .warning,
-                    "Restore of '\(instance.name, privacy: .public)' hit file-lock contention; retry \(attempt, privacy: .public) in \(String(describing: delay), privacy: .public)"
-                )
-                context.operation.endSession()
-                do {
-                    try await Task.sleep(for: delay)
-                } catch {
-                    // Cancelled mid-backoff, as the cold boot's retry is.
-                    throw Self.restoreLockHeld(attemptError, failure, contention, bundleURL: bundleURL)
-                }
-            }
-        }
-    }
-
-    /// The restore failure a restore attempt ends on once its retries run out
-    /// — the attempt failed with `attemptError`, wrapping `failure`, classified
-    /// as `contention` — keeping the attempt's `hostLocked`.
-    private static func restoreLockHeld(
-        _ attemptError: any Error, _ failure: any Error,
-        _ contention: VirtualizationFailure.FileLockContention, bundleURL: URL
-    ) -> VirtualizationError {
-        var hostLocked = false
-        if case .restoreFailed(_, let locked)? = attemptError as? VirtualizationError { hostLocked = locked }
-        return .restoreFailed(
-            underlying: lockHeld(failure, contention, bundleURL: bundleURL), hostLocked: hostLocked)
-    }
-
-    /// One restore attempt: build, attach, restore, resume. A configuration
-    /// build failure propagates as-is (the caller's attachment explainers match
-    /// on it); a restore or resume failure is wrapped in `restoreFailed`.
-    private func restoreFromSaveFileAttempt(
         _ instance: VMInstance, _ context: borrowing VMBringUpContext
     ) async throws {
         let attempt = instance.beginSessionContext(context, bootedWithoutAgents: false)
         let result = try await buildConfiguration(instance.effectiveConfiguration, context.operation)
-        let session = await instance.bringUpSession(attempt, with: result)
+        let session = try await instance.bringUpSession(attempt, with: result)
         try await Self.restoreSavedState(
             instance, context.operation, session: session,
             isProtectedDataAvailable: isProtectedDataAvailable)

@@ -2,8 +2,7 @@ import Foundation
 import KernovaCommandModel
 
 /// How a failure Virtualization reported is classified: which is the running-VM
-/// cap, which are file-lock contention a start retries, and what a log line
-/// says about the chain beneath one.
+/// cap, and what a log line says about the chain beneath one.
 package enum VirtualizationFailure {
     /// `VZErrorDomain` and the `VZErrorCode`s classified here, as
     /// `Virtualization/VZError.h` declares them.
@@ -13,50 +12,7 @@ package enum VirtualizationFailure {
         enum Code: Int {
             case invalidVirtualMachineConfiguration = 2
             case virtualMachineLimitExceeded = 6
-            case efiVariableInaccessible = 50002
         }
-    }
-
-    /// How VZ reported that another process holds the lock on one of a VM's
-    /// backing files.
-    package enum FileLockContention: Sendable {
-        /// VZ named the lock itself: "Failed to lock auxiliary storage", or the
-        /// disk-image equivalent, carrying a POSIX `EAGAIN`.
-        case lockRefused
-        /// VZ could not access the EFI variable store, which is how it reports
-        /// a held lock on the store — though `VZError.h` says of the code only
-        /// that the framework can't access the store.
-        case efiVariableStoreInaccessible
-    }
-
-    /// Classifies VZ's refusal of a start as its advisory file-lock contention
-    /// on one of the VM's backing files, `nil` for any other failure.
-    ///
-    /// Both reports are `.invalidVirtualMachineConfiguration`, told from a
-    /// genuinely invalid configuration by what lies beneath — matching
-    /// localized text would be locale-fragile. An EFI guest's variable store is
-    /// the first file VZ locks, so its refusal is always the second shape,
-    /// worded "The boot loader is invalid"; a store VZ cannot open carries the
-    /// open's POSIX error instead
-    /// (docs/research/2026-12-03-vz-efi-variable-store-lock.md). A disk-image
-    /// attach failure arrives wrapped in a `ConfigurationBuilderError`, so
-    /// unwrap before matching or the contention retry never fires.
-    package nonisolated static func fileLockContention(_ error: Error) -> FileLockContention? {
-        if let builderError = error as? ConfigurationBuilderError,
-            let underlying = builderError.underlyingAttachError
-        {
-            return fileLockContention(underlying)
-        }
-        let chain = underlyingErrorChain(error as NSError)
-        guard let refusal = chain.first, refusal.domain == Framework.errorDomain,
-            Framework.Code(rawValue: refusal.code) == .invalidVirtualMachineConfiguration,
-            chain.count > 1
-        else { return nil }
-        if chain[1].domain == NSPOSIXErrorDomain, chain[1].code == Int(EAGAIN) { return .lockRefused }
-        let storeInaccessible = chain.dropFirst().contains {
-            $0.domain == Framework.errorDomain && Framework.Code(rawValue: $0.code) == .efiVariableInaccessible
-        }
-        return storeInaccessible ? .efiVariableStoreInaccessible : nil
     }
 
     /// How far an `NSUnderlyingErrorKey` walk follows the chain — framework
@@ -104,15 +60,6 @@ package enum VirtualizationFailure {
         else { return false }
         return true
     }
-
-    /// `error` with one `restoreFailed` wrapper peeled off, so the contention
-    /// and transience classifiers can read the VZ failure underneath.
-    package static func unwrappedRestoreFailure(_ error: Error) -> Error {
-        guard let virtualizationError = error as? VirtualizationError,
-            case .restoreFailed(let underlying, _) = virtualizationError
-        else { return error }
-        return underlying
-    }
 }
 
 // MARK: - Errors
@@ -130,10 +77,10 @@ package enum VirtualizationError: LocalizedError {
     case restoreFailed(underlying: any Error, hostLocked: Bool = false)
     /// The revert wrote the snapshot back, and bringing the VM up on it failed.
     case revertResumeFailed(underlying: any Error)
-    /// A start kept meeting VZ's lock on one of the VM's files
-    /// (``VirtualizationFailure/fileLockContention(_:)``) until its retries
-    /// ran out. `label` names the attachment, `nil` for the VM's own files.
-    case fileLockHeld(label: String?, underlying: any Error)
+    /// Another process kept its lock on a file the VM writes for as long as a
+    /// bring-up waits for one. `label` names a file outside the VM's bundle,
+    /// `nil` for the VM's own files.
+    case fileLockHeld(label: String?)
 
     package var errorDescription: String? {
         switch self {
@@ -159,7 +106,7 @@ package enum VirtualizationError: LocalizedError {
             "The virtual machine was reverted to the snapshot, but it could not be "
                 + "resumed: \(underlying.localizedDescription)\n\n"
                 + "The reverted state was kept — choose Resume to try again."
-        case .fileLockHeld(let label, _):
+        case .fileLockHeld(let label):
             label.map {
                 "Couldn\u{2019}t open \u{201C}\($0)\u{201D} because another process is using it. "
                     + "If a virtual machine that uses it was just stopped, try again in a moment."
@@ -176,8 +123,7 @@ package enum VirtualizationError: LocalizedError {
 extension VirtualizationError: CustomNSError {
     package var errorUserInfo: [String: Any] {
         switch self {
-        case .restoreFailed(let underlying, _), .revertResumeFailed(let underlying),
-            .fileLockHeld(_, let underlying):
+        case .restoreFailed(let underlying, _), .revertResumeFailed(let underlying):
             [NSUnderlyingErrorKey: underlying as NSError]
         default:
             [:]

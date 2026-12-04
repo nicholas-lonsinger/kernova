@@ -23,10 +23,6 @@ package enum ConfigurationBuilderError: LocalizedError {
     /// The disk file exists but `VZDiskImageStorageDeviceAttachment` refused it —
     /// commonly the sandbox denying `open` on a path the app no longer holds a
     /// grant for (surfaced as "Operation not supported"), or an invalid image.
-    ///
-    /// `underlying` must be preserved verbatim, not flattened to a string: the
-    /// start path classifies transient file-lock contention off its NSError
-    /// domain/code, so discarding it turns a retryable boot into a hard failure.
     case storageDiskAttachFailed(id: UUID, path: String, label: String, underlying: any Error)
     case removableMediaNotFound(id: UUID, path: String, label: String)
     case removableMediaPathIsDirectory(id: UUID, path: String, label: String)
@@ -124,17 +120,6 @@ package enum ConfigurationBuilderError: LocalizedError {
             .missingKernelPath,
             .kernelNotFound, .kernelPathIsDirectory, .initrdNotFound, .initrdPathIsDirectory,
             .networkNotEntitled:
-            nil
-        }
-    }
-
-    /// The framework error behind an attach failure, or `nil` for every other case.
-    var underlyingAttachError: (any Error)? {
-        switch self {
-        case .storageDiskAttachFailed(_, _, _, let underlying),
-            .removableMediaAttachFailed(_, _, _, let underlying):
-            underlying
-        default:
             nil
         }
     }

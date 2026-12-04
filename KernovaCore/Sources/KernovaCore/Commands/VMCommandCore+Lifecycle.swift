@@ -494,7 +494,7 @@ extension VMCommandCore {
     /// created. And a VM's only disk, since removing it leaves nothing to start
     /// and an empty list would re-synthesize `Disk.asif`. A file another
     /// process keeps locked never arrives here: the start ends on
-    /// ``VirtualizationError/fileLockHeld(label:underlying:)``, not a builder
+    /// ``VirtualizationError/fileLockHeld(label:)``, not a builder
     /// error.
     private func bringUpFailedAttachment(
         from error: Error, verb: VMVerb, on instance: VMInstance
