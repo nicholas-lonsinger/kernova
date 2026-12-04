@@ -127,15 +127,6 @@ package final class VMArrival {
 
         var cancelAlertTitle: String { "Cancel \(displayNoun)?" }
 
-        /// The verb the failure alert's title names ("Couldn't Import ...").
-        var titleVerb: String {
-            switch self {
-            case .creating: "Create"
-            case .cloning: "Clone"
-            case .importing: "Import"
-            }
-        }
-
         /// The verb whose failure this arrival's failure is.
         var verb: VMVerb {
             switch self {

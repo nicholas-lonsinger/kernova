@@ -5,7 +5,7 @@ import KernovaCommandModel
 /// A graceful stop the guest's agents took that did not take the guest down,
 /// or one Kernova can't tell the fate of: a fact about the session it was
 /// asked of, which ends with that session.
-package struct GuestShutdownNotCarriedOut: LocalizedError, TitledError, Equatable, Sendable {
+package struct GuestShutdownNotCarriedOut: LocalizedError, Equatable, Sendable {
     /// How the shutdown ended.
     package enum Reason: Equatable, Sendable {
         /// These apps stopped it.
@@ -23,27 +23,39 @@ package struct GuestShutdownNotCarriedOut: LocalizedError, TitledError, Equatabl
     package let session: UUID
     let reason: Reason
 
-    package var alertTitle: String? {
+    /// What its alert is headed with: what became of the shutdown, which the
+    /// Stop or Restart that asked for it can't say.
+    package var heading: String {
         switch reason {
         case .blocked, .cancelledInGuest, .failed: "\u{201C}\(vmName)\u{201D} Didn\u{2019}t Shut Down"
-        case .indeterminate: nil
+        case .indeterminate: "Couldn\u{2019}t Confirm That \u{201C}\(vmName)\u{201D} Is Shutting Down"
+        }
+    }
+
+    /// Whether the guest may still be up with nothing under way to take it
+    /// down, so a force stop is the way on: ``errorDescription`` names it, and
+    /// an alert offers it.
+    package var offersForceStop: Bool {
+        switch reason {
+        case .blocked, .indeterminate: true
+        case .cancelledInGuest, .failed: false
         }
     }
 
     package var errorDescription: String? {
-        switch reason {
-        case .blocked(let apps):
-            Self.blockers(apps)
-                + " To shut it down anyway, use Force Stop, which loses \(StopDisposition.forceLoss)."
-        case .cancelledInGuest:
-            "Shutting down was cancelled inside \u{201C}\(vmName)\u{201D}."
-        case .failed(let error):
-            "\u{201C}\(vmName)\u{201D} couldn\u{2019}t shut down"
-                + (error.posixErrno == 0 ? "" : ": \(String(cString: strerror(error.posixErrno)))") + "."
-        case .indeterminate:
-            "Kernova can\u{2019}t tell whether \u{201C}\(vmName)\u{201D} is shutting down. "
-                + "If it doesn\u{2019}t stop, use Force Stop."
-        }
+        let account =
+            switch reason {
+            case .blocked(let apps):
+                Self.blockers(apps)
+            case .cancelledInGuest:
+                "Shutting down was cancelled inside \u{201C}\(vmName)\u{201D}."
+            case .failed(let error):
+                "\u{201C}\(vmName)\u{201D} couldn\u{2019}t shut down"
+                    + (error.posixErrno == 0 ? "" : ": \(String(cString: strerror(error.posixErrno)))") + "."
+            case .indeterminate:
+                "Kernova can\u{2019}t tell whether \u{201C}\(vmName)\u{201D} is shutting down."
+            }
+        return offersForceStop ? "\(account) \(StopDisposition.forceStopRemedy)" : account
     }
 
     /// The sentence naming the apps that blocked the shutdown.

@@ -14,30 +14,24 @@ extension VMInstance {
         return VMFailure(
             VMFailureReport(
                 kind: verb.failureKind, title: "\(heading(of: verb.verb)) Failed",
-                message: explainedFailure(of: error, verb: verb.verb)?.message ?? error.localizedDescription))
+                message: explainedFailure(of: error, verb: verb.verb) ?? error.localizedDescription))
     }
 
-    /// The heading and message a `verb` of this VM that ran and failed with
-    /// `error` is told with where Kernova names its cause better than the
-    /// error does — Virtualization's cap on running VMs — or `nil` where the
-    /// error's own description, and the heading it names (``TitledError``),
-    /// are the right surface.
-    func explainedFailure(of error: any Error, verb: VMVerb) -> (title: String, message: String)? {
+    /// What a `verb` of this VM that ran and failed with `error` is told
+    /// where Kernova names its cause better than the error does —
+    /// Virtualization's cap on running VMs — or `nil` where the error's own
+    /// description is the right surface.
+    func explainedFailure(of error: any Error, verb: VMVerb) -> String? {
         guard VirtualizationFailure.isVirtualMachineLimitExceeded(error) else { return nil }
-        // The heading names the operation, the message names the control the
-        // user clicked: a resumed download's button says "Resume Download",
-        // and the operation is still a download.
+        // The message names the control the user clicked: a resumed
+        // download's button says "Resume Download".
         let control = verb == .resume ? AppCommandTitle.resume : startAction.label
-        let message: String
-        switch configuration.guestOS {
+        return switch configuration.guestOS {
         case .macOS:
-            message =
-                "macOS allows at most two macOS virtual machines to run at once. Stop another macOS VM, then click \(control) to try again."
+            "macOS allows at most two macOS virtual machines to run at once. Stop another macOS VM, then click \(control) to try again."
         case .linux:
-            message =
-                "The limit on running virtual machines has been reached. Stop another virtual machine, then click \(control) to try again."
+            "The limit on running virtual machines has been reached. Stop another virtual machine, then click \(control) to try again."
         }
-        return (title: "Couldn't \(heading(of: verb)) \u{201C}\(name)\u{201D}", message: message)
     }
 
     /// What a heading calls `verb` of this VM: Resume and Suspend by name,

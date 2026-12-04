@@ -69,29 +69,31 @@ extension VMCommandCore {
     }
 
     /// The refusal a MAC address conflict at the bring-up `verb` performs
-    /// raises, with the routes that change the VM's network first.
+    /// raises, with the routes that change the VM's network first, offering
+    /// the Stop of each VM it names stopping.
     ///
     /// A route is offered only when, once its steps are taken, the request it
     /// ends with is admitted: `verb` asked again, or a start where a discard
     /// leaves nothing to resume. A revert has none: it installs the snapshot's
     /// network (``VMConfiguration/adoptingSnapshotState(_:)``), so a change
     /// made before it is overwritten.
-    func duplicateMACAddressRequirement(
+    func duplicateMACAddressRefusal(
         _ conflict: VMIdentityConflict, on instance: VMInstance, verb: VMVerb?
-    ) -> StepRequirement {
+    ) -> CommandError {
         let vm = "\u{201C}\(instance.name)\u{201D}"
         let other = "\u{201C}\(conflict.other.name)\u{201D}"
         let heldElsewhere = conflict.other.heldByAnotherCopy
+        let stopsOther = conflict.reason.steps(otherHeldByAnotherCopy: heldElsewhere).contains(.stopOther)
+        let stopOther: [ErrorAlertStep] = stopsOther ? [.stop(conflict.other)] : []
         let shared = CommandErrorDTO.sharedMACAddressSentences(
             vm: instance.name, other: conflict.other.name, otherHeldByAnotherCopy: heldElsewhere)
         guard verb != .revertToSnapshot else {
-            let stopOther = heldElsewhere ? "" : " Stop \(other) first, or"
-            let stopThis = heldElsewhere ? " Stop \(vm)" : " stop \(vm)"
-            return StepRequirement(
-                title: ConflictReason.macAddress.title,
-                message: shared + stopOther + stopThis
-                    + " and then revert it: it comes back suspended, and its network can be changed before it resumes."
-            )
+            return .stepRequired(
+                StepRequirement(
+                    message: shared + (stopsOther ? " Stop \(other) first, or stop \(vm)" : " Stop \(vm)")
+                        + " and then revert it: it comes back suspended, and its network can be changed before it resumes."
+                ),
+                offering: stopOther + [.stop(instance)])
         }
         let changes = duplicateMACAddressChanges(on: instance, verb: verb)
         var sentences = [shared]
@@ -121,28 +123,30 @@ extension VMCommandCore {
         }
         if !changes.offered.isEmpty {
             sentences.append(
-                (heldElsewhere
-                    ? "Change \(vm)\u{2019}s network first: "
-                    : "Stop \(other), or change \(vm)\u{2019}s network first: ")
+                (stopsOther
+                    ? "Stop \(other), or change \(vm)\u{2019}s network first: "
+                    : "Change \(vm)\u{2019}s network first: ")
                     + DataFormatters.alternatives(changes.offered.map(\.change.phrase)) + ".")
         } else if changes.withheld != nil {
-            if !heldElsewhere { sentences.append("Stop \(other) first.") }
+            if stopsOther { sentences.append("Stop \(other) first.") }
         } else {
             sentences.append(
-                heldElsewhere
-                    ? "Change \(vm)\u{2019}s network or MAC address first."
-                    : "Stop \(other) first, or change \(vm)\u{2019}s network or MAC address.")
+                stopsOther
+                    ? "Stop \(other) first, or change \(vm)\u{2019}s network or MAC address."
+                    : "Change \(vm)\u{2019}s network or MAC address first.")
         }
         let summary = summary(instance)
-        return StepRequirement(
-            title: ConflictReason.macAddress.title, message: sentences.joined(separator: " "),
-            routes: changes.offered.map { change, discard, ending in
-                StepRoute(
-                    title: change.title,
-                    steps: (discard == nil ? [] : [.discardSavedState(vm: summary)])
-                        + [.setConfiguration(vm: summary, assignments: [change.assignment])],
-                    ending: ending)
-            })
+        return .stepRequired(
+            StepRequirement(
+                message: sentences.joined(separator: " "),
+                routes: changes.offered.map { change, discard, ending in
+                    StepRoute(
+                        title: change.title,
+                        steps: (discard == nil ? [] : [.discardSavedState(vm: summary)])
+                            + [.setConfiguration(vm: summary, assignments: [change.assignment])],
+                        ending: ending)
+                }),
+            offering: stopOther)
     }
 
     /// The changes `instance` can take before the bring-up `verb` performs —
@@ -235,7 +239,6 @@ extension VMCommandCore {
         }
         return .stepRequired(
             StepRequirement(
-                title: ConflictReason.macAddress.title,
                 message: CommandErrorDTO.sharedMACAddressSentences(
                     vm: instance.name, other: conflict.other.name,
                     otherHeldByAnotherCopy: conflict.other.heldByAnotherCopy)

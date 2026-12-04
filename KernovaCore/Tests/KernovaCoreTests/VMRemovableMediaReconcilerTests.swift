@@ -38,9 +38,7 @@ struct VMRemovableMediaReconcilerTests {
             usbAccessoryPassthrough: usbAccessoryPassthrough, fileSystem: fileSystem)
         let storage = MockVMStorageService()
         let library = makeWiredLibrary(storage: storage, lifecycle: lifecycle, fileSystem: fileSystem)
-        library.onFailure = { [failures] title, message, subject in
-            failures.record(title: title, message: message, subject: subject)
-        }
+        failures.listen(to: library)
         return Harness(
             library: library, storage: storage, lifecycle: lifecycle, virtualization: virtualization)
     }

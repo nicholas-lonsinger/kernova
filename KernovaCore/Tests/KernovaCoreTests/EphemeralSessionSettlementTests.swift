@@ -49,9 +49,7 @@ struct EphemeralSessionSettlementTests {
     /// What records each failure alert `harness`'s library raises.
     private func recordingAlerts(of harness: WiredCommandCore) -> MockLibraryFailureSink {
         let alerts = MockLibraryFailureSink()
-        harness.library.onFailure = { [alerts] title, message, subject in
-            alerts.record(title: title, message: message, subject: subject)
-        }
+        alerts.listen(to: harness.library)
         return alerts
     }
 
@@ -200,7 +198,7 @@ struct EphemeralSessionSettlementTests {
         await #expect {
             try await harness.core.start(.id(instance.id), recovery: false, consent: .none)
         } throws: { error in
-            guard case .operationFailed(.start, _, let message, _) = error as? CommandError else {
+            guard case .operationFailed(.start, let message, _, _) = error as? CommandError else {
                 return false
             }
             return message.contains(baseline.name)

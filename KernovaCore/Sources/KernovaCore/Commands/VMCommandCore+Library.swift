@@ -88,7 +88,7 @@ extension VMCommandCore {
                     message: "The \(arrival.kind.displayNoun.lowercased()) was cancelled.")
             }
             if Task.isCancelled, arrival.isAwaited, !VMArrival.isReportedByTheCheck(error) {
-                report(failure, on: nil)
+                report(failure, failing: .arrival(arrival), on: nil)
             }
             throw failure
         }
@@ -572,11 +572,13 @@ extension VMCommandCore {
     func beginImports(
         from urls: [URL], intoFolder folder: UUID?, holding access: PasteboardFileAccess? = nil
     ) {
-        for request in requestImports(of: urls, for: .app(folder: folder), holding: access) {
+        let requests = requestImports(of: urls, for: .app(folder: folder), holding: access)
+        for (url, request) in zip(urls, requests) {
+            let sourceURL = url.resolvingSymlinksInPath()
             switch request {
-            case .success(.decided(let start)): reportRefusal(of: start)
+            case .success(.decided(let start)): reportRefusal(of: start, importing: sourceURL)
             case .success(.reading): continue
-            case .failure(let error): report(error, on: nil)
+            case .failure(let error): report(error, failing: .importBundle(at: sourceURL), on: nil)
             }
         }
     }
@@ -593,15 +595,16 @@ extension VMCommandCore {
         }
     }
 
-    /// Reports the refusal `start` answers an import nobody awaits with, if
-    /// any (``summary(of:)``) — but for a source the library lists and has not
-    /// read yet, whose row the import selected.
-    private func reportRefusal(of start: VMImportStart) {
+    /// Reports the refusal `start` answers an import nobody awaits of the
+    /// bundle at `sourceURL` with, if any (``summary(of:)``) — but for a
+    /// source the library lists and has not read yet, whose row the import
+    /// selected.
+    private func reportRefusal(of start: VMImportStart, importing sourceURL: URL) {
         if case .pending = start { return }
         do throws(CommandError) {
             _ = try summary(of: start)
         } catch {
-            report(error, on: nil)
+            report(error, failing: .importBundle(at: sourceURL), on: nil)
         }
     }
 
@@ -703,11 +706,13 @@ extension VMCommandCore {
                 of: pending.sourceURL, admitted: read, awaited: caller.awaitsOutcome, holding: access)
         } catch {
             library.remove(pending)
-            if case .app = caller { report(error, on: nil) }
+            if case .app = caller {
+                report(error, failing: .importBundle(at: pending.sourceURL), on: nil)
+            }
             throw error
         }
         library.remove(pending, landedAs: start, in: put([start], inFolder: caller.folder))
-        if case .app = caller { reportRefusal(of: start) }
+        if case .app = caller { reportRefusal(of: start, importing: pending.sourceURL) }
         return start
     }
 
@@ -732,8 +737,7 @@ extension VMCommandCore {
                 .error,
                 "Couldn't put \(members.count, privacy: .public) import(s) in a folder: \(error.localizedDescription, privacy: .public)"
             )
-            library.surfaceError(
-                error.localizedDescription, title: "Couldn\u{2019}t Add to the Folder", about: .library)
+            library.presentError(error, failing: .addToFolder, about: .library)
             return nil
         }
     }

@@ -16,7 +16,8 @@ import KernovaLogging
 /// where in a configuration write each of them belongs.
 ///
 /// Headless: it imports no AppKit and holds no presenter. Anything a user has
-/// to be told about leaves through ``onFailure``, and the `VMInstance` hooks
+/// to be told about leaves through ``onFailure`` or ``onNotice``, and the
+/// `VMInstance` hooks
 /// whose handling belongs elsewhere — ``onCurrentAgentsArrived``,
 /// ``onUnsettledSession`` and ``onSessionStarted`` —
 /// leave through their own closures.
@@ -83,11 +84,17 @@ package final class VMLibrary: VMAdmissionPeers {
 
     // MARK: - Adapter Hooks
 
-    /// Receives every failure the library needs a user to see.
+    /// Receives every failure of an action the library took that a user
+    /// needs to see: the error, the action it ended, and what it is about.
     ///
     /// The library presents nothing itself; the adapter routes these to its
-    /// presenter.
-    @ObservationIgnored var onFailure: ((_ title: String, _ message: String, _ subject: AlertSubject) -> Void)?
+    /// presenter, as it routes every other failure.
+    @ObservationIgnored var onFailure: ((_ error: any Error, _ action: FailedAction, _ subject: AlertSubject) -> Void)?
+
+    /// Receives everything else the library needs a user to see — something
+    /// that happened rather than an action of its own that failed — headed
+    /// `title`.
+    @ObservationIgnored var onNotice: ((_ title: String, _ message: String, _ subject: AlertSubject) -> Void)?
 
     /// Fires with the scopes of a VM's guest agents that just connected
     /// current, for what the installer disk waits for.
@@ -633,7 +640,7 @@ package final class VMLibrary: VMAdmissionPeers {
             self?.settleRemovableMedia(permit, toLive: media)
         }
         removableMedia.onFailure = { [weak self] error, instance in
-            self?.presentError(error, about: .vm(instance))
+            self?.presentError(error, failing: .changeSettings(of: instance), about: .vm(instance))
         }
         macAddresses.roster = self
         liveIdentities.roster = self
@@ -790,7 +797,7 @@ package final class VMLibrary: VMAdmissionPeers {
                 .error,
                 "\(url.lastPathComponent, privacy: .public) carries the identifier of '\(holderName, privacy: .public)' at \(holder.lastPathComponent, privacy: .public), which the library already holds — left out"
             )
-            surfaceError(
+            surfaceNotice(
                 "\u{201C}\(url.lastPathComponent)\u{201D} holds the same identifier as \u{201C}\(holder.lastPathComponent)\u{201D}, "
                     + "the bundle of \u{201C}\(holderName)\u{201D} in the library, so Kernova didn\u{2019}t add it.",
                 title: "Duplicate Virtual Machine", about: .library)
@@ -1030,7 +1037,7 @@ package final class VMLibrary: VMAdmissionPeers {
         // "Tells the delegate that the VM stopped because of an error."
         instance.activity.onSessionStoppedWithError = { [weak self, weak instance] message in
             guard let self, let instance else { return }
-            self.surfaceError(
+            self.surfaceNotice(
                 message, title: "\u{201C}\(instance.name)\u{201D} Stopped Because of an Error",
                 about: .vm(instance))
         }
@@ -1202,7 +1209,7 @@ package final class VMLibrary: VMAdmissionPeers {
             )
             let failure = SettingsWriteFailure(
                 vmName: instance.name, failed: .configuration, landed: [], underlying: error)
-            presentError(failure, about: .vm(instance))
+            presentError(failure, failing: .saveSettings(of: instance.name), about: .vm(instance))
             return .stopped(.notSaved(failure))
         }
         guard let moved else { return .committed(wrote: false) }
@@ -1279,7 +1286,7 @@ package final class VMLibrary: VMAdmissionPeers {
             )
             let failure = SettingsWriteFailure(
                 vmName: instance.name, failed: .hostState, landed: landed, underlying: error)
-            presentError(failure, about: .vm(instance))
+            presentError(failure, failing: .saveSettings(of: instance.name), about: .vm(instance))
             return .notSaved(failure)
         }
         return .saved
@@ -1306,7 +1313,7 @@ package final class VMLibrary: VMAdmissionPeers {
                 .error,
                 "Failed to settle the removable media config for '\(instance.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
             )
-            presentError(error, about: .vm(instance))
+            presentError(error, failing: .saveSettings(of: instance.name), about: .vm(instance))
             return
         }
         guard instance.bundle.configuration.removableMedia != old else { return }
@@ -1381,13 +1388,14 @@ package final class VMLibrary: VMAdmissionPeers {
 
     // MARK: - Error Handling
 
-    func presentError(_ error: Error, about subject: AlertSubject) {
-        surfaceError(error.localizedDescription, about: subject)
+    /// Hands `error`, which `action` ended with, to ``onFailure``.
+    func presentError(_ error: any Error, failing action: FailedAction, about subject: AlertSubject) {
+        onFailure?(error, action, subject)
     }
 
-    /// Hands an error message to ``onFailure``.
-    func surfaceError(_ message: String, title: String = "Error", about subject: AlertSubject) {
-        onFailure?(title, message, subject)
+    /// Hands `message`, headed `title`, to ``onNotice``.
+    func surfaceNotice(_ message: String, title: String, about subject: AlertSubject) {
+        onNotice?(title, message, subject)
     }
 }
 

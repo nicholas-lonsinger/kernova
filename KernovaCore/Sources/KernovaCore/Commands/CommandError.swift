@@ -66,8 +66,9 @@ package enum CommandError: Error, Sendable, Equatable {
     /// The string is the whole refusal, in the words the user reads.
     case invalidArgument(String)
     /// The VM's current state refuses the verb until a step of its own is
-    /// taken first.
-    case stepRequired(StepRequirement)
+    /// taken first; `offering` is what the message names besides the routes
+    /// that the app can take.
+    case stepRequired(StepRequirement, offering: [ErrorAlertStep] = [])
     /// This build, guest, or configuration cannot do what was asked.
     case unsupported(capability: String)
     /// This build cannot do what was asked: the cause is the build, whatever
@@ -88,10 +89,11 @@ package enum CommandError: Error, Sendable, Equatable {
         vm: VMSummary, verb: VMVerb, seconds: TimeInterval, processEnd: VMProcessEndInstruction? = nil)
     /// A wait for `condition` ended, as `ending` says, without `vm` meeting it.
     case waitEnded(vm: VMSummary, condition: WaitCondition, ending: WaitEnding)
-    /// The verb ran and did not complete. `title` is the alert heading when the
-    /// failure names its own; `recovery` is what the caller can do about it.
+    /// The verb ran and did not complete; `recovery` is what the caller can do
+    /// about it, and `offering` the steps the message names that the app can
+    /// take.
     case operationFailed(
-        verb: VMVerb, title: String? = nil, message: String, recovery: CommandRecovery? = nil)
+        verb: VMVerb, message: String, recovery: CommandRecovery? = nil, offering: [ErrorAlertStep] = [])
     /// The verb removed what it was mainly asked to, and the files it names
     /// stayed.
     case filesKept(FilesKept)
@@ -107,32 +109,30 @@ package enum CommandError: Error, Sendable, Equatable {
     /// on the restart is told; the app's own Restart, whose user asked for
     /// the withdrawal since, is not.
     case restartWithdrawn(vm: VMSummary, VMRestartWithdrawn)
-}
-
-/// An error that names the heading a surface shows it under — carried onto
-/// the ``CommandError/operationFailed(verb:title:message:recovery:)`` it
-/// becomes by ``CommandError/failed(verb:error:recovery:)``.
-protocol TitledError: Error {
-    /// The heading, `nil` for a case that names none of its own.
-    var alertTitle: String? { get }
+    /// A revert that put the snapshot's files in place and could not resume
+    /// `vm`'s guest from them, `message` saying how: the resume failed, not
+    /// the revert. It crosses a wire as the revert that ran and did not
+    /// complete.
+    case revertNotResumed(vm: VMSummary, message: String)
 }
 
 extension CommandError {
-    /// `error` as a verb that ran and did not complete: its description, and
-    /// the heading it names for itself (``TitledError``).
+    /// `error` as a verb that ran and did not complete, told by its
+    /// description, offering the steps that names.
     static func failed(
         verb: VMVerb, error: any Error, recovery: CommandRecovery? = nil
     ) -> CommandError {
         .operationFailed(
-            verb: verb, title: (error as? any TitledError)?.alertTitle,
-            message: error.localizedDescription, recovery: recovery)
+            verb: verb, message: error.localizedDescription, recovery: recovery,
+            offering: (error as? any StepNamingError)?.offeredSteps ?? [])
     }
 
-    /// The heading a surface shows this refusal under.
-    ///
-    /// Rendered from ``dto``, so an alert and a wire client cannot word the
-    /// same refusal differently.
-    var alertTitle: String { dto.title }
+    /// The failure of `verb` on a config file Kernova can't read, told by
+    /// `message`, which ends by sending the user to the config check — and the
+    /// app offers that check beside it.
+    static func unreadableConfigFile(verb: VMVerb, message: String) -> CommandError {
+        .operationFailed(verb: verb, message: message, offering: [.checkConfigFiles])
+    }
 
     /// What a surface tells the user, in one sentence per fact, naming verbs
     /// in `vocabulary` — the surface's own.
@@ -142,7 +142,7 @@ extension CommandError {
     /// before it started.
     var isOperationFailure: Bool {
         switch self {
-        case .operationFailed, .shutdownNotCarriedOut, .restartWithdrawn: true
+        case .operationFailed, .shutdownNotCarriedOut, .restartWithdrawn, .revertNotResumed: true
         default: false
         }
     }
@@ -150,8 +150,18 @@ extension CommandError {
     /// What a verb that ran and did not complete says about it, in the words
     /// the failure carries, which name no verb; `nil` for a refusal.
     var operationFailureMessage: String? {
-        guard case .operationFailed(_, _, let message, _) = dto else { return nil }
+        guard case .operationFailed(_, let message, _) = dto else { return nil }
         return message
+    }
+
+    /// The steps this failure carries; a conflict's, a revert's resume and an
+    /// unconfirmed shutdown's are read from their data where they are
+    /// presented (``VMLibraryViewModel/steps(offeredBy:)``).
+    package var offeredSteps: [ErrorAlertStep] {
+        switch self {
+        case .stepRequired(_, let steps), .operationFailed(_, _, _, let steps): steps
+        default: []
+        }
     }
 
     /// The confirmation this refusal is asking for, or `nil` when it is not a
@@ -163,7 +173,7 @@ extension CommandError {
 
     /// The step this refusal needs taken first, or `nil` when it needs none.
     var stepRequirement: StepRequirement? {
-        guard case .stepRequired(let requirement) = self else { return nil }
+        guard case .stepRequired(let requirement, _) = self else { return nil }
         return requirement
     }
 
@@ -197,7 +207,7 @@ extension CommandError {
             .guestAccountPasswordRequired(prompt: prompt)
         case .invalidArgument(let message):
             .invalidArgument(message: message)
-        case .stepRequired(let requirement):
+        case .stepRequired(let requirement, _):
             .stepRequired(requirement: requirement)
         case .unsupported(let capability):
             .unsupported(capability: capability)
@@ -213,18 +223,17 @@ extension CommandError {
             .timedOut(vm: vm, verb: verb, seconds: seconds, processEnd: processEnd)
         case .waitEnded(let vm, let condition, let ending):
             .waitEnded(vm: vm, condition: condition, ending: ending)
-        case .operationFailed(let verb, let title, let message, let recovery):
-            .operationFailed(
-                verb: verb, title: title, message: message, recovery: recovery?.dto)
+        case .operationFailed(let verb, let message, let recovery, _):
+            .operationFailed(verb: verb, message: message, recovery: recovery?.dto)
         case .filesKept(let kept):
             .filesKept(kept)
         case .shutdownNotCarriedOut(let failure):
-            .operationFailed(
-                verb: .stop, title: failure.alertTitle, message: failure.errorDescription ?? "", recovery: nil)
+            .operationFailed(verb: .stop, message: failure.errorDescription ?? "", recovery: nil)
         case .restartWithdrawn(let vm, let withdrawal):
             .operationFailed(
-                verb: .restart, title: nil, message: Self.restartWithdrawnMessage(vm.name, withdrawal),
-                recovery: nil)
+                verb: .restart, message: Self.restartWithdrawnMessage(vm.name, withdrawal), recovery: nil)
+        case .revertNotResumed(_, let message):
+            .operationFailed(verb: .revertToSnapshot, message: message, recovery: nil)
         }
     }
 
@@ -240,6 +249,8 @@ extension CommandError {
         }
     }
 }
+
+extension CommandError: StepNamingError {}
 
 /// What Foundation's `localizedDescription` reads, in the app's own words: it
 /// takes no parameter to say which surface is speaking, and every other

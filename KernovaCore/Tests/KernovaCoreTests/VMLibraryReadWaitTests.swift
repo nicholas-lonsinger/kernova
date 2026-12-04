@@ -25,9 +25,7 @@ struct VMLibraryReadWaitTests {
             machineFiles: VMBundleMachineFiles(fileSystem: fileSystem, platform: FakePlatformFiles()),
             lifecycle: makeTestLifecycle(fileSystem: fileSystem),
             fileSystem: fileSystem, preferences: preferences)
-        library.onFailure = { [failures] title, message, subject in
-            failures.record(title: title, message: message, subject: subject)
-        }
+        failures.listen(to: library)
         return library
     }
 
@@ -35,8 +33,9 @@ struct VMLibraryReadWaitTests {
         let core = VMCommandCore(
             library: library, lifecycle: library.lifecycle, storageService: storage,
             diskImageService: MockDiskImageService(), fileSystem: fileSystem, preferences: preferences)
-        core.onFailure = { [failures] failure, _ in
-            failures.record(title: failure.alertTitle, message: failure.message(in: .app), subject: .library)
+        core.onFailure = { [failures] failure, action, _ in
+            failures.record(
+                title: action.heading(reporting: failure), message: failure.message(in: .app), subject: .library)
         }
         return core
     }

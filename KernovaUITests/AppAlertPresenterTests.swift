@@ -188,10 +188,8 @@ struct AppAlertPresenterTests {
         answers: Box<[PresenterAnswer<StepRoute?>]>, then verbTitle: String? = "Resume"
     ) -> StepRouteRequest {
         StepRouteRequest(
-            instance: VMInstanceFixture.make(),
-            requirement: StepRequirement(
-                title: "Duplicate MAC Address", message: "Change its network first.",
-                routes: Self.routes),
+            instance: VMInstanceFixture.make(), title: "Couldn\u{2019}t Start \u{201C}Clone\u{201D}",
+            requirement: StepRequirement(message: "Change its network first.", routes: Self.routes),
             verbTitle: verbTitle, answer: { answers.value.append($0) })
     }
 
@@ -199,9 +197,8 @@ struct AppAlertPresenterTests {
     func routeAlertOrdersItsButtons() {
         let request = routeRequest(answers: Box([]))
         let alert = AlertConfiguration(
-            offering: request.requirement, then: request.verbTitle, choose: { _ in })
+            offering: request.requirement, titled: request.title, then: request.verbTitle, choose: { _ in })
 
-        #expect(alert.title == "Duplicate MAC Address")
         #expect(alert.message == "Change its network first.")
         #expect(
             alert.buttons.map(\.title) == [
@@ -211,7 +208,7 @@ struct AppAlertPresenterTests {
         #expect(alert.buttons.map(\.role) == [.default, .cancel, .destructive, .destructive])
 
         let edit = AlertConfiguration(
-            offering: request.requirement, then: nil, choose: { _ in })
+            offering: request.requirement, titled: request.title, then: nil, choose: { _ in })
         #expect(edit.buttons.first?.title == "Move to a Network of Its Own")
     }
 

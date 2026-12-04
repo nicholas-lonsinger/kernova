@@ -149,7 +149,7 @@ package protocol VMBundleMachineFileWorking: VMPlatformFileWriting {
 
 // MARK: - Errors
 
-package enum VMSnapshotError: LocalizedError, TitledError {
+package enum VMSnapshotError: LocalizedError, StepNamingError {
     /// A file the snapshot should capture is not in the bundle.
     case captureSourceMissing(String)
     /// The snapshot holds no saved state to restore from.
@@ -172,20 +172,15 @@ package enum VMSnapshotError: LocalizedError, TitledError {
         case .snapshotMissingConfiguration:
             "This snapshot has no record of the virtual machine's settings, so it can't be reverted to."
         case .snapshotConfigurationUnreadable:
-            "Kernova can\u{2019}t read this snapshot\u{2019}s settings. Choose File > Check Config Files\u{2026} to review it."
+            "Kernova can\u{2019}t read this snapshot\u{2019}s settings. "
+                + UnreadableConfigFile.reviewPrompt(fileCount: 1)
         case .snapshotMissingFile(let path):
             "This snapshot doesn't include \u{201C}\(path)\u{201D}, so it can't be reverted to."
         }
     }
 
-    var alertTitle: String? {
-        switch self {
-        case .captureSourceMissing:
-            "Couldn\u{2019}t Take the Snapshot"
-        case .snapshotMissingSavedState, .snapshotMissingConfiguration,
-            .snapshotConfigurationUnreadable, .snapshotMissingFile:
-            "Couldn\u{2019}t Revert to the Snapshot"
-        }
+    package var offeredSteps: [ErrorAlertStep] {
+        if case .snapshotConfigurationUnreadable = self { [.checkConfigFiles] } else { [] }
     }
 }
 

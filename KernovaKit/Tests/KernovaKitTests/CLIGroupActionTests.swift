@@ -39,7 +39,7 @@ struct CLIGroupActionTests {
                     vm: summary("Third", status: .stopped),
                     outcome: .failed(
                         error: .operationFailed(
-                            verb: .start, title: nil, message: "macOS allows at most two.", recovery: nil))),
+                            verb: .start, message: "macOS allows at most two.", recovery: nil))),
             ])
     }
 
@@ -167,7 +167,7 @@ struct CLIGroupActionTests {
                 VMGroupActionResult(
                     vm: summary("Web"),
                     outcome: .failed(
-                        error: .operationFailed(verb: .suspend, title: nil, message: "No.", recovery: nil)))
+                        error: .operationFailed(verb: .suspend, message: "No.", recovery: nil)))
             ])
         #expect(
             GroupActionOutput.failure(one)?.message

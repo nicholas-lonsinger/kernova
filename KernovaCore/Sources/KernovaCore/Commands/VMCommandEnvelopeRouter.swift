@@ -55,7 +55,7 @@ package struct VMCommandEnvelopeRouter {
             let fallback = VMCommandResponse(
                 result: .failure(
                     .operationFailed(
-                        verb: .list, title: nil,
+                        verb: .list,
                         message: "The answer could not be encoded.", recovery: nil)))
             return (try? JSONEncoder().encode(fallback)) ?? Data()
         }
@@ -95,7 +95,7 @@ package struct VMCommandEnvelopeRouter {
                 .notice, "\(request.verb.verb.rawValue, privacy: .public) ended: its caller hung up")
             return .failure(
                 .operationFailed(
-                    verb: request.verb.verb, title: nil, message: "The request was cancelled.",
+                    verb: request.verb.verb, message: "The request was cancelled.",
                     recovery: nil))
         } catch {
             Self.logger.log(
@@ -104,7 +104,7 @@ package struct VMCommandEnvelopeRouter {
             )
             return .failure(
                 .operationFailed(
-                    verb: request.verb.verb, title: nil,
+                    verb: request.verb.verb,
                     message: error.localizedDescription, recovery: nil))
         }
     }

@@ -36,7 +36,7 @@ struct UnreadableNetworkListTests {
     }
 
     private var refusal: CommandError {
-        .operationFailed(verb: .networks, message: VMNetworkDirectory.unreadableMessage)
+        .operationFailed(verb: .networks, message: VMNetworkDirectory.unreadableMessage, offering: [.checkConfigFiles])
     }
 
     @Test("The command core refuses the listing, and every change, and leaves the file as it was")
@@ -46,15 +46,15 @@ struct UnreadableNetworkListTests {
         #expect(throws: refusal) { try harness.core.networks() }
         #expect(
             throws: CommandError.operationFailed(
-                verb: .createNetwork, message: VMNetworkDirectory.unreadableMessage)
+                verb: .createNetwork, message: VMNetworkDirectory.unreadableMessage, offering: [.checkConfigFiles])
         ) { try harness.core.createNetwork(name: "Bench", kind: .hostOnly) }
         #expect(
             throws: CommandError.operationFailed(
-                verb: .renameNetwork, message: VMNetworkDirectory.unreadableMessage)
+                verb: .renameNetwork, message: VMNetworkDirectory.unreadableMessage, offering: [.checkConfigFiles])
         ) { try harness.core.renameNetwork("Lab", to: "Bench") }
         #expect(
             throws: CommandError.operationFailed(
-                verb: .deleteNetwork, message: VMNetworkDirectory.unreadableMessage)
+                verb: .deleteNetwork, message: VMNetworkDirectory.unreadableMessage, offering: [.checkConfigFiles])
         ) { try harness.core.deleteNetwork("Lab") }
         #expect(try Data(contentsOf: fileURL) == unreadableBytes)
     }

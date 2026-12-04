@@ -346,9 +346,14 @@ final class SettingsNamedListEditor: NSObject {
 
     /// Runs `change`, showing what it was refused with under `title`, then
     /// `retry` once that sheet is dismissed
-    /// (``showingRefusal(_:in:logger:retry:_:)``).
+    /// (``showingRefusal(_:in:logger:offeringStepsThrough:retry:_:)``).
+    ///
+    /// The sheet offers no steps: the one a refusal here names is the config
+    /// check, for a list that can't be read, and the pane's notice offers it
+    /// in place of the list once the change ends.
     private func run(_ title: String, retry: (() -> Void)? = nil, _ change: () throws -> Void) {
-        showingRefusal(title, in: tableView.window, logger: logger, retry: retry, change)
+        showingRefusal(
+            title, in: tableView.window, logger: logger, offeringStepsThrough: nil, retry: retry, change)
     }
 
     /// The control's add and remove glyphs, logging and asserting on a

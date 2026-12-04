@@ -63,7 +63,7 @@ extension VMCommandCore {
     /// - Throws: ``CommandError/invalidArgument(_:)`` for a `timeout` no wait
     ///   can honor, or one given an action that takes none;
     ///   ``CommandError/itemNotFoundOnHost(item:)`` for a group the library
-    ///   does not list; and ``CommandError/operationFailed(verb:title:message:recovery:)``
+    ///   does not list; and ``CommandError/operationFailed(verb:message:recovery:offering:)``
     ///   when the library's groups cannot be read — each before any VM is
     ///   acted on.
     package func groupAction(
@@ -449,10 +449,10 @@ extension VMCommandCore {
 
 extension VMGroupActionReport {
     /// The failure the action answers with when it left a VM it concerned
-    /// undone — ``undoneTitle`` over ``undoneMessage(in:)`` in `vocabulary` —
-    /// or `nil` when it left none.
+    /// undone — ``undoneMessage(in:)`` in `vocabulary` — or `nil` when it
+    /// left none.
     package func undoneFailure(in vocabulary: VMVerbVocabulary) -> CommandError? {
         guard !undone.isEmpty else { return nil }
-        return .operationFailed(verb: action.verb, title: undoneTitle, message: undoneMessage(in: vocabulary))
+        return .operationFailed(verb: action.verb, message: undoneMessage(in: vocabulary))
     }
 }

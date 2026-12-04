@@ -215,7 +215,7 @@ package final class VMOrganizationDirectory {
     }
 
     /// Why a change to the organization was refused.
-    enum ChangeError: LocalizedError, Equatable {
+    enum ChangeError: LocalizedError, Equatable, StepNamingError {
         /// The name ``NameRule`` refuses for an element of this kind.
         case invalidName(NameRule.Refusal, Element)
         /// The element the change names is not in the file — deleted since
@@ -236,6 +236,8 @@ package final class VMOrganizationDirectory {
                 "Kernova couldn\u{2019}t save its smart groups, folders and tags: \(reason)"
             }
         }
+
+        var offeredSteps: [ErrorAlertStep] { self == .unreadable ? [.checkConfigFiles] : [] }
     }
 
     /// What the file held the last time it was read or written: every section,

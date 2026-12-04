@@ -30,7 +30,7 @@ struct VMCommandCoreBundleLinkTests {
         #expect(
             error
                 == .operationFailed(
-                    verb: .start, title: "Couldn\u{2019}t Start \u{201C}Linked\u{201D}", message: Self.linkedDisk))
+                    verb: .start, message: Self.linkedDisk))
         #expect(virtualization.startCallCount == 0)
         #expect(instance.status == .stopped)
     }
@@ -51,7 +51,7 @@ struct VMCommandCoreBundleLinkTests {
         #expect(
             error
                 == .operationFailed(
-                    verb: .resume, title: "Couldn\u{2019}t Resume \u{201C}Linked\u{201D}", message: Self.linkedDisk))
+                    verb: .resume, message: Self.linkedDisk))
         #expect(virtualization.startCallCount == 0)
         #expect(instance.status == .suspended)
         #expect(FileManager.default.fileExists(atPath: instance.bundleLayout.saveFileURL.path(percentEncoded: false)))

@@ -122,7 +122,7 @@ final class WiredCommandCore {
         self.pairingCoordinator = pairingCoordinator
 
         core.surfaceDisplay = { [weak self] in self?.surfacedDisplays.append($0.id) }
-        core.onFailure = { [weak self] failure, _ in
+        core.onFailure = { [weak self] failure, _, _ in
             self?.failures.append(failure)
             self?.failureReported.notify()
         }

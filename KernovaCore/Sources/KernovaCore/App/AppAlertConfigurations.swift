@@ -123,19 +123,48 @@ package struct AppAlertConfigurations {
             })
     }
 
-    /// An error alert with Open Settings beside OK, which shows Kernova's
-    /// Settings window on `destination`: a refusal a setting can lift.
+    /// An error alert with a button beside OK for each of `steps`.
     package func errorConfig(
-        title: String, message: String, openingSettingsAt destination: SettingsDestination
+        title: String, message: String, offering steps: [ErrorAlertStep]
     ) -> AlertConfiguration {
         AlertConfiguration(
             title: title, message: message,
-            buttons: [
-                AlertButton("OK", role: .default),
-                AlertButton("Open Settings") { [weak viewModel] in
-                    viewModel?.showSettings(at: destination)
-                },
-            ])
+            buttons: [AlertButton("OK", role: .default)] + steps.map { stepButton($0) })
+    }
+
+    /// The route alert `request` asks with, a route chosen through `choose`
+    /// and walked away from through `dismiss` — as each of its steps' buttons
+    /// does before taking its step.
+    package func stepRoutesConfig(
+        _ request: StepRouteRequest, choose: @escaping (StepRoute) -> Void, dismiss: @escaping () -> Void
+    ) -> AlertConfiguration {
+        AlertConfiguration(
+            offering: request.requirement, titled: request.title, then: request.verbTitle,
+            also: request.steps.map { stepButton($0, after: dismiss) }, choose: choose, dismiss: dismiss)
+    }
+
+    /// The button that takes `step`, once `first` has run, as the command it
+    /// names does: Force Stop… asks through its confirmation, and a paused
+    /// guest's Stop opens the stop-paused sheet.
+    func stepButton(_ step: ErrorAlertStep, after first: @escaping () -> Void = {}) -> AlertButton {
+        let (title, take): (String, @MainActor (VMLibraryViewModel) -> Void) =
+            switch step {
+            case .openSettings(let destination):
+                ("Open Settings", { $0.showSettings(at: destination) })
+            case .checkConfigFiles:
+                ("Check Config Files\u{2026}", { $0.showConfigCheck() })
+            case .forceStop(let vm):
+                ("Force Stop\u{2026}", { $0.requestForceStop(vm) })
+            case .stop(let vm):
+                ("Stop \u{201C}\(vm.name)\u{201D}", { viewModel in Task { await viewModel.stop(vm) } })
+            case .resume(let vm):
+                ("Resume", { viewModel in Task { await viewModel.resume(vm) } })
+            }
+        return AlertButton(title) { [weak viewModel] in
+            first()
+            guard let viewModel else { return }
+            take(viewModel)
+        }
     }
 
     package func recoveryBootConfig(_ vm: VMInstance) -> AlertConfiguration {
@@ -183,13 +212,13 @@ package struct AppAlertConfigurations {
             ])
     }
 
+    /// The start-failed alert for `failure`, headed `title`.
     package func startFailedAttachmentConfig(
-        _ failure: StartFailedAttachment, _ vm: VMInstance
+        _ failure: StartFailedAttachment, title: String, _ vm: VMInstance
     ) -> AlertConfiguration {
-        // The heading names the bring-up that failed; the button names what the
-        // recovery does: a resume where the saved state survives the removal,
-        // and otherwise a start — a resume's saved state is discarded along
-        // with a storage disk or a shared folder.
+        // The button names what the recovery does: a resume where the saved
+        // state survives the removal, and otherwise a start — a resume's saved
+        // state is discarded along with a storage disk or a shared folder.
         //
         // Laid out as ``AlertConfiguration/init(confirming:confirm:alternative:dismiss:)``
         // lays a destructive confirmation out: the action on the trailing edge
@@ -197,7 +226,7 @@ package struct AppAlertConfigurations {
         // configuration and, taking a storage disk or a shared folder from a VM
         // holding one, destroys a saved state — so no keystroke performs it.
         AlertConfiguration(
-            title: "Couldn't \(failure.verb == .resume ? "Resume" : "Start") “\(vm.name)”",
+            title: title,
             message: Self.startFailedAttachmentMessage(
                 failure, holdsSavedState: vm.hasSaveFile),
             buttons: [

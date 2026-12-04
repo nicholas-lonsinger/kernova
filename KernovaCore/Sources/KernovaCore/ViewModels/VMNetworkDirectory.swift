@@ -84,7 +84,7 @@ package final class VMNetworkDirectory {
     /// The networks listed, refusing as `verb` while the file cannot be read.
     func listedNetworks(verb: VMVerb) throws -> [VMNamedNetwork] {
         guard let networks = state.listed else {
-            throw CommandError.operationFailed(verb: verb, message: Self.unreadableMessage)
+            throw CommandError.unreadableConfigFile(verb: verb, message: Self.unreadableMessage)
         }
         return networks
     }
@@ -212,7 +212,7 @@ package final class VMNetworkDirectory {
             switch failure {
             case .unreadable(let unreadable):
                 state = .unreadable(unreadable)
-                throw CommandError.operationFailed(verb: verb, message: Self.unreadableMessage)
+                throw CommandError.unreadableConfigFile(verb: verb, message: Self.unreadableMessage)
             case .unsaved(let error):
                 throw CommandError.operationFailed(
                     verb: verb,

@@ -33,7 +33,7 @@ package enum VMBringUpPresence: Sendable, Equatable {
 /// re-issuing the call with the consent it takes as a parameter, the second by
 /// the verb that supplies the answer and then a plain start. A verb whose
 /// state needs a step of its own taken first refuses with
-/// ``CommandError/stepRequired(_:)``, carrying that step as a request
+/// ``CommandError/stepRequired(_:offering:)``, carrying that step as a request
 /// ``take(_:)`` runs.
 ///
 /// Holds no VM state of its own — ``VMLibrary`` owns which VMs exist and each
@@ -118,8 +118,9 @@ package final class VMCommandCore {
     ///
     /// Typed rather than flattened to a title and a message, so a failure that
     /// reaches a user this way offers the same recovery it would have offered a
-    /// caller — the removable attachment a start failure names, above all.
-    var onFailure: ((_ failure: CommandError, _ instance: VMInstance?) -> Void)?
+    /// caller — the removable attachment a start failure names, above all —
+    /// beside the action it was a failure of.
+    var onFailure: ((_ failure: CommandError, _ action: FailedAction, _ instance: VMInstance?) -> Void)?
 
     /// Gets this sandboxed process read access to a path an out-of-process
     /// client named.
@@ -355,7 +356,7 @@ package final class VMCommandCore {
         case .removed:
             .notFound(.id(instance.id))
         case .identityConflict(let conflict) where conflict.reason == .macAddress:
-            .stepRequired(duplicateMACAddressRequirement(conflict, on: instance, verb: verb))
+            duplicateMACAddressRefusal(conflict, on: instance, verb: verb)
         case .identityConflict(let conflict) where conflict.asks:
             .confirmationRequired(
                 DuplicateMachineIDQuestion.prompt(
@@ -378,15 +379,11 @@ package final class VMCommandCore {
         case .stopRequestInFlight:
             .busy(vm: summary(instance), operation: "asking its guest to shut down")
         case .guestPaused:
-            .stepRequired(pausedStopRefusal(instance))
+            pausedStopRefusal(instance)
         case .ephemeralBaselineUnreadable:
-            .operationFailed(
-                verb: verb ?? .start, title: Self.bringUpFailureTitle(verb, on: instance),
-                message: Self.ephemeralBaselineUnreadableMessage)
+            .unreadableConfigFile(verb: verb ?? .start, message: Self.ephemeralBaselineUnreadableMessage)
         case .symbolicLinkInBundle(let link):
-            .operationFailed(
-                verb: verb ?? .start, title: Self.bringUpFailureTitle(verb, on: instance),
-                message: link.statement(below: instance.bundleURL))
+            .operationFailed(verb: verb ?? .start, message: link.statement(below: instance.bundleURL))
         case .bundleNotAtItsPath:
             .operationFailed(
                 verb: verb ?? .setConfiguration,
@@ -394,18 +391,12 @@ package final class VMCommandCore {
         }
     }
 
-    /// The heading a bring-up `verb` of `instance` that admission refused is
-    /// reported under.
-    private static func bringUpFailureTitle(_ verb: VMVerb?, on instance: VMInstance) -> String {
-        "Couldn\u{2019}t \(bringUpTitle(verb)) \u{201C}\(instance.name)\u{201D}"
-    }
-
     /// Why a bring-up of an Ephemeral Mode VM whose baseline's settings can't
     /// be read is refused.
     static let ephemeralBaselineUnreadableMessage =
         "Kernova can\u{2019}t read the snapshot Ephemeral Mode returns this virtual machine to, "
         + "so it can\u{2019}t undo this session\u{2019}s changes. "
-        + "Choose File > Check Config Files\u{2026} to review it."
+        + UnreadableConfigFile.reviewPrompt(fileCount: 1)
 
     /// The control a bring-up `verb` performs is named by: the Resume a
     /// restore performs, the Restart, or the Start.
@@ -585,6 +576,9 @@ package final class VMCommandCore {
         }
         if let moved = error as? VMLibrary.PairingMoveRefused {
             return admissionRefusal(moved.refusal.refusal, on: moved.holder, verb: verb)
+        }
+        if case VirtualizationError.revertResumeFailed = error {
+            return .revertNotResumed(vm: summary(instance), message: error.localizedDescription)
         }
         return .failed(verb: verb, error: error)
     }
@@ -817,10 +811,10 @@ package final class VMCommandCore {
 
     // MARK: - Failure Surfacing
 
-    /// Hands a failure that no command call is waiting on to ``onFailure`` —
-    /// except a refusal the app's own termination raised, which nobody is
-    /// told about: the app is on its way out.
-    func report(_ failure: CommandError, on instance: VMInstance?) {
+    /// Hands a failure of `action` that no command call is waiting on to
+    /// ``onFailure`` — except a refusal the app's own termination raised,
+    /// which nobody is told about: the app is on its way out.
+    func report(_ failure: CommandError, failing action: FailedAction, on instance: VMInstance?) {
         guard failure != .terminating else {
             logger.log(
                 .notice,
@@ -828,7 +822,7 @@ package final class VMCommandCore {
             )
             return
         }
-        onFailure?(failure, instance)
+        onFailure?(failure, action, instance)
     }
 
     /// Reports the failure of an arrival nobody awaits, unless the config
@@ -838,7 +832,7 @@ package final class VMCommandCore {
         guard !arrival.isAwaited, !VMArrival.isReportedByTheCheck(error),
             let failure = arrival.failure(for: error)
         else { return }
-        report(failure, on: nil)
+        report(failure, failing: .arrival(arrival), on: nil)
     }
 }
 

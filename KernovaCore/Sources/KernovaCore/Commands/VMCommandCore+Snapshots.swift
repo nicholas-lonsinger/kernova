@@ -182,7 +182,7 @@ extension VMCommandCore {
     /// Returns the VM to a snapshot.
     ///
     /// A revert that resumes refuses a MAC address another active VM uses on
-    /// the snapshot's network with ``CommandError/stepRequired(_:)`` and no
+    /// the snapshot's network with ``CommandError/stepRequired(_:offering:)`` and no
     /// route: the revert installs the snapshot's network, overwriting a change
     /// made before it.
     package func revertToSnapshot(_ selector: VMSelector, snapshot id: UUID, consent: Consent) async throws {
@@ -356,7 +356,9 @@ extension VMCommandCore {
         }
         .reportingFailure { [weak self] error in
             guard let self else { return }
-            self.report(self.failure(error, verb: .revertToSnapshot, on: instance), on: instance)
+            self.report(
+                self.failure(error, verb: .revertToSnapshot, on: instance),
+                failing: .revert(instance, to: baseline.name), on: instance)
         }
     }
 

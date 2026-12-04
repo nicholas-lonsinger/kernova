@@ -388,6 +388,7 @@ final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPa
                 }
             showingRefusal(
                 "Couldn\u{2019}t Rename the \(item)", in: self.view.window, logger: Self.logger,
+                offeringStepsThrough: self.viewModel,
                 retry: { [weak self] in
                     guard let self, self.instance === instance else { return }
                     self.attachmentRow(ref)?.beginRename(holding: newLabel)

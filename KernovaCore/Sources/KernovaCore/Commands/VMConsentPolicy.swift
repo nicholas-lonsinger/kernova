@@ -31,14 +31,15 @@ enum VMConsentPolicy {
     ) async throws {
         try await run(
             prompting: prompting,
-            choosingRoute: { throw CommandError.stepRequired($0) },
+            choosingRoute: { throw CommandError.stepRequired($0, offering: $1) },
             taking: { _ in }
         ) { consent, _ in try await body(consent) }
     }
 
     /// ``run(prompting:_:)`` for a door that chains steps — the app's own
-    /// view model: a ``CommandError/stepRequired(_:)`` naming routes goes to
-    /// `choosingRoute`, each step of the route it answers goes to `taking` in
+    /// view model: a ``CommandError/stepRequired(_:offering:)`` naming routes
+    /// goes to `choosingRoute` with the steps it offers besides them, each
+    /// step of the route it answers goes to `taking` in
     /// order, and `body` then runs again with every consent given so far and
     /// the route's ``StepRoute/ending`` — ``StepRoute/Ending/refusedVerb``
     /// until a route is taken — which names the request it asks.
@@ -53,7 +54,7 @@ enum VMConsentPolicy {
     @MainActor
     static func run(
         prompting: (ConfirmationPrompt) async throws -> Void,
-        choosingRoute: (StepRequirement) async throws -> StepRoute,
+        choosingRoute: (StepRequirement, _ offering: [ErrorAlertStep]) async throws -> StepRoute,
         taking: (CommandStep) async throws -> Void,
         _ body: (Consent, StepRoute.Ending) async throws -> Void
     ) async throws {
@@ -70,7 +71,7 @@ enum VMConsentPolicy {
                 } else if let requirement = error.stepRequirement, ending == nil,
                     !requirement.routes.isEmpty
                 {
-                    let route = try await choosingRoute(requirement)
+                    let route = try await choosingRoute(requirement, error.offeredSteps)
                     ending = route.ending
                     for step in route.steps { try await taking(step) }
                 } else {

@@ -41,6 +41,10 @@ extension StopDisposition {
     public static let forceLossSentence = "Anything in the guest that isn\u{2019}t saved to disk will be lost."
     /// The same, as the object of a clause: "…, which loses \(forceLoss)."
     public static let forceLoss = "anything in the guest that isn\u{2019}t saved to disk"
+    /// What a force stop does for a guest that has not gone down, and what it
+    /// loses, naming no surface's control for it.
+    public static let forceStopRemedy =
+        "A force stop terminates a guest that will not shut down, losing \(forceLoss)."
 }
 
 /// What a clone is of its source.
@@ -81,6 +85,34 @@ public enum ConflictReason: Codable, Sendable, Hashable {
     /// is whether `other` can write to it — when it can't, the VM being
     /// refused would.
     case diskImage(label: String, writableThere: Bool)
+
+    /// The steps a refusal over this reason names, in the order it names
+    /// them, when `otherHeldByAnotherCopy` says whether another copy of
+    /// Kernova runs the other VM — which this copy cannot stop.
+    ///
+    /// The message and the app's buttons are both read from this, so the
+    /// two name the same steps. A change the refusal names to the refused
+    /// VM's own settings, or to the other VM's, is in the message only.
+    public func steps(otherHeldByAnotherCopy: Bool) -> [ConflictStep] {
+        let stopOther: [ConflictStep] = otherHeldByAnotherCopy ? [] : [.stopOther]
+        switch self {
+        case .machineIdentity(let overrideSettingOn):
+            return stopOther + (overrideSettingOn ? [] : [.offerToStartAnyway])
+        case .macAddress, .diskImage:
+            return stopOther
+        case .macAddressInUse:
+            return []
+        }
+    }
+}
+
+/// A step a conflict refusal names (``ConflictReason/steps(otherHeldByAnotherCopy:)``).
+public enum ConflictStep: Sendable, Hashable {
+    /// Stop the other virtual machine: the two collide only while both run.
+    case stopOther
+    /// Turn on Settings ▸ Advanced's offer to start duplicate machine IDs
+    /// anyway.
+    case offerToStartAnyway
 }
 
 /// How one VM holds a MAC address: in its configuration, in snapshots taken

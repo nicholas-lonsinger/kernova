@@ -44,9 +44,7 @@ struct VMLibraryTests {
             vmnetNetworks: vmnetNetworks,
             arpTable: arpTable,
             appActivation: appActivation)
-        library.onFailure = { [failures] title, message, subject in
-            failures.record(title: title, message: message, subject: subject)
-        }
+        failures.listen(to: library)
         library.onUnreadableFilesFound = { [failures] in failures.recordCheckRequest() }
         return (library, storageService, virtualizationService, removableMediaDeviceService)
     }
@@ -348,9 +346,7 @@ struct VMLibraryTests {
             storage: storage, machineFiles: VMBundleMachineFiles(fileSystem: fileSystem, platform: FakePlatformFiles()),
             lifecycle: makeTestLifecycle(usbAccessoryPassthrough: .available(MockUSBAccessoryService())),
             fileSystem: fileSystem, preferences: preferences)
-        library.onFailure = { [failures] title, message, subject in
-            failures.record(title: title, message: message, subject: subject)
-        }
+        failures.listen(to: library)
         return (library, storage)
     }
 

@@ -768,8 +768,6 @@ public struct StepRoute: Codable, Sendable, Hashable {
 /// ``routes`` carry the same steps as requests for a surface that can take or
 /// spell them.
 public struct StepRequirement: Codable, Sendable, Hashable {
-    /// The heading a surface shows the refusal under.
-    public let title: String
     /// The whole refusal, naming the step.
     public let message: String
     /// The ways through, each a list of steps; empty when the step has no
@@ -777,8 +775,7 @@ public struct StepRequirement: Codable, Sendable, Hashable {
     public let routes: [StepRoute]
 
     /// Describes one refusal.
-    public init(title: String = "Error", message: String, routes: [StepRoute] = []) {
-        self.title = title
+    public init(message: String, routes: [StepRoute] = []) {
         self.message = message
         self.routes = routes
     }
@@ -848,8 +845,8 @@ public struct FilesKept: Codable, Sendable, Hashable {
         self = kept
     }
 
-    /// The heading a surface shows this outcome under.
-    var title: String {
+    /// The heading an alert shows this outcome under.
+    public var title: String {
         let action = removal.deletes ? "Delete" : "Move"
         let object = files.count == 1 ? "a File" : "\(files.count) Files"
         let destination = removal.deletes ? "" : " to the Trash"
@@ -940,10 +937,8 @@ public enum CommandErrorDTO: Codable, Sendable, Hashable {
         vm: VMSummary, verb: VMVerb, seconds: TimeInterval, processEnd: VMProcessEndInstruction? = nil)
     /// A wait for `condition` ended, as `ending` says, without `vm` meeting it.
     case waitEnded(vm: VMSummary, condition: WaitCondition, ending: WaitEnding)
-    /// The verb ran and did not complete. `title` is the heading the failure
-    /// names for itself, `nil` when it has none of its own.
-    case operationFailed(
-        verb: VMVerb, title: String?, message: String, recovery: CommandRecoveryDTO?)
+    /// The verb ran and did not complete.
+    case operationFailed(verb: VMVerb, message: String, recovery: CommandRecoveryDTO?)
     /// The verb removed what it was mainly asked to, and the files it names
     /// stayed.
     case filesKept(FilesKept)
@@ -981,18 +976,6 @@ public enum CommandRecoveryDTO: Codable, Sendable, Hashable {
     case removeStartFailedAttachment(id: UUID, label: String)
 }
 
-extension ConflictReason {
-    /// The heading a refusal over this reason is shown under.
-    public var title: String {
-        switch self {
-        case .machineIdentity: "Duplicate Machine ID"
-        case .macAddress: "Duplicate MAC Address"
-        case .macAddressInUse: "MAC Address In Use"
-        case .diskImage: "Disk Image In Use"
-        }
-    }
-}
-
 /// How every surface words a refusal.
 ///
 /// The copy lives on the wire type rather than on the app's own error, because
@@ -1000,28 +983,6 @@ extension ConflictReason {
 /// can hold one of these and only one of them can hold the app's. Rendering it
 /// twice is how two doors come to say different things about the same refusal.
 extension CommandErrorDTO {
-    /// The heading a surface shows this refusal under.
-    public var title: String {
-        switch self {
-        case .notFound, .itemNotFound, .itemNotFoundOnHost, .busy, .heldByAnotherCopy,
-            .unsupported, .unsupportedByBuild, .unsupportedByMacOS, .invalidState, .changeTakesStoppedVM,
-            .timedOut, .waitEnded, .invalidArgument, .terminating:
-            "Error"
-        case .stepRequired(let requirement):
-            requirement.title
-        case .confirmationRequired(let prompt):
-            prompt.title
-        case .guestAccountPasswordRequired(let prompt):
-            "Couldn\u{2019}t Start \u{201C}\(prompt.vm.name)\u{201D}"
-        case .conflict(_, _, let reason):
-            reason.title
-        case .operationFailed(_, let title, _, _):
-            title ?? "Error"
-        case .filesKept(let kept):
-            kept.title
-        }
-    }
-
     /// What a surface tells the user, in one sentence per fact, naming verbs
     /// as `vocabulary` — the surface's own — names them.
     public func message(in vocabulary: VMVerbVocabulary) -> String {
@@ -1093,12 +1054,10 @@ extension CommandErrorDTO {
             "\u{201C}\(vm.name)\u{201D} did not power off within "
                 + "\(CommandTimeout.text(seconds)) seconds"
                 + (verb == .restart ? ", so it was not started again. " : ". ")
-                + (processEnd?.text
-                    ?? "A force stop terminates a guest that will not shut down, losing "
-                    + "\(StopDisposition.forceLoss).")
+                + (processEnd?.text ?? StopDisposition.forceStopRemedy)
         case .waitEnded(let vm, let condition, let ending):
             ending.message(vm: vm.name, condition: condition)
-        case .operationFailed(_, _, let message, _):
+        case .operationFailed(_, let message, _):
             message
         case .filesKept(let kept):
             kept.message
@@ -1116,37 +1075,48 @@ extension CommandErrorDTO {
     /// words itself identically.
     ///
     /// `otherHeldByAnotherCopy` names a claim another running copy of Kernova
-    /// makes, which this copy can neither see into nor stop.
+    /// makes, which this copy can neither see into nor stop. The steps it
+    /// names are ``ConflictReason/steps(otherHeldByAnotherCopy:)``.
     public static func conflictMessage(
         vm: String, other: String, otherHeldByAnotherCopy: Bool, reason: ConflictReason
     ) -> String {
+        let steps = reason.steps(otherHeldByAnotherCopy: otherHeldByAnotherCopy)
+        let stopsOther = steps.contains(.stopOther)
         switch reason {
         case .macAddressInUse(let address, let holding, let otherHolders):
-            macAddressInUseMessage(
+            return macAddressInUseMessage(
                 address, vm: vm, holder: other, holding: holding, otherHolders: otherHolders)
-        case .machineIdentity(let overrideSettingOn):
-            sharedMachineIdentitySentence((vm, other), otherHeldByAnotherCopy: otherHeldByAnotherCopy)
+        case .machineIdentity:
+            return sharedMachineIdentitySentence((vm, other), otherHeldByAnotherCopy: otherHeldByAnotherCopy)
                 + " Two virtual machines with the same machine ID must not run at once."
-                + (otherHeldByAnotherCopy ? "" : " Stop \u{201C}\(other)\u{201D} first.")
-                + (overrideSettingOn ? "" : " You can change this in Settings \u{25B8} Advanced.")
+                + (stopsOther ? " Stop \u{201C}\(other)\u{201D} first." : "")
+                + (steps.contains(.offerToStartAnyway) ? " You can change this in Settings \u{25B8} Advanced." : "")
         case .macAddress:
-            sharedMACAddressSentences(
+            return sharedMACAddressSentences(
                 vm: vm, other: other, otherHeldByAnotherCopy: otherHeldByAnotherCopy) + " "
-                + (otherHeldByAnotherCopy
-                    ? "Change \u{201C}\(vm)\u{201D}\u{2019}s network or MAC address in Network settings."
-                    : "Stop \u{201C}\(other)\u{201D} first, or change \u{201C}\(vm)\u{201D}\u{2019}s network or MAC address in Network settings.")
+                + (stopsOther
+                    ? "Stop \u{201C}\(other)\u{201D} first, or change \u{201C}\(vm)\u{201D}\u{2019}s network or MAC address in Network settings."
+                    : "Change \u{201C}\(vm)\u{201D}\u{2019}s network or MAC address in Network settings.")
         case .diskImage(let label, let writableThere):
-            diskImageMessage(
+            return diskImageMessage(
                 label: label, vm: vm, other: other, otherHeldByAnotherCopy: otherHeldByAnotherCopy,
-                writableThere: writableThere)
+                writableThere: writableThere, stopsOther: stopsOther)
         }
+    }
+
+    /// The steps a ``conflict(vm:with:reason:)`` refusal names, as its
+    /// message names them; none for any other refusal.
+    public var conflictSteps: [ConflictStep] {
+        guard case .conflict(_, let other, let reason) = self else { return [] }
+        return reason.steps(otherHeldByAnotherCopy: other.state.status == .heldByAnotherCopy)
     }
 
     /// What ``ConflictReason/diskImage(label:writableThere:)`` tells the
     /// user: who uses the image and who would write to it, the rule, and —
-    /// only when this copy runs `other` — stopping it.
+    /// when `stopsOther` — stopping `other`.
     private static func diskImageMessage(
-        label: String, vm: String, other: String, otherHeldByAnotherCopy: Bool, writableThere: Bool
+        label: String, vm: String, other: String, otherHeldByAnotherCopy: Bool, writableThere: Bool,
+        stopsOther: Bool
     ) -> String {
         let (label, vm, other) = ("\u{201C}\(label)\u{201D}", "\u{201C}\(vm)\u{201D}", "\u{201C}\(other)\u{201D}")
         let holder = otherHeldByAnotherCopy ? "which another copy of Kernova is using" : "which is active"
@@ -1158,7 +1128,7 @@ extension CommandErrorDTO {
             }
         return fact
             + " A disk image can be in use by two virtual machines at once only when neither can write to it."
-            + (otherHeldByAnotherCopy ? "" : " Stop \(other) first.")
+            + (stopsOther ? " Stop \(other) first." : "")
     }
 
     /// The sentences naming the VM `vm` shares its MAC address with on one

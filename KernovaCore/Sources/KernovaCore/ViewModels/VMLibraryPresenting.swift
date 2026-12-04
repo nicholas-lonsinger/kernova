@@ -70,8 +70,8 @@ package struct StartFailedAttachment: Equatable, Sendable {
     }
 
     /// The bring-up the user asked for — ``VMVerb/start`` or ``VMVerb/resume``
-    /// — which is what the alert heads itself with. The recovery itself always
-    /// ends in a start: it discards the saved state a resume would have
+    /// — which the removal is decided and refused under. The recovery itself
+    /// always ends in a start: it discards the saved state a resume would have
     /// restored.
     package let verb: VMVerb
     package let kind: Kind
@@ -166,13 +166,54 @@ package enum ConfirmationAnswer: Equatable, Sendable {
     case decline
 }
 
+/// A step a failure's message names that the app can take, which the alert
+/// showing the failure offers as a button of its own.
+///
+/// Decided where the failure is known: a ``CommandError`` carries the steps
+/// its data does not already name, and a door that shows only the message
+/// drops them.
+package enum ErrorAlertStep: Equatable, Sendable {
+    /// Open Kernova's Settings window on `destination`.
+    case openSettings(SettingsDestination)
+    /// Open the Check Config Files window.
+    case checkConfigFiles
+    /// Ask to force stop `vm`, through the Force Stop confirmation.
+    case forceStop(VMInstance)
+    /// Stop `vm` as its Stop command does.
+    case stop(VMInstance)
+    /// Resume `vm` as its Resume command does.
+    case resume(VMInstance)
+
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        switch (lhs, rhs) {
+        case (.openSettings(let a), .openSettings(let b)): a == b
+        case (.checkConfigFiles, .checkConfigFiles): true
+        case (.forceStop(let a), .forceStop(let b)), (.stop(let a), .stop(let b)), (.resume(let a), .resume(let b)):
+            a === b
+        default: false
+        }
+    }
+}
+
+/// An error whose description names steps the app can take — declared beside
+/// the description, so the two name the same steps.
+package protocol StepNamingError: Error {
+    /// The steps the description names that the app can take.
+    var offeredSteps: [ErrorAlertStep] { get }
+}
+
 /// The routes a refusal a verb the user started raised names, put to the
 /// user while that verb waits for the answer.
 package struct StepRouteRequest {
     /// The VM the verb that raised the refusal acts on.
     package let instance: VMInstance
+    /// What the question is headed with: the action the verb was taking.
+    package let title: String
     /// What the core refused with, in its own words.
     package let requirement: StepRequirement
+    /// The steps the refusal names besides its routes, each a button that
+    /// walks away from the routes and takes it.
+    package var steps: [ErrorAlertStep] = []
     /// The verb a route ending in ``StepRoute/Ending/refusedVerb`` asks
     /// again, as its button names it after the route's title; `nil` names the
     /// route alone. A route ending in a start names the start.
@@ -188,20 +229,19 @@ package struct StepRouteRequest {
 /// waits on is answered unasked instead, as each method says.
 @MainActor
 package protocol VMLibraryPresenting: AnyObject {
-    /// Show an error alert about `subject`, headed `title` with `message` —
-    /// as one about no VM when `subject` names a VM the library no longer
-    /// lists, such as the one a delete just removed.
-    func presentError(_ message: String, title: String, about subject: AlertSubject)
-    /// ``presentError(_:title:about:)``'s alert, with an Open Settings button
-    /// beside OK that shows Kernova's Settings window on `destination`.
+    /// Show an error alert about `subject`, headed `title` with `message`,
+    /// reporting `action` — `nil` for an alert reporting something that
+    /// happened rather than an action that failed — and offering `steps`
+    /// beside OK; as one about no VM when `subject` names a VM the library no
+    /// longer lists, such as the one a delete just removed.
     func presentError(
-        _ message: String, title: String, about subject: AlertSubject,
-        openingSettingsAt destination: SettingsDestination)
-    /// Show the start-failed alert for an attachment that couldn't be opened,
-    /// offering to remove it from the configuration and start again.
-    func presentStartFailedAttachment(_ failure: StartFailedAttachment, for instance: VMInstance)
-    /// Show a start of `instance` that failed with only a message to give.
-    func presentStartFailure(_ message: String, title: String, for instance: VMInstance)
+        _ message: String, title: String, failing action: FailedAction?, about subject: AlertSubject,
+        offering steps: [ErrorAlertStep])
+    /// Show the start-failed alert headed `title` for an attachment that
+    /// couldn't be opened, offering to remove it from the configuration and
+    /// start again.
+    func presentStartFailedAttachment(
+        _ failure: StartFailedAttachment, title: String, for instance: VMInstance)
     /// Show the launch pass's one account of the `undone` VMs it did not start.
     /// A VM that leaves the library before the account is shown drops out of
     /// it.

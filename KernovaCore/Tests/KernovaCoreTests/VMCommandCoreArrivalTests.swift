@@ -175,7 +175,7 @@ struct VMCommandCoreArrivalTests {
         hold.signal()
 
         let error = try await #require(throws: CommandError.self) { try await waiter.joined() }
-        guard case .operationFailed(_, _, let message, _) = error else {
+        guard case .operationFailed(_, let message, _, _) = error else {
             Issue.record("expected the clone's cancel, got \(error)")
             return
         }

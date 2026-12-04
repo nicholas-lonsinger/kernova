@@ -353,11 +353,12 @@ struct VMLibraryConfigCheckTests {
         let instance = try #require(harness.library.instances.first)
         #expect(instance.ephemeralBaselineIsUnreadable)
         let refusal = CommandError.operationFailed(
-            verb: .start, title: "Couldn\u{2019}t Start \u{201C}Dev\u{201D}",
+            verb: .start,
             message:
                 "Kernova can\u{2019}t read the snapshot Ephemeral Mode returns this virtual machine to, "
                 + "so it can\u{2019}t undo this session\u{2019}s changes. "
-                + "Choose File > Check Config Files\u{2026} to review it.")
+                + "Choose File > Check Config Files\u{2026} to review it.",
+            offering: [.checkConfigFiles])
         // The offer stands, so the click is what explains the refusal.
         #expect(instance.activity.decide(.start(recovery: false), posture: .offer) == .admit)
 

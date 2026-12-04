@@ -257,7 +257,7 @@ extension VMCommandCore {
             report(
                 .operationFailed(
                     verb: .editUSBAccessory, message: "\(failure) \(cause.localizedDescription)"),
-                on: instance)
+                failing: .saveSettings(of: instance.name), on: instance)
         }
     }
 

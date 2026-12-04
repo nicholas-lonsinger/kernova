@@ -63,7 +63,7 @@ struct VMConsentPolicyTests {
 
     private func requirement(routes: Int = 2) -> StepRequirement {
         StepRequirement(
-            title: "Duplicate MAC Address", message: "Change its network first.",
+            message: "Change its network first.",
             routes: (0..<routes).map { index in
                 StepRoute(
                     title: "Route \(index)",
@@ -83,7 +83,7 @@ struct VMConsentPolicyTests {
 
         try await VMConsentPolicy.run(
             prompting: { _ in },
-            choosingRoute: { $0.routes[1] },
+            choosingRoute: { requirement, _ in requirement.routes[1] },
             taking: { taken.append($0) }
         ) { consent, _ in
             given.append(consent)

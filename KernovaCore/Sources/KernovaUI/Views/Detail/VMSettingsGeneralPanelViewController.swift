@@ -206,6 +206,7 @@ final class VMSettingsGeneralPanelViewController: NSViewController, VMSettingsPa
             // name, once the refusal is dismissed — as a sidebar rename does.
             showingRefusal(
                 "Couldn\u{2019}t Rename the Virtual Machine", in: self.view.window, logger: Self.logger,
+                offeringStepsThrough: self.viewModel,
                 retry: { [weak self] in
                     guard let self, self.instance === instance else { return }
                     self.renameDraft = text
