@@ -32,7 +32,7 @@ package final class UnreadableVM {
 
     /// Why the row is unreadable, and where to go about it.
     package var toolTip: String {
-        "Kernova can\u{2019}t read this virtual machine\u{2019}s settings: \(file.summary). "
+        file.statement(after: "Kernova can\u{2019}t read this virtual machine\u{2019}s settings") + " "
             + UnreadableConfigFile.reviewPrompt(fileCount: 1)
     }
 }

@@ -58,12 +58,12 @@ extension VMArrival {
     nonisolated static func failureMessage(
         for error: any Error, kind: Kind, name: String, stagedURL: URL, source: Source?
     ) -> String {
-        let chain = errorChain(error)
+        let chain = FileErrorChain.errors(in: error)
         guard chain.contains(where: { !filePaths(in: $0).isEmpty }) else {
             return error.localizedDescription
         }
         let reason =
-            chain.compactMap(posixReason).last
+            FileErrorChain.posixReason(in: error)
             ?? (chain.contains { $0.domain == VMBundleItems.SymbolicLinkError.errorDomain }
                 ? VMBundleItems.SymbolicLinkError.cause : nil)
         let ending = reason.map { ": \($0)." } ?? "."
@@ -94,17 +94,6 @@ extension VMArrival {
             ?? "The \(kind.displayNoun.lowercased()) did not complete."
     }
 
-    /// `error` and every error under it, outermost first.
-    nonisolated private static func errorChain(_ error: any Error) -> [NSError] {
-        var chain: [NSError] = []
-        var next: NSError? = error as NSError
-        while let current = next {
-            chain.append(current)
-            next = current.userInfo[NSUnderlyingErrorKey] as? NSError
-        }
-        return chain
-    }
-
     /// Every file path `error`'s own user info names.
     nonisolated private static func filePaths(in error: NSError) -> [URL] {
         let info = error.userInfo
@@ -122,12 +111,6 @@ extension VMArrival {
         }
         guard let url = error.userInfo[NSURLErrorKey] as? URL, url.isFileURL else { return nil }
         return url.standardizedFileURL
-    }
-
-    /// The system's wording of `error`'s POSIX code ("Permission denied").
-    nonisolated private static func posixReason(_ error: NSError) -> String? {
-        guard error.domain == NSPOSIXErrorDomain else { return nil }
-        return String(cString: strerror(Int32(error.code)))
     }
 
     /// `url`'s path below `directory`, empty for `directory` itself, or `nil`

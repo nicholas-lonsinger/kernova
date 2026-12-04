@@ -111,7 +111,7 @@ struct ConfigFileDecodingTests {
         #expect(problem.issuePath?.description == "$.pairings[1].form")
         #expect(problem.repair == .removeEntry)
         #expect(
-            problem.reportLine(fileName: "usb-accessories.json")
+            problem.reportLine
                 == "$.pairings[1].form: \u{201C}\(Self.unrecognized)\u{201D} is not a recognized value. "
                 + "Use Defaults removes this entry.")
         let repaired = try VMConfiguration.makeJSONDecoder().decode(
@@ -155,7 +155,7 @@ struct ConfigFileDecodingTests {
             ])
         #expect(diagnosis.repaired == nil)
         #expect(
-            diagnosis.problems.first?.reportLine(fileName: "manifest.json")
+            diagnosis.problems.first?.reportLine
                 == "$.kind: \u{201C}\(Self.unrecognized)\u{201D} is not a recognized value. "
                 + "Kernova can\u{2019}t repair this file.")
     }

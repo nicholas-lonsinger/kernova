@@ -130,12 +130,20 @@ package struct UnreadableConfigFile: LocalizedError, Sendable, Equatable {
     /// Whether Use Defaults rewrites it: every problem has a repair.
     var isRepairable: Bool { problems.allSatisfy(\.isRepairable) }
 
-    /// The first problem, in one clause.
-    var summary: String { problems[0].summary(fileName: fileName) }
+    /// The first problem, as a sentence that names the file once, by its
+    /// own name.
+    var statement: String { problems[0].sentence(about: quotedName) + "." }
 
-    package var errorDescription: String? {
-        "\u{201C}\(fileName)\u{201D} could not be read: \(summary)."
+    /// The first problem after `failure`, a clause that already says the
+    /// file could not be read, naming the file only where the problem is
+    /// with the file as a whole.
+    func statement(after failure: String) -> String {
+        problems[0].sentence(after: failure, file: quotedName) + "."
     }
+
+    private var quotedName: String { "\u{201C}\(fileName)\u{201D}" }
+
+    package var errorDescription: String? { statement }
 
     /// The snapshot whose `config.json` this is, `nil` for any other file.
     var snapshotID: UUID? {
@@ -144,12 +152,12 @@ package struct UnreadableConfigFile: LocalizedError, Sendable, Equatable {
     }
 
     /// The file as a sentence about its own VM names it: a snapshot's
-    /// settings by the snapshot's name, any other file by its own.
+    /// settings file by the snapshot's name, any other file by its own.
     var subject: String {
         if case .snapshot(_, let snapshot) = owner {
-            return "the settings of snapshot \u{201C}\(snapshot)\u{201D}"
+            return "the settings file of snapshot \u{201C}\(snapshot)\u{201D}"
         }
-        return "\u{201C}\(fileName)\u{201D}"
+        return quotedName
     }
 
     /// What a VM whose bundle holds `files` says about them, `nil` when it
@@ -170,12 +178,22 @@ package struct UnreadableConfigFile: LocalizedError, Sendable, Equatable {
     /// in the library as the VM named `name`, which a read refuses for this
     /// file: the file, its first problem, and where to go about it.
     func inLibraryNotice(name: String) -> String {
-        "\u{201C}\(name)\u{201D} is in the library, but Kernova can\u{2019}t read \(subject): \(summary). "
+        "\u{201C}\(name)\u{201D} is in the library, but \(problems[0].sentence(about: subject)). "
             + Self.reviewPrompt(fileCount: 1)
     }
 
     /// Where to go about `fileCount` unreadable files.
     static func reviewPrompt(fileCount: Int) -> String {
         "Choose File > Check Config Files\u{2026} to review \(fileCount == 1 ? "it" : "them")."
+    }
+}
+
+extension ConfigProblem.Issue {
+    /// A file a read that threw `error` could not open, the reason in the
+    /// system's words for the POSIX code under `error` where it carries one:
+    /// Foundation's own description names the file, which whoever states the
+    /// problem names already.
+    static func fileUnreadable(_ error: any Error) -> Self {
+        .fileUnreadable(reason: FileErrorChain.posixReason(in: error) ?? error.localizedDescription)
     }
 }

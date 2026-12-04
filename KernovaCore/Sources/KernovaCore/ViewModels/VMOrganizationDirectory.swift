@@ -514,7 +514,7 @@ package final class VMOrganizationDirectory {
             case .unreadable(let unreadable):
                 state = .unreadable(unreadable)
                 throw ChangeError.unreadable
-            case .unsaved: throw ChangeError.unsaved(failure.reason)
+            case .unsaved(let error): throw ChangeError.unsaved(error.localizedDescription)
             }
         }
     }
