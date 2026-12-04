@@ -23,6 +23,7 @@ enum KernovaApp {
         let app = KernovaApplication.shared
         precondition(app is KernovaApplication, "NSApp was created before KernovaApplication")
         let focus = AppKitSessionFocus()
+        RoutingSocketProbe.start()
 
         // `NSApplication.delegate` is weak, so the local binding retains the
         // delegate for the process lifetime (`run()` never returns).
