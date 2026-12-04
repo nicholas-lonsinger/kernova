@@ -263,6 +263,7 @@ In progress since 2026-09-16: everything since 0.10.0 (TestFlight build 835). Th
 - **`kernova get --keys --format json` says what each setting's value is.** Each key has a `kind`: `boolean`, `integer`, `gigabytes`, `networkMode`, `choice` or `text` ([#2138](https://github.com/nicholas-lonsinger/kernova/pull/2138)).
 - **`display.width` and `display.height` round-trip.** The values `kernova get` reads can be passed back to `kernova set` ([#1382](https://github.com/nicholas-lonsinger/kernova/pull/1382)).
 - **`kernova quit` no longer stalls for 20 seconds or exits 7 after a successful quit.** It returns once Kernova has exited and macOS no longer lists it, so `open -a`, the Finder or another `kernova` command can open Kernova again straight away ([#1729](https://github.com/nicholas-lonsinger/kernova/pull/1729), [#2204](https://github.com/nicholas-lonsinger/kernova/pull/2204), [#2214](https://github.com/nicholas-lonsinger/kernova/pull/2214)).
+- **Opening Kernova and running `kernova` straight after shows the window.** A `kernova` command run while Kernova was still starting started a second, hidden process of it, and when that one stayed, Kernova was left in the menu bar with no window. The command now waits for the Kernova that is already starting ([#2234](https://github.com/nicholas-lonsinger/kernova/pull/2234)).
 - **A version mismatch between `kernova` and Kernova says so.** It names both versions and tells you to quit Kernova and open it again ([#1549](https://github.com/nicholas-lonsinger/kernova/pull/1549)).
 
 ### Other
