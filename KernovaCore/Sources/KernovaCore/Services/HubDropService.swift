@@ -223,15 +223,8 @@ package final class HubDropService: Sendable {
     private func content(
         _ id: ItemPullID, _ request: PullRequest, _ representation: Representation
     ) -> Result<ItemContent, WireError> {
-        dispatchPrecondition(condition: .notOnQueue(.main))
-        guard let wait = serves.open(id, token: request.token) else {
-            return .failure(WireError(.cancelled, debugDetail: "the pull ended before it was served"))
-        }
-        let serving = Task { @MainActor [self] in wait.answer(await serve(request, named: representation.name)) }
-        let answer = wait.result()
-        serving.cancel()
-        serves.served(id, holding: answer.access)
-        return answer.content
+        let name = representation.name
+        return serves.content(id, token: request.token) { [self] in await serve(request, named: name) }
     }
 
     /// The answer to `request`, of the representation named `name`: a `READ_FAILED` names it as its entry.

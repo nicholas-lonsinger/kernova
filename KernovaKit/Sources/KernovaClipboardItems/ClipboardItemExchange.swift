@@ -434,15 +434,7 @@ public final class ClipboardItemExchange {
     /// source. Called on the pull's own queue, never the main thread: it waits for the main actor to read the
     /// source, and for as long as a promise it calls in takes, until the pull or its offer ends.
     nonisolated func content(_ id: ItemPullID, _ request: PullRequest) -> Result<ItemContent, WireError> {
-        dispatchPrecondition(condition: .notOnQueue(.main))
-        guard let wait = serves.open(id, token: request.token) else {
-            return .failure(WireError(.cancelled, debugDetail: "the pull ended before it was served"))
-        }
-        let serving = Task { @MainActor in wait.answer(await self.serve(request)) }
-        let answer = wait.result()
-        serving.cancel()
-        serves.served(id, holding: answer.access)
-        return answer.content
+        serves.content(id, token: request.token) { await self.serve(request) }
     }
 
     /// Serves `request` from this side's offer: its content, and the grant a FILE or FOLDER is read under.
@@ -611,7 +603,7 @@ public final class ClipboardItemExchange {
 /// The waits of the pulls this side serves, each ended by its pull's end or its offer's: every pull's content is
 /// asked for once and its `.serveEnded` arrives once, in either order, and an entry lasts until both have. A pull's
 /// FILE or FOLDER is read after its content is answered, until the pull's serve ends, so the entry holds the grant
-/// it is read under until then.
+/// it is read under until then and gives it back there, whatever else still refers to it.
 public final class ClipboardServeWaits: Sendable {
     /// A pull's content, and the grant its FILE or FOLDER is read under.
     public struct Answer: Sendable {
@@ -628,7 +620,7 @@ public final class ClipboardServeWaits: Sendable {
     }
 
     /// One pull's wait for its content: the first answer wins.
-    public final class Wait: Sendable {
+    private final class Wait: Sendable {
         let token: Data
         private let answered = Locked<Answer?>(nil)
         private let signal = DispatchSemaphore(value: 0)
@@ -637,18 +629,18 @@ public final class ClipboardServeWaits: Sendable {
             self.token = token
         }
 
-        /// Answers the wait with `answer`, unless it was answered already.
-        public func answer(_ answer: Answer) {
+        /// Answers the wait with `answer`; a wait answered already gives `answer`'s grant back.
+        func answer(_ answer: Answer) {
             let first = answered.withLock { answered -> Bool in
                 guard answered == nil else { return false }
                 answered = answer
                 return true
             }
-            if first { signal.signal() }
+            if first { signal.signal() } else { answer.access?.release() }
         }
 
         /// Parks the calling thread until the first answer.
-        public func result() -> Answer {
+        func result() -> Answer {
             signal.wait()
             guard let answer = answered.withLock({ $0 }) else { preconditionFailure("a wait signalled unanswered") }
             return answer
@@ -660,7 +652,7 @@ public final class ClipboardServeWaits: Sendable {
         case serving(Wait)
         /// Its content was served, and is read under `access`; its end is still to come.
         case served(access: SandboxFileGrants.Grant?)
-        /// It ended before its content was asked for.
+        /// Its serve ended; its content is still to be asked for, or to be answered.
         case ended
     }
 
@@ -669,9 +661,13 @@ public final class ClipboardServeWaits: Sendable {
 
     private let entries = Locked<[ItemPullID: Entry]>([:])
 
-    /// The wait for pull `id`'s content, of the offer `token`; nil when the pull already ended.
-    public func open(_ id: ItemPullID, token: Data) -> Wait? {
-        entries.withLock { entries in
+    /// The content of pull `id`, of this side's offer `token`, which `serve` answers on the main actor: the
+    /// calling thread, never the main one, waits there for the answer, or for the pull or its offer to end.
+    public func content(
+        _ id: ItemPullID, token: Data, serve: @escaping @MainActor @Sendable () async -> Answer
+    ) -> Result<ItemContent, WireError> {
+        dispatchPrecondition(condition: .notOnQueue(.main))
+        let opened = entries.withLock { entries -> Wait? in
             if case .ended = entries[id] {
                 entries[id] = nil
                 return nil
@@ -680,21 +676,22 @@ public final class ClipboardServeWaits: Sendable {
             entries[id] = .serving(wait)
             return wait
         }
-    }
-
-    /// Pull `id`'s content was answered, its FILE or FOLDER read under `access` until its serve ends; one whose
-    /// serve has ended already lets `access` go.
-    public func served(_ id: ItemPullID, holding access: SandboxFileGrants.Grant?) {
-        let ended = entries.withLock { entries -> Entry? in
-            switch entries[id] {
-            case .serving:
-                entries[id] = .served(access: access)
-                return nil
-            case .served, .ended, nil:
-                return entries.removeValue(forKey: id)
-            }
+        guard let wait = opened else {
+            return .failure(WireError(.cancelled, debugDetail: "the pull ended before it was served"))
         }
-        _ = ended
+        let serving = Task { @MainActor in wait.answer(await serve()) }
+        let answer = wait.result()
+        serving.cancel()
+        let held = entries.withLock { entries -> Bool in
+            guard case .serving = entries[id] else {
+                entries[id] = nil
+                return false
+            }
+            entries[id] = .served(access: answer.access)
+            return true
+        }
+        if !held { answer.access?.release() }
+        return answer.content
     }
 
     /// Ends the waits `event` ends: a pull's at its `.serveEnded`, every pull's of an offer of this side's at
@@ -702,22 +699,22 @@ public final class ClipboardServeWaits: Sendable {
     public func end(by event: ItemTransferEvent) {
         switch event {
         case .serveEnded(_, let id, _, _):
-            // A served pull's grant goes with its entry, once out of the lock.
-            let (wait, ended) = entries.withLock { entries -> (Wait?, Entry?) in
+            let entry = entries.withLock { entries -> Entry? in
                 let entry = entries.removeValue(forKey: id)
                 switch entry {
-                case .serving(let wait):
-                    entries[id] = .served(access: nil)
-                    return (wait, nil)
-                case .served, .ended:
-                    return (nil, entry)
-                case nil:
-                    entries[id] = .ended
-                    return (nil, nil)
+                case .serving, nil: entries[id] = .ended
+                case .served, .ended: break
                 }
+                return entry
             }
-            _ = ended
-            wait?.answer(.init(.failure(WireError(.cancelled, debugDetail: "the pull ended"))))
+            switch entry {
+            case .serving(let wait):
+                wait.answer(.init(.failure(WireError(.cancelled, debugDetail: "the pull ended"))))
+            case .served(let access):
+                access?.release()
+            case .ended, nil:
+                break
+            }
         case .offerEnded(_, .local, let token, _):
             let waits = entries.withLock { entries in
                 entries.values.compactMap { entry -> Wait? in
