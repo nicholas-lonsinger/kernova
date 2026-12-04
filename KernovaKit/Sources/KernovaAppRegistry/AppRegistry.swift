@@ -89,15 +89,19 @@ protocol AppRegistry: Sendable {
 /// exit still reports `isTerminated == false` (observed 2026-10-27 on macOS 27
 /// against a background-only app).
 struct LaunchServicesRegistry: AppRegistry {
-    /// The registered instances of that exact copy of the app.
+    /// The registered instances of that exact copy of the app, from a list
+    /// that "will only change when the main run loop is run in a common mode"
+    /// (`NSWorkspace.runningApplications`, in `NSRunningApplication.h`).
     ///
-    /// Copies sharing an identifier are filtered out by path: an open names the
-    /// bundle it wants, so another Kernova elsewhere on disk is not what it
-    /// collides with.
+    /// Matched by path alone. An open names the bundle it wants, so another
+    /// Kernova elsewhere on disk is not what it collides with; and the bundle's
+    /// identifier is not every caller's to read: the App Sandbox refused the
+    /// `kernova` tool its enclosing app's `Info.plist` in a build under the
+    /// home directory (`Bundle(url:)` answered `nil`, observed 2026-12-03 on
+    /// macOS 27.2).
     func instances(ofBundleAt bundleURL: URL) -> [any RegisteredAppInstance] {
-        guard let identifier = Bundle(url: bundleURL)?.bundleIdentifier else { return [] }
         let wanted = bundleURL.resolvingSymlinksInPath().path
-        return NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+        return NSWorkspace.shared.runningApplications
             .filter { $0.bundleURL?.resolvingSymlinksInPath().path == wanted }
             .map(RunningAppInstance.init)
     }
@@ -121,6 +125,20 @@ private struct RunningAppInstance: RegisteredAppInstance {
     /// An instance Launch Services has registered without a process identifier
     /// yet reads as running, which is what keeps a wait off an app mid-launch.
     var processHasExited: Bool { !processIsRunning(application.processIdentifier) }
+}
+
+/// Whether Launch Services holds an instance of the copy of the app at
+/// `bundleURL` whose process the kernel still has, by ``processIsRunning(_:)``'s
+/// answer: an app that is up, or one still coming up.
+///
+/// An app `open` has just started is already one of them: when `open` returned,
+/// Launch Services held the instance with its process identifier and
+/// `isFinishedLaunching == false` (observed 2026-12-03 on macOS 27.2).
+///
+/// In a process whose main run loop is not turning, every call asks about the
+/// instances the first one read: an app registered since is not among them.
+public func runningInstanceIsRegistered(ofBundleAt bundleURL: URL) -> Bool {
+    LaunchServicesRegistry().instances(ofBundleAt: bundleURL).contains { !$0.processHasExited }
 }
 
 extension RegisteredInstanceScope {

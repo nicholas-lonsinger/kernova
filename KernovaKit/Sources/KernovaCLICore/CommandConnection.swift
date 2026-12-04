@@ -1,4 +1,5 @@
 import Foundation
+import KernovaAppRegistry
 import KernovaCommandModel
 
 /// How a subcommand reaches the app.
@@ -88,28 +89,40 @@ enum CommandConnection {
         }
     }
 
-    /// Starts the app at `app` and retries the connect to its socket on
-    /// ``ConnectBackoff``'s schedule.
+    /// Retries the connect to the socket of the app at `app` on
+    /// ``ConnectBackoff``'s schedule, starting the app at the first attempt
+    /// that finds Launch Services holding no running process of it.
+    ///
+    /// A running process of the copy is the app, up or still coming up, and the
+    /// connect is what waits for it. A second process started beside it would
+    /// contend for the copy's `AppCopyClaim`, and the one that takes the claim
+    /// is the one whose launch decides whether the app shows a window: this
+    /// tool's is hidden.
     ///
     /// The first successful connect is the readiness signal; a launch Launch
     /// Services refused ends the wait early rather than spending the whole
     /// deadline on an app that is not coming.
     ///
-    /// One deadline covers both halves — waiting out a registration Launch
-    /// Services has not released, then waiting for the app to answer — so the
-    /// number the refusal below names is the one a caller actually waits.
+    /// One deadline covers everything — waiting out a process on its way down
+    /// and the registration Launch Services keeps for it, then waiting for the
+    /// app to answer — so the number the refusal below names is the one a
+    /// caller actually waits.
     private static func launchAndConnect(_ app: URL, at socketPath: String) throws -> VMCommandClient {
         let deadline = Date(timeIntervalSinceNow: ConnectBackoff.defaultDeadline)
-        AppLaunch.launch(app, by: deadline)
+        var hasLaunched = false
         for delay in ConnectBackoff.delays() {
             guard Date() < deadline else { break }
+            if !hasLaunched, !runningInstanceIsRegistered(ofBundleAt: app) {
+                AppLaunch.launch(app, by: deadline)
+                hasLaunched = true
+            }
             Thread.sleep(forTimeInterval: delay)
             if let failure = AppLaunch.reportedFailure { throw failure }
             if let client = try? VMCommandClient(socketPath: socketPath) { return client }
         }
         throw CLIFailure(
             .unavailable,
-            "Kernova was started but did not answer within "
+            "Kernova \(hasLaunched ? "was started" : "is running") but did not answer within "
                 + "\(Int(ConnectBackoff.defaultDeadline)) seconds.")
     }
 }

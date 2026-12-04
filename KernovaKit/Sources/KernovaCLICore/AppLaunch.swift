@@ -18,12 +18,10 @@ enum AppLaunch {
     /// Answers as soon as the request is away, not when the app is up.
     ///
     /// The wait ahead of it is what keeps the open off a registration Launch
-    /// Services has not released yet. Only an instance whose process is already
-    /// gone is waited out: this path is reached because the socket did not
-    /// answer, which an app still coming up explains just as well, and the
-    /// connect retry is what waits for that one. An expired wait still opens —
-    /// the open is the right next move either way, and its own refusal is what
-    /// the caller hears.
+    /// Services has not released yet, so only an instance whose process is
+    /// already gone is waited out. An expired wait still opens — the open is
+    /// the right next move either way, and its own refusal is what the caller
+    /// hears.
     ///
     /// `deadline` is the caller's whole budget, shared with the connect that
     /// follows, so what the two spend together is what the caller was told.
