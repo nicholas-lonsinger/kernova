@@ -147,7 +147,10 @@ struct VMOtherCopyHoldTests {
 
         storage.files.releaseElsewhere(held.bundleURL)
 
-        try await waitForChange { !held.activity.heldByAnotherCopy && held.configuration.displayWidth == written }
+        // Nothing may see the VM unmarked with what it read before that copy
+        // wrote, so the first look that finds the mark gone finds the write.
+        try await waitForChange { !held.activity.heldByAnotherCopy }
+        #expect(held.configuration.displayWidth == written)
         withExtendedLifetime(library) {}
     }
 

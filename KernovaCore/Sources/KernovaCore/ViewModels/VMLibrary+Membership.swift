@@ -83,12 +83,18 @@ extension VMLibrary {
         }
     }
 
-    /// Records every file of `instance`'s bundle a read refuses, read for
-    /// that alone (``VMBundle/rereadUnreadableFiles()``) — the list a
-    /// catch-up of the bundle publishes too, so a bundle is reported from one
-    /// source whichever read takes it.
-    func recordUnreadableFiles(of instance: VMInstance) {
-        recordUnreadable(instance.bundle.rereadUnreadableFiles(), under: instance.bundleURL)
+    /// Records `unreadable`, the files a read of `instance`'s bundle at rest
+    /// could not read, and reports any newly unreadable — unless the
+    /// directory the VM was read from is no longer at its path, when
+    /// `unreadable` is not evaluated and the VM, at rest, leaves the library
+    /// on the next pass.
+    func recordReadAtRest(of instance: VMInstance, unreadable: @autoclosure () -> [UnreadableConfigFile]) {
+        guard instance.bundle.isAtItsPath else {
+            Task { self.reconcileWithDisk() }
+            return
+        }
+        recordUnreadable(unreadable(), under: instance.bundleURL)
+        reportNewlyUnreadable()
     }
 
     /// Removes what an interrupted revert or resume left — a revert's staging

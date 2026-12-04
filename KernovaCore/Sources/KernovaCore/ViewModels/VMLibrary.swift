@@ -1021,21 +1021,13 @@ package final class VMLibrary: VMAdmissionPeers {
             guard let self, let instance else { return [] }
             return self.onUnsettledSession?(instance) ?? []
         }
-        // The bundle a hold kept from every read is read again as it ends —
-        // unless the directory the VM was read from is no longer at its path,
-        // when the VM, at rest now, leaves the library on the next pass.
         instance.activity.onRunLockReleased = { [weak self, weak instance] in
             guard let self, let instance else { return }
-            guard instance.bundle.isAtItsPath else {
-                Task { self.reconcileWithDisk() }
-                return
-            }
-            self.recordUnreadableFiles(of: instance)
-            self.reportNewlyUnreadable()
+            self.recordReadAtRest(of: instance, unreadable: instance.bundle.rereadUnreadableFiles())
         }
-        instance.activity.onReleasedByAnotherCopy = { [weak self, weak instance] in
+        instance.activity.onReleasedByAnotherCopy = { [weak self, weak instance] unreadable in
             guard let self, let instance else { return }
-            Task { await self.catchUp(instance) }
+            self.recordReadAtRest(of: instance, unreadable: unreadable)
         }
         // The title is Apple's account of `virtualMachine(_:didStopWithError:)`:
         // "Tells the delegate that the VM stopped because of an error."

@@ -8,11 +8,10 @@ import System
 /// reference goes.
 ///
 /// The kernel's `NOTE_FUNLOCK`, which `man 2 kqueue` documents as "the file
-/// was unlocked by calling flock(2) or close(2)": a holder's `LOCK_UN`, its
-/// close and its exit each raise it
-/// (docs/research/2026-12-03-vz-backing-file-locks.md), on a directory as on
-/// a file. Taking a lock raises nothing, so whether one is held is the
-/// caller's to ask once the watch is armed.
+/// was unlocked by calling flock(2) or close(2)" — so taking a lock raises
+/// nothing, and whether one is held is the caller's to ask once the watch is
+/// armed. On a file, another process's `LOCK_UN`, exit and `SIGKILL` were
+/// each seen to raise it (docs/research/2026-12-03-vz-backing-file-locks.md).
 public final class FileLockReleaseWatch: Sendable {
     private let source: any DispatchSourceFileSystemObject
 

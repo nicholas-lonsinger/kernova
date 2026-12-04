@@ -625,10 +625,10 @@ package final class VMCommandCore {
     /// ``info(_:)`` as this copy holds the row now, reading no file of the
     /// bundle — for a read that cannot wait. A VM at rest still asks its
     /// bundle whether another copy of Kernova holds it
-    /// (``VMActivity/probeOtherCopyHold()``), which waits on nothing.
+    /// (``VMActivity/markOtherCopyHold()``), which waits on nothing.
     package func heldInfo(_ selector: VMSelector) throws -> VMInfo {
         let entry = try resolveEntry(selector)
-        entry.vm?.activity.probeOtherCopyHold()
+        entry.vm?.activity.markOtherCopyHold()
         return info(entry)
     }
 
