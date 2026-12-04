@@ -23,26 +23,6 @@ public func processIsRunning(_ identifier: pid_t) -> Bool {
     return !(kill(identifier, 0) == -1 && errno == ESRCH)
 }
 
-// MARK: - Scope
-
-/// Which of a bundle's registered instances a deregistration wait is about.
-public enum RegisteredInstanceScope: Sendable {
-    /// Every instance registered for the bundle.
-    ///
-    /// For a caller that watched the app exit: the registration is stale from
-    /// that moment, including the sliver where the kernel has not finished
-    /// reaping the process.
-    case all
-
-    /// Only instances whose process is already gone.
-    ///
-    /// For a caller that did not watch it exit, so an app that is merely slow
-    /// to answer is left alone rather than waited out to the deadline. The
-    /// scope opens once the kernel has reaped the process: one that has exited
-    /// and not yet been reaped still answers as running.
-    case exitedProcesses
-}
-
 // MARK: - The registry
 
 /// One instance of an app as Launch Services held it when the registry was read.
@@ -55,12 +35,6 @@ protocol RegisteredAppInstance: Sendable {
     /// A fresh read can return an instance already recorded as exited before
     /// it returns none at all.
     var hasTerminated: Bool { get }
-
-    /// Whether the kernel has no process under this instance's identifier.
-    ///
-    /// Runs ahead of ``hasTerminated`` by the lag a wait exists to cover, and
-    /// answers `false` whenever it cannot tell.
-    var processHasExited: Bool { get }
 }
 
 /// The registry `NSWorkspace.openApplication` consults to decide whether an app
@@ -121,34 +95,21 @@ private struct RunningAppInstance: RegisteredAppInstance {
     var processIdentifier: pid_t { application.processIdentifier }
 
     var hasTerminated: Bool { application.isTerminated }
-
-    /// An instance Launch Services has registered without a process identifier
-    /// yet reads as running, which is what keeps a wait off an app mid-launch.
-    var processHasExited: Bool { !processIsRunning(application.processIdentifier) }
 }
 
-/// Whether Launch Services holds an instance of the copy of the app at
-/// `bundleURL` whose process the kernel still has, by ``processIsRunning(_:)``'s
-/// answer: an app that is up, or one still coming up.
+/// The process identifiers of the instances Launch Services holds for the copy
+/// of the app at `bundleURL`: an app that is up, one still coming up, and one
+/// that has exited and Launch Services has not let go. An instance with no
+/// process yet is zero or below.
 ///
 /// An app `open` has just started is already one of them: when `open` returned,
 /// Launch Services held the instance with its process identifier and
 /// `isFinishedLaunching == false` (observed 2026-12-03 on macOS 27.2).
 ///
-/// In a process whose main run loop is not turning, every call asks about the
-/// instances the first one read: an app registered since is not among them.
-public func runningInstanceIsRegistered(ofBundleAt bundleURL: URL) -> Bool {
-    LaunchServicesRegistry().instances(ofBundleAt: bundleURL).contains { !$0.processHasExited }
-}
-
-extension RegisteredInstanceScope {
-    /// Whether a wait in this scope is about `instance`.
-    func admits(_ instance: any RegisteredAppInstance) -> Bool {
-        switch self {
-        case .all: true
-        case .exitedProcesses: instance.processHasExited
-        }
-    }
+/// In a process whose main run loop is not turning, every call answers what
+/// the first one read.
+public func registeredProcessIdentifiers(ofBundleAt bundleURL: URL) -> [pid_t] {
+    LaunchServicesRegistry().instances(ofBundleAt: bundleURL).map(\.processIdentifier)
 }
 
 // MARK: - The wait
@@ -176,37 +137,47 @@ public enum AppRegistryWait {
     /// The longest a wait sleeps between two reads, in seconds.
     static let maximumRereadDelay: TimeInterval = 1
 
-    /// Blocks the calling thread until the registry has let go of every
-    /// instance of the bundle at `bundleURL` that `scope` admits when the wait
-    /// begins, or `expiry` passes; an instance registered later does not
-    /// extend the wait.
+    /// Blocks the calling thread until Launch Services has let go of every
+    /// instance of the bundle at `bundleURL` it lists when the wait begins, or
+    /// `expiry` passes; an instance registered later does not extend the wait.
     ///
-    /// - Returns: `true` once the registry has let go, `false` when `expiry`
-    ///   passed with an admitted instance still registered.
+    /// For a caller that watched the app exit: every registration is stale from
+    /// that moment, including the sliver where the kernel has not finished
+    /// reaping the process.
+    ///
+    /// - Returns: `true` once Launch Services has let go, `false` when `expiry`
+    ///   passed with an instance still registered.
     @discardableResult
     public static func awaitDeregistration(
         ofBundleAt bundleURL: URL,
-        scope: RegisteredInstanceScope,
         by expiry: Date = Date(timeIntervalSinceNow: defaultDeadline)
     ) -> Bool {
-        awaitDeregistration(
-            ofBundleAt: bundleURL, scope: scope, by: expiry,
-            registry: LaunchServicesRegistry())
+        awaitDeregistration(ofBundleAt: bundleURL, by: expiry, registry: LaunchServicesRegistry())
     }
 
-    /// ``awaitDeregistration(ofBundleAt:scope:by:)`` against a given registry,
-    /// clock, and sleep.
+    /// Blocks the calling thread until Launch Services has let go of every
+    /// process in `identifiers`, or `expiry` passes.
+    ///
+    /// - Returns: `true` once Launch Services has let go, `false` when `expiry`
+    ///   passed with one of them still registered.
+    @discardableResult
+    public static func awaitDeregistration(of identifiers: [pid_t], by expiry: Date) -> Bool {
+        awaitDeregistration(
+            of: identifiers, in: LaunchServicesRegistry(), by: expiry,
+            now: Date.init, sleep: Thread.sleep(forTimeInterval:))
+    }
+
+    /// ``awaitDeregistration(ofBundleAt:by:)`` against a given registry, clock,
+    /// and sleep.
     static func awaitDeregistration(
         ofBundleAt bundleURL: URL,
-        scope: RegisteredInstanceScope,
         by expiry: Date,
         registry: any AppRegistry,
         now: () -> Date = Date.init,
         sleep: (TimeInterval) -> Void = Thread.sleep(forTimeInterval:)
     ) -> Bool {
         awaitDeregistration(
-            of: registry.instances(ofBundleAt: bundleURL).filter { scope.admits($0) }
-                .map(\.processIdentifier),
+            of: registry.instances(ofBundleAt: bundleURL).map(\.processIdentifier),
             in: registry, by: expiry, now: now, sleep: sleep)
     }
 

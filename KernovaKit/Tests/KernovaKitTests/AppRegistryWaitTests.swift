@@ -5,8 +5,7 @@ import Testing
 
 @testable import KernovaAppRegistry
 
-/// Holding on until Launch Services has let a bundle go, and leaving a running
-/// app alone while doing it.
+/// Holding on until Launch Services has let a bundle go.
 ///
 /// Every wait runs on a ``FakeClock``: its sleeps advance virtual time and are
 /// recorded, so the back-off schedule is asserted without real time passing.
@@ -28,7 +27,7 @@ struct AppRegistryWaitTests {
             registered: [FakeRegisteredInstance()], releasedFromLookup: 3, release: .terminated,
             clock: clock)
 
-        let released = awaitDeregistration(from: registry, scope: .all, within: 20, clock: clock)
+        let released = awaitDeregistration(from: registry, within: 20, clock: clock)
 
         #expect(released)
         #expect(clock.sleeps == Array(Self.schedule.prefix(2)))
@@ -41,7 +40,7 @@ struct AppRegistryWaitTests {
         let clock = FakeClock()
         let registry = FakeAppRegistry(registered: [FakeRegisteredInstance()], clock: clock)
 
-        let released = awaitDeregistration(from: registry, scope: .all, within: 3, clock: clock)
+        let released = awaitDeregistration(from: registry, within: 3, clock: clock)
 
         #expect(!released)
         Self.expectStoppedAtDeadline(clock: clock, registry: registry, deadline: 3)
@@ -62,11 +61,10 @@ struct AppRegistryWaitTests {
     // MARK: - Entry points
 
     private func awaitDeregistration(
-        from registry: FakeAppRegistry, scope: RegisteredInstanceScope,
-        within deadline: TimeInterval, clock: FakeClock
+        from registry: FakeAppRegistry, within deadline: TimeInterval, clock: FakeClock
     ) -> Bool {
         AppRegistryWait.awaitDeregistration(
-            ofBundleAt: bundle, scope: scope, by: clock.date(after: deadline),
+            ofBundleAt: bundle, by: clock.date(after: deadline),
             registry: registry, now: clock.now, sleep: clock.sleep)
     }
 }
@@ -180,14 +178,11 @@ private struct FakeRegisteredInstance: RegisteredAppInstance {
 
     let processIdentifier: pid_t
     let hasTerminated: Bool
-    let processHasExited: Bool
 
     init(
-        processIdentifier: pid_t = FakeRegisteredInstance.identifier, terminated: Bool = false,
-        processExited: Bool = true
+        processIdentifier: pid_t = FakeRegisteredInstance.identifier, terminated: Bool = false
     ) {
         self.processIdentifier = processIdentifier
         hasTerminated = terminated
-        processHasExited = processExited
     }
 }

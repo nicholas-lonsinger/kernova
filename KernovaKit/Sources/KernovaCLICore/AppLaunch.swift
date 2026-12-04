@@ -13,21 +13,20 @@ enum AppLaunch {
     /// rather than spending its whole deadline on an app that will never come.
     static var reportedFailure: CLIFailure? { failure.withLock { $0 } }
 
-    /// Asks Launch Services for the app at `app`, as ``configuration`` says.
+    /// Asks Launch Services for the app at `app`, as ``configuration`` says,
+    /// once it has let go of `exited`: the processes of the copy it held, all
+    /// of them gone.
     ///
     /// Answers as soon as the request is away, not when the app is up.
     ///
-    /// The wait ahead of it is what keeps the open off a registration Launch
-    /// Services has not released yet, so only an instance whose process is
-    /// already gone is waited out. An expired wait still opens — the open is
-    /// the right next move either way, and its own refusal is what the caller
-    /// hears.
+    /// The wait is what keeps the open off a registration Launch Services has
+    /// not released yet. An expired wait still opens — the open is the right
+    /// next move either way, and its own refusal is what the caller hears.
     ///
     /// `deadline` is the caller's whole budget, shared with the connect that
     /// follows, so what the two spend together is what the caller was told.
-    static func launch(_ app: URL, by deadline: Date) {
-        AppRegistryWait.awaitDeregistration(
-            ofBundleAt: app, scope: .exitedProcesses, by: deadline)
+    static func launch(_ app: URL, afterReleaseOf exited: [pid_t], by deadline: Date) {
+        AppRegistryWait.awaitDeregistration(of: exited, by: deadline)
 
         let box = failure
         NSWorkspace.shared.openApplication(at: app, configuration: Self.configuration) { _, error in
@@ -70,11 +69,11 @@ enum AppLaunch {
 
 /// How long a connect waits between attempts while the app comes up.
 enum ConnectBackoff {
-    /// How long the tool waits in total for a launched app to answer.
+    /// How long the tool waits in total for an app that is not answering yet.
     ///
-    /// It covers process start alone: the app binds its socket before its first
-    /// library read lands, and the verb behind the connect waits on that read
-    /// itself.
+    /// It covers a process ending and the next one starting, no more: the app
+    /// binds its socket before its first library read lands, and the verb
+    /// behind the connect waits on that read itself.
     static let defaultDeadline: TimeInterval = 20
 
     /// The waits between successive connect attempts, in order.

@@ -5,8 +5,8 @@ import KernovaCommandModel
 /// How a subcommand reaches the app.
 enum CommandConnection {
     /// A client connected to the command socket of the Kernova this tool is
-    /// inside, starting that app when nothing is listening and
-    /// `launchIfNeeded` allows it.
+    /// inside, starting that app when it is not running and `launchIfNeeded`
+    /// allows it.
     ///
     /// The launch comes up hidden and takes no focus, so a verb typed in a
     /// terminal answers without anything appearing in front of it. `--no-launch`
@@ -90,8 +90,8 @@ enum CommandConnection {
     }
 
     /// Retries the connect to the socket of the app at `app` on
-    /// ``ConnectBackoff``'s schedule, starting the app at the first attempt
-    /// that finds Launch Services holding no running process of it.
+    /// ``ConnectBackoff``'s schedule, starting the app once none of the
+    /// processes Launch Services held for it at the first attempt is running.
     ///
     /// A running process of the copy is the app, up or still coming up, and the
     /// connect is what waits for it. A second process started beside it would
@@ -109,11 +109,12 @@ enum CommandConnection {
     /// caller actually waits.
     private static func launchAndConnect(_ app: URL, at socketPath: String) throws -> VMCommandClient {
         let deadline = Date(timeIntervalSinceNow: ConnectBackoff.defaultDeadline)
+        let registered = registeredProcessIdentifiers(ofBundleAt: app)
         var hasLaunched = false
         for delay in ConnectBackoff.delays() {
             guard Date() < deadline else { break }
-            if !hasLaunched, !runningInstanceIsRegistered(ofBundleAt: app) {
-                AppLaunch.launch(app, by: deadline)
+            if !hasLaunched, !registered.contains(where: processIsRunning) {
+                AppLaunch.launch(app, afterReleaseOf: registered, by: deadline)
                 hasLaunched = true
             }
             Thread.sleep(forTimeInterval: delay)

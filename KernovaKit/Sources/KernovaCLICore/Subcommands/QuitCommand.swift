@@ -36,7 +36,7 @@ extension KernovaCommand {
             if answer != nil { try Self.awaitExit(of: client) }
             // An expired wait is still a successful quit: Kernova has exited,
             // and only the reopen the wait clears the way for is not promised.
-            AppRegistryWait.awaitDeregistration(ofBundleAt: app, scope: .all)
+            AppRegistryWait.awaitDeregistration(ofBundleAt: app)
         }
 
         /// Reads the answer a quit gets, treating end-of-stream as success.
