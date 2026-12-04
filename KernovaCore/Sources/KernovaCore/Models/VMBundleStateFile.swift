@@ -625,6 +625,15 @@ struct VMBundleFiles: Sendable {
         (try? access.isBundleLockedElsewhere(at: url)) ?? false
     }
 
+    /// Arms a watch on the bundle directory that calls `released`, on any
+    /// thread, each time a holder lets go of a lock on it
+    /// (``VMBundleFileAccessing/watchBundleLockReleases(at:_:)``).
+    ///
+    /// - Throws: why the directory could not be opened.
+    func watchLockReleases(_ released: @escaping @Sendable () -> Void) throws -> any VMBundleLockReleaseWatch {
+        try access.watchBundleLockReleases(at: url, released)
+    }
+
     // periphery:ignore:parameters key - an access token: its type admits the caller
     /// Applies `change` to what `file` holds on disk and replaces the file with
     /// the result, answering the value the file now holds — the commit a

@@ -39,6 +39,12 @@ struct VMOtherCopyHoldTests {
             return try store.isBundleLockedElsewhere(at: bundleURL)
         }
 
+        func watchBundleLockReleases(
+            at bundleURL: URL, _ released: @escaping @Sendable () -> Void
+        ) throws -> any VMBundleLockReleaseWatch {
+            try store.watchBundleLockReleases(at: bundleURL, released)
+        }
+
         func dateAdded(ofBundleAt bundleURL: URL) -> Date? {
             store.dateAdded(ofBundleAt: bundleURL)
         }
@@ -122,6 +128,30 @@ struct VMOtherCopyHoldTests {
         instance.activity.probeOtherCopyHold()
         #expect(!instance.activity.heldByAnotherCopy)
         #expect(instance.failure == nil)
+    }
+
+    // MARK: - Release
+
+    @Test("A VM another copy held is unmarked as that copy lets go, and shows what that copy wrote")
+    func releaseUnmarksAndRereads() async throws {
+        let storage = MockVMStorageService()
+        let preferences = makeTestPreferences()
+        let library = makeWiredLibrary(storage: storage, preferences: preferences)
+        let held = library.registerFixture(name: "Held", preferences: preferences)
+        storage.files.holdElsewhere(held.bundleURL)
+        held.activity.probeOtherCopyHold()
+        try #require(held.activity.heldByAnotherCopy)
+        let written = held.configuration.displayWidth + 16
+        try VMStagedBundle.fixtureForTesting(at: held.bundleURL, access: storage.files)
+            .update(.configuration) { $0.displayWidth = written }
+
+        storage.files.releaseElsewhere(held.bundleURL)
+
+        // Nothing may see the VM unmarked with what it read before that copy
+        // wrote, so the first look that finds the mark gone finds the write.
+        try await waitForChange { !held.activity.heldByAnotherCopy }
+        #expect(held.configuration.displayWidth == written)
+        withExtendedLifetime(library) {}
     }
 
     // MARK: - Identity

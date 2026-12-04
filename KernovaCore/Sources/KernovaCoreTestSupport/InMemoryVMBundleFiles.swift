@@ -18,6 +18,9 @@ import Synchronization
 /// Every bundle's run lock is held in memory, keyed by the bundle URL and
 /// re-keyed by ``moveBundle(from:to:)`` as a rename carries the real one;
 /// ``holdElsewhere(_:)`` stands in for another copy of Kernova holding it.
+/// Letting go of a lock — this copy's holder going, or
+/// ``releaseElsewhere(_:)`` — calls every watch armed on its bundle, as the
+/// kernel's release event does.
 ///
 /// Lock-based because the protocol is `Sendable` and the library reads bundles
 /// from detached tasks.
@@ -40,6 +43,8 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
         var datesAdded: [URL: Date] = [:]
         /// Which bundle each live holder locks, re-keyed with its bundle.
         var holders: [UUID: URL] = [:]
+        /// The watches armed on each bundle's locks, re-keyed with it.
+        var watches: [UUID: (bundle: URL, released: @Sendable () -> Void)] = [:]
         /// The bundles whose granted reads hold their answer back
         /// (``holdReadAnswers(at:)``).
         var answerHolds: [URL: ReadAnswerHold] = [:]
@@ -50,6 +55,11 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
                 throw CocoaError(.fileReadCorruptFile)
             }
             return bundles[bundle]?[relativePath]
+        }
+
+        /// What each watch armed on `bundle` calls.
+        func watches(of bundle: URL) -> [@Sendable () -> Void] {
+            watches.values.filter { $0.bundle == bundle }.map(\.released)
         }
 
         mutating func replace(_ relativePath: String, in bundle: URL, with data: Data) throws {
@@ -166,6 +176,9 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
             if $0.lockedElsewhere.remove(Self.key(source)) != nil {
                 $0.lockedElsewhere.insert(Self.key(destination))
             }
+            for (id, watch) in $0.watches where watch.bundle == Self.key(source) {
+                $0.watches[id] = (Self.key(destination), watch.released)
+            }
             if let added = $0.datesAdded.removeValue(forKey: Self.key(source)) {
                 $0.datesAdded[Self.key(destination)] = added
             }
@@ -190,10 +203,15 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
         state.withLock { _ = $0.lockedElsewhere.insert(Self.key(url)) }
     }
 
-    /// Ends the hold ``holdElsewhere(_:)`` stood for.
+    /// Ends the hold ``holdElsewhere(_:)`` stood for, calling every watch
+    /// armed on the bundle at `url`.
     func releaseElsewhere(_ url: URL) {
         if let target { return target.releaseElsewhere(url) }
-        state.withLock { _ = $0.lockedElsewhere.remove(Self.key(url)) }
+        let released = state.withLock { state -> [@Sendable () -> Void] in
+            guard state.lockedElsewhere.remove(Self.key(url)) != nil else { return [] }
+            return state.watches(of: Self.key(url))
+        }
+        for watch in released { watch() }
     }
 
     /// Thrown by every later lock attempt on the bundle at `url`, as opening a
@@ -232,9 +250,26 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
     }
 
     fileprivate func releaseHolder(_ id: UUID) {
-        state.withLock {
-            guard let url = $0.holders.removeValue(forKey: id) else { return }
-            $0.lockedByThisCopy.remove(url)
+        let released = state.withLock { state -> [@Sendable () -> Void] in
+            guard let url = state.holders.removeValue(forKey: id) else { return [] }
+            state.lockedByThisCopy.remove(url)
+            return state.watches(of: url)
+        }
+        for watch in released { watch() }
+    }
+
+    /// What keeps one watch armed, disarming it as it goes.
+    private final class Watch: Sendable {
+        let store: InMemoryVMBundleFiles
+        let id: UUID
+
+        init(store: InMemoryVMBundleFiles, id: UUID) {
+            self.store = store
+            self.id = id
+        }
+
+        deinit {
+            store.state.withLock { _ = $0.watches.removeValue(forKey: id) }
         }
     }
 
@@ -373,6 +408,21 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
         if let target { return try target.isBundleLockedElsewhere(at: bundleURL) }
         let key = Self.key(bundleURL)
         return state.withLock { $0.lockedElsewhere.contains(key) || $0.lockedByThisCopy.contains(key) }
+    }
+
+    /// Throws what ``setLockError(_:at:)`` set for the bundle, as opening a
+    /// directory that has gone would.
+    func watchBundleLockReleases(
+        at bundleURL: URL, _ released: @escaping @Sendable () -> Void
+    ) throws -> any VMBundleLockReleaseWatch {
+        if let target { return try target.watchBundleLockReleases(at: bundleURL, released) }
+        let key = Self.key(bundleURL)
+        let id = UUID()
+        try state.withLock { state in
+            if let error = state.lockErrors[key] { throw error }
+            state.watches[id] = (key, released)
+        }
+        return Watch(store: self, id: id)
     }
 
     /// What ``setDateAdded(_:at:)`` set for a bundle this store holds,

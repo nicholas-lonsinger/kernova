@@ -21,6 +21,12 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
         try ExclusiveFileLock.isHeld(at: bundleURL)
     }
 
+    func watchBundleLockReleases(
+        at bundleURL: URL, _ released: @escaping @Sendable () -> Void
+    ) throws -> any VMBundleLockReleaseWatch {
+        try FileLockReleaseWatch(at: bundleURL, released: released)
+    }
+
     func dateAdded(ofBundleAt bundleURL: URL) -> Date? {
         // A fresh URL, so no value an earlier read cached on it answers.
         let url = URL(fileURLWithPath: bundleURL.path(percentEncoded: false), isDirectory: true)

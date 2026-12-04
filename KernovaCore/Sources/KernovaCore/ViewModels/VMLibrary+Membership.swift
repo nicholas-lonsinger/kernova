@@ -48,26 +48,28 @@ extension VMLibrary {
     /// answers about every VM: each VM's bundle through a read of its own
     /// (``requestRead(of:purpose:)``), awaited.
     ///
-    /// Run on events, never on a timer: an `flock` raises no file-system event
-    /// to watch, so a mark stays what the last of these found.
+    /// Run on requests, never on a timer: a hold another copy takes is
+    /// learned only by a look such as this one (``VMRunLockHold``).
     func catchUpWithOtherCopies() async {
         networks.reload()
         organization.reload()
         recordUnreadableLibraryFiles()
         reportNewlyUnreadable()
-        for read in instances.compactMap(catchUpRead(of:)) { await read.land() }
+        for read in instances.compactMap(requestCatchUpRead(of:)) { await read.land() }
     }
 
     /// Catches `instance` alone up with what another copy of Kernova holds and
     /// wrote, through a read of its bundle, reading no library file.
     func catchUp(_ instance: VMInstance) async {
-        await catchUpRead(of: instance)?.land()
+        await requestCatchUpRead(of: instance)?.land()
     }
 
-    /// The read that catches `instance` up, `nil` for a VM a catch-up does
-    /// not re-read: one not at rest, or holding its run lock, whose bundle no
-    /// other copy can have written (``VMActivity/catchUpTicket()``).
-    private func catchUpRead(of instance: VMInstance) -> BundleRead? {
+    /// Asks for the read that catches `instance` up, answering it — `nil` for
+    /// a VM a catch-up does not re-read: one not at rest, or holding its run
+    /// lock, whose bundle no other copy can have written
+    /// (``VMActivity/catchUpTicket()``).
+    @discardableResult
+    func requestCatchUpRead(of instance: VMInstance) -> BundleRead? {
         guard instance.activity.catchUpTicket() != nil else { return nil }
         return requestRead(of: instance.bundleURL, purpose: .refresh)
     }
@@ -81,14 +83,6 @@ extension VMLibrary {
         if let file = organization.file {
             recordUnreadable([organization.state.unreadable].compactMap { $0 }, under: file.url)
         }
-    }
-
-    /// Records every file of `instance`'s bundle a read refuses, read for
-    /// that alone (``VMBundle/rereadUnreadableFiles()``) — the list a
-    /// catch-up of the bundle publishes too, so a bundle is reported from one
-    /// source whichever read takes it.
-    func recordUnreadableFiles(of instance: VMInstance) {
-        recordUnreadable(instance.bundle.rereadUnreadableFiles(), under: instance.bundleURL)
     }
 
     /// Removes what an interrupted revert or resume left — a revert's staging

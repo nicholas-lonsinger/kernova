@@ -61,26 +61,18 @@ enum VMBackingFileRelease {
         (try? ExclusiveFileLock.isHeld(at: file)) == true
     }
 
-    /// Returns when a lock on `file` is next released — the kernel's
-    /// `NOTE_FUNLOCK`, which an unlock, a close and the holder's exit all
-    /// raise — at once when none is held, or after `limit`. Whether the file
-    /// is free then is the caller's to look at: another lock may remain.
+    /// Returns when a lock on `file` is next released
+    /// (``FileLockReleaseWatch``), at once when none is held, or after
+    /// `limit`. Whether the file is free then is the caller's to look at:
+    /// another lock may remain.
     ///
     /// - Throws: `CancellationError` when the task is cancelled first; the
     ///   `errno` of a file that cannot be opened to be watched.
     private static func unlock(of file: URL, within limit: Duration) async throws {
-        let descriptor = open(file.path(percentEncoded: false), O_EVTONLY | O_CLOEXEC)
-        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let (unlocks, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: .funlock)
-        source.setEventHandler { continuation.yield() }
-        source.setCancelHandler {
-            close(descriptor)
-            continuation.finish()
-        }
-        source.resume()
-        defer { source.cancel() }
-        // Looked at only now the source is armed: a release since the caller's
+        let watch = try FileLockReleaseWatch(at: file) { continuation.yield() }
+        defer { withExtendedLifetime(watch) {} }
+        // Looked at only now the watch is armed: a release since the caller's
         // look raised no event here.
         guard isHeld(file) else { return }
         try await withThrowingTaskGroup(of: Void.self) { group in

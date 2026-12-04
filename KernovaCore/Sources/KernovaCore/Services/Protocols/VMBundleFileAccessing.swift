@@ -4,6 +4,10 @@ import Foundation
 /// moment the last reference goes.
 package typealias VMBundleLockHolder = AnyObject & Sendable
 
+/// What keeps a watch on a bundle's locks armed for as long as it is
+/// retained, disarmed the moment the last reference goes.
+package typealias VMBundleLockReleaseWatch = AnyObject & Sendable
+
 /// Where a VM bundle's state files are read and replaced, one coordinated
 /// access at a time, and where its directory's run lock is taken.
 ///
@@ -30,6 +34,18 @@ package protocol VMBundleFileAccessing: Sendable {
     ///
     /// - Throws: why the directory could not be opened.
     func isBundleLockedElsewhere(at bundleURL: URL) throws -> Bool
+
+    /// Arms a watch on the bundle directory at `bundleURL` that calls
+    /// `released`, on any thread, each time a holder lets go of a lock on it
+    /// — another copy of Kernova's run lock among them. Taking a lock calls
+    /// nothing.
+    ///
+    /// The watch rides the directory's inode, as the run lock does.
+    ///
+    /// - Throws: why the directory could not be opened.
+    func watchBundleLockReleases(
+        at bundleURL: URL, _ released: @escaping @Sendable () -> Void
+    ) throws -> any VMBundleLockReleaseWatch
 
     /// When the bundle directory at `bundleURL` was put in the directory
     /// holding it (`URLResourceKey.addedToDirectoryDateKey`), `nil` where its
