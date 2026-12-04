@@ -178,18 +178,40 @@ package final class VMBundle {
     // MARK: - Run lock
 
     /// Takes the cross-copy run lock on this bundle's directory without
-    /// waiting — `nil` when another copy of Kernova holds it.
+    /// waiting, or — when another copy of Kernova holds it — answers a watch
+    /// that calls `released`, on any thread, each time a lock on the
+    /// directory is let go.
     ///
-    /// - Throws: why the directory could not be opened.
-    func lockRun() throws -> VMBundleRunLock? {
-        guard let holder = try files.lockRun() else { return nil }
-        return VMBundleRunLock(holder: holder)
+    /// The watch is armed before the attempt that found the lock held, so
+    /// that copy letting go after the attempt is seen.
+    ///
+    /// - Throws: why the directory could not be opened, for the lock or for
+    ///   the watch.
+    func lockRun(watching released: @escaping @Sendable () -> Void) throws -> VMBundleRunLockAttempt {
+        if let holder = try files.lockRun() { return .taken(VMBundleRunLock(holder: holder)) }
+        let watch = try files.watchLockReleases(released)
+        if let holder = try files.lockRun() { return .taken(VMBundleRunLock(holder: holder)) }
+        return .heldElsewhere(VMBundleRunLockWatch(watch: watch))
     }
 
     /// Whether another copy of Kernova holds this bundle's run lock
     /// (``VMBundleFiles/isRunLockedElsewhere()``).
     func isRunLockedElsewhere() -> Bool {
         files.isRunLockedElsewhere()
+    }
+
+    /// A watch that calls `released`, on any thread, each time a lock on this
+    /// bundle's directory is let go, when another copy of Kernova holds its
+    /// run lock — armed before the look that found the lock held, so that
+    /// copy letting go after the look is seen; `nil` when no copy holds it.
+    ///
+    /// A directory that cannot be opened to be watched reads as not held,
+    /// as ``VMBundleFiles/isRunLockedElsewhere()`` reads one it cannot open.
+    func watchOtherCopysHold(_ released: @escaping @Sendable () -> Void) -> VMBundleRunLockWatch? {
+        guard files.isRunLockedElsewhere(), let watch = try? files.watchLockReleases(released),
+            files.isRunLockedElsewhere()
+        else { return nil }
+        return VMBundleRunLockWatch(watch: watch)
     }
 
     /// Reads the state files in one coordinated read and publishes what they
@@ -694,15 +716,38 @@ extension VMBundle {
 /// The cross-copy run lock on one bundle directory, held from its acquire
 /// until it is dropped.
 ///
-/// Minted only by ``VMBundle/lockRun()``, and non-copyable, so its one holder
-/// — the ``VMActivity`` of the VM whose bundle it locks — is the only thing
-/// that releases it. It locks the directory, which a rename keeps, so the
-/// lock holds wherever ``VMBundle/relocate(to:)`` follows the bundle while
-/// the VM runs.
+/// Minted only by ``VMBundle/lockRun(watching:)``, and non-copyable, so its
+/// one holder — the ``VMActivity`` of the VM whose bundle it locks — is the
+/// only thing that releases it. It locks the directory, which a rename keeps,
+/// so the lock holds wherever ``VMBundle/relocate(to:)`` follows the bundle
+/// while the VM runs.
 struct VMBundleRunLock: ~Copyable, Sendable {
     private let holder: any VMBundleLockHolder
 
     fileprivate init(holder: any VMBundleLockHolder) {
         self.holder = holder
     }
+}
+
+/// A watch on another copy of Kernova's hold of one bundle's run lock, armed
+/// before the look that found the lock held and disarmed when it is dropped.
+///
+/// Minted only by ``VMBundle/lockRun(watching:)`` and
+/// ``VMBundle/watchOtherCopysHold(_:)``, and non-copyable, so its one holder
+/// is the ``VMActivity`` that records the hold. It rides the directory, as
+/// the run lock does.
+struct VMBundleRunLockWatch: ~Copyable, Sendable {
+    private let watch: any VMBundleLockReleaseWatch
+
+    fileprivate init(watch: any VMBundleLockReleaseWatch) {
+        self.watch = watch
+    }
+}
+
+/// What ``VMBundle/lockRun(watching:)`` found.
+enum VMBundleRunLockAttempt: ~Copyable {
+    /// This copy took the lock.
+    case taken(VMBundleRunLock)
+    /// Another copy holds it, watched for letting go.
+    case heldElsewhere(VMBundleRunLockWatch)
 }

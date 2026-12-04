@@ -48,8 +48,8 @@ extension VMLibrary {
     /// answers about every VM: each VM's bundle through a read of its own
     /// (``requestRead(of:purpose:)``), awaited.
     ///
-    /// Run on events, never on a timer: an `flock` raises no file-system event
-    /// to watch, so a mark stays what the last of these found.
+    /// Run on requests, never on a timer: a hold another copy takes is
+    /// learned only by a look such as this one (``VMRunLockHold``).
     func catchUpWithOtherCopies() async {
         networks.reload()
         organization.reload()

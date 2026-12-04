@@ -58,7 +58,7 @@ package final class VMActivity {
 
     /// Whether this copy last found another copy of Kernova holding the VM's
     /// run lock — by a lock attempt, a probe or a refused write — only ever
-    /// while the VM is at rest here.
+    /// while the VM is at rest here, and until that copy lets go of it.
     var heldByAnotherCopy: Bool {
         access(keyPath: \.heldByAnotherCopy)
         return hold.isAnotherCopy
@@ -97,6 +97,13 @@ package final class VMActivity {
     ///
     /// Wired by `VMLibrary.wireHooks(for:)`.
     @ObservationIgnored var onRunLockReleased: (@MainActor () -> Void)?
+
+    /// Fired when a look finds another copy of Kernova no longer holding the
+    /// VM it was marked held by, so the bundle, which that copy may have
+    /// written, is read again.
+    ///
+    /// Wired by `VMLibrary.wireHooks(for:)`.
+    @ObservationIgnored var onReleasedByAnotherCopy: (@MainActor () -> Void)?
 
     /// Fired once for each session of this VM that ends because
     /// Virtualization stopped it with an error, with the error's description,
@@ -751,17 +758,20 @@ package final class VMActivity {
     /// bundle and where it rests — what another copy may have changed while
     /// this one held nothing — answering whether it took one.
     ///
-    /// A lock another copy holds is recorded as ``VMRunLockHold/anotherCopy``,
+    /// A lock another copy holds is recorded as ``VMRunLockHold/anotherCopy(_:)``,
     /// which the decision that follows refuses. A VM already holding the lock
     /// — an operation an ending's hook begins — keeps it and re-reads nothing:
     /// no other copy can have written its bundle since.
     private func takeRunLock(on owner: VMInstance) throws -> Bool {
         guard lifecycle.isAtRest, !hold.isThisCopy else { return false }
-        guard let lock = try owner.bundle.lockRun() else {
-            setHold(.anotherCopy)
+        let attempt = try owner.bundle.lockRun(watching: otherCopysRelease)
+        switch consume attempt {
+        case .heldElsewhere(let watch):
+            setHold(.anotherCopy(watch))
             return false
+        case .taken(let lock):
+            setHold(.thisCopy(lock))
         }
-        setHold(.thisCopy(lock))
         do {
             try owner.bundle.refresh()
         } catch {
@@ -967,9 +977,16 @@ package final class VMActivity {
     /// Records what asking the bundle found about another copy's hold on it —
     /// only for a VM at rest holding no lock, the one case where a holder the
     /// bundle reports can only be another copy.
+    ///
+    /// A hold the look found may have ended since, so the bundle is asked
+    /// again (``probeOtherCopyHold()``).
     func recordOtherCopyHold(heldElsewhere: Bool) {
         guard lifecycle.isAtRest, !hold.isThisCopy else { return }
-        setHold(heldElsewhere ? .anotherCopy : .none)
+        if heldElsewhere {
+            probeOtherCopyHold()
+        } else {
+            setHold(.none)
+        }
     }
 
     /// Catches a VM at rest up with whether another copy of Kernova holds its
@@ -986,12 +1003,35 @@ package final class VMActivity {
     /// Asks the bundle of a VM at rest holding no lock whether another copy
     /// of Kernova holds it — a lock probe, which waits on nothing — and
     /// records the answer: the bundle it asked, `nil` when it asked none.
+    ///
+    /// A hold found is recorded with the watch on that copy letting go
+    /// (``VMBundle/watchOtherCopysHold(_:)``) — the one a VM already marked
+    /// held keeps. A VM marked held that is found free is cleared, and its
+    /// bundle read again (``onReleasedByAnotherCopy``).
     @discardableResult
     func probeOtherCopyHold() -> VMBundle? {
         guard lifecycle.isAtRest, !hold.isThisCopy, let owner else { return nil }
         let bundle = owner.bundle
-        recordOtherCopyHold(heldElsewhere: bundle.isRunLockedElsewhere())
+        if hold.isAnotherCopy {
+            guard !bundle.isRunLockedElsewhere() else { return bundle }
+            setHold(.none)
+            onReleasedByAnotherCopy?()
+        } else if let watch = bundle.watchOtherCopysHold(otherCopysRelease) {
+            setHold(.anotherCopy(watch))
+        }
         return bundle
+    }
+
+    /// What a watch on another copy's hold calls, on any thread, each time a
+    /// lock on the bundle is let go: the bundle is asked again on the main
+    /// actor (``probeOtherCopyHold()``) while the VM is still marked held.
+    private var otherCopysRelease: @Sendable () -> Void {
+        { [weak self] in
+            Task { @MainActor in
+                guard let self, self.hold.isAnotherCopy else { return }
+                self.probeOtherCopyHold()
+            }
+        }
     }
 
     /// Re-reads `bundle`'s four state files and where the VM rests, answering
@@ -1457,11 +1497,11 @@ package final class VMActivity {
     func takeRunLockForTesting() {
         guard !hold.isThisCopy, let owner else { return }
         do {
-            guard let lock = try owner.bundle.lockRun() else {
-                setHold(.anotherCopy)
-                return
+            let attempt = try owner.bundle.lockRun(watching: otherCopysRelease)
+            switch consume attempt {
+            case .heldElsewhere(let watch): setHold(.anotherCopy(watch))
+            case .taken(let lock): setHold(.thisCopy(lock))
             }
-            setHold(.thisCopy(lock))
         } catch {
             preconditionFailure("A fixture's run lock could not be taken: \(error)")
         }
@@ -1761,13 +1801,17 @@ package final class VMActivity {
 
 /// Whose copy of Kernova holds a VM's bundle run lock, as that VM's
 /// ``VMActivity`` last learned it.
+///
+/// A hold another copy takes is learned only by the next look, and its end
+/// as it comes, through the watch the hold carries.
 enum VMRunLockHold: ~Copyable {
     /// No copy, as far as this one knows.
     case none
     /// This copy, holding the lock itself.
     case thisCopy(VMBundleRunLock)
-    /// Another copy, as this copy's last lock attempt or probe found.
-    case anotherCopy
+    /// Another copy, as this copy's last lock attempt or probe found, watched
+    /// for letting go since before that look.
+    case anotherCopy(VMBundleRunLockWatch)
 
     var isThisCopy: Bool {
         switch self {

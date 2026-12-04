@@ -1033,6 +1033,10 @@ package final class VMLibrary: VMAdmissionPeers {
             self.recordUnreadableFiles(of: instance)
             self.reportNewlyUnreadable()
         }
+        instance.activity.onReleasedByAnotherCopy = { [weak self, weak instance] in
+            guard let self, let instance else { return }
+            Task { await self.catchUp(instance) }
+        }
         // The title is Apple's account of `virtualMachine(_:didStopWithError:)`:
         // "Tells the delegate that the VM stopped because of an error."
         instance.activity.onSessionStoppedWithError = { [weak self, weak instance] message in
