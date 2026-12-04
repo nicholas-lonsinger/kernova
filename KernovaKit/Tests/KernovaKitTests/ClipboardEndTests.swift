@@ -108,6 +108,35 @@ struct ClipboardEndTests {
         #expect(pair.hostPasteboard.sandbox.grants(of: copied) == 0)
     }
 
+    /// When a pull's serve ends, against its content's answer.
+    enum ServeEnd: CaseIterable, Sendable {
+        case afterItsAnswer
+        case beforeItsAnswer
+    }
+
+    @Test("A serve's end gives its grant back while something else still refers to it", arguments: ServeEnd.allCases)
+    func serveEndGivesItsGrantBackWhateverRefersToIt(end: ServeEnd) async throws {
+        let sandbox = FakeSandbox()
+        let file = scratch.url.appendingPathComponent("served.txt")
+        let grant = try #require(sandbox.fileGrants.startAccessing(file))
+        let waits = ClipboardServeWaits()
+        let id = ItemPullID(generation: ConnectionGeneration(rawValue: 1), stream: StreamID(rawValue: 1))
+        let ended = ItemTransferEvent.serveEnded(.clipboard, id, PullRequest(), .landed)
+
+        _ = try await offCooperativePool {
+            waits.content(id, token: Data()) {
+                if end == .beforeItsAnswer { waits.end(by: ended) }
+                return .init(.success(.tree(path: file.path)), access: grant)
+            }
+        }
+        if end == .afterItsAnswer { waits.end(by: ended) }
+
+        withExtendedLifetime(grant) {
+            #expect(sandbox.grants(of: file) == 0)
+        }
+        #expect(sandbox.unheldGiveBacks.isEmpty)
+    }
+
     // MARK: - The poll
 
     @Test("A copied zero-byte file is offered like any other, with nothing left out")
