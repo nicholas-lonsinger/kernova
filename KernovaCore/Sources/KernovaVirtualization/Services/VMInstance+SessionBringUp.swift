@@ -16,7 +16,8 @@ extension VMInstance {
     /// drift apart.
     ///
     /// - Throws: ``VirtualizationError/fileLockHeld(label:)`` when a lock
-    ///   outlasts the wait, with nothing adopted.
+    ///   outlasts the wait, or `CancellationError` when the task is cancelled
+    ///   during it, with nothing adopted either way.
     func bringUpSession(
         _ attempt: consuming VMSessionAttempt, with result: sending ConfigurationBuilder.BuildResult
     ) async throws -> VMSession {

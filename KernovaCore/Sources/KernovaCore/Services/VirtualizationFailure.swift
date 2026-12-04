@@ -10,7 +10,6 @@ package enum VirtualizationFailure {
         static let errorDomain = "VZErrorDomain"
 
         enum Code: Int {
-            case invalidVirtualMachineConfiguration = 2
             case virtualMachineLimitExceeded = 6
         }
     }

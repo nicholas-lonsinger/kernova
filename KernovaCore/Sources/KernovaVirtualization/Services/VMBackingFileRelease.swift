@@ -9,11 +9,11 @@ import Virtualization
 ///
 /// Virtualization runs each VM in a process of its own, which holds an
 /// advisory lock on every file the VM writes and lets go of the last only as
-/// it exits — after Kernova has released the `VZVirtualMachine`, by more the
-/// more guest memory there is to tear down. No Virtualization API reports
-/// that exit, and a start that reaches a file still locked is refused as an
-/// invalid configuration, so a bring-up starts its VM only once the locks are
-/// seen gone (docs/research/2026-12-03-vz-backing-file-locks.md).
+/// it exits, some time after Kernova has released the `VZVirtualMachine`. No
+/// Virtualization API reports that exit, and a start that reaches a file
+/// still locked is refused as an invalid configuration, so a bring-up starts
+/// its VM only once the locks are seen gone
+/// (docs/research/2026-12-03-vz-backing-file-locks.md).
 ///
 /// A file the VM only reads is not waited for: Virtualization shares its lock
 /// on one, so a session going away refuses nothing.
@@ -33,20 +33,21 @@ enum VMBackingFileRelease {
     /// is Virtualization's to report.
     ///
     /// - Throws: ``VirtualizationError/fileLockHeld(label:)`` naming a file
-    ///   still locked at ``deadline``, or when the task is cancelled first —
-    ///   the lock is why the bring-up ended either way.
+    ///   still locked at ``deadline``; `CancellationError` when the task is
+    ///   cancelled first.
     @concurrent
     static func wait(for files: [URL], ofVMNamed name: String, bundleURL: URL) async throws {
         let clock = ContinuousClock()
         let start = clock.now
         while let held = files.first(where: { (try? ExclusiveFileLock.isHeld(at: $0)) == true }) {
-            guard clock.now - start < deadline, (try? await clock.sleep(for: pollInterval)) != nil else {
+            guard clock.now - start < deadline else {
                 logger.log(
                     .error,
                     "Another process still holds a lock on '\(held.path(percentEncoded: false), privacy: .public)' after \(String(describing: clock.now - start), privacy: .public); not starting '\(name, privacy: .public)'"
                 )
                 throw VirtualizationError.fileLockHeld(label: label(for: held, bundleURL: bundleURL))
             }
+            try await clock.sleep(for: pollInterval)
         }
         let waited = clock.now - start
         if waited >= pollInterval {
