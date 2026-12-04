@@ -258,7 +258,7 @@ package final class VMBundle {
         for unreadable in read.unreadableFiles {
             Self.logger.log(
                 .warning,
-                "Re-read '\(read.configuration.name, privacy: .public)' leaving \(unreadable.fileName, privacy: .public) in place: \(unreadable.summary, privacy: .public)"
+                "Re-read '\(read.configuration.name, privacy: .public)', leaving a file it can\u{2019}t read in place: \(unreadable.statement, privacy: .public)"
             )
         }
         publications += 1

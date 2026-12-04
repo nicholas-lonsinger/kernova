@@ -40,7 +40,7 @@ package struct ConfigCheckReport: Equatable {
     package var body: String {
         let entries = files.map { file in
             ([file.owner.title, "  " + relativePath(of: file.url)]
-                + file.problems.map { "  " + $0.reportLine(fileName: file.fileName) })
+                + file.problems.map { "  " + $0.reportLine })
                 .joined(separator: "\n")
         }
         guard !beingRead.isEmpty else { return entries.joined(separator: "\n\n") }

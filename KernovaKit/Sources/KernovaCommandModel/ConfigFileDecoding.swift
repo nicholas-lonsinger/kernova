@@ -408,31 +408,36 @@ public struct ConfigProblem: Sendable, Equatable {
     /// Whether Use Defaults has something to do about it.
     public var isRepairable: Bool { repair != nil }
 
-    /// The problem in one clause, in a file named `fileName`.
-    public func summary(fileName: String) -> String {
-        let at = (issuePath ?? path)?.description ?? "$"
-        switch issue {
-        case .unrecognized(let found?):
-            return "\(at): \u{201C}\(found)\u{201D} is not a recognized value"
-        case .unrecognized(nil):
-            return "\(at): the value is not a recognized one"
-        case .missing:
-            return "\(at): no value"
-        case .notJSON(let detail):
-            return "\(fileName) isn\u{2019}t valid JSON (\(Self.clause(detail)))"
-        case .fileMissing:
-            return "\(fileName) is missing"
-        case .fileUnreadable(let reason):
-            return "\(fileName) can\u{2019}t be opened: \(Self.clause(reason))"
-        case .other(let reason):
-            return path == nil && issuePath == nil ? Self.clause(reason) : "\(at): \(Self.clause(reason))"
+    /// The problem as a sentence about the file `file` names, without its
+    /// closing period — `file` being the only place it names the file: a
+    /// problem with the file as a whole as `file`'s predicate, any other as
+    /// what `file` could not be read for.
+    public func sentence(about file: String) -> String {
+        switch statement {
+        case .file(let predicate): "\(file) \(predicate)"
+        case .content(let clause): "\(file) could not be read: \(clause)"
         }
     }
 
-    /// The problem as the check's report states it: what was found, and what
-    /// Use Defaults does about it.
-    public func reportLine(fileName: String) -> String {
-        let summary = summary(fileName: fileName)
+    /// The problem after `failure`, a clause that already says the file
+    /// could not be read, without the closing period: a problem in what the
+    /// file holds as what `failure` is about, one with the file as a whole as
+    /// a sentence of its own about `file`.
+    public func sentence(after failure: String, file: String) -> String {
+        switch statement {
+        case .file(let predicate): "\(failure). \(file) \(predicate)"
+        case .content(let clause): "\(failure): \(clause)"
+        }
+    }
+
+    /// The problem as the check's report states it under the file's path:
+    /// what was found, and what Use Defaults does about it.
+    public var reportLine: String {
+        let found =
+            switch statement {
+            case .file(let predicate): "The file \(predicate)"
+            case .content(let clause): clause
+            }
         switch repair {
         case .useDefault(let defaultText)?:
             let shown =
@@ -441,12 +446,43 @@ public struct ConfigProblem: Sendable, Equatable {
                 case ""?: "\u{201C}\u{201D}"
                 case let text?: text
                 }
-            guard issuePath != nil, let path else { return "\(summary). Default: \(shown)." }
-            return "\(summary). Default for \(path): \(shown)."
+            guard issuePath != nil, let path else { return "\(found). Default: \(shown)." }
+            return "\(found). Default for \(path): \(shown)."
         case .removeEntry?:
-            return "\(summary). Use Defaults removes this entry."
+            return "\(found). Use Defaults removes this entry."
         case nil:
-            return "\(summary). Kernova can\u{2019}t repair this file."
+            return "\(found). Kernova can\u{2019}t repair this file."
+        }
+    }
+
+    /// What is wrong, in words that name no file.
+    private enum Statement {
+        /// A problem with the file as a whole, as a predicate whose subject
+        /// names the file: "isn't valid JSON (…)".
+        case file(predicate: String)
+        /// A problem in what the file holds, as a clause that locates it
+        /// where it can: "$.cpus: “x” is not a recognized value".
+        case content(String)
+    }
+
+    private var statement: Statement {
+        let at = (issuePath ?? path)?.description ?? "$"
+        switch issue {
+        case .unrecognized(let found?):
+            return .content("\(at): \u{201C}\(found)\u{201D} is not a recognized value")
+        case .unrecognized(nil):
+            return .content("\(at): the value is not a recognized one")
+        case .missing:
+            return .content("\(at): no value")
+        case .notJSON(let detail):
+            return .file(predicate: "isn\u{2019}t valid JSON (\(Self.clause(detail)))")
+        case .fileMissing:
+            return .file(predicate: "is missing")
+        case .fileUnreadable(let reason):
+            return .file(predicate: "can\u{2019}t be opened: \(Self.clause(reason))")
+        case .other(let reason):
+            let reason = Self.clause(reason)
+            return .content(path == nil && issuePath == nil ? reason : "\(at): \(reason)")
         }
     }
 

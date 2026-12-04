@@ -96,8 +96,7 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
         do {
             return try files.data(atRelativePath: relativePath)
         } catch {
-            throw unreadable(
-                in: bundleURL, owner: owner, .fileUnreadable(reason: error.localizedDescription))
+            throw unreadable(in: bundleURL, owner: owner, .fileUnreadable(error))
         }
     }
 
@@ -263,7 +262,7 @@ private struct VMSnapshotConfigurationRead {
     func unreadable(in bundleURL: URL, owner: UnreadableConfigFile.Owner) -> UnreadableConfigFile? {
         switch bytes {
         case .failure(let error):
-            file.unreadable(in: bundleURL, owner: owner, .fileUnreadable(reason: error.localizedDescription))
+            file.unreadable(in: bundleURL, owner: owner, .fileUnreadable(error))
         case .success(let data):
             refusal.map { file.unreadable(refusing: data, with: $0, in: bundleURL, owner: owner) }
         }
@@ -607,7 +606,7 @@ struct VMBundleFiles: Sendable {
         UnreadableConfigFile(
             location: .bundle(url, .configuration),
             owner: .virtualMachine(url.lastPathComponent),
-            problems: [ConfigProblem(path: nil, issue: .fileUnreadable(reason: error.localizedDescription))])
+            problems: [ConfigProblem(path: nil, issue: .fileUnreadable(error))])
     }
 
     /// Takes the run lock on the bundle directory without waiting — `nil` when

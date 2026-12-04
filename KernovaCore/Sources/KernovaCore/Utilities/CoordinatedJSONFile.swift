@@ -16,14 +16,6 @@ struct CoordinatedJSONFile<Payload: Codable & Equatable & Sendable>: Sendable {
         case unreadable(UnreadableConfigFile)
         /// The change could not be written.
         case unsaved(any Error)
-
-        /// Why, in the words the user reads.
-        var reason: String {
-            switch self {
-            case .unreadable(let file): file.errorDescription ?? file.summary
-            case .unsaved(let underlying): underlying.localizedDescription
-            }
-        }
     }
 
     /// Where the file is, as the config check names it.
@@ -47,7 +39,7 @@ struct CoordinatedJSONFile<Payload: Codable & Equatable & Sendable>: Sendable {
                 outcome = .failure(error)
             }
         }
-        if let coordinationError { throw unreadable(.fileUnreadable(reason: coordinationError.localizedDescription)) }
+        if let coordinationError { throw unreadable(.fileUnreadable(coordinationError)) }
         return try outcome.get()
     }
 
@@ -127,7 +119,7 @@ struct CoordinatedJSONFile<Payload: Codable & Equatable & Sendable>: Sendable {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return empty
         } catch {
-            throw unreadable(.fileUnreadable(reason: error.localizedDescription))
+            throw unreadable(.fileUnreadable(error))
         }
         return try decode(data)
     }
