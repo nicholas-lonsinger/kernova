@@ -181,6 +181,10 @@ final class VMToolbarManager: NSObject {
                 action: #selector(lifecycleAction(_:))
             )
             group.label = "State Controls"
+            // AppKit's collapsed form of a momentary group is a pull-down with no title, image, tooltip or
+            // accessibility label, and `.automatic` switches to it before any item reaches the overflow menu
+            // (measured on macOS 27.2.1 26B131).
+            group.controlRepresentation = .expanded
             group.subitems[LifecycleSegment.play.rawValue].toolTip = Self.startToolTip
             group.subitems[LifecycleSegment.pause.rawValue].toolTip = Self.pauseToolTip
             group.subitems[LifecycleSegment.restart.rawValue].toolTip = Self.restartToolTip
