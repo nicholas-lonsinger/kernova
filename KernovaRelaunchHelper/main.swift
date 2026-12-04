@@ -119,7 +119,7 @@ enum Relauncher {
     /// it.
     private static func relaunch() {
         let deadline = Date(timeIntervalSinceNow: AppRegistryWait.defaultDeadline)
-        if !AppRegistryWait.awaitDeregistration(ofBundleAt: appURL, scope: .all, by: deadline) {
+        if !AppRegistryWait.awaitDeregistration(ofBundleAt: appURL, by: deadline) {
             logger.log(
                 .warning,
                 "Launch Services still had Kernova registered after \(Int(AppRegistryWait.defaultDeadline), privacy: .public) s; opening anyway"
