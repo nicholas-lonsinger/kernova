@@ -13,29 +13,50 @@ package enum VirtualizationFailure {
         enum Code: Int {
             case invalidVirtualMachineConfiguration = 2
             case virtualMachineLimitExceeded = 6
+            case efiVariableInaccessible = 50002
         }
     }
 
-    /// Detects VZ's advisory file-lock contention on a VM's backing files.
+    /// How VZ reported that another process holds the lock on one of a VM's
+    /// backing files.
+    package enum FileLockContention: Sendable {
+        /// VZ named the lock itself: "Failed to lock auxiliary storage", or the
+        /// disk-image equivalent, carrying a POSIX `EAGAIN`.
+        case lockRefused
+        /// VZ could not access the EFI variable store, which is how it reports
+        /// a held lock on the store — though `VZError.h` says of the code only
+        /// that the framework can't access the store.
+        case efiVariableStoreInaccessible
+    }
+
+    /// Classifies VZ's refusal of a start as its advisory file-lock contention
+    /// on one of the VM's backing files, `nil` for any other failure.
     ///
-    /// Matches "Failed to lock auxiliary storage" (or the disk-image equivalent):
-    /// `.invalidVirtualMachineConfiguration` carrying a POSIX `EAGAIN` underneath,
-    /// which is what separates it from a genuinely invalid configuration (same VZ
-    /// code, no `EAGAIN`) — matching localized text would be locale-fragile. A
-    /// disk-image attach failure arrives wrapped in a `ConfigurationBuilderError`,
-    /// so unwrap before matching or the contention retry never fires.
-    package nonisolated static func isFileLockContention(_ error: Error) -> Bool {
+    /// Both reports are `.invalidVirtualMachineConfiguration`, told from a
+    /// genuinely invalid configuration by what lies beneath — matching
+    /// localized text would be locale-fragile. An EFI guest's variable store is
+    /// the first file VZ locks, so its refusal is always the second shape,
+    /// worded "The boot loader is invalid"; a store VZ cannot open carries the
+    /// open's POSIX error instead
+    /// (docs/research/2026-12-03-vz-efi-variable-store-lock.md). A disk-image
+    /// attach failure arrives wrapped in a `ConfigurationBuilderError`, so
+    /// unwrap before matching or the contention retry never fires.
+    package nonisolated static func fileLockContention(_ error: Error) -> FileLockContention? {
         if let builderError = error as? ConfigurationBuilderError,
             let underlying = builderError.underlyingAttachError
         {
-            return isFileLockContention(underlying)
+            return fileLockContention(underlying)
         }
-        let nsError = error as NSError
-        guard nsError.domain == Framework.errorDomain,
-            Framework.Code(rawValue: nsError.code) == .invalidVirtualMachineConfiguration,
-            let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
-        else { return false }
-        return underlying.domain == NSPOSIXErrorDomain && underlying.code == Int(EAGAIN)
+        let chain = underlyingErrorChain(error as NSError)
+        guard let refusal = chain.first, refusal.domain == Framework.errorDomain,
+            Framework.Code(rawValue: refusal.code) == .invalidVirtualMachineConfiguration,
+            chain.count > 1
+        else { return nil }
+        if chain[1].domain == NSPOSIXErrorDomain, chain[1].code == Int(EAGAIN) { return .lockRefused }
+        let storeInaccessible = chain.dropFirst().contains {
+            $0.domain == Framework.errorDomain && Framework.Code(rawValue: $0.code) == .efiVariableInaccessible
+        }
+        return storeInaccessible ? .efiVariableStoreInaccessible : nil
     }
 
     /// How far an `NSUnderlyingErrorKey` walk follows the chain — framework
@@ -110,7 +131,7 @@ package enum VirtualizationError: LocalizedError {
     /// The revert wrote the snapshot back, and bringing the VM up on it failed.
     case revertResumeFailed(underlying: any Error)
     /// A start kept meeting VZ's lock on one of the VM's files
-    /// (``VirtualizationFailure/isFileLockContention(_:)``) until its retries
+    /// (``VirtualizationFailure/fileLockContention(_:)``) until its retries
     /// ran out. `label` names the attachment, `nil` for the VM's own files.
     case fileLockHeld(label: String?, underlying: any Error)
 

@@ -1,6 +1,7 @@
 import Foundation
 import KernovaCommandModel
 import KernovaCore
+import KernovaKit
 import KernovaLogging
 import Virtualization
 
@@ -93,14 +94,17 @@ package final class VirtualizationService {
     // MARK: - Cold Boot
 
     /// Cold-boots `instance`, retrying with bounded backoff when the start fails on
-    /// VZ file-lock contention (see ``VirtualizationFailure/isFileLockContention(_:)``),
+    /// VZ file-lock contention (see ``VirtualizationFailure/fileLockContention(_:)``),
     /// and throwing ``VirtualizationError/fileLockHeld(label:underlying:)`` once
     /// the retries run out.
     ///
-    /// The contention it waits out is a session still deallocating: a previous
-    /// `VZVirtualMachine` releases its advisory lock on the auxiliary-storage and
-    /// disk-image files only when fully *deallocated*, which lags
-    /// `vm.state == .stopped` by more the more guest memory there is to tear down.
+    /// The contention it waits out is a session still going away: the process
+    /// Virtualization runs a VM in holds advisory locks on the VM's auxiliary
+    /// storage or EFI variable store and its disk images, and lets go of the
+    /// last of them only as it exits, after its `VZVirtualMachine` is
+    /// deallocated — which lags `vm.state == .stopped` by more the more guest
+    /// memory there is to tear down
+    /// (docs/research/2026-12-03-vz-efi-variable-store-lock.md).
     /// No public VZ API observes the release, so gating on state cannot be
     /// airtight; a bounded retry against the ground-truth failure is. Admission
     /// refuses a start beside another active VM it can see, by path, has the
@@ -120,9 +124,12 @@ package final class VirtualizationService {
                     provisioning: provisioning)
                 return
             } catch let startError {
-                guard VirtualizationFailure.isFileLockContention(startError) else { throw startError }
+                guard let contention = VirtualizationFailure.fileLockContention(startError) else {
+                    throw startError
+                }
+                let bundleURL = context.operation.bundle.url
                 guard let delay = Self.fileLockRetryDelay(forAttempt: attempt) else {
-                    throw Self.lockHeld(startError)
+                    throw Self.lockHeld(startError, contention, bundleURL: bundleURL)
                 }
                 attempt += 1
                 Self.logger.log(
@@ -136,24 +143,38 @@ package final class VirtualizationService {
                     // Cancelled mid-backoff: surface the lock failure rather
                     // than leak a `CancellationError` into the status/alert
                     // classification paths, which aren't shaped for it.
-                    throw Self.lockHeld(startError)
+                    throw Self.lockHeld(startError, contention, bundleURL: bundleURL)
                 }
             }
         }
     }
 
-    /// `contention` — a ``VirtualizationFailure/isFileLockContention(_:)``
-    /// failure — as the lock-held error a start ends on, naming the attachment
-    /// whose open met the lock.
-    private static func lockHeld(_ contention: any Error) -> VirtualizationError {
-        let label: String? =
-            switch contention as? ConfigurationBuilderError {
-            case .storageDiskAttachFailed(_, _, let label, _), .removableMediaAttachFailed(_, _, let label, _):
-                label
-            default:
-                nil
-            }
-        return .fileLockHeld(label: label, underlying: contention)
+    /// The error a start ends on once its retries of `failure` — which
+    /// ``VirtualizationFailure/fileLockContention(_:)`` classified as
+    /// `contention` — run out: the lock-held error, naming the attachment whose
+    /// open met the lock.
+    ///
+    /// An inaccessible EFI variable store is the lock-held error only while a
+    /// lock on the store is there to see, since VZ's report alone does not say
+    /// a lock is why; otherwise the start ends on `failure` as VZ worded it.
+    private static func lockHeld(
+        _ failure: any Error, _ contention: VirtualizationFailure.FileLockContention, bundleURL: URL
+    ) -> any Error {
+        switch contention {
+        case .lockRefused:
+            let label: String? =
+                switch failure as? ConfigurationBuilderError {
+                case .storageDiskAttachFailed(_, _, let label, _), .removableMediaAttachFailed(_, _, let label, _):
+                    label
+                default:
+                    nil
+                }
+            return VirtualizationError.fileLockHeld(label: label, underlying: failure)
+        case .efiVariableStoreInaccessible:
+            let storeURL = VMBundleLayout(bundleURL: bundleURL).efiVariableStoreURL
+            guard (try? ExclusiveFileLock.isHeld(at: storeURL)) == true else { return failure }
+            return VirtualizationError.fileLockHeld(label: nil, underlying: failure)
+        }
     }
 
     /// Builds a fresh configuration and `VZVirtualMachine`, wires the session
@@ -560,7 +581,7 @@ package final class VirtualizationService {
 
     /// Builds a `VZVirtualMachine`, restores from a save file, and resumes,
     /// retrying with bounded backoff when the attempt fails on VZ file-lock
-    /// contention (see ``VirtualizationFailure/isFileLockContention(_:)``) — the restore-path
+    /// contention (see ``VirtualizationFailure/fileLockContention(_:)``) — the restore-path
     /// counterpart of
     /// ``coldBootRetryingLockContention(_:_:bootIntoRecovery:provisioning:)``,
     /// answering the same teardown lag.
@@ -580,15 +601,18 @@ package final class VirtualizationService {
                 try await restoreFromSaveFileAttempt(instance, context)
                 return
             } catch let attemptError {
-                let contention = VirtualizationFailure.unwrappedRestoreFailure(attemptError)
-                guard VirtualizationFailure.isFileLockContention(contention) else { throw attemptError }
+                let failure = VirtualizationFailure.unwrappedRestoreFailure(attemptError)
+                guard let contention = VirtualizationFailure.fileLockContention(failure) else {
+                    throw attemptError
+                }
+                let bundleURL = context.operation.bundle.url
                 guard let delay = Self.fileLockRetryDelay(forAttempt: attempt) else {
                     // The restore failure logs itself only when the restore ran.
                     Self.logger.log(
                         .error,
-                        "Restore of '\(instance.name, privacy: .public)' still hit file-lock contention after \(attempt, privacy: .public) retries: \(contention.localizedDescription, privacy: .public)"
+                        "Restore of '\(instance.name, privacy: .public)' still hit file-lock contention after \(attempt, privacy: .public) retries: \(failure.localizedDescription, privacy: .public)"
                     )
-                    throw Self.restoreLockHeld(attemptError, contention)
+                    throw Self.restoreLockHeld(attemptError, failure, contention, bundleURL: bundleURL)
                 }
                 attempt += 1
                 Self.logger.log(
@@ -600,18 +624,23 @@ package final class VirtualizationService {
                     try await Task.sleep(for: delay)
                 } catch {
                     // Cancelled mid-backoff, as the cold boot's retry is.
-                    throw Self.restoreLockHeld(attemptError, contention)
+                    throw Self.restoreLockHeld(attemptError, failure, contention, bundleURL: bundleURL)
                 }
             }
         }
     }
 
-    /// The restore failure a restore attempt that failed with `attemptError` on
-    /// `contention` ends on, keeping the attempt's `hostLocked`.
-    private static func restoreLockHeld(_ attemptError: any Error, _ contention: any Error) -> VirtualizationError {
+    /// The restore failure a restore attempt ends on once its retries run out
+    /// — the attempt failed with `attemptError`, wrapping `failure`, classified
+    /// as `contention` — keeping the attempt's `hostLocked`.
+    private static func restoreLockHeld(
+        _ attemptError: any Error, _ failure: any Error,
+        _ contention: VirtualizationFailure.FileLockContention, bundleURL: URL
+    ) -> VirtualizationError {
         var hostLocked = false
         if case .restoreFailed(_, let locked)? = attemptError as? VirtualizationError { hostLocked = locked }
-        return .restoreFailed(underlying: lockHeld(contention), hostLocked: hostLocked)
+        return .restoreFailed(
+            underlying: lockHeld(failure, contention, bundleURL: bundleURL), hostLocked: hostLocked)
     }
 
     /// One restore attempt: build, attach, restore, resume. A configuration
