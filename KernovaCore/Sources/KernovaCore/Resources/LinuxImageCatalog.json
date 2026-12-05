@@ -1,5 +1,5 @@
 {
-  "generatedAt" : "2026-10-27",
+  "generatedAt" : "2026-12-05",
   "images" : [
     {
       "approxSizeBytes" : 4154798080,
@@ -38,7 +38,7 @@
       "version" : "24.04 LTS"
     },
     {
-      "approxSizeBytes" : 735358976,
+      "approxSizeBytes" : 737456128,
       "checksumManifest" : "SHA256SUMS",
       "directoryURL" : "https://cdimage.debian.org/debian-cd/current/arm64/iso-cd/",
       "distribution" : "Debian",
@@ -56,6 +56,16 @@
       "version" : "12"
     },
     {
+      "approxSizeBytes" : 2987100160,
+      "checksumManifest" : "Fedora-Workstation-45-1.4-aarch64-CHECKSUM",
+      "directoryURL" : "https://download.fedoraproject.org/pub/fedora/linux/releases/45/Workstation/aarch64/iso/",
+      "distribution" : "Fedora Workstation",
+      "id" : "fedora-workstation-45",
+      "isoPattern" : "Fedora-Workstation-Live-45-*.aarch64.iso",
+      "manifestDirectoryURL" : "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Workstation/aarch64/iso/",
+      "version" : "45"
+    },
+    {
       "approxSizeBytes" : 2689781760,
       "checksumManifest" : "Fedora-Workstation-44-1.7-aarch64-CHECKSUM",
       "directoryURL" : "https://download.fedoraproject.org/pub/fedora/linux/releases/44/Workstation/aarch64/iso/",
@@ -64,16 +74,6 @@
       "isoPattern" : "Fedora-Workstation-Live-44-*.aarch64.iso",
       "manifestDirectoryURL" : "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Workstation/aarch64/iso/",
       "version" : "44"
-    },
-    {
-      "approxSizeBytes" : 2566119424,
-      "checksumManifest" : "Fedora-Workstation-43-1.6-aarch64-CHECKSUM",
-      "directoryURL" : "https://download.fedoraproject.org/pub/fedora/linux/releases/43/Workstation/aarch64/iso/",
-      "distribution" : "Fedora Workstation",
-      "id" : "fedora-workstation-43",
-      "isoPattern" : "Fedora-Workstation-Live-43-*.aarch64.iso",
-      "manifestDirectoryURL" : "https://dl.fedoraproject.org/pub/fedora/linux/releases/43/Workstation/aarch64/iso/",
-      "version" : "43"
     },
     {
       "approxSizeBytes" : 4051513344,

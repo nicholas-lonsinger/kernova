@@ -1,7 +1,15 @@
 {
   "device" : "VirtualMac2,1",
-  "generatedAt" : "2026-10-27",
+  "generatedAt" : "2026-12-05",
   "images" : [
+    {
+      "build" : "26B131",
+      "lastModified" : "Fri, 06 Nov 2026 22:18:16 GMT",
+      "sizeBytes" : 25595954706,
+      "source" : "apple-live",
+      "url" : "https://updates.cdn-apple.com/2026FallFCS/c202a724-db7e-4d56-917b-110aa0226507/UniversalMac_27.2.1_26B131_Restore.ipsw",
+      "version" : "27.2.1"
+    },
     {
       "build" : "26B123",
       "lastModified" : "Fri, 23 Oct 2026 13:19:03 GMT",
