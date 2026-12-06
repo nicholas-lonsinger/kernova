@@ -103,3 +103,6 @@ and `KernovaPlatformLinux`.
   both the session peer and the system peer.
 - `kernova-agent` is the `KernovaLinuxAgent` executable, whose `AgentShell`
   runs a `PeerAgentRuntime` over `KernovaPlatformLinux`.
+- Each agent's session peer serves the item features through
+  `KernovaItemTransfer`'s `SessionPeerItems`, handing it where a drop lands and
+  the owners of the features its OS offers besides DROP.

@@ -24,7 +24,7 @@ import KernovaTransferProgress
 import KernovaWire
 import Testing
 
-/// A peer's DROP receiver against a real hub: the host offers files from a source folder, and the peer lands
+/// A session peer's DROP against a real hub: the host offers files from a source folder, and the peer lands
 /// them in its Downloads folder.
 @Suite("Drop receiver")
 struct DropReceiverTests {
@@ -51,10 +51,12 @@ struct DropReceiverTests {
         }
     }
 
-    /// A hub serving DROP from `source`, and a peer runtime whose receiver lands in the scratch Downloads folder,
+    /// A hub serving DROP from `source`, and a session peer whose drops land in the scratch Downloads folder,
     /// reporting each drop on `reporter` with no reveal delay.
     private final class Bench: Sendable {
         let scratch: PortableScratchDirectory
+        /// The scratch directory with no symlink in its path.
+        let root: String
         let harness: HubHarness
         let runtime: PeerAgentRuntime
         let hostEvents = Recorder<ItemTransferEvent>()
@@ -64,19 +66,31 @@ struct DropReceiverTests {
         let reported = AsyncGate()
         let hold: ServeHold
 
-        var source: String { scratch.path + "/source" }
+        var source: String { root + "/source" }
 
         /// A bench whose host holds its serve of each source entry `held` names until ``ServeHold/release()``, and
-        /// whose peer lands through `landing`.
-        init(holding held: Set<String> = [], landingThrough landing: InterposedFileSystem = InterposedFileSystem())
-            async throws
-        {
+        /// whose peer lands through `landing` in `Downloads`, or, `linked`, in the `Linked Downloads` folder that
+        /// `Downloads` is a symlink to.
+        init(
+            holding held: Set<String> = [], landingThrough landing: InterposedFileSystem = InterposedFileSystem(),
+            linked: Bool = false
+        ) async throws {
             hold = ServeHold(held)
             scratch = try PortableScratchDirectory(prefix: "drop-receiver")
-            try FileManager.default.createDirectory(atPath: scratch.path + "/source", withIntermediateDirectories: true)
-            try FileManager.default.createDirectory(
-                atPath: scratch.path + "/Downloads", withIntermediateDirectories: true)
-            let (source, hostEvents, landed, hold) = (scratch.path + "/source", hostEvents, landed, hold)
+            let resolved = try #require(realpath(scratch.path, nil))
+            let root = String(cString: resolved)
+            free(resolved)
+            self.root = root
+            let downloads = root + "/Downloads"
+            try FileManager.default.createDirectory(atPath: root + "/source", withIntermediateDirectories: true)
+            if linked {
+                try FileManager.default.createDirectory(
+                    atPath: root + "/Linked Downloads", withIntermediateDirectories: true)
+                try FileManager.default.createSymbolicLink(atPath: downloads, withDestinationPath: "Linked Downloads")
+            } else {
+                try FileManager.default.createDirectory(atPath: downloads, withIntermediateDirectories: true)
+            }
+            let (source, hostEvents, landed, hold) = (root + "/source", hostEvents, landed, hold)
             let hostRouter = ItemFeatureRouter<PeerHandle>(
                 drop: ItemFeatureOwner(
                     usable: { _ in }, events: { _, event in hostEvents.record(event) },
@@ -98,26 +112,16 @@ struct DropReceiverTests {
                     sink: MemoryItems(), features: hostRouter.features),
                 itemEvents: { hostRouter.deliver($0) })
             try await harness.attached()
-            let sink = ItemSinkAdapter(fileSystem: landing)
             let (reporter, reported) = (reporter, reported)
             await MainActor.run { reporter.onReportChanged = { _ in reported.notify() } }
-            let receiver = DropReceiver(
-                directory: scratch.path + "/Downloads", sink: sink,
-                readouts: TransferReadouts(reporter: reporter, peerName: "Mac", revealDelay: 0),
-                logger: Fixture.logger
-            ) { names in landed.record(names.map { String(decoding: $0, as: UTF8.self) }) }
-            let peerRouter = ItemFeatureRouter<Void>(drop: receiver.owner, logger: Fixture.logger)
+            let items = SessionPeerItems(
+                fileSystem: landing, subsystem: "app.kernova.test", dropFolder: { downloads },
+                dropReadouts: TransferReadouts(reporter: reporter, peerName: "Mac", revealDelay: 0),
+                dropLanded: { landed.record($0) })
             runtime = PeerAgentRuntime(
-                claim: Fixture.peerClaim, state: Fixture.peerState,
-                registry: PeerFeatureRegistry(
-                    items: ItemAdapters(
-                        source: ItemSourceAdapter(fileSystem: POSIXTreeFileSystem(), logger: Fixture.logger) {
-                            peerRouter.content($0, $1, $2, $3)
-                        },
-                        sink: sink, features: peerRouter.features)),
+                claim: Fixture.peerClaim, state: Fixture.peerState, logs: nil, update: nil, items: items,
                 dialer: HubDialer(harness: harness), scheduler: SystemScheduler(), logger: Fixture.logger,
-                handlers: PeerAgentRuntime.Handlers(event: { peerRouter.deliver($0) }, stop: { _ in }))
-            receiver.attach(runtime)
+                handlers: PeerAgentRuntime.Handlers(stop: { _ in }))
             runtime.start()
             _ = try await harness.snapshot { $0.consolePeers[.drop] != nil }
         }
@@ -179,7 +183,7 @@ struct DropReceiverTests {
         _ = try await bench.drop(["gone.txt", "b.txt"]).get()
 
         var landed = bench.landed.waiter()
-        #expect(try await landed.next { _ in true } == ["b.txt"])
+        #expect(try await landed.next { _ in true } == [bench.root + "/Downloads/b.txt"])
         #expect(try await bench.offerEnd() == .completed(remoteEndBody: Data()))
         let events = bench.hostEvents.elements
         let unserved = events.firstIndex {
@@ -190,6 +194,21 @@ struct DropReceiverTests {
             if case .offerEnded(.drop, .local, _, .completed) = $0 { true } else { false }
         }
         #expect(try #require(unserved) < (try #require(released)))
+        try await bench.close()
+    }
+
+    @Test("A Downloads folder that is a symlink takes the drop where it leads")
+    func linkedFolderTakesTheDrop() async throws {
+        let bench = try await Bench(linked: true)
+        try bench.write("a", to: "a.txt")
+
+        _ = try await bench.drop(["a.txt"]).get()
+
+        // First, so a refusal ends the test at once.
+        #expect(try await bench.offerEnd() == .completed(remoteEndBody: Data()))
+        var landed = bench.landed.waiter()
+        #expect(try await landed.next { _ in true } == [bench.root + "/Linked Downloads/a.txt"])
+        #expect(FileManager.default.contents(atPath: bench.root + "/Linked Downloads/a.txt") == Data("a".utf8))
         try await bench.close()
     }
 

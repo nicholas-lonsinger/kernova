@@ -56,6 +56,9 @@ final class MemoryItems: ItemSource, ItemSink {
         if let input = land(effect) { reporter.report(input) }
     }
 
+    /// Nothing it lands outlives the process.
+    func discardForTermination() {}
+
     /// The source's answer to `effect`, if it takes one now.
     func serve(_ effect: ItemSourceEffect) -> ItemSourceInput? {
         if holdsReads, case .read = effect { return nil }

@@ -85,6 +85,9 @@ public protocol ItemSource: Sendable {
 public protocol ItemSink: Sendable {
     /// Carries out `effect`, reporting through `reporter`, which reaches the connection that asked.
     func handle(_ effect: ItemSinkEffect, reporter: ItemSinkReporter)
+    /// Removes what every pull landed and has not published, waiting for it, and lands nothing more: for a process
+    /// about to exit, which would never run the aborts its connection's end emits.
+    func discardForTermination()
 }
 
 /// The connection an item adapter's effect came from. No two connections in the process share one, though

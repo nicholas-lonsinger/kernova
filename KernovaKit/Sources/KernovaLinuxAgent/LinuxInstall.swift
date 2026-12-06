@@ -63,7 +63,7 @@ enum LinuxInstall {
             throw .wrongUser("run this as the user the agent is for, not as root; --system installs the system service")
         }
         guard let root = LinuxIdentity.userInstallRoot(environment: environment),
-            let config = InstallLayout.configHome(environment: environment)
+            let config = XDGDirectories.configHome(environment: environment)
         else { throw .noHome }
         return .user(root: root, configHome: config)
     }

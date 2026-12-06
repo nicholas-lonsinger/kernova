@@ -161,14 +161,13 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
 
     /// When `true`, files dragged onto this VM's display are sent to the guest
     /// agent, which writes them into the guest's Downloads folder, and files
-    /// dragged out of the display in the guest are copied where they are dropped
-    /// on the Mac.
+    /// dragged out of the display in the guest, where its agent offers them, are
+    /// copied where they are dropped on the Mac.
     ///
     /// Independent of `clipboardSharingEnabled` — a drag never touches either
     /// pasteboard — and honored at runtime, so the display stops being a drag
     /// destination, and stops taking the guest's drags over, the moment it is
-    /// switched off. A Linux guest's agent offers no drag and drop, so it
-    /// ignores this flag.
+    /// switched off.
     package var dropFilesEnabled: Bool
 
     // MARK: - Serial Console

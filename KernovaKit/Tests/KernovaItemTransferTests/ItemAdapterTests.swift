@@ -41,6 +41,44 @@ struct ItemAdapterTests {
         #expect(try bench.names("landed").isEmpty, "discardForTermination returned with a landing still on disk")
     }
 
+    /// How a peer runtime ends for good.
+    enum RuntimeEnding: CaseIterable {
+        /// Its shell closes it.
+        case close
+        /// It stops on its own: here, a guest with no transport to the host.
+        case stop
+    }
+
+    @Test(
+        "a peer runtime that ends for good hands its shell the exit only once its sink's unpublished landing is gone",
+        arguments: RuntimeEnding.allCases)
+    func runtimeEndDiscardsLandings(ending: RuntimeEnding) async throws {
+        let bench = try Bench()
+        let (sinks, sinkReporter) = Inbox<ItemSinkInput>.make { ItemSinkReporter(ItemConnection(role: .host), $0) }
+        let (sink, more) = try await bench.pullMidCopy(reporter: sinkReporter, reports: sinks, more: 24)
+        for bytes in more { sink.handle(.bytes(Bench.id, bytes), reporter: sinkReporter) }
+        let landedAtExit = Locked<[String]?>(nil)
+        let exited = AsyncGate()
+        let exit: @Sendable () -> Void = {
+            landedAtExit.withLock { $0 = try? bench.names("landed") }
+            exited.notify()
+        }
+        let runtime = PeerAgentRuntime(
+            claim: PeerClaim(role: .sessionPeer), state: ending == .stop ? PeerSessionState() : nil,
+            registry: PeerFeatureRegistry(
+                items: ItemAdapters(source: NoItems(), sink: sink, features: [.drop])),
+            dialer: NoTransport(), scheduler: SystemScheduler(), logger: Bench.logger,
+            handlers: PeerAgentRuntime.Handlers(stop: { _ in exit() }))
+
+        switch ending {
+        case .close: runtime.close(exit)
+        case .stop: runtime.start()
+        }
+
+        try await exited.wait { landedAtExit.withLock { $0 } != nil }
+        #expect(landedAtExit.withLock { $0 } == [], "the runtime ended with a landing still on disk")
+    }
+
     @Test("a pull's abort is answered only once what it landed at its exact path is gone")
     func abortAnsweredAfterRemoval() async throws {
         let bench = try Bench()
@@ -162,6 +200,18 @@ struct ItemAdapterTests {
                 token: Data(count: 16), item: 0, representation: 0, byteCeiling: 9, landing: .exactPath("x.jpg"))
         }
     }
+}
+
+/// A guest with no transport to the host: every dial fails for good.
+struct NoTransport: TransportDialer {
+    func dial(_ completion: @escaping @Sendable (Result<any ByteStream, DialFailure>) -> Void) {
+        completion(.failure(.permanent))
+    }
+}
+
+/// A source with nothing to serve.
+struct NoItems: ItemSource {
+    func handle(_ effect: ItemSourceEffect, reporter: ItemSourceReporter) {}
 }
 
 /// A scratch directory, and a source and a sink moving one pull through it.

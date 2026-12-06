@@ -22,7 +22,7 @@ public final class PeerAgentRuntime: Sendable {
     public struct Handlers: Sendable {
         /// A connection's event for the shell, but for an `.itemReply`, which answers its item call instead.
         public var event: @Sendable (PeerEvent) -> Void
-        /// The agent stops for good; the shell exits with status 0.
+        /// The agent stops for good, its item sink's unpublished landings removed; the shell exits with status 0.
         public var stop: @Sendable (StopReason) -> Void
         /// ``PeerAgentRuntime/hostConnection`` changed to this.
         public var hostConnectionChanged: @Sendable (HostConnectionState) -> Void
@@ -134,17 +134,22 @@ public final class PeerAgentRuntime: Sendable {
         }
     }
 
-    /// Stops dialing and closes the connection with `SHUTTING_DOWN`. `completion` runs on the runtime's
+    /// Stops dialing for good and closes the connection with `SHUTTING_DOWN`. `completion` runs on the runtime's
     /// queue once the connection has ended — its stream shut down, whether or not a pull it committed has
-    /// ended — or at once when there is none.
+    /// ended — or at once when there is none, and the item sink has removed what it landed and not published:
+    /// the process may exit there.
     public func close(_ completion: @escaping @Sendable () -> Void) {
+        let ended: @Sendable () -> Void = { [registry] in
+            registry.items?.sink.discardForTermination()
+            completion()
+        }
         queue.async { [self] in
             step { agent, now in agent.shutDown(now: now) }
             let driver = state.withLock { state in
-                if state.driver != nil { state.closeCompletions.append(completion) }
+                if state.driver != nil { state.closeCompletions.append(ended) }
                 return state.driver
             }
-            if let driver { driver.close(.shuttingDown) } else { completion() }
+            if let driver { driver.close(.shuttingDown) } else { ended() }
         }
     }
 
@@ -253,7 +258,9 @@ public final class PeerAgentRuntime: Sendable {
         for effect in effects {
             switch effect {
             case .dial: dialer.dial { [self] result in queue.async { [self] in dialed(result) } }
-            case .stop(let reason): handlers.stop(reason)
+            case .stop(let reason):
+                registry.items?.sink.discardForTermination()
+                handlers.stop(reason)
             }
         }
     }

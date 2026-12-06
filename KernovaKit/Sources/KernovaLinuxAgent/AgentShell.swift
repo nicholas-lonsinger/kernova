@@ -20,9 +20,12 @@ import KernovaAgentRuntime
 import KernovaConsole
 import KernovaDBus
 import KernovaDigest
+import KernovaFileTree
+import KernovaItemTransfer
 import KernovaLogging
 import KernovaPlatformLinux
 import KernovaSynchronization
+import KernovaTransferProgress
 
 /// The process: parses the command, then runs a peer until it stops for good, or answers and exits.
 enum AgentShell {
@@ -96,7 +99,8 @@ enum AgentShell {
 
     /// Runs the peer for `role`: reads its identity, then holds a connection to the host through
     /// `PeerAgentRuntime` for as long as logind gives it a session to serve, forwarding its own records
-    /// when the host's policy turns LOGS on.
+    /// when the host's policy turns LOGS on, and, as the session peer, landing what the host drops in the
+    /// user's download directory.
     private static func runPeer(_ role: PeerRole, label: String) -> Never {
         // First, so every record the process makes reaches the ring, the start notice included.
         let logs = LogForwarding()
@@ -120,7 +124,7 @@ enum AgentShell {
             // The session state is read over this connection alone, so once it ends the process exits and its
             // unit's restart connects and reads again.
             bus = try DBusBusConnection(bus: .system) { reason in
-                fail("The \(name) peer's system bus connection ended: \(String(describing: reason), privacy: .public)")
+                end(failing: "The \(name) peer's system bus ended: \(String(describing: reason), privacy: .public)")
             }
         } catch {
             fail("The \(name) peer cannot reach the system bus: \(String(describing: error), privacy: .public)")
@@ -130,8 +134,8 @@ enum AgentShell {
         let update = updateInstaller(scope: claim.scope, label: label)
         // Dials nothing until the watcher's first state.
         let runtime = PeerAgentRuntime(
-            claim: claim, state: nil, registry: PeerFeatureRegistry(logs: logs, update: update),
-            dialer: dialer,
+            claim: claim, state: nil, logs: logs, update: update,
+            items: role == .sessionPeer ? sessionItems(ProcessInfo.processInfo.environment) : nil, dialer: dialer,
             scheduler: SystemScheduler(), logger: logger,
             handlers: PeerAgentRuntime.Handlers(
                 event: { event in
@@ -156,20 +160,29 @@ enum AgentShell {
             case .failure(let error):
                 // A change that would reread may never come — a headless guest's seat0 can stay as it is — so
                 // rather than report a state it could not read, the process exits and its unit's restart reads again.
-                fail("The \(name) peer cannot read its session state: \(String(describing: error), privacy: .public)")
+                end(failing: "The \(name) peer cannot read its session: \(String(describing: error), privacy: .public)")
             }
         }
-        let watcher: LogindPeerStateWatcher
         do throws(DBusServiceError) {
-            watcher =
+            let watcher =
                 role == .sessionPeer
                 ? try LogindPeerStateWatcher.sessionPeer(logind, uid: getuid(), on: watchQueue, apply)
                 : try LogindPeerStateWatcher.systemPeer(logind, on: watchQueue, apply)
+            held.withLock { $0.watcher = watcher }
         } catch {
-            fail("The \(name) peer cannot follow its session in logind: \(String(describing: error), privacy: .public)")
+            end(failing: "The \(name) peer cannot follow its session: \(String(describing: error), privacy: .public)")
         }
-        held.withLock { $0.watcher = watcher }
         dispatchMain()
+    }
+
+    /// What the session peer serves of the item features: DROP, landing each drop in the download directory
+    /// `environment`'s user directories name as it arrives. Nothing shows a readout or a landing in the guest.
+    private static func sessionItems(_ environment: [String: String]) -> SessionPeerItems {
+        SessionPeerItems(
+            fileSystem: POSIXTreeFileSystem(), subsystem: "app.kernova.agent",
+            dropFolder: { XDGDirectories.download(environment: environment) },
+            dropReadouts: TransferReadouts(reporter: ClipboardTransferReporter(), peerName: "Mac"),
+            dropLanded: { _ in })
     }
 
     /// The installer of the install this executable runs from; nil when it runs from none, as a development
@@ -187,8 +200,7 @@ enum AgentShell {
             root: root, runningSlot: running.slot, lander: ExecutableLander(), logger: logger,
             onSwitched: {
                 logger.log(.notice, "The peer relaunches into the update")
-                guard let runtime = held.withLock({ $0.runtime }) else { exit(relaunchStatus) }
-                runtime.close { exit(relaunchStatus) }
+                end(relaunchStatus)
             },
             onConfirmed: {
                 if scope == .user { refreshUserUnits(root: running.root, label: label) }
@@ -199,7 +211,7 @@ enum AgentShell {
     /// each one it wrote.
     private static func refreshUserUnits(root: String, label: String) {
         let environment = ProcessInfo.processInfo.environment
-        guard let config = InstallLayout.configHome(environment: environment) else {
+        guard let config = XDGDirectories.configHome(environment: environment) else {
             return logger.log(.error, "Cannot rewrite the user units: neither XDG_CONFIG_HOME nor HOME is set")
         }
         // The path the install wrote the units with, from the manager's environment this service shares.
@@ -250,19 +262,30 @@ enum AgentShell {
             """)
     }
 
-    /// On SIGTERM — systemd's stop — closes the connection with `SHUTTING_DOWN`, then exits 0.
+    /// On SIGTERM — systemd's stop — ends the process with status 0.
     private static func installTermination() {
         // No SIG_IGN first, as on Darwin: Linux's libdispatch installs its own disposition when the source
         // registers, and ignoring the signal until then would drop a SIGTERM that arrives in between.
         let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: queue)
-        source.setEventHandler {
-            guard let runtime = held.withLock({ $0.runtime }) else { exit(0) }
-            runtime.close { exit(0) }
-        }
+        source.setEventHandler { end(0) }
         source.resume()
         held.withLock { $0.termination = source }
     }
 
+    /// Ends the process with `status`: once it holds a runtime, through its close, which closes the connection
+    /// with `SHUTTING_DOWN` and removes what a pull landed and did not publish; at once before.
+    private static func end(_ status: Int32) {
+        guard let runtime = held.withLock({ $0.runtime }) else { exit(status) }
+        runtime.close { exit(status) }
+    }
+
+    /// Logs `message` as an error, then ends the process with status 1.
+    private static func end(failing message: LogMessage) {
+        logger.log(.error, message)
+        end(1)
+    }
+
+    /// Logs `message` as an error, then exits 1: for a failure before the process holds a runtime.
     private static func fail(_ message: LogMessage) -> Never {
         logger.log(.error, message)
         exit(1)

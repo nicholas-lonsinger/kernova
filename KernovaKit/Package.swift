@@ -131,7 +131,7 @@ var targets: [Target] = [
         dependencies: [
             "KernovaAgentInstall", "KernovaPlatformLinux", "KernovaAgentRuntime", "KernovaAgentCore", "KernovaDBus",
             "KernovaDigest", "KernovaLogging", "KernovaSynchronization", "KernovaWire", "KernovaConsole",
-            "CKernovaAgentVersion",
+            "KernovaItemTransfer", "KernovaTransferProgress", "KernovaFileTree", "CKernovaAgentVersion",
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -401,7 +401,7 @@ if declaresAppleTargets {
             name: "KernovaPlatformDarwin", type: .static,
             targets: [
                 "KernovaPlatformDarwin", "KernovaAgentInstall", "KernovaAgentRuntime", "KernovaAgentCore",
-                "KernovaWire", "KernovaPlatformPOSIX", "KernovaDigest", "KernovaClipboardItems",
+                "KernovaWire", "KernovaPlatformPOSIX", "KernovaDigest", "KernovaClipboardItems", "KernovaItemTransfer",
             ]),
     ]
 

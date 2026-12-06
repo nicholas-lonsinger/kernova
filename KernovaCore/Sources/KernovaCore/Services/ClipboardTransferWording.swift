@@ -262,6 +262,9 @@ package struct ClipboardTransferWording: Equatable {
         case .dropStopped(.movedToAnotherAgent):
             message = "Another guest agent in the VM took over drops, so the drop didn't finish."
             menuLine = "Drop: another guest agent took over drops"
+        case .dropStopped(.noDownloadsFolder):
+            message = "The VM's Downloads folder doesn't exist, so the drop didn't finish."
+            menuLine = "Drop: the VM has no Downloads folder"
         case .timedOut:
             message = "The VM stopped taking the files, so the drop was called off."
             menuLine = "Drop: the VM stopped taking the files"

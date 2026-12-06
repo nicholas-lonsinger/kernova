@@ -71,7 +71,7 @@ extension VMGuestOS {
     package var guestAgentSettings: [GuestAgentSetting] {
         switch self {
         case .macOS: [.forwardLogs, .clipboard, .dropFiles, .installReminder]
-        case .linux: [.forwardLogs]
+        case .linux: [.forwardLogs, .dropFiles, .installReminder]
         }
     }
 
