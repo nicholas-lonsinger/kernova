@@ -43,7 +43,7 @@ struct ItemAdapterTests {
 
     /// How a peer runtime ends for good.
     enum RuntimeEnding: CaseIterable {
-        /// Its shell closes it.
+        /// Its shell closes it while it holds a connection.
         case close
         /// It stops on its own: here, a guest with no transport to the host.
         case stop
@@ -54,6 +54,8 @@ struct ItemAdapterTests {
         arguments: RuntimeEnding.allCases)
     func runtimeEndDiscardsLandings(ending: RuntimeEnding) async throws {
         let bench = try Bench()
+        // The pull is the sink's alone, not the connection's: the connection's end would abort a pull of its own on
+        // the pull's lane, racing the exit, so only the runtime's discard removes this landing before the exit.
         let (sinks, sinkReporter) = Inbox<ItemSinkInput>.make { ItemSinkReporter(ItemConnection(role: .host), $0) }
         let (sink, more) = try await bench.pullMidCopy(reporter: sinkReporter, reports: sinks, more: 24)
         for bytes in more { sink.handle(.bytes(Bench.id, bytes), reporter: sinkReporter) }
@@ -63,16 +65,19 @@ struct ItemAdapterTests {
             landedAtExit.withLock { $0 = try? bench.names("landed") }
             exited.notify()
         }
+        let host = SilentHost()
         let runtime = PeerAgentRuntime(
-            claim: PeerClaim(role: .sessionPeer), state: ending == .stop ? PeerSessionState() : nil,
+            claim: PeerClaim(role: .sessionPeer), state: PeerSessionState(),
             registry: PeerFeatureRegistry(
                 items: ItemAdapters(source: NoItems(), sink: sink, features: [.drop])),
-            dialer: NoTransport(), scheduler: SystemScheduler(), logger: Bench.logger,
+            dialer: ending == .close ? host : NoTransport(), scheduler: SystemScheduler(), logger: Bench.logger,
             handlers: PeerAgentRuntime.Handlers(stop: { _ in exit() }))
 
-        switch ending {
-        case .close: runtime.close(exit)
-        case .stop: runtime.start()
+        runtime.start()
+        if ending == .close {
+            // Its first write is on a connection it holds.
+            try await host.written.wait { host.hasWritten }
+            runtime.close(exit)
         }
 
         try await exited.wait { landedAtExit.withLock { $0 } != nil }
@@ -206,6 +211,54 @@ struct ItemAdapterTests {
 struct NoTransport: TransportDialer {
     func dial(_ completion: @escaping @Sendable (Result<any ByteStream, DialFailure>) -> Void) {
         completion(.failure(.permanent))
+    }
+}
+
+/// A guest's transport to a host that reads what the guest writes and never answers.
+final class SilentHost: TransportDialer, ByteStream {
+    private struct State: Sendable {
+        var queue: DispatchQueue?
+        var handler: (@Sendable (ByteStreamEvent) -> Void)?
+        var hasWritten = false
+        var ended = false
+    }
+
+    private let state = Locked(State())
+    /// Notified at the guest's first write.
+    let written = AsyncGate()
+
+    /// Whether the guest has written.
+    var hasWritten: Bool { state.withLock { $0.hasWritten } }
+
+    func dial(_ completion: @escaping @Sendable (Result<any ByteStream, DialFailure>) -> Void) {
+        completion(.success(self))
+    }
+
+    func start(on queue: DispatchQueue, _ handler: @escaping @Sendable (ByteStreamEvent) -> Void) {
+        state.withLock {
+            $0.queue = queue
+            $0.handler = handler
+        }
+    }
+
+    func readMore() {}
+
+    func write(_ chunks: [Data], _ completion: @escaping @Sendable (ByteStreamError?) -> Void) {
+        let queue = state.withLock { state -> DispatchQueue? in
+            state.hasWritten = true
+            return state.queue
+        }
+        written.notify()
+        queue?.async { completion(nil) }
+    }
+
+    func shutdown() {
+        let (queue, handler) = state.withLock { state in
+            defer { state.ended = true }
+            return state.ended ? (nil, nil) : (state.queue, state.handler)
+        }
+        guard let queue, let handler else { return }
+        queue.async { handler(.ended(.failed(.shutDown))) }
     }
 }
 
