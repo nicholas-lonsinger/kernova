@@ -53,7 +53,7 @@ package struct LogForwarder: FeatureMachine {
 
     /// The `LogCapability` advert, or the absence.
     package var localAdvert: LocalAdvert {
-        LocalAdvert(version: 1, availability: Availability(availability) { _ in Data() })
+        FeatureDescriptor.logs.advert(Availability(availability) { _ in Data() })
     }
 
     package func nextDeadline(on clock: JudgedClock) -> CoreInstant? { nil }
@@ -172,7 +172,7 @@ package struct LogReceiver: FeatureMachine {
 
     /// The host advertises LOGS available.
     package var localAdvert: LocalAdvert {
-        LocalAdvert(version: 1, availability: .available(Kernova_V2_LogCapability().encoded))
+        FeatureDescriptor.logs.advert(.available(Kernova_V2_LogCapability().encoded))
     }
 
     package func nextDeadline(on clock: JudgedClock) -> CoreInstant? { nil }

@@ -151,7 +151,7 @@ package struct PowerResponder: FeatureMachine {
 
     /// The `PowerCapability` advert, or the adapter's absence.
     package var localAdvert: LocalAdvert {
-        LocalAdvert(version: 1, availability: Availability(availability) { $0.encoded })
+        FeatureDescriptor.power.advert(Availability(availability) { $0.encoded })
     }
 
     /// The acceptance deadline of a request still asked.
@@ -385,7 +385,7 @@ package struct PowerRequester: FeatureMachine {
 
     /// The host advertises POWER available with empty params.
     package var localAdvert: LocalAdvert {
-        LocalAdvert(version: 1, availability: .available(Data()))
+        FeatureDescriptor.power.advert(.available(Data()))
     }
 
     /// The soonest acceptance wait of a request still waiting.

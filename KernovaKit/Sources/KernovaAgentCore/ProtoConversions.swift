@@ -239,7 +239,7 @@ public struct ClipboardPolicyValue: Sendable, Equatable {
     /// feature, or params that do not decode.
     public init?(_ policy: PolicySnapshot) {
         guard let entry = policy.entries.first(where: { $0.feature == .clipboard }),
-            entry.version == Self.version,
+            entry.version == FeatureDescriptor.clipboard.version,
             let decoded = try? Kernova_V2_ClipboardPolicy(serializedBytes: entry.params)
         else { return nil }
         self.init(maxPasteBytes: decoded.maxPasteBytes, passthrough: decoded.passthrough)
@@ -250,16 +250,7 @@ public struct ClipboardPolicyValue: Sendable, Equatable {
         var params = Kernova_V2_ClipboardPolicy()
         params.maxPasteBytes = maxPasteBytes
         params.passthrough = passthrough
-        return FeaturePolicyValue(feature: .clipboard, version: Self.version, enabled: enabled, params: params.encoded)
-    }
-
-    /// The version of CLIPBOARD these params are encoded for.
-    private static var version: UInt32 {
-        guard let descriptor = FeatureDescriptor.lookup(.clipboard) else {
-            assertionFailure("CLIPBOARD has no descriptor")
-            return 1
-        }
-        return descriptor.version
+        return FeaturePolicyValue(feature: .clipboard, enabled: enabled, params: params.encoded)
     }
 }
 

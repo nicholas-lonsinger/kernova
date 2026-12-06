@@ -370,7 +370,7 @@ struct ItemTransfer: Sendable {
 
     /// The `ItemTransferCapability` advert, or this build's absence.
     var localAdvert: LocalAdvert {
-        LocalAdvert(version: 1, availability: Availability(availability) { _ in Data() })
+        FeatureDescriptor.itemTransfer.advert(Availability(availability) { _ in Data() })
     }
 
     mutating func takeOutputs() -> (outputs: [ItemTransferOutput], diagnostics: [Diagnostic]) {

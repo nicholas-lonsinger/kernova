@@ -314,8 +314,15 @@ public struct FeaturePolicyValue: Sendable, Equatable {
     /// The feature's policy message, encoded.
     public var params: Data
 
-    /// Creates a setting.
-    public init(feature: FeatureID, version: UInt32 = 1, enabled: Bool, params: Data = Data()) {
+    /// A setting of this build's version of `feature`, `params` encoded for it.
+    public init(feature: FeatureID, enabled: Bool, params: Data = Data()) {
+        self.init(
+            feature: feature, version: FeatureDescriptor.lookup(feature)?.version ?? 0, enabled: enabled,
+            params: params)
+    }
+
+    /// A setting as a far side sent it, `params` encoded for its `version` of the feature.
+    package init(feature: FeatureID, version: UInt32, enabled: Bool, params: Data) {
         self.feature = feature
         self.version = version
         self.enabled = enabled

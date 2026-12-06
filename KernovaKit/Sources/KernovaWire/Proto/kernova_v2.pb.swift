@@ -103,19 +103,19 @@ public nonisolated enum Kernova_V2_FeatureId: SwiftProtobuf.Enum, Swift.CaseIter
   /// FROZEN feature, version 1 forever.
   case update // = 2
 
-  /// current-only, version 1.
+  /// current-only.
   case logs // = 3
 
-  /// current-only, version 1. Pasteboard offers, both ways.
+  /// current-only. Pasteboard offers, both ways.
   case clipboard // = 10
 
-  /// current-only, version 1. Items dropped onto the VM, host -> peer.
+  /// current-only. Items dropped onto the VM, host -> peer.
   case drop // = 11
 
-  /// current-only, version 1. Items dragged out of the guest, peer -> host.
+  /// current-only. Items dragged out of the guest, peer -> host.
   case drag // = 12
 
-  /// current-only, version 1. Pulls of offered items.
+  /// current-only. Pulls of offered items.
   case itemTransfer // = 13
   case UNRECOGNIZED(Int)
 
