@@ -5,6 +5,7 @@ import KernovaAgentRuntime
 import KernovaFileTree
 import KernovaItemTransfer
 import KernovaKit
+import KernovaSynchronization
 import KernovaTransferProgress
 import KernovaWire
 import Synchronization
@@ -37,12 +38,13 @@ extension AgentHub: DragOutHub {}
 /// takes of it and their pulls.
 ///
 /// It lives on the main actor. The hub's events and the answers to its calls
-/// reach it in the order the hub emitted them, each hopping from the hub's
-/// queue to the main queue, so a call's answer still comes before any event it
-/// caused. Two are heard on the hub's queue instead: a take's delivery settles
-/// there, because a Mac destination asking a promised item's name waits for it
-/// holding the main thread, and a pull's landing progress goes from there to
-/// its take's readout, which takes it from any thread.
+/// reach it through one inbox it owns, in the order the hub emitted them, so a
+/// call's answer still comes before any event it caused; each take hears its
+/// delivery settle through the same inbox. Two are heard on the hub's queue
+/// instead: a take's delivery settles there, because a Mac destination asking
+/// a promised item's name waits for it holding the main thread, and a pull's
+/// landing progress goes from there to its take's readout, which takes it from
+/// any thread.
 @MainActor
 @Observable
 package final class HubDragOut {
@@ -77,6 +79,7 @@ package final class HubDragOut {
     nonisolated private let landings = Landings()
     /// Each pull, until its one `.pullEnded`.
     @ObservationIgnored private var pulls: [ItemPullID: @MainActor (ItemPullResult) -> Void] = [:]
+    nonisolated private let inbox = MainActorInbox()
 
     /// An owner landing its pulls through `sink`, reporting them to `reporter`
     /// under the name `peerName` gives, each readout revealed once it has run
@@ -97,31 +100,27 @@ package final class HubDragOut {
         self.peerName = peerName
     }
 
-    /// DRAG's owner, as the hub's item router hands it events: each hops to
-    /// the main queue. The host offers no drag, so it serves no content.
+    /// DRAG's owner, as the hub's item router hands it events: each goes
+    /// through the inbox. The host offers no drag, so it serves no content.
     nonisolated package var owner: DragFeatureOwner<PeerHandle> {
         DragFeatureOwner(
             items: ItemFeatureOwner(
-                usable: { [weak self] peer in Self.onMain { self?.consolePeerChanged(peer) } },
-                events: { [weak self, landings] peer, event in
+                usable: { [weak self, inbox] peer in inbox.send { self?.consolePeerChanged(peer) } },
+                events: { [weak self, inbox, landings] peer, event in
                     switch event {
                     case .pullAdvanced(_, let id, let landing): return landings.advance(id, landing)
                     case .pullEnded(_, let id, _): landings.end(id)
                     default: break
                     }
-                    Self.onMain { self?.handle(event, from: peer) }
+                    inbox.send { self?.handle(event, from: peer) }
                 },
                 content: { _, _, _ in
                     .failure(WireError(.itemRepresentationUnavailable, debugDetail: "the host offers no drag"))
                 }),
-            takes: { [weak self, deliveries] _, event in
+            takes: { [weak self, inbox, deliveries] _, event in
                 deliveries.hear(event)
-                Self.onMain { self?.handle(event) }
+                inbox.send { self?.handle(event) }
             })
-    }
-
-    nonisolated private static func onMain(_ body: @escaping @MainActor @Sendable () -> Void) {
-        DispatchQueue.main.async { MainActor.assumeIsolated(body) }
     }
 
     // MARK: - The display
@@ -145,7 +144,7 @@ package final class HubDragOut {
         for earlier in liveTakes { earlier.newerTakeBegan() }
         let transport = Transport(owner: self, hub: hub, peer: offer.peer, token: offer.token)
         let take = GuestDragTake(
-            transport: transport, display: display,
+            transport: transport, inbox: inbox, display: display,
             readouts: TransferReadouts(
                 reporter: reporter, peerName: peerName(), revealDelay: progressRevealDelay, clock: clock),
             naming: naming,
@@ -256,6 +255,7 @@ package final class HubDragOut {
                 return events(.ended(.refused(WireError(.featureUnavailable, debugDetail: "no owner"))))
             }
             let deliveries = owner.deliveries
+            let inbox = owner.inbox
             let token = token
             hub.takeDrag(token, of: peer) { [weak self, weak owner] result in
                 // Recorded on the hub's queue, before any of the take's
@@ -265,7 +265,7 @@ package final class HubDragOut {
                 } else {
                     delivery.settle(.undelivered)
                 }
-                HubDragOut.onMain {
+                inbox.send {
                     switch result {
                     case .success(let id):
                         owner?.takeEvents[id] = (token, events)
@@ -322,11 +322,12 @@ package final class HubDragOut {
             let peer = peer
             let state = PullState()
             let landings = owner.landings
+            let inbox = owner.inbox
             hub.pullItem(order, from: peer) { [weak owner, hub] result in
                 // Recorded on the hub's queue, before any of the pull's events
                 // can reach it.
                 if case .success(let id) = result { landings.add(id, progressed) }
-                HubDragOut.onMain {
+                inbox.send {
                     switch result {
                     case .success(let id):
                         state.id = id

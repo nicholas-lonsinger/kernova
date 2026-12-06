@@ -29,9 +29,10 @@ import KernovaWire
 /// - A connection's leaving ends every offer and request it carried: what an end wrote of the far side's is the
 ///   end's to retract, since nothing more of it can be pulled.
 ///
-/// What the connection delivers (``deliver(_:on:)``) and what its calls answer reach the main actor through the end's
-/// one inbox, in the order sent; a pull's progress and end are handled where they arrive, so a paste waiting on a
-/// pull never needs the main actor.
+/// What the answers to its offers, requests and item reads, and each pull that lands, bring to the main actor reaches
+/// it through the end's one inbox, in order with the events ``deliver(_:on:)`` sends there. The answer opening a pull
+/// is handled where it arrives, as the pull's progress and end are, so a paste waiting on a pull never needs the main
+/// actor.
 @MainActor
 public final class ClipboardItemExchange {
     /// Which end an exchange is: the one end of a crossing whose copy wins.

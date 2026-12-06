@@ -27,7 +27,10 @@ final class HubClipboardService {
 
     /// When the Mac's clipboard is offered to the guest: at every copy while passthrough is on, and otherwise only
     /// by the clipboard commands.
-    private(set) var gate: ClipboardOfferGate
+    var gate: ClipboardOfferGate {
+        access(keyPath: \.gate)
+        return end.gate
+    }
 
     // MARK: - Wiring
 
@@ -52,7 +55,6 @@ final class HubClipboardService {
         stagingRoot: ProcessStagingRoot, stagingKey: String, maxPasteBytes: @escaping @Sendable () -> Int,
         reporter: ClipboardTransferReporter, label: @escaping @MainActor () -> String
     ) {
-        self.gate = gate
         self.sink = sink
         self.label = label
         end = ClipboardEnd(
@@ -84,9 +86,8 @@ final class HubClipboardService {
 
     /// Offers as `gate` says from now on; a change ends both sides' offers.
     func setGate(_ gate: ClipboardOfferGate) {
-        guard gate != self.gate else { return }
-        self.gate = gate
-        end.setGate(gate)
+        guard gate != end.gate else { return }
+        withMutation(keyPath: \.gate) { end.setGate(gate) }
     }
 
     /// The paste ceiling may have risen.

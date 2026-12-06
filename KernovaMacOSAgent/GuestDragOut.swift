@@ -46,6 +46,9 @@ final class GuestDragOut {
     private let promises: GuestDragPromises
     /// What each open offer's pulls are served from, read on the pulls' queues.
     nonisolated let served = GuestDragServedOffers()
+    /// What reaches drag-out from the connection: its events, and its answers
+    /// to the watcher's offers.
+    nonisolated private let inbox = MainActorInbox()
     /// The call-in each delivered drag's promises landed through, by its
     /// offer's token.
     private var callIns: [Data: GuestDragPromises.CallIn] = [:]
@@ -57,7 +60,7 @@ final class GuestDragOut {
         let input = system.makeInput()
         self.peer = peer
         self.input = input
-        watcher = GuestDragWatcher(input: input, peer: peer)
+        watcher = GuestDragWatcher(input: input, peer: peer, answers: inbox)
         promises = GuestDragPromises(stagingRoot: stagingRoot)
         catcher = GuestDragCatcher(peer: peer, makeSurface: system.makeCatcherSurface)
         watcher.onPressEnded = { [weak catcher] press in catcher?.pressEnded(press) }
@@ -241,9 +244,9 @@ final class GuestDragOut {
 /// The connection a drag goes out on: the session peer's runtime.
 @MainActor
 protocol GuestDragOutPeer: AnyObject {
-    /// Offers a drag to the host; `completion` hears nil once it is open, or
-    /// why it is not.
-    func offerDrag(_ offer: ItemOffer, _ completion: @escaping @MainActor (WireError?) -> Void)
+    /// Offers a drag to the host; `completion` hears, on any thread, nil once
+    /// it is open, or why it is not.
+    func offerDrag(_ offer: ItemOffer, _ completion: @escaping @Sendable (WireError?) -> Void)
 
     /// Withdraws this side's drag offer of `token`.
     func withdrawDrag(_ token: Data)
@@ -622,26 +625,27 @@ enum GuestDraggedItems {
 
 extension GuestDragOut {
     /// DRAG's owner, as the session peer's item router hands it events on the
-    /// runtime's queue: each hops to the main queue, in order. A pull's
-    /// content is served on the pull's own queue.
+    /// runtime's queue: each goes through the inbox. A pull's content is
+    /// served on the pull's own queue.
     nonisolated var owner: DragFeatureOwner<Void> {
         let served = served
+        let inbox = inbox
         return DragFeatureOwner(
             items: ItemFeatureOwner(
                 usable: { [weak self] peer in
                     let usable = peer != nil
-                    MainActorBridge.async { self?.setUsable(usable) }
+                    inbox.send { self?.setUsable(usable) }
                 },
                 events: { [weak self] _, event in
                     guard case .offerEnded(_, .local, let token, _) = event else { return }
-                    MainActorBridge.async { self?.offerEnded(token) }
+                    inbox.send { self?.offerEnded(token) }
                 },
                 content: { _, request, _ in served.content(request) }),
             takes: { [weak self] _, event in
                 switch event {
-                case .requested(let id, let token): MainActorBridge.async { self?.take(id, token: token) }
-                case .control(let id, let control): MainActorBridge.async { self?.control(id, control) }
-                case .cancelled(let id): MainActorBridge.async { self?.cancelled(id) }
+                case .requested(let id, let token): inbox.send { self?.take(id, token: token) }
+                case .control(let id, let control): inbox.send { self?.control(id, control) }
+                case .cancelled(let id): inbox.send { self?.cancelled(id) }
                 case .report, .ended: break
                 }
             })
@@ -654,11 +658,11 @@ extension GuestDragOut {
 final class GuestDragOutRuntimePeer: GuestDragOutPeer {
     var calls: PeerItemCalls?
 
-    func offerDrag(_ offer: ItemOffer, _ completion: @escaping @MainActor (WireError?) -> Void) {
+    func offerDrag(_ offer: ItemOffer, _ completion: @escaping @Sendable (WireError?) -> Void) {
         guard let calls else {
             return completion(WireError(.featureUnavailable, debugDetail: "the session peer is not up"))
         }
-        calls.offerItems(offer, feature: .drag) { refusal in MainActorBridge.async { completion(refusal) } }
+        calls.offerItems(offer, feature: .drag, completion)
     }
 
     func withdrawDrag(_ token: Data) {

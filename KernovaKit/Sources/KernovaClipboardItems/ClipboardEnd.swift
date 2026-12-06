@@ -17,10 +17,6 @@ import KernovaWire
 /// the far side retracts its write; a copy over the far side's write lets the far side's offer go. Changing the gate
 /// ends every offer of either side's this end sent or took, and so does the connection's end; nothing is sent
 /// again when either returns.
-///
-/// What reaches the end from off the main actor — the connection's events and link changes, the far side's policy,
-/// and what its calls answer — runs on the main actor in the order sent, through one inbox. A main-actor call to an
-/// input applies at once, ahead of anything the inbox still holds.
 @MainActor
 public final class ClipboardEnd<Role: ClipboardEndRole> {
     /// Hears what this end does, once the end has reported the refusal it carries.
@@ -122,6 +118,9 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         publisher.onPasteRefused = { [weak self] in self?.emit(.pasteRefused) }
     }
 
+    /// When this side offers.
+    public var gate: ClipboardOfferGate { exchange.gate }
+
     // MARK: Inputs
 
     /// Runs over `link` from now on, or over nothing: everything the connection before carried ends — the read in
@@ -164,7 +163,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     /// The paste ceiling may have risen: the far side's offer a lower one cut is written again, within the room it
     /// has now, while it is still this end's clipboard and nothing has written this pasteboard since.
     public func pasteCeilingChanged() {
-        guard let published, let cut = published.cut, published.remote.pasteRoom > cut.room,
+        guard let published, let cut = published.cut, published.remote.pasteRoom.bytes > cut.room,
             pasteboard.changeCount == cut.changeCount
         else { return }
         logger.log(.notice, "The paste ceiling rose: the far side's clipboard it cut is written again")
@@ -344,14 +343,14 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         published = Publication(remote: remote, id: id)
         let room = remote.pasteRoom
         let outcome = publisher.publish(
-            remote.items, concealed: remote.concealed, pasteRoom: Int(clamping: room),
-            pasteCeiling: Int(clamping: remote.pasteLimit), puller: remote, serving: remote.token,
+            remote.items, concealed: remote.concealed, pasteRoom: Int(clamping: room.bytes),
+            pasteCeiling: Int(clamping: room.ceiling), puller: remote, serving: remote.token,
             onReleased: { [weak self] in self?.writeEnded(id) })
         switch outcome {
         case .written:
             break
         case .writtenWithoutFiles, .tooLarge:
-            published?.cut = (room, pasteboard.changeCount)
+            published?.cut = (room.bytes, pasteboard.changeCount)
         case .nothingToWrite, .writeFailed:
             published = nil
             exchange.release(remote)

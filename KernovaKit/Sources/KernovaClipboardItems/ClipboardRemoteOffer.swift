@@ -152,11 +152,12 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         self.cancelled = cancelled
     }
 
-    /// The paste ceiling as it stands now.
-    var pasteLimit: UInt64 { budget.limit }
-
-    /// The bytes the offer's pulls may still land: the paste ceiling now, less what they landed.
-    var pasteRoom: UInt64 { budget.remaining }
+    /// The paste ceiling as it stands now, and the bytes the offer's pulls may still land under it — that ceiling,
+    /// less what they landed — from one read of the ceiling.
+    var pasteRoom: (ceiling: UInt64, bytes: UInt64) {
+        let standing = budget.standing
+        return (standing.limit, standing.remaining)
+    }
 
     // MARK: ClipboardItemPulling
 

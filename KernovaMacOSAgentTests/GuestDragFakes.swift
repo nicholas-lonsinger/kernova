@@ -301,7 +301,7 @@ final class FakeGuestDragPeer: GuestDragOutPeer {
         String(decoding: item.representations.first?.name ?? Data(), as: UTF8.self)
     }
 
-    func offerDrag(_ offer: ItemOffer, _ completion: @escaping @MainActor (WireError?) -> Void) {
+    func offerDrag(_ offer: ItemOffer, _ completion: @escaping @Sendable (WireError?) -> Void) {
         offers.append(offer)
         events.append(.offered(token: offer.token))
         completion(nil)

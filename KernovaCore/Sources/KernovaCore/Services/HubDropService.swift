@@ -75,7 +75,8 @@ package final class HubDropService: Sendable {
     package var owner: ItemFeatureOwner<PeerHandle> {
         ItemFeatureOwner(
             usable: { _ in },
-            events: { [self] _, event in
+            events: { [weak self] _, event in
+                guard let self else { return }
                 serves.end(by: event)
                 switch event {
                 case .serveAdvanced(_, _, let request, let progress):
@@ -88,7 +89,12 @@ package final class HubDropService: Sendable {
                     break
                 }
             },
-            content: { [self] id, request, representation in content(id, request, representation) })
+            content: { [weak self] id, request, representation in
+                guard let self else {
+                    return .failure(WireError(.itemOfferStale, debugDetail: "the drop is no longer offered"))
+                }
+                return content(id, request, representation)
+            })
     }
 
     /// Offers through `hub`, the one built with ``owner``.

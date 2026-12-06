@@ -17,7 +17,8 @@ package func performOnMainRunLoop(_ body: @escaping @MainActor () -> Void) {
     }
 }
 
-/// The one bridge onto the main actor from code that is not on it.
+/// Single calls onto the main actor from code that is not on it; what must reach an owner in the order it was sent
+/// goes through the owner's `MainActorInbox` instead.
 public enum MainActorBridge {
     /// Runs `body` on the main actor and returns its result, from either the
     /// main thread or off it.

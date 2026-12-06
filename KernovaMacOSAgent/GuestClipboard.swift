@@ -64,9 +64,9 @@ final class GuestClipboard {
             policy: { [weak self] policy in self?.apply(policy) })
     }
 
-    /// Takes the paste ceiling the host's policy sets, the default when it sets none, and offers at every copy
-    /// while it runs passthrough, otherwise only at the host's request — from any thread, in order with the
-    /// connection's events. Pulls land under the new ceiling from now on.
+    /// Takes the paste ceiling the host's policy sets, the default when it sets none, at once from any thread —
+    /// every publish and pull reads it from then on — and has the end offer at every copy while the policy runs
+    /// passthrough, otherwise only at the host's request (``ClipboardEnd/policyChanged(gate:ceilingChanged:)``).
     nonisolated func apply(_ policy: PolicySnapshot) {
         let value = ClipboardPolicyValue(policy)
         let ceiling = ClipboardPasteLimit.fromPolicy(value?.maxPasteBytes ?? 0)

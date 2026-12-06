@@ -1,5 +1,9 @@
-/// Work sent from any thread, run on the main actor in the order it was sent — never inline: work sent from the
-/// main actor runs after its sender returns.
+/// Work sent from any thread, run on the main actor in the order it was sent, each piece as a main-actor job of its
+/// own — never inline: work sent from the main actor runs after its sender returns.
+///
+/// Each send queues its job under the lock that orders the work, so the jobs are queued in the order the work is,
+/// each at the point its send was made; and each job runs the oldest work not yet run, so the work runs in the order
+/// sent whichever job runs first.
 ///
 /// It asserts no isolation, so the order holds in a process serving its main queue with `dispatchMain()`, where
 /// `MainActor.assumeIsolated` in a main-queue block traps under the runtime's legacy executor check.
@@ -9,24 +13,18 @@ public final class MainActorInbox: Sendable {
     /// An empty inbox.
     public init() {}
 
-    /// Queues `work` behind everything sent before it. A send into an empty inbox schedules the drain that runs it.
+    /// Queues `work` behind everything sent before it.
     public func send(_ work: @escaping @MainActor @Sendable () -> Void) {
-        let wasEmpty = pending.withLock { pending -> Bool in
+        pending.withLock { pending in
             pending.append(work)
-            return pending.count == 1
+            Task { @MainActor in self.runOldest() }
         }
-        guard wasEmpty else { return }
-        Task { @MainActor in self.drain() }
     }
 
-    /// Runs everything sent before this drain began, in the order sent; what is sent while it runs waits for the
-    /// drain that send schedules.
+    /// Runs the oldest work not yet run, of which there is some: each send queued its job after its work.
     @MainActor
-    private func drain() {
-        let batch = pending.withLock { pending in
-            defer { pending = [] }
-            return pending
-        }
-        for work in batch { work() }
+    private func runOldest() {
+        let work = pending.withLock { $0.removeFirst() }
+        work()
     }
 }

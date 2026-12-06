@@ -2,6 +2,7 @@ import Foundation
 import KernovaAgentCore
 import KernovaKit
 import KernovaLogging
+import KernovaSynchronization
 import KernovaWire
 
 /// Offers the host each drag in this guest that ``GuestDraggedItems`` lets go
@@ -67,6 +68,7 @@ final class GuestDragWatcher {
 
     private let input: any GuestDragInput
     private let peer: any GuestDragOutPeer
+    nonisolated private let answers: MainActorInbox
 
     /// Told each time a press ends, with its id.
     var onPressEnded: ((UInt64) -> Void)?
@@ -111,9 +113,12 @@ final class GuestDragWatcher {
     private var endTicks: GuestDragCancel?
     private var endActivity: GuestDragCancel?
 
-    init(input: any GuestDragInput, peer: any GuestDragOutPeer) {
+    /// A watcher reading `input`, offering through `peer`, and hearing `peer`'s
+    /// answers through `answers`, in order with the connection's other events.
+    init(input: any GuestDragInput, peer: any GuestDragOutPeer, answers: MainActorInbox) {
         self.input = input
         self.peer = peer
+        self.answers = answers
     }
 
     // MARK: - Lifecycle
@@ -208,14 +213,21 @@ final class GuestDragWatcher {
     private func offer(_ offer: Offer) {
         let token = offer.token
         press?.phase = .offered(offer)
+        let answers = answers
         peer.offerDrag(ItemOffer(token: token, items: [])) { [weak self] refusal in
-            guard let self, let refusal else { return }
-            Self.logger.log(
-                .error, "The host refused the drag offer: \(String(describing: refusal.code), privacy: .public)")
-            guard case .offered(let current) = self.press?.phase, current.token == token else { return }
-            self.press?.phase = .settled
+            guard let refusal else { return }
+            answers.send { self?.refused(token, refusal) }
         }
         Self.logger.log(.notice, "Offered a drag in progress to the host")
+    }
+
+    /// The host refused the offer of `token`: a press still offering it
+    /// offers nothing more.
+    private func refused(_ token: Data, _ refusal: WireError) {
+        Self.logger.log(
+            .error, "The host refused the drag offer: \(String(describing: refusal.code), privacy: .public)")
+        guard case .offered(let current) = press?.phase, current.token == token else { return }
+        press?.phase = .settled
     }
 
     private func withdraw(_ offer: Offer) {
