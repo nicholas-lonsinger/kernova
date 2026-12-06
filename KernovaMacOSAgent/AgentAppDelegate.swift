@@ -127,7 +127,7 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
         let stagingRoot = ClipboardFileStaging.processRoot
         stagingRoot.reclaimAbandonedRoots()
 
-        // The one reporter the clipboard and the drops report on, which the status item shows.
+        // The one reporter the clipboard reports on, which the status item shows.
         let transfers = ClipboardTransferReporter()
         let clipboard = GuestClipboard(
             stagingRoot: stagingRoot, reports: ClipboardEndReports(reporter: transfers, peerName: { Self.hostName }))
@@ -136,7 +136,6 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
         let dragPeer = GuestDragOutRuntimePeer()
         let dragOut = GuestDragOut(peer: dragPeer, system: .live, stagingRoot: stagingRoot)
         let items = MacAgentPeer.SessionItems(
-            dropReadouts: TransferReadouts(reporter: transfers, peerName: Self.hostName),
             revealDrop: { urls in
                 DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting(urls) }
             },

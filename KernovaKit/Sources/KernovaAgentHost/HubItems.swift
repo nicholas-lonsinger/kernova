@@ -92,7 +92,7 @@ extension AgentHubState {
             return (entry.peer != nil && pulls[handle]?.contains { $0.id == id } == true, nil)
         case .pullEnded(_, let id, _):
             return (endPull(id, on: handle), nil)
-        case .serveEnded:
+        case .serveAdvanced, .serveEnded:
             return (entry.peer != nil, nil)
         }
     }

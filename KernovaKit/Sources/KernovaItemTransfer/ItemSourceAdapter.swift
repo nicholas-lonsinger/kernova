@@ -26,7 +26,8 @@ import KernovaWire
 /// read by `TreeReader`, or INLINE bytes as one DATA entry — compressed as `TransferCompression` chooses for the
 /// direction this side's role on the pull's connection sends it. Each pull's work runs on a queue of its own,
 /// downloading what it reads when it is dataless (`DatalessMaterialization.on`): a pull is when its bytes move.
-/// A pull whose tree cannot be read is logged here, the one place every serve's failure passes.
+/// Each answer of bytes carries how far the pull has been read, in the logical bytes its encoder took. A pull
+/// whose tree cannot be read is logged here, the one place every serve's failure passes.
 public final class ItemSourceAdapter<FileSystem: TreeFileSystem & Sendable>: ItemSource {
     /// Produces the content of the offered representation pull `ItemPullID` names, of an offer of the feature
     /// it names, or why it cannot: called on the pull's own queue, so it may wait, as a promise called in does,
@@ -139,7 +140,8 @@ public final class ItemSourceAdapter<FileSystem: TreeFileSystem & Sendable>: Ite
         let count = min(maxBytes, serve.pending.count)
         let bytes = Data(serve.pending.prefix(count))
         serve.pending = Data(serve.pending.dropFirst(count))
-        reporter.report(.bytes(id, bytes))
+        let progress = ItemServeProgress(read: serve.encoder.admittedBytes, declared: serve.encoder.declaredBytes)
+        reporter.report(.bytes(id, bytes, progress))
     }
 
     /// Reports that pull `id` of an offer of `feature` failed for `failure`, logging a tree that could not be

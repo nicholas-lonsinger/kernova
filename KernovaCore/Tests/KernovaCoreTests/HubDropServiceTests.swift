@@ -160,6 +160,32 @@ extension HubDropServiceTests {
         #expect(instance.clipboardTransferReport.failure == .shortfall(account))
     }
 
+    @Test(
+        "A Cancel on a drop whose offer the guest has not yet answered withdraws it CANCELLED once the hub opens it, and reports no failure"
+    )
+    func cancelBeforeTheOfferOpensWithdrawsIt() async throws {
+        let probe = AgentHubProbe()
+        let instance = try await instance(probe)
+        let dropped = try file("a.txt", "a")
+        let board = pasteboard([dropped])
+        #expect(instance.dropOnGuest(board, promises: []))
+        let (request, offer) = try await sentOffer(probe)
+
+        // The readout stands at none sent while the guest has pulled nothing.
+        try await waitForChange { instance.clipboardTransferReport.running != nil }
+        let readout = try #require(instance.clipboardTransferReport.running)
+        #expect(!readout.hasBegun && readout.isCancellable)
+        #expect(instance.clipboardTransfers.cancel(readout.operationID))
+
+        probe.deliver(.itemReply(request, .offered(nil)), fromConnection: 0)
+
+        let withdrawal = HostCommand.items(.withdraw(token: offer.token, code: .cancelled))
+        try await probe.changed.wait { probe.commands.contains(withdrawal) }
+        try await board.sandbox.changed.wait { board.sandbox.grants(of: dropped) == 0 }
+        #expect(instance.clipboardRefusal == nil)
+        #expect(instance.dropService.openOffersForTesting == 0)
+    }
+
     /// A pull of the probe's connection.
     private static let pullID = ItemPullID(generation: ConnectionGeneration(rawValue: 1), stream: StreamID(rawValue: 2))
 }
@@ -179,5 +205,11 @@ extension ClipboardTransferReport {
     fileprivate var failure: ClipboardTransferFailure? {
         guard case .finished(let finish) = self else { return nil }
         return finish.failure
+    }
+
+    /// The readout this report shows running, if it shows one.
+    fileprivate var running: ClipboardProgressSnapshot? {
+        guard case .running(let snapshot, _) = self else { return nil }
+        return snapshot
     }
 }

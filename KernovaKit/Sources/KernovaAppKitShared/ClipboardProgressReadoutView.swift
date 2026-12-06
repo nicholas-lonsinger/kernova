@@ -189,8 +189,11 @@ public final class ClipboardProgressReadoutView: NSView {
         itemCounter.stringValue =
             ClipboardProgressFormat.itemCounter(
                 completed: snapshot.filesCompleted, total: snapshot.fileCount) ?? ""
+        // An operation waiting on its first transfer has no estimate, so the
+        // note takes the time row.
         timeRemaining.stringValue =
-            ClipboardProgressFormat.timeRemaining(seconds: snapshot.secondsRemaining) ?? ""
+            ClipboardProgressFormat.waitingNote(snapshot)
+            ?? ClipboardProgressFormat.timeRemaining(seconds: snapshot.secondsRemaining) ?? ""
         let pending = ClipboardProgressFormat.pendingNote(count: snapshot.pendingBehind)
         pendingNote.stringValue = pending ?? ""
         pendingNote.isHidden = pending == nil

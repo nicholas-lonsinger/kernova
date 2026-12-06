@@ -56,7 +56,7 @@ agent_targets=(
     CKernovaAgentVersion CKernovaShims KernovaAgentCore KernovaAgentInstall KernovaAgentRuntime KernovaConsole
     KernovaContainer KernovaContainerPipeline KernovaDBus KernovaDigest KernovaFileTree KernovaItemTransfer
     KernovaLinuxAgent KernovaLogging KernovaPlatformLinux KernovaPlatformPOSIX KernovaSynchronization
-    KernovaTransferProgress KernovaTreeTransfer KernovaWire
+    KernovaTreeTransfer KernovaWire
 )
 
 scratch="$repo/KernovaKit/.build/swiftly"

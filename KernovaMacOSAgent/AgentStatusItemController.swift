@@ -121,8 +121,8 @@ final class AgentStatusItemController: NSObject, NSMenuDelegate {
     /// error: up until the user clicks it or the status item, or it stops
     /// standing. Its transfer was one this guest's user is waiting on or made,
     /// and a refusal produces no other signal in the guest — the paste yields
-    /// nothing, the drop stops — so the line is shown rather than left for the
-    /// next time the dropdown opens. The dropdown keeps the same line while it
+    /// nothing — so the line is shown rather than left for the next time the
+    /// dropdown opens. The dropdown keeps the same line while it
     /// stands, which is the fallback when the status item can't carry the
     /// callout.
     private func refusalChanged(_ refusal: ClipboardTransferFinish?) {

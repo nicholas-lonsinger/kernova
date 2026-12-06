@@ -12,7 +12,8 @@ import KernovaWire
 /// within its read always fits; the connection refuses a puller's END that precedes this side's
 /// (`acceptorEndsFirst`). Once this side ENDs, the puller holds the whole container and only its outcome is
 /// left, so the end of the offer no longer resets the pull. A pull exists from its `.serve` to its stream's
-/// close, which alone emits its `.release` and its one `.serveEnded`.
+/// close, which alone emits its `.release` and its one `.serveEnded`. It emits a `.serveAdvanced` for each change
+/// in how far the source reports reading it, before that.
 struct ItemPullServer: Sendable {
     private struct Pull: Sendable {
         var id: ItemPullID
@@ -22,6 +23,8 @@ struct ItemPullServer: Sendable {
         var granted: Int?
         /// The source finished and this side's END is queued.
         var ended = false
+        /// How far the source last reported reading it.
+        var progress = ItemServeProgress.none
     }
 
     private var pulls: [Pull] = []
@@ -59,7 +62,7 @@ struct ItemPullServer: Sendable {
         outbox: inout [ItemTransferOutput], diagnostics: inout [Diagnostic]
     ) {
         switch input {
-        case .bytes(let id, let data):
+        case .bytes(let id, let data, let progress):
             guard let index = index(id, generation), !pulls[index].ended, connection.canQueue(on: id.stream) else {
                 return
             }
@@ -74,6 +77,11 @@ struct ItemPullServer: Sendable {
                     &diagnostics)
             }
             connection.send(reserved: data, on: id.stream)
+            if progress != pulls[index].progress {
+                pulls[index].progress = progress
+                let pull = pulls[index]
+                outbox.append(.event(.serveAdvanced(pull.feature, id, pull.request, progress)))
+            }
             serve(id.stream, connection: &connection, outbox: &outbox)
         case .finished(let id):
             guard let index = index(id, generation), !pulls[index].ended, connection.canQueue(on: id.stream) else {

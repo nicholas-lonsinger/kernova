@@ -36,6 +36,12 @@ public struct ContainerRecordAdmission {
         grammar = ContainerGrammar(acceptance: acceptance)
     }
 
+    /// The bytes the entries admitted so far carried: `TreeEventSequence.counts`.
+    public var admittedBytes: UInt64 { grammar.counted.bytes }
+
+    /// The bytes the entries admitted so far declare their chunks carry: `TreeEventSequence.declaredBytes`.
+    public var declaredBytes: UInt64 { grammar.sequence.declaredBytes }
+
     /// The header record of the next entry.
     ///
     /// - Parameter header: The entry, at its depth in pre-order.

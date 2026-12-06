@@ -32,10 +32,9 @@ enum AgentMenuText {
     }
 
     /// The line for a transfer that did not deliver what its gesture asked for, as this guest saw it; nil for one
-    /// that did.
+    /// that did, and for a drop or a drag out, which the Mac reports.
     ///
-    /// A paste or a drop that stops partway says it didn't finish, not that nothing arrived: what landed before
-    /// stays.
+    /// A paste that stops partway says it didn't finish, not that nothing arrived: what landed before stays.
     static func refusalLine(_ finish: ClipboardTransferFinish) -> String? {
         guard let failure = finish.failure else { return nil }
         switch finish.gesture {
@@ -44,7 +43,7 @@ enum AgentMenuText {
         case .copy, .paste:
             return "Clipboard: \(pasteDetail(failure))"
         case .drop, .dragOut:
-            return "Drop: \(dropDetail(failure))"
+            return nil
         }
     }
 
@@ -80,23 +79,6 @@ enum AgentMenuText {
         case .itemFailed(.failed), .transferFailed, .shortfall, .itemsSkipped, .itemsUnreadable, .sendFailed,
             .dropStopped, .nothingToCopy:
             return "paste failed"
-        }
-    }
-
-    /// Why a drop from the host did not finish.
-    private static func dropDetail(_ failure: ClipboardTransferFailure) -> String {
-        switch failure {
-        case .diskFull:
-            return "not enough disk space, so the drop didn't finish"
-        case .itemFailed(.refused):
-            return "the guest agent isn't allowed to save in Downloads, so the drop didn't finish"
-        case .itemFailed(.unwritable(let entry)):
-            return "\(entry.map(quoted) ?? "a dropped item") couldn't be saved in Downloads, so the drop didn't finish"
-        case .interrupted:
-            return "the files stopped arriving from the host, so the drop didn't finish"
-        case .tooLarge, .timedOut, .transferFailed, .itemFailed, .shortfall, .itemsSkipped, .itemsUnreadable,
-            .sendFailed, .dropStopped, .nothingToCopy, .filesLeftOut:
-            return "the drop didn't finish"
         }
     }
 

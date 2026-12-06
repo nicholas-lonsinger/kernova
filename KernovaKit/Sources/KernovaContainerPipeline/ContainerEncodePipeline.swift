@@ -45,6 +45,12 @@ public final class ContainerEncodePipeline {
         window = OrderedWindow(capacity: 2 * max(1, workers.count), workers: workers)
     }
 
+    /// The logical bytes the events taken so far carried, as `ContainerRecordAdmission.admittedBytes` counts them.
+    public var admittedBytes: UInt64 { admission.admittedBytes }
+
+    /// The logical bytes the entries taken so far declare: `ContainerRecordAdmission.declaredBytes`.
+    public var declaredBytes: UInt64 { admission.declaredBytes }
+
     /// Takes the tree's next event and returns the records now written, in order: those whose turn has come and
     /// whose attempts are done. `.end` returns every record still held, so the container is whole once it
     /// returns.

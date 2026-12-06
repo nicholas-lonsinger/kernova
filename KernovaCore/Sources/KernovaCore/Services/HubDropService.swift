@@ -10,36 +10,52 @@ import KernovaWire
 import Synchronization
 
 /// The host's DROP owner: it offers what is dropped on a VM's display to the hub, which opens it on DROP's
-/// console peer, serves each pull of it, and reports on the VM's transfer report how each drop ended.
+/// console peer, serves each pull of it, and shows each drop on the VM's transfer report as one readout, with
+/// its Cancel, for whichever guest OS takes it.
 ///
 /// A dropped file promise is called in as the drop is taken, so the offer carries an item per name its source
-/// gives, and every pull of one waits for its file. Each offer ends once, whichever end ends it: the peer
-/// releasing it once every item has landed but those this side could not serve, or refusing it with why it could
-/// not land one — `CANCELLED` when the guest's user stopped it, which reports nothing — or the hub withdrawing it
-/// when DROP's console peer changes. A released drop is accounted from this side's own record: what the read left
-/// out, and each item whose serve this side ended for want of it, by the entry that failed. Each such end comes
-/// before the release, which answers it. Nothing is offered again.
+/// gives, and every pull of one waits for its file. The readout counts every item the offer carries from its
+/// first report, and their bytes when each has a size estimate. Each item the peer pulls is a unit of it, from
+/// its serve's start until its serve ends with the peer's verdict, its bytes those read for sending; until the
+/// peer's first pull, the readout stands at none sent.
+///
+/// Each offer ends once, whichever end ends it, and its readout with it: the peer releasing it once every item
+/// has landed but those this side could not serve, or refusing it with why it could not land one; the hub
+/// withdrawing it when DROP's console peer changes; or the readout's Cancel, which withdraws it `CANCELLED` and
+/// reports nothing more, the peer keeping what landed before. A released drop is accounted from this side's own
+/// record: what the read left out, and each item whose serve this side ended for want of it, by the entry that
+/// failed. Each such end comes before the release, which answers it. Nothing is offered again.
 package final class HubDropService: Sendable {
-    /// One open offer: what serves its pulls, where its promises land, and what the drop carried.
+    /// Which of a served pull's two ends, which come in either order, came first: its content asked for, which
+    /// begins its unit, or its serve's end, which ends that unit.
+    private enum FirstEnd {
+        case contentAsked
+        case serveEnded
+    }
+
+    /// One open offer: what serves its pulls, where its promises land, what the drop carried, and its readout.
     private struct Offer {
         let source: ClipboardOfferSource
-        let peerName: String
-        let promises: [CalledInFilePromise]
+        /// The files of the drop's promises, which `staging` holds.
+        let promised: [CalledInFilePromise.File]
         let staging: URL?
         /// The drop's items that did not land, so far: those the read left out, after the offer's own, and each
         /// offered item this side could not serve.
         var tally: ItemTally
         /// The items the drop carried, offered or left out.
         let dropped: Int
-        /// When the drop was taken.
-        let began: Date
+        let readout: ClipboardTransferOperation
+        /// The peer the hub opened the offer on, once it has.
+        var peer: PeerHandle?
+        /// Each pull of the offer one of whose two ends has come and not the other.
+        var halfServed: [ItemPullID: FirstEnd] = [:]
     }
 
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "HubDropService")
 
     private let hub = Mutex<AgentHub?>(nil)
     private let stagingRoot: ProcessStagingRoot
-    /// Read and written on the main actor only; a lock because the service is shared with the hub's queue.
+    /// Every open offer. One leaves it on the main actor only, as its drop ends.
     private let offers = Mutex<[Data: Offer]>([:])
     /// Each pull's wait for its content, and the grant it is read under until its serve ends.
     private let serves = ClipboardServeWaits()
@@ -51,13 +67,23 @@ package final class HubDropService: Sendable {
         self.reporter = reporter
     }
 
-    /// DROP's owner, for the router `hub` is built with.
+    /// DROP's owner, for the router `hub` is built with. A serve's progress and end reach the readout on the
+    /// hub's queue, in the order the hub hands them on; an offer's end hops to the main actor.
     package var owner: ItemFeatureOwner<PeerHandle> {
         ItemFeatureOwner(
             usable: { _ in },
             events: { [self] _, event in
                 serves.end(by: event)
-                DispatchQueue.main.async { [self] in MainActor.assumeIsolated { handle(event) } }
+                switch event {
+                case .serveAdvanced(_, _, let request, let progress):
+                    advanced(request, progress)
+                case .serveEnded(_, let id, let request, let result):
+                    serveEnded(id, request, result)
+                case .offerEnded(_, .local, let token, let closure):
+                    DispatchQueue.main.async { [self] in MainActor.assumeIsolated { ended(token, closure) } }
+                default:
+                    break
+                }
             },
             content: { [self] id, request, representation in content(id, request, representation) })
     }
@@ -76,9 +102,8 @@ package final class HubDropService: Sendable {
         _ pasteboard: any ClipboardReadPasteboard, promises receivers: [any FilePromiseReceiving], peerName: String
     ) -> Bool {
         guard let hub = hub.withLock({ $0 }) else { return false }
-        let began = Date()
-        reporter.gestureBegan()
         var staging: URL?
+        var promised: [CalledInFilePromise.File] = []
         var promises: [CalledInFilePromise] = []
         if !receivers.isEmpty {
             let directory = stagingRoot.url.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -93,11 +118,12 @@ package final class HubDropService: Sendable {
             staging = directory
             let queue = OperationQueue()
             promises = receivers.map { CalledInFilePromise.callIn($0, into: directory, operationQueue: queue) }
+            promised = promises.flatMap(\.files)
         }
-        Task { @MainActor [self, staging, promises] in
+        Task { @MainActor [self, staging, promises, promised] in
             let outcome = await ClipboardPasteboardReader.readDropOffer(from: pasteboard, promises: promises)
             guard case .offer(let source, let lost) = outcome else {
-                release(staging, after: promises)
+                release(staging, after: promised)
                 guard case .nothingOfferable(let lost) = outcome, !lost.isEmpty else {
                     return report(.itemsUnreadable, to: peerName)
                 }
@@ -111,20 +137,41 @@ package final class HubDropService: Sendable {
                 )
             }
             let token = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
+            // The peer lands each item's one representation.
+            let estimates = source.items.map { $0.representations.first?.sizeEstimate ?? 0 }
+            let readout = ClipboardTransferOperation(
+                gesture: .drop, direction: .outbound, peerName: peerName,
+                expectedBytes: ClipboardTransferOperation.expectedBytes(estimates: estimates),
+                expectedItems: source.items.count,
+                onCancelRequested: { [weak self] in self?.cancel(token, $0) ?? false }, reporter: reporter)
             offers.withLock {
                 $0[token] = Offer(
-                    source: source, peerName: peerName, promises: promises, staging: staging,
+                    source: source, promised: promised, staging: staging,
                     tally: Self.tally(leavingOut: lost, after: source.items.count),
-                    dropped: source.items.count + lost.count, began: began)
+                    dropped: source.items.count + lost.count, readout: readout)
             }
             hub.offerItems(ItemOffer(token: token, items: source.items), feature: .drop) { [self] result in
-                guard case .failure(let error) = result else { return }
-                DispatchQueue.main.async { [self] in
-                    MainActor.assumeIsolated { refused(token, error) }
+                switch result {
+                case .success(let peer):
+                    opened(token, on: peer)
+                case .failure(let error):
+                    DispatchQueue.main.async { [self] in MainActor.assumeIsolated { refused(token, error) } }
                 }
             }
         }
         return true
+    }
+
+    /// The hub opened the offer of `token` on `peer`, which a Cancel withdraws it from. One already cancelled is
+    /// withdrawn now: nothing else removes an offer before its peer answers.
+    private func opened(_ token: Data, on peer: PeerHandle) {
+        let cancelled = offers.withLock { offers -> Bool in
+            guard offers[token] != nil else { return true }
+            offers[token]?.peer = peer
+            return false
+        }
+        guard cancelled else { return }
+        hub.withLock { $0 }?.withdrawOffer(token, code: .cancelled, from: peer)
     }
 
     /// The hub did not open the offer of `token`, for `error`.
@@ -132,37 +179,61 @@ package final class HubDropService: Sendable {
     private func refused(_ token: Data, _ error: WireError) {
         guard let offer = offers.withLock({ $0.removeValue(forKey: token) }) else { return }
         Self.logger.log(.warning, "A drop was not offered: \(error.code, privacy: .public)")
-        release(offer.staging, after: offer.promises)
-        report(Self.stop(error).map { .dropStopped($0) } ?? .sendFailed, to: offer.peerName)
+        release(offer.staging, after: offer.promised)
+        offer.readout.finish(.failed(Self.stop(error).map { .dropStopped($0) } ?? .sendFailed))
     }
 
+    /// A Cancel on `readout`: while it is the readout of the open offer of `token` and still live, it ends
+    /// cancelled and the offer leaves the table in that one step, so no later serve reaches either; then the
+    /// offer is withdrawn `CANCELLED` from its peer, once the hub has opened it. Whether it cancelled.
     @MainActor
-    private func handle(_ event: ItemTransferEvent) {
-        switch event {
-        case .serveEnded(_, _, let request, .closed(.resetLocally(let error)))
-        where DropSkippedItem.resetCodes.contains(error.code):
-            // The peer skips the item; the shared reading of the error is how the notice words it.
-            let failure: ItemPullFailure =
-                if case .itemFailed(let own) = ClipboardTransferFailure(pullEndedWith: error, fileCount: nil) {
-                    own
-                } else {
-                    .failed
-                }
-            offers.withLock {
-                $0[request.token]?.tally.record(.failed(failure, folder: nil, promised: false), at: Int(request.item))
+    private func cancel(_ token: Data, _ readout: ClipboardTransferOperation) -> Bool {
+        let cancelled = offers.withLock { offers -> Offer? in
+            guard offers[token]?.readout === readout, readout.endCancelledIfLive() else { return nil }
+            return offers.removeValue(forKey: token)
+        }
+        guard let offer = cancelled else { return false }
+        Self.logger.log(.notice, "The user cancelled a drop")
+        release(offer.staging, after: offer.promised)
+        if let peer = offer.peer { hub.withLock { $0 }?.withdrawOffer(token, code: .cancelled, from: peer) }
+        return true
+    }
+
+    /// The serve of the item `request` names read further for sending, as `progress` says.
+    private func advanced(_ request: PullRequest, _ progress: ItemServeProgress) {
+        offers.withLock { $0[request.token]?.readout }?
+            .unitProgressed(id: UInt64(request.item), landed: progress.read, declared: progress.declared)
+    }
+
+    /// The serve of pull `id`, of the item `request` names, ended with the peer's verdict `result`: its unit ends,
+    /// and an item the peer skips because this side could not serve it is recorded so.
+    private func serveEnded(_ id: ItemPullID, _ request: PullRequest, _ result: ItemServeResult) {
+        offers.withLock { offers in
+            guard var offer = offers[request.token] else { return }
+            if case .closed(.resetLocally(let error)) = result, DropSkippedItem.resetCodes.contains(error.code) {
+                // The peer skips the item; the shared reading of the error is how the notice words it.
+                let failure: ItemPullFailure =
+                    if case .itemFailed(let own) = ClipboardTransferFailure(pullEndedWith: error, fileCount: nil) {
+                        own
+                    } else {
+                        .failed
+                    }
+                offer.tally.record(.failed(failure, folder: nil, promised: false), at: Int(request.item))
             }
-        case .offerEnded(_, .local, let token, let closure):
-            guard let offer = offers.withLock({ $0.removeValue(forKey: token) }) else { return }
-            release(offer.staging, after: offer.promises)
-            ended(offer, closure)
-        default:
-            break
+            if offer.halfServed.removeValue(forKey: id) == .contentAsked {
+                offer.readout.unitEnded(id: UInt64(request.item), succeeded: result == .landed)
+            } else {
+                offer.halfServed[id] = .serveEnded
+            }
+            offers[request.token] = offer
         }
     }
 
-    /// Reports how `offer` ended, by `closure`.
+    /// Reports how the offer of `token` ended, by `closure`, unless a Cancel ended it first.
     @MainActor
-    private func ended(_ offer: Offer, _ closure: StreamClosure) {
+    private func ended(_ token: Data, _ closure: StreamClosure) {
+        guard let offer = offers.withLock({ $0.removeValue(forKey: token) }) else { return }
+        release(offer.staging, after: offer.promised)
         let items = offer.source.items.count
         let failure: ClipboardTransferFailure
         switch closure {
@@ -172,15 +243,15 @@ package final class HubDropService: Sendable {
             let account = tally.account(items: offer.dropped)
             guard tally.hasFailures else {
                 Self.logger.log(.notice, "A drop landed all \(items, privacy: .public) item(s)")
-                return reporter.completed(.drop, startedAt: offer.began)
+                offer.readout.finish(.completed)
+                return
             }
             Self.logger.log(
                 .notice,
                 "A drop landed \(account.landed, privacy: .public) of \(account.items, privacy: .public) item(s): \(String(describing: account), privacy: .public)"
             )
-            return report(.shortfall(account), to: offer.peerName)
-        case .resetByPeer(let error) where error.code == .cancelled:
-            return Self.logger.log(.notice, "The guest's user cancelled a drop")
+            offer.readout.finish(.failed(.shortfall(account)))
+            return
         case .resetByPeer(let error):
             failure =
                 Self.stop(error).map { .dropStopped($0) }
@@ -195,7 +266,7 @@ package final class HubDropService: Sendable {
             failure = .interrupted(fileCount: items)
         }
         Self.logger.log(.warning, "A drop ended before it landed: \(String(describing: closure), privacy: .public)")
-        report(failure, to: offer.peerName)
+        offer.readout.finish(.failed(failure))
     }
 
     /// A tally of a drop whose read left out the files `lost` names, recorded after its `offered` items.
@@ -221,10 +292,21 @@ package final class HubDropService: Sendable {
     }
 
     /// What a pull of `representation` of an open offer is served from, on the pull's own queue: a promise waits
-    /// there for its source to write it, or for the pull to end.
+    /// there for its source to write it, or for the pull to end. The pull's unit begins here, unless its serve has
+    /// already ended.
     private func content(
         _ id: ItemPullID, _ request: PullRequest, _ representation: Representation
     ) -> Result<ItemContent, WireError> {
+        offers.withLock { offers in
+            guard var offer = offers[request.token] else { return }
+            if offer.halfServed.removeValue(forKey: id) == nil {
+                offer.halfServed[id] = .contentAsked
+                offer.readout.unitBegan(
+                    id: UInt64(request.item), expectedBytes: representation.sizeEstimate,
+                    name: String(decoding: representation.name, as: UTF8.self))
+            }
+            offers[request.token] = offer
+        }
         let name = representation.name
         return serves.content(id, token: request.token) { [self] in await serve(request, named: name) }
     }
@@ -260,16 +342,18 @@ package final class HubDropService: Sendable {
     var openOffersForTesting: Int { offers.withLock(\.count) }
     #endif
 
+    /// Reports `failure` of a drop onto the VM `peerName` names that opened no offer, so has no readout: as a
+    /// gesture of its own.
     @MainActor
     private func report(_ failure: ClipboardTransferFailure, to peerName: String) {
+        reporter.gestureBegan()
         reporter.finish(ClipboardTransferFinish(gesture: .drop, outcome: .failed(failure), peerName: peerName))
     }
 
-    /// Removes a drop's promise staging once each file of each of its promises has landed or failed.
+    /// Removes a drop's promise staging once each of `files`, its promises' files, has landed or failed.
     @MainActor
-    private func release(_ staging: URL?, after promises: [CalledInFilePromise]) {
+    private func release(_ staging: URL?, after files: [CalledInFilePromise.File]) {
         guard let staging else { return }
-        let files = promises.flatMap(\.files)
         Task {
             for file in files { _ = try? await file.landed.value }
             do {

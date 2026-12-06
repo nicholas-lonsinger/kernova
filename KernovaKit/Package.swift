@@ -131,7 +131,7 @@ var targets: [Target] = [
         dependencies: [
             "KernovaAgentInstall", "KernovaPlatformLinux", "KernovaAgentRuntime", "KernovaAgentCore", "KernovaDBus",
             "KernovaDigest", "KernovaLogging", "KernovaSynchronization", "KernovaWire", "KernovaConsole",
-            "KernovaItemTransfer", "KernovaTransferProgress", "KernovaFileTree", "CKernovaAgentVersion",
+            "KernovaItemTransfer", "KernovaFileTree", "CKernovaAgentVersion",
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -204,7 +204,6 @@ var targets: [Target] = [
         dependencies: [
             "KernovaAgentRuntime", "KernovaAgentCore", "KernovaTreeTransfer", "KernovaContainer",
             "KernovaContainerPipeline", "KernovaFileTree", "KernovaWire", "KernovaSynchronization", "KernovaLogging",
-            "KernovaTransferProgress",
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -327,7 +326,7 @@ var targets: [Target] = [
         dependencies: [
             "KernovaAgentRuntime", "KernovaAgentCore", "KernovaAgentSimulation", "KernovaWire", "KernovaLogging",
             "KernovaSynchronization", "KernovaPlatformPOSIX", "KernovaAgentHost", "KernovaItemTransfer",
-            "KernovaFileTree", "KernovaPortableTestSupport", "KernovaTransferProgress",
+            "KernovaFileTree", "KernovaPortableTestSupport",
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -453,7 +452,7 @@ if declaresAppleTargets {
             dependencies: [
                 "KernovaAgentInstall", "KernovaAgentRuntime", "KernovaAgentCore", "KernovaPlatformPOSIX", "KernovaWire",
                 "KernovaDigest", "KernovaLogging", "KernovaSynchronization", "KernovaItemTransfer", "KernovaFileTree",
-                "KernovaConsole", "KernovaKit", "KernovaTransferProgress",
+                "KernovaConsole", "KernovaKit",
             ],
             swiftSettings: sharedSwiftSettings
         ),

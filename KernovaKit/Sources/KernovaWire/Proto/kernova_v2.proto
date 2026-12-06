@@ -904,8 +904,9 @@ message EndRecord {
 // FOLDER representation. The peer ENDs the offer once every item has landed
 // but those whose pull the host RESET READ_FAILED or
 // ITEM_REPRESENTATION_UNAVAILABLE, which it skips; it RESETs the offer instead
-// with why the drop stopped: CANCELLED, that the peer's user stopped it. The
-// items it landed before stay.
+// with why the drop stopped. The host withdraws the offer RESET(CANCELLED) when
+// its user stops the drop, which ends the pull in flight ITEM_OFFER_STALE. The
+// items the peer landed before stay.
 // DRAG: the peer offers a drag in progress in the guest as a DRAG_OFFER of no
 // items, and the host takes it with DRAG_TAKE, which lists the drag's items,
 // one per MESSAGE, before its first TARGETED: they become the offer's items,

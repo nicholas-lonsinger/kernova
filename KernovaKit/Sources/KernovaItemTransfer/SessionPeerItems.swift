@@ -11,7 +11,6 @@ import KernovaAgentRuntime
 import KernovaFileTree
 import KernovaLogging
 import KernovaSynchronization
-import KernovaTransferProgress
 import KernovaWire
 
 /// What a guest agent's session peer serves of the item features, over one item sink and one item source: DROP,
@@ -28,20 +27,19 @@ public final class SessionPeerItems: Sendable {
     /// - Parameters:
     ///   - dropFolder: The absolute path of the folder a drop lands in, read as each drop arrives; nil when there
     ///     is none, which refuses the drop.
-    ///   - dropReadouts: Where each drop's readout is reported.
     ///   - dropLanded: Hears the absolute path of each item a drop published, in offer order.
     ///   - owners: CLIPBOARD's and DRAG's owners, each calling into the connection through the calls it is handed.
     public init<FileSystem: MutableTreeFileSystem>(
         fileSystem: FileSystem, subsystem: String, dropFolder: @escaping @Sendable () -> String?,
-        dropReadouts: TransferReadouts, dropLanded: @escaping @Sendable ([String]) -> Void,
+        dropLanded: @escaping @Sendable ([String]) -> Void,
         owners: (PeerItemCalls) -> ItemFeatureOwners = { _ in ItemFeatureOwners() }
     ) {
         let sink = ItemSinkAdapter(fileSystem: fileSystem)
         let calls = PeerItemCalls(sink: sink)
         let built = owners(calls)
         let drop = DropReceiver(
-            folder: dropFolder, calls: calls, readouts: dropReadouts,
-            logger: KernovaLogger(subsystem: subsystem, category: "Drop"), landed: dropLanded)
+            folder: dropFolder, calls: calls, logger: KernovaLogger(subsystem: subsystem, category: "Drop"),
+            landed: dropLanded)
         let logger = KernovaLogger(subsystem: subsystem, category: "ItemSource")
         let router = ItemFeatureRouter<Void>(
             clipboard: built.clipboard, drop: drop.owner, drag: built.drag, logger: logger)

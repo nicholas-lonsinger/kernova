@@ -499,7 +499,7 @@ package final class PropertyChecker {
                 }
             }
         case .event(.offerReceived), .event(.offerEnded), .event(.offerRequested), .event(.requestEnded),
-            .event(.pullAdvanced), .reply:
+            .event(.pullAdvanced), .event(.serveAdvanced), .reply:
             break
         }
         let buffered = link.items(side).sink.maxBufferedBytes

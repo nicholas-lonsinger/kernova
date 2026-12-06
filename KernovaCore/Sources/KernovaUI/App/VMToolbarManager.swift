@@ -501,8 +501,8 @@ final class VMToolbarManager: NSObject {
         refreshClipboardTransferBars()
     }
 
-    /// Shows a running transfer's fraction on the button of its direction: one into the Mac on Copy to Mac, one
-    /// out of it on Copy to Guest.
+    /// Shows a running transfer's fraction on the button of its direction: one into the Mac, a drag out
+    /// included, on Copy to Mac, and one out of it, a drop included, on Copy to Guest.
     private func refreshClipboardTransferBars() {
         guard let toolbar = clipboardProgressToolbar else { return }
         func button(_ identifier: NSToolbarItem.Identifier) -> ClipboardToolbarButton? {
@@ -510,7 +510,7 @@ final class VMToolbarManager: NSObject {
         }
         var running: ClipboardProgressSnapshot?
         // The bars ride buttons the clipboard toggle disables, so they say nothing while it is off — including
-        // about a drop, which runs regardless and reports itself on the menu-bar status item instead.
+        // about a drop or a drag out, which run regardless and show on the menu bar status item.
         if clipboardObservedInstance?.configuration.sharesClipboard == true,
             case .running(let snapshot, _) = clipboardObservedInstance?.clipboardTransferReport
         {

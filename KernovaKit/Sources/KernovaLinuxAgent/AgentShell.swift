@@ -25,7 +25,6 @@ import KernovaItemTransfer
 import KernovaLogging
 import KernovaPlatformLinux
 import KernovaSynchronization
-import KernovaTransferProgress
 
 /// The process: parses the command, then runs a peer until it stops for good, or answers and exits.
 enum AgentShell {
@@ -176,13 +175,11 @@ enum AgentShell {
     }
 
     /// What the session peer serves of the item features: DROP, landing each drop in the download directory
-    /// `environment`'s user directories name as it arrives. Nothing shows a readout or a landing in the guest.
+    /// `environment`'s user directories name as it arrives. Nothing shows a landing in the guest.
     private static func sessionItems(_ environment: [String: String]) -> SessionPeerItems {
         SessionPeerItems(
             fileSystem: POSIXTreeFileSystem(), subsystem: "app.kernova.agent",
-            dropFolder: { XDGDirectories.download(environment: environment) },
-            dropReadouts: TransferReadouts(reporter: ClipboardTransferReporter(), peerName: "Mac"),
-            dropLanded: { _ in })
+            dropFolder: { XDGDirectories.download(environment: environment) }, dropLanded: { _ in })
     }
 
     /// The installer of the install this executable runs from; nil when it runs from none, as a development
