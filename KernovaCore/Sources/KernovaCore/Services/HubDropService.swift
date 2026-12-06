@@ -208,12 +208,14 @@ package final class HubDropService: Sendable {
         return tally
     }
 
-    /// Why DROP was not usable, when `error` says it was not.
+    /// Why DROP was not usable, when `error` says it was not. A write that failed `ENOENT` naming no entry is the
+    /// guest's open of the folder it lands drops in.
     static func stop(_ error: WireError) -> ClipboardDropStop? {
         switch error.code {
         case .disabledByPolicy: .turnedOff
         case .featureUnavailable where error.absence == .disabledByPolicy: .turnedOff
         case .featureUnavailable, .capabilityWithdrawn: .noAgent
+        case .writeFailed where error.posixErrno == ENOENT && error.item == nil: .noDropFolder
         default: nil
         }
     }

@@ -16,7 +16,7 @@ struct InstallLayout: Equatable, Sendable {
     let autostartDirectory: String?
 
     /// The user scope, rooted at `root` (`LinuxIdentity.userInstallRoot(environment:)`), its units and
-    /// autostart entry under `configHome` (``configHome(environment:)``).
+    /// autostart entry under `configHome` (``XDGDirectories/configHome(environment:)``).
     static func user(root: String, configHome: String) -> InstallLayout {
         InstallLayout(
             scope: .user, root: root, unitDirectory: configHome + "/systemd/user",
@@ -26,14 +26,6 @@ struct InstallLayout: Equatable, Sendable {
     /// The system scope, rooted at `root` (`LinuxIdentity.systemInstallRoot`).
     static func system(root: String) -> InstallLayout {
         InstallLayout(scope: .system, root: root, unitDirectory: "/etc/systemd/system", autostartDirectory: nil)
-    }
-
-    /// `${XDG_CONFIG_HOME:-$HOME/.config}`; nil with neither set. A relative `XDG_CONFIG_HOME` is ignored, as
-    /// the XDG Base Directory specification says.
-    static func configHome(environment: [String: String]) -> String? {
-        if let config = environment["XDG_CONFIG_HOME"], config.hasPrefix("/") { return config }
-        guard let home = environment["HOME"], home.hasPrefix("/") else { return nil }
-        return home + "/.config"
     }
 
     /// The variables `systemctl --user show-environment` prints, one `NAME=value` a line, a value holding

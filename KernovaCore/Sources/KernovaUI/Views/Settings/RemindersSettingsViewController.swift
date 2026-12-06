@@ -19,7 +19,7 @@ import KernovaLogging
 /// Don't show again on the banner also turns off; the app-wide *Guest Agent
 /// Install Reminder* by `VMLibraryViewModel.agentInstallPromptDisabled`, which
 /// overrides every per-VM row below it; the per-VM *guest-agent install nudge* rows, one per
-/// macOS VM, are backed by each VM's host state and written through
+/// VM, are backed by each VM's host state and written through
 /// `VMLibraryViewModel.setAgentInstallNudgeDismissed(_:for:)`.
 ///
 /// `refreshContent()` rebuilds the per-VM rows from `viewModel.instances` and
@@ -302,7 +302,7 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
             VMConfigurationKeyRegistry.agentInstallReminder.applies($0.configuration)
         }
         guard !reminded.isEmpty else {
-            let empty = makeGroupedFormContentText("No macOS virtual machines yet.")
+            let empty = makeGroupedFormContentText("No virtual machines yet.")
             addGroupedFormFullWidth(empty, to: vmSection)
             return
         }
@@ -379,7 +379,7 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
             title: VMAgentStatus.waiting.title, text: GuestAgentStatusViewController.explanation(for: .waiting))
         return prompt + [
             .body(
-                "The sidebar prompt to install the Kernova guest agent on a running macOS "
+                "The sidebar prompt to install the Kernova guest agent on a running "
                     + "virtual machine. Turn a virtual machine off below to stop only its "
                     + "reminder. A virtual machine\u{2019}s reminder stops on its own once its "
                     + "agent is installed.")

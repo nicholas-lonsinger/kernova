@@ -74,14 +74,12 @@ extension VMInstance {
     /// pausing ends no connection, so the hub keeps DROP's console peer while
     /// the guest is frozen and cannot answer.
     package var displayDropAvailability: DisplayDropAvailability {
-        guard configuration.guestOS == .macOS, configuration.dropFilesEnabled,
-            lastSeenAgentVersion != nil
-        else { return .none }
+        guard configuration.dropFilesEnabled, lastSeenAgentVersion != nil else { return .none }
         guard lifecycle.guestRuns, agentHubSnapshot.consolePeers[.drop] != nil else { return .disconnected }
         return .available
     }
 
-    /// Sends what is dropped on the display to the guest's Downloads folder,
+    /// Sends what is dropped on the display to the guest agent to land,
     /// reporting whether the drop was taken up: `pasteboard` is the drag's,
     /// and `promises` its file promises as `readObjects` returns them.
     ///

@@ -75,6 +75,10 @@ public protocol TreeFileSystem {
 /// The calls that change a tree, with the same naming rules as
 /// ``TreeFileSystem``, from any number of threads at once.
 public protocol MutableTreeFileSystem: TreeFileSystem, Sendable {
+    /// Opens the directory at the absolute path `path` to land entries beneath, the kernel following each
+    /// symlink in the path, its last component's included, by its own rules for following one: the directory a
+    /// landing is named into is the caller's place, not an entry of the tree it lands.
+    func openLandingDirectory(_ path: [UInt8]) throws(TreeFileSystemError) -> Int32
     /// Sets the permission and set-id bits of `name` in `directory`, not
     /// following a symlink.
     func setMode(_ mode: UInt32, of name: [UInt8], in directory: Int32) throws(TreeFileSystemError)

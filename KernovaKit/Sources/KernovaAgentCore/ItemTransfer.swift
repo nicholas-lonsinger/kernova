@@ -130,7 +130,7 @@ public enum ItemLanding: Sendable, Equatable {
     /// must reach no disk, since a file in staging persists until it is reclaimed.
     case memory
     /// Any representation as one entry — an INLINE one as a file of its bytes — in the directory at the
-    /// absolute path `directory`, under the name `name` chooses.
+    /// absolute path `directory`, wherever its symlinks lead, under the name `name` chooses.
     case staged(directory: String, name: ItemLandingName)
     /// Any representation as one entry created at exactly the absolute path `path`, which nothing may have yet,
     /// and written beneath it: nothing beside it is opened or created, so a sink allowed only that one path — a

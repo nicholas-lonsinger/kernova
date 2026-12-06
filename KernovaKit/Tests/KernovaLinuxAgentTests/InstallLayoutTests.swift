@@ -20,6 +20,6 @@ struct InstallLayoutTests {
                 "HOME": "/home/pbear", "XDG_CONFIG_HOME": "/home/pbear/dotfiles/config",
                 "XDG_DATA_HOME": "/home/pbear/My Data\\x", "LANG": "en_US.UTF-8",
             ])
-        #expect(InstallLayout.configHome(environment: environment) == "/home/pbear/dotfiles/config")
+        #expect(XDGDirectories.configHome(environment: environment) == "/home/pbear/dotfiles/config")
     }
 }
