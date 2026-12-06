@@ -1800,8 +1800,6 @@ package final class VMActivity {
         return lifecycle.sessionID
     }
 
-    fileprivate var operationSessionEnd: VMSessionEnd? { lifecycle.sessionEnd }
-
     // periphery:ignore:parameters bringUp - an access token: its type admits the caller
     /// Sends the bring-up's session a stop, marked on the session
     /// (``VMSessionStop/byOperation(_:)``), and waits for it to answer:
@@ -1920,9 +1918,6 @@ package struct VMOperationContext: ~Copyable, Sendable {
 
     /// The identity of the operation's live session, or `nil`.
     @MainActor package var sessionID: UUID? { activity.operationSessionID }
-
-    /// How the operation's session ended, once it has.
-    @MainActor package var sessionEnd: VMSessionEnd? { activity.operationSessionEnd }
 
     /// Ends the operation's session itself — a save, a revert — keeping the
     /// operation; before a bring-up has bound a session, releases the context

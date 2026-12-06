@@ -147,6 +147,7 @@ public struct VMInfo: Codable, Sendable, Hashable {
         case createdAt, lastRunAt
     }
 
+    // periphery:ignore - Codable synthesis finds CodingKeys by name
     private typealias CodingKeys = Field
 
     /// Describes one VM.
@@ -215,6 +216,7 @@ public struct VMAgentLine: Codable, Sendable, Hashable {
         case role, user, status, version
     }
 
+    // periphery:ignore - Codable synthesis finds CodingKeys by name
     private typealias CodingKeys = Field
 
     /// Describes one agent.
@@ -278,6 +280,7 @@ public struct SnapshotSummary: Codable, Sendable, Hashable {
         case id, name, notes, kind, createdAt, isCurrent, isEphemeralBaseline
     }
 
+    // periphery:ignore - Codable synthesis finds CodingKeys by name
     private typealias CodingKeys = Field
 
     /// Describes one restore point.
@@ -321,6 +324,7 @@ public struct SharedDirectorySummary: Codable, Sendable, Hashable {
         case name, path, readOnly
     }
 
+    // periphery:ignore - Codable synthesis finds CodingKeys by name
     private typealias CodingKeys = Field
 
     /// Describes one share.
@@ -366,6 +370,7 @@ public struct StorageDiskSummary: Codable, Sendable, Hashable {
         case id, label, kind, readOnly, path, notes, capacityBytes, usedBytes
     }
 
+    // periphery:ignore - Codable synthesis finds CodingKeys by name
     private typealias CodingKeys = Field
 
     /// Describes one disk.
@@ -415,6 +420,7 @@ public struct USBAccessorySummary: Codable, Sendable, Hashable {
         case registryID, name, vendorID, productID, deviceID, key
     }
 
+    // periphery:ignore - Codable synthesis finds CodingKeys by name
     private typealias CodingKeys = Field
 
     /// Describes one accessory.
@@ -458,6 +464,7 @@ public struct USBPairingSummary: Codable, Sendable, Hashable {
         case vm, key, name, pairedAt
     }
 
+    // periphery:ignore - Codable synthesis finds CodingKeys by name
     private typealias CodingKeys = Field
 
     /// Describes one remembered accessory.
@@ -496,6 +503,7 @@ public struct NetworkSummary: Codable, Sendable, Hashable {
         case id, name, kind, members
     }
 
+    // periphery:ignore - Codable synthesis finds CodingKeys by name
     private typealias CodingKeys = Field
 
     /// Describes one named network.
@@ -524,6 +532,7 @@ public struct GroupSummary: Codable, Sendable, Hashable {
         case id, name, kind, members
     }
 
+    // periphery:ignore - Codable synthesis finds CodingKeys by name
     private typealias CodingKeys = Field
 
     /// Describes one group.

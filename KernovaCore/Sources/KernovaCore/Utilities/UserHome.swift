@@ -1,5 +1,4 @@
 import Foundation
-import KernovaCommandModel
 
 /// The home directory the user sees, which under the App Sandbox is not the
 /// one the process has.

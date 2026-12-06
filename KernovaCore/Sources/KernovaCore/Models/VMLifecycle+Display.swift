@@ -1,5 +1,4 @@
 import Foundation
-import KernovaCommandModel
 
 /// What the display reads of a VM — the pane its detail routes to, whether a
 /// display is shown, whether an operation covers it — as one pure projection

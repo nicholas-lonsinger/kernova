@@ -35,21 +35,6 @@ public enum DatalessMaterialization: Sendable, Hashable {
         return try body()
     }
 
-    /// This thread's own policy, or nil when it follows its process.
-    public static var ofThisThread: DatalessMaterialization? {
-        #if canImport(Darwin)
-        switch getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
-            & IOPOL_MATERIALIZE_DATALESS_FILES_BASIC_MASK
-        {
-        case IOPOL_MATERIALIZE_DATALESS_FILES_OFF: return .off
-        case IOPOL_MATERIALIZE_DATALESS_FILES_ON: return .on
-        default: return nil
-        }
-        #else
-        return nil
-        #endif
-    }
-
     #if canImport(Darwin)
     private var policy: Int32 {
         switch self {
