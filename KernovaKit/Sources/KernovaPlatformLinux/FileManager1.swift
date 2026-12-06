@@ -17,12 +17,22 @@ public struct FileManager1: Sendable {
         self.connection = connection
     }
 
-    /// Shows the items at the absolute paths `paths`, each selected in its folder, with no startup notification.
-    public func showItems(_ paths: [String]) throws(DBusServiceError) {
+    /// Shows the folder holding the item at the absolute path `path`, with the item selected (`ShowItems`).
+    public func showItem(_ path: String) throws(DBusServiceError) {
+        try show("ShowItems", path)
+    }
+
+    /// Shows the contents of the folder at the absolute path `path` (`ShowFolders`).
+    public func showFolder(_ path: String) throws(DBusServiceError) {
+        try show("ShowFolders", path)
+    }
+
+    /// Calls `member` with `path`'s URI as its one URI and no startup notification. The specification leaves a
+    /// call carrying several URIs to the file manager, and Nautilus opens a window or a tab for each.
+    private func show(_ member: String, _ path: String) throws(DBusServiceError) {
         _ = try connection.callMethod(
-            destination: Self.name, path: Self.path, interface: Self.name, member: "ShowItems",
-            body: [.array(elementType: .string, paths.map { .string(Self.fileURI($0)) }), .string("")],
-            expecting: "")
+            destination: Self.name, path: Self.path, interface: Self.name, member: member,
+            body: [.array(elementType: .string, [.string(Self.fileURI(path))]), .string("")], expecting: "")
     }
 
     /// The `file` URI of the absolute path `path` (RFC 8089): each of its UTF-8 bytes but `/` and RFC 3986's

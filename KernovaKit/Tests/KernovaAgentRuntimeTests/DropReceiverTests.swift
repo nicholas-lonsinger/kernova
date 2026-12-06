@@ -68,7 +68,7 @@ struct DropReceiverTests {
             try await harness.attached()
             let items = SessionPeerItems(
                 fileSystem: landing, subsystem: "app.kernova.test", dropFolder: { downloads },
-                dropLanded: { landed.record($0) })
+                dropLanded: { landed.record($0.paths) })
             runtime = PeerAgentRuntime(
                 claim: Fixture.peerClaim, state: Fixture.peerState, logs: nil, update: nil, items: items,
                 dialer: HubDialer(harness: harness), scheduler: SystemScheduler(), logger: Fixture.logger,

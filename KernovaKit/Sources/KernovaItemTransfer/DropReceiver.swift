@@ -24,11 +24,11 @@ import KernovaWire
 /// drop arrives, one item at a time in offer order, each item's FILE or FOLDER representation under the offer's
 /// name for it, Keep Both-named against what is already there. Once every item has landed but those the host
 /// could not serve, which it skips, it releases the offer, so the host knows what landed from how its serves
-/// ended, and hands `landed` the path of each item it published. The host shows the drop's progress.
+/// ended, and hands `landed` what it published. The host shows the drop's progress.
 ///
 /// A landing that fails, a folder this side has none of or cannot open, or an item with no FILE or FOLDER
-/// representation stops the drop: it refuses the offer with that error, so the host hears why. An offer the host
-/// withdraws lands nothing more, and hands `landed` nothing.
+/// representation stops the drop: it refuses the offer with that error, so the host hears why, and hands `landed`
+/// what it published before. An offer the host withdraws lands nothing more, and hands `landed` nothing.
 ///
 /// Its work runs on its own serial queue, which opening the folder may block: the first landing in a folder the
 /// OS guards waits there while the OS asks the user.
@@ -48,7 +48,7 @@ final class DropReceiver: Sendable {
 
     private let folder: @Sendable () -> String?
     private let calls: PeerItemCalls
-    private let landed: @Sendable ([String]) -> Void
+    private let landed: @Sendable (LandedDrop) -> Void
     private let logger: KernovaLogger
     private let queue = DispatchQueue(label: "app.kernova.drop-receiver", qos: .userInitiated)
     /// Every drop under way. A drop ends when its job leaves the table — its release or a refusal — or is marked
@@ -57,10 +57,10 @@ final class DropReceiver: Sendable {
     private let jobs = Locked<[Data: Job]>([:])
 
     /// A receiver landing through `calls` in the folder at the absolute path `folder` returns as each drop arrives,
-    /// handing the paths each drop published, in offer order, to `landed`.
+    /// handing what each drop published to `landed`.
     init(
         folder: @escaping @Sendable () -> String?, calls: PeerItemCalls, logger: KernovaLogger,
-        landed: @escaping @Sendable ([String]) -> Void
+        landed: @escaping @Sendable (LandedDrop) -> Void
     ) {
         self.folder = folder
         self.calls = calls
@@ -225,7 +225,7 @@ final class DropReceiver: Sendable {
             .notice,
             "A drop finished: \(job.landed.count, privacy: .public) of \(job.count, privacy: .public) items landed")
         if let folder = job.folder, !job.landed.isEmpty {
-            landed(job.landed.map { folder + "/" + String(decoding: $0, as: UTF8.self) })
+            landed(LandedDrop(folder: folder, names: job.landed.map { String(decoding: $0, as: UTF8.self) }))
         }
     }
 }

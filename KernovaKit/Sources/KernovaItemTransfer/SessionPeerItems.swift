@@ -27,11 +27,11 @@ public final class SessionPeerItems: Sendable {
     /// - Parameters:
     ///   - dropFolder: The absolute path of the folder a drop lands in, read as each drop arrives; nil when there
     ///     is none, which refuses the drop.
-    ///   - dropLanded: Hears the absolute path of each item a drop published, in offer order.
+    ///   - dropLanded: Hears what each drop published, once the drop ends with at least one item landed.
     ///   - owners: CLIPBOARD's and DRAG's owners, each calling into the connection through the calls it is handed.
     public init<FileSystem: MutableTreeFileSystem>(
         fileSystem: FileSystem, subsystem: String, dropFolder: @escaping @Sendable () -> String?,
-        dropLanded: @escaping @Sendable ([String]) -> Void,
+        dropLanded: @escaping @Sendable (LandedDrop) -> Void,
         owners: (PeerItemCalls) -> ItemFeatureOwners = { _ in ItemFeatureOwners() }
     ) {
         let sink = ItemSinkAdapter(fileSystem: fileSystem)
@@ -83,6 +83,17 @@ extension PeerAgentRuntime {
             dialer: dialer, scheduler: scheduler, logger: logger, handlers: handlers)
         items?.bind(self)
     }
+}
+
+/// What one drop published: at least one item, every one of them in the folder the drop landed in.
+public struct LandedDrop: Sendable {
+    /// The absolute path of the folder the drop landed in.
+    public let folder: String
+    /// The name each item was published under, in offer order.
+    public let names: [String]
+
+    /// The absolute path of each item, in offer order.
+    public var paths: [String] { names.map { folder + "/" + $0 } }
 }
 
 /// The owners of the item features a session peer serves besides DROP, which ``SessionPeerItems`` owns itself.

@@ -180,15 +180,16 @@ enum AgentShell {
         SessionPeerItems(
             fileSystem: POSIXTreeFileSystem(), subsystem: "app.kernova.agent",
             dropFolder: { XDGDirectories.download(environment: environment) },
-            dropLanded: { paths in revealQueue.async { reveal(paths) } })
+            dropLanded: { drop in revealQueue.async { reveal(drop) } })
     }
 
     /// Where a drop's reveal runs: its call waits on the file manager, which the bus may first have to start.
     private static let revealQueue = DispatchQueue(label: "app.kernova.agent.reveal")
 
-    /// Shows the items at `paths` selected in the file manager on the user's session bus. Where no file manager
-    /// answers, the reveal is absent: one record says why.
-    private static func reveal(_ paths: [String]) {
+    /// Opens one view of the folder `drop` landed in, in the file manager on the user's session bus: its one item
+    /// selected, or the folder's contents when it landed several. Where no file manager answers, the reveal is
+    /// absent: one record says why.
+    private static func reveal(_ drop: LandedDrop) {
         let bus: DBusBusConnection
         do throws(DBusConnectError) {
             bus = try DBusBusConnection(bus: .user) { _ in }
@@ -197,7 +198,12 @@ enum AgentShell {
                 .error, "Cannot reach the session bus to show a drop: \(String(describing: error), privacy: .public)")
         }
         do throws(DBusServiceError) {
-            try FileManager1(connection: bus).showItems(paths)
+            let fileManager = FileManager1(connection: bus)
+            if drop.names.count == 1 {
+                try fileManager.showItem(drop.paths[0])
+            } else {
+                try fileManager.showFolder(drop.folder)
+            }
         } catch {
             logger.log(.notice, "No file manager showed a drop: \(String(describing: error), privacy: .public)")
         }

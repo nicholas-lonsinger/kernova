@@ -85,7 +85,7 @@ public final class MacAgentPeer: Sendable {
                 dropFolder: {
                     FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path
                 },
-                dropLanded: { [revealDrop] paths in revealDrop(paths.map { URL(fileURLWithPath: $0) }) },
+                dropLanded: { [revealDrop] drop in revealDrop(drop.paths.map { URL(fileURLWithPath: $0) }) },
                 owners: owners)
         }
     }
