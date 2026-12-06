@@ -5,6 +5,7 @@ import Foundation
 #endif
 
 import KernovaLogging
+import KernovaSynchronization
 
 /// One peer's clipboard transfer state, as every surface renders it — the host
 /// keeps one per VM, a guest agent one for its host.
@@ -26,6 +27,12 @@ import KernovaLogging
 /// that completes or is cancelled — a retry of what failed. An operation of
 /// another gesture says nothing about it, whatever started that operation.
 ///
+/// **What is sent lands in the order it was sent.** An operation's
+/// publications, and a refusal queued behind them (``queueFinish(_:)``), go
+/// through one inbox the main actor applies in the order they were sent,
+/// whichever threads sent them. A main-actor call to an entry point applies at
+/// once, ahead of anything the inbox still holds.
+///
 /// Not `@Observable` — KernovaKit deploys to macOS 12, which has no Observation.
 /// It notifies through ``onReportChanged`` instead, and the host mirrors that
 /// into an observed property on `VMInstance`.
@@ -33,6 +40,20 @@ import KernovaLogging
 public final class ClipboardTransferReporter {
     private static let logger = KernovaLogger(
         subsystem: "app.kernova", category: "ClipboardTransfer")
+
+    /// One call a producer off the main actor sends, applied as the same-named
+    /// entry point applies it.
+    enum Delivery: Sendable {
+        case gestureBegan
+        case publish(ClipboardTransferOperation, ClipboardTransferReport)
+        case completed(ClipboardTransferGesture, startedAt: Date)
+        case retire(ClipboardTransferOperationID)
+        case finish(ClipboardTransferFinish)
+    }
+
+    /// What has been sent and not yet applied, in the order sent. A drain is on
+    /// its way whenever it holds anything.
+    nonisolated private let inbox = Locked<[Delivery]>([])
 
     /// One live operation and its latest readout.
     ///
@@ -170,6 +191,13 @@ public final class ClipboardTransferReporter {
         record(finish, startedAt: nil)
     }
 
+    /// Records a refusal as ``finish(_:)`` does, from any thread, behind
+    /// everything already sent to the reporter: the last publication of an
+    /// operation that has ended included.
+    public nonisolated func queueFinish(_ finish: ClipboardTransferFinish) {
+        send(.finish(finish))
+    }
+
     /// Records that a transfer of `gesture` begun at `startedAt` delivered
     /// everything it asked for with no readout to dwell on: it clears the
     /// refusal it answers (``answers(_:gesture:startedAt:)``).
@@ -190,6 +218,38 @@ public final class ClipboardTransferReporter {
     func retire(_ id: ClipboardTransferOperationID) {
         remove(id)
         recompute()
+    }
+
+    // MARK: - Inbox
+
+    /// Queues `delivery` behind everything sent before it. A send into an
+    /// empty inbox schedules the drain that applies it.
+    nonisolated func send(_ delivery: Delivery) {
+        let wasEmpty = inbox.withLock { inbox -> Bool in
+            inbox.append(delivery)
+            return inbox.count == 1
+        }
+        guard wasEmpty else { return }
+        Task { @MainActor in self.drainInbox() }
+    }
+
+    /// Applies everything sent before this drain began, in the order sent;
+    /// what is sent while it runs waits for the drain that send schedules.
+    private func drainInbox() {
+        let batch = inbox.withLock { inbox -> [Delivery] in
+            let batch = inbox
+            inbox = []
+            return batch
+        }
+        for delivery in batch {
+            switch delivery {
+            case .gestureBegan: gestureBegan()
+            case .publish(let operation, let update): publish(from: operation, update)
+            case .completed(let gesture, let startedAt): completed(gesture, startedAt: startedAt)
+            case .retire(let id): retire(id)
+            case .finish(let finish): self.finish(finish)
+            }
+        }
     }
 
     // MARK: - Surface entry points

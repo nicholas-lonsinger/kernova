@@ -32,13 +32,9 @@ public enum MainActorBridge {
             : DispatchQueue.main.sync { MainActor.assumeIsolated { body() } }
     }
 
-    /// Queues `body` for the next turn of the main queue, from the main thread
-    /// or off it.
-    ///
-    /// Never inline, even when the caller is already on the main actor: the
-    /// serial main queue is what orders these against the reporter emissions
-    /// ``ClipboardTransferOperation`` queues the same way, and a caller that ran
-    /// inline would jump ahead of everything already waiting there.
+    /// Queues `body` behind everything already on the main queue, from the
+    /// main thread or off it — never inline, even when the caller is already on
+    /// the main actor.
     public static func async(_ body: @escaping @MainActor () -> Void) {
         DispatchQueue.main.async { MainActor.assumeIsolated { body() } }
     }

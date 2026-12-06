@@ -1126,10 +1126,10 @@ package final class GuestDragTake: GuestDragTaking {
         guard terminal == nil else { return }
         terminal = .failed(failure)
         if readout?.finish(.failed(failure)) != true {
-            // An ended run's last publication may still be queued for the main
-            // actor, and this refusal follows it.
-            let finish = ClipboardTransferFinish(gesture: .dragOut, outcome: .failed(failure), peerName: peerName)
-            MainActorBridge.async { [reporter] in reporter.finish(finish) }
+            // Queued, so it follows an ended run's last publication, which the
+            // reporter may not have applied yet.
+            reporter.queueFinish(
+                ClipboardTransferFinish(gesture: .dragOut, outcome: .failed(failure), peerName: peerName))
         }
         for cancel in inFlight.values { cancel() }
         failOwed()
