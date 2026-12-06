@@ -55,8 +55,6 @@ struct DropReceiverTests {
     /// reporting each drop on `reporter` with no reveal delay.
     private final class Bench: Sendable {
         let scratch: PortableScratchDirectory
-        /// The scratch directory with no symlink in its path.
-        let root: String
         let harness: HubHarness
         let runtime: PeerAgentRuntime
         let hostEvents = Recorder<ItemTransferEvent>()
@@ -66,7 +64,7 @@ struct DropReceiverTests {
         let reported = AsyncGate()
         let hold: ServeHold
 
-        var source: String { root + "/source" }
+        var source: String { scratch.path + "/source" }
 
         /// A bench whose host holds its serve of each source entry `held` names until ``ServeHold/release()``, and
         /// whose peer lands through `landing` in `Downloads`, or, `linked`, in the `Linked Downloads` folder that
@@ -77,10 +75,7 @@ struct DropReceiverTests {
         ) async throws {
             hold = ServeHold(held)
             scratch = try PortableScratchDirectory(prefix: "drop-receiver")
-            let resolved = try #require(realpath(scratch.path, nil))
-            let root = String(cString: resolved)
-            free(resolved)
-            self.root = root
+            let root = scratch.path
             let downloads = root + "/Downloads"
             try FileManager.default.createDirectory(atPath: root + "/source", withIntermediateDirectories: true)
             if linked {
@@ -183,7 +178,7 @@ struct DropReceiverTests {
         _ = try await bench.drop(["gone.txt", "b.txt"]).get()
 
         var landed = bench.landed.waiter()
-        #expect(try await landed.next { _ in true } == [bench.root + "/Downloads/b.txt"])
+        #expect(try await landed.next { _ in true } == [bench.scratch.path + "/Downloads/b.txt"])
         #expect(try await bench.offerEnd() == .completed(remoteEndBody: Data()))
         let events = bench.hostEvents.elements
         let unserved = events.firstIndex {
@@ -204,11 +199,13 @@ struct DropReceiverTests {
 
         _ = try await bench.drop(["a.txt"]).get()
 
-        // First, so a refusal ends the test at once.
-        #expect(try await bench.offerEnd() == .completed(remoteEndBody: Data()))
+        guard try await bench.offerEnd() == .completed(remoteEndBody: Data()) else {
+            Issue.record("the drop was refused")
+            return try await bench.close()
+        }
         var landed = bench.landed.waiter()
-        #expect(try await landed.next { _ in true } == [bench.root + "/Linked Downloads/a.txt"])
-        #expect(FileManager.default.contents(atPath: bench.root + "/Linked Downloads/a.txt") == Data("a".utf8))
+        #expect(try await landed.next { _ in true } == [bench.scratch.path + "/Downloads/a.txt"])
+        #expect(FileManager.default.contents(atPath: bench.scratch.path + "/Linked Downloads/a.txt") == Data("a".utf8))
         try await bench.close()
     }
 

@@ -57,6 +57,10 @@ public struct InterposedFileSystem: MutableTreeFileSystem {
         try base.openDirectory(name, in: directory)
     }
     /// As the volume does.
+    public func openLandingDirectory(_ path: [UInt8]) throws(TreeFileSystemError) -> Int32 {
+        try base.openLandingDirectory(path)
+    }
+    /// As the volume does.
     public func openParent(of directory: Int32) throws(TreeFileSystemError) -> Int32 {
         try base.openParent(of: directory)
     }

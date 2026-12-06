@@ -106,7 +106,7 @@ final class DropReceiver: Sendable {
         switch event {
         case .offerReceived(let header):
             let token = header.token
-            let landing = folder().map(Self.resolvingLinks)
+            let landing = folder()
             jobs.withLock { $0[token] = Job(count: header.count, folder: landing) }
             readOfferedItems(count: header.count, { [calls] in calls.readItem(token, item: $0, $1) }) {
                 [self] items in
@@ -127,15 +127,6 @@ final class DropReceiver: Sendable {
         case .offerEnded(_, .local, _, _), .serveEnded, .offerRequested, .requestEnded, .pullAdvanced:
             break
         }
-    }
-
-    /// `path` with every symlink in it resolved, since a landing opens its folder refusing a symlink: a folder the
-    /// user linked elsewhere lands where the link leads. As it is when it cannot be resolved, for the landing's
-    /// open to say why.
-    private static func resolvingLinks(_ path: String) -> String {
-        guard let resolved = realpath(path, nil) else { return path }
-        defer { free(resolved) }
-        return String(cString: resolved)
     }
 
     /// Every offer of the ended connection is gone with it; one whose pull is still committing ends with it.
