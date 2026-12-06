@@ -92,7 +92,7 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
             break
         case .staged(let directory, _):
             do {
-                let opened = try fileSystem.openDirectory(Array(directory.utf8), in: AT_FDCWD)
+                let opened = try fileSystem.openLandingDirectory(Array(directory.utf8))
                 defer { fileSystem.close(opened) }
                 request.decmpfsTypes = try DecmpfsMatrix.acceptedTypes(landingIn: opened, on: fileSystem).sorted()
             } catch {
@@ -233,7 +233,7 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
         case .staged(let directory, let name):
             let path = Array(directory.utf8)
             do {
-                let destination = try fileSystem.openDirectory(path, in: AT_FDCWD)
+                let destination = try fileSystem.openLandingDirectory(path)
                 return .success(
                     .receiving(
                         TreeReceiver(

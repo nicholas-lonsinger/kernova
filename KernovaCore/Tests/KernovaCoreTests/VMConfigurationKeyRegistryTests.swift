@@ -117,7 +117,7 @@ struct VMConfigurationKeyRegistryTests {
         #expect(try listing("clipboard.sharing") == ["macOS": true])
         #expect(try listing("network.mode") == ["macOS": true, "linux": true])
         #expect(try listing("ephemeral") == ["macOS": true, "linux": true])
-        #expect(try listing("dropFiles") == ["macOS": true])
+        #expect(try listing("dropFiles") == ["macOS": true, "linux": true])
         for key in VMConfigurationKeyRegistry.keys { #expect(!key.summary.isEmpty) }
     }
 

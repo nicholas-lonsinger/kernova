@@ -3,9 +3,9 @@ import Foundation
 import KernovaAgentCore
 import KernovaAgentRuntime
 import KernovaClipboardItems
+import KernovaItemTransfer
 import KernovaKit
 import KernovaLogging
-import KernovaPlatformDarwin
 import KernovaSynchronization
 import KernovaWire
 

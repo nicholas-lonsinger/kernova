@@ -38,7 +38,8 @@ Kernova is a native Mac app for fast, disposable macOS and Linux VMs — no thir
 | **Audio** out, opt-in **microphone** passthrough | ✅ | ✅ |
 | **Serial console** log and Unix-socket relay | ✅ | ✅ |
 | **Clipboard sharing** — text, rich text, images, files, folders | ✅ | — |
-| **Drag-and-drop** files in and out of the guest | ✅ | — |
+| **Drag-and-drop** files into the guest | ✅ | ✅ |
+| **Drag-and-drop** files out of the guest | ✅ | — |
 | **Guest agent** with log forwarding to Console.app | ✅ | ✅ |
 | **HiDPI** display, **Recovery Mode** boot | ✅ | — |
 | **CLI**, **Shortcuts**, **AppleScript**, **`kernova:` links** | ✅ | ✅ |
@@ -112,7 +113,7 @@ Kernova is a native Mac app for fast, disposable macOS and Linux VMs — no thir
 |---|---|
 | **Guest agent** (macOS) | A lightweight in-guest helper that clipboard sharing, drag-and-drop, and log forwarding run through — **Install Guest Agent…** attaches its installer disk, which installs it just for you or for everyone, and an installed agent updates itself when Kernova bundles a different one. Talks to the host over **vsock**; its own menu bar item shows the connection and what's shared, and a sidebar icon flags an agent that needs attention. |
 | **Clipboard sharing** (macOS) | Text, rich text, images, files, and folders, both ways: **Edit → Copy Guest Clipboard to Mac** (⌃⇧⌘C) and **Copy Mac Clipboard to Guest** (⌃⇧⌘V), also in the toolbar, offer one clipboard to the other as it stands at the click, and opt-in **Automatic Clipboard Passthrough** offers each copy as you make it. Either way, bytes cross only when pasted, up to a ceiling (2 GB default), and what you haven't pasted goes once the source copies again. Passwords stay in memory; transient content is skipped. |
-| **Drag-and-drop** (macOS) | Drop files and folders from Finder, or items from apps such as Photos and Mail, onto the display; they land in the guest's Downloads and are revealed, never overwriting, with live progress. Drag files, folders, and guest apps' items such as photos and Mail attachments out of the display onto the Mac; they are copied where you drop them, crossing only once a destination asks. |
+| **Drag-and-drop** | Drop files and folders from Finder, or items from apps such as Photos and Mail, onto the display; they land in the Downloads folder of the user at the guest's screen, never overwriting — on Linux the folder `xdg-user-dir DOWNLOAD` names, through that user's session agent. A macOS guest's agent shows their progress, with Cancel, and reveals them. Drag files, folders, and guest apps' items such as photos and Mail attachments out of a macOS guest's display onto the Mac; they are copied where you drop them, crossing only once a destination asks. |
 | **Log forwarding** | Opt-in, live-toggleable: the guest agent's own log records appear in **Console.app** under `app.kernova.guest` — a macOS agent's `os.Logger` records, a Linux agent's own records but not the rest of the guest's journal. |
 
 ### The app

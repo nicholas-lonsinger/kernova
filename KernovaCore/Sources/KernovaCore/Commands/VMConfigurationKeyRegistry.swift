@@ -731,7 +731,7 @@ package enum VMConfigurationKeyRegistry {
     package static let dropFiles = VMConfigurationKey(
         name: "dropFiles",
         summary:
-            "Drag files onto the display into the guest's Downloads, and out of it onto this Mac: true or false.",
+            "Drag files onto the display into the guest, and out of a macOS guest onto this Mac: true or false.",
         gate: .live,
         applies: { $0.guestAgentSettings.contains(.dropFiles) },
         codec: .boolean,

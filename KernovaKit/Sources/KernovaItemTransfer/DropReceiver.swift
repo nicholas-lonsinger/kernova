@@ -1,5 +1,12 @@
 // It lands through ItemSinkAdapter, which only Darwin and Linux have here.
 #if canImport(Darwin) || os(Linux)
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
 #if canImport(FoundationEssentials)
 import FoundationEssentials
 #else
@@ -9,34 +16,35 @@ import Foundation
 import Dispatch
 import KernovaAgentCore
 import KernovaAgentRuntime
-import KernovaFileTree
 import KernovaLogging
 import KernovaSynchronization
 import KernovaTransferProgress
 import KernovaWire
 
-/// A peer's DROP owner: it lands each offer the host drops into one directory, one item at a time in offer
-/// order, each item's FILE or FOLDER representation under the offer's name for it, Keep Both-named against
-/// what is already there. Once every item has landed but those the host could not serve, which it skips, it
-/// releases the offer, so the host knows what landed from how its serves ended, and hands `landed` the names it
-/// published.
+/// A session peer's DROP owner: it lands each offer the host drops into one folder, the one `folder` names as the
+/// drop arrives, one item at a time in offer order, each item's FILE or FOLDER representation under the offer's
+/// name for it, Keep Both-named against what is already there. Once every item has landed but those the host
+/// could not serve, which it skips, it releases the offer, so the host knows what landed from how its serves
+/// ended, and hands `landed` the path of each item it published.
 ///
-/// A landing that fails, a landing directory this side cannot open, or an item with no FILE or FOLDER
+/// A landing that fails, a folder this side has none of or cannot open, or an item with no FILE or FOLDER
 /// representation stops the drop: it refuses the offer with that error, so the host hears why. An offer the host
 /// withdraws lands nothing more, and hands `landed` nothing.
 ///
 /// Each drop reports on one readout, each item's pull a unit of it. Every item of the offer is read before the
 /// first pull, so the readout counts the whole drop from its first report: every item it will pull, and their
 /// bytes when each has a size estimate. The readout begins once the first item's landing is ordered, which opens
-/// the landing directory, so its clock leaves out the time the OS took asking the user. It ends with the drop:
-/// completed at the release, failed at a refusal or when the host or the connection cuts the drop off. Its Cancel
-/// refuses the offer `CANCELLED`, which ends the pull in flight `ITEM_OFFER_STALE`; what landed before stays.
+/// the folder, so its clock leaves out the time the OS took asking the user. It ends with the drop: completed at
+/// the release, failed at a refusal or when the host or the connection cuts the drop off. Its Cancel refuses the
+/// offer `CANCELLED`, which ends the pull in flight `ITEM_OFFER_STALE`; what landed before stays.
 ///
-/// Its work runs on its own serial queue, which opening the directory may block: the first landing in a
-/// directory the OS guards waits there while the OS asks the user.
-public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
+/// Its work runs on its own serial queue, which opening the folder may block: the first landing in a folder the
+/// OS guards waits there while the OS asks the user.
+final class DropReceiver: Sendable {
     private struct Job: Sendable {
         var count: Int
+        /// The folder the drop lands in, as `folder` named it when the drop arrived.
+        let folder: String?
         /// Every item of the offer, once read.
         var items: [OfferedItem] = []
         var next = 0
@@ -51,33 +59,33 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
         var unlanded: Int { count - next }
     }
 
-    private let directory: String
-    private let sink: ItemSinkAdapter<FileSystem>
-    private let landed: @Sendable ([Data]) -> Void
+    private let folder: @Sendable () -> String?
+    private let calls: PeerItemCalls
+    private let landed: @Sendable ([String]) -> Void
     private let readouts: TransferReadouts
     private let logger: KernovaLogger
     private let queue = DispatchQueue(label: "app.kernova.drop-receiver", qos: .userInitiated)
-    private let runtime = Locked<PeerAgentRuntime?>(nil)
     /// Every drop under way. A drop ends, under this lock, when its job leaves the table — its release, a
     /// refusal, its Cancel — or is marked withdrawn by the host's or the connection's end; a pull is asked for
     /// only under it, of a job that has not ended.
     private let jobs = Locked<[Data: Job]>([:])
 
-    /// A receiver landing in the directory at the absolute path `directory` through `sink`, reporting each drop
-    /// as `readouts` says, and handing each drop's published names, in offer order, to `landed`.
-    public init(
-        directory: String, sink: ItemSinkAdapter<FileSystem>, readouts: TransferReadouts, logger: KernovaLogger,
-        landed: @escaping @Sendable ([Data]) -> Void
+    /// A receiver landing through `calls` in the folder at the absolute path `folder` returns as each drop arrives,
+    /// reporting each drop as `readouts` says, and handing the paths each drop published, in offer order, to
+    /// `landed`.
+    init(
+        folder: @escaping @Sendable () -> String?, calls: PeerItemCalls, readouts: TransferReadouts,
+        logger: KernovaLogger, landed: @escaping @Sendable ([String]) -> Void
     ) {
-        self.directory = directory
-        self.sink = sink
+        self.folder = folder
+        self.calls = calls
         self.readouts = readouts
         self.logger = logger
         self.landed = landed
     }
 
-    /// DROP's owner, for the router `runtime` is built with.
-    public var owner: ItemFeatureOwner<Void> {
+    /// DROP's owner, for the router of the runtime `calls` reaches.
+    var owner: ItemFeatureOwner<Void> {
         ItemFeatureOwner(
             usable: { [self] usable in
                 guard usable == nil else { return }
@@ -93,19 +101,15 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
             })
     }
 
-    /// Pulls through `runtime`, the one built with ``owner``; before it starts.
-    public func attach(_ runtime: PeerAgentRuntime) {
-        self.runtime.withLock { $0 = runtime }
-    }
-
     private func handle(_ event: ItemTransferEvent) {
         dispatchPrecondition(condition: .onQueue(queue))
         switch event {
         case .offerReceived(let header):
             let token = header.token
-            jobs.withLock { $0[token] = Job(count: header.count) }
-            guard let runtime = runtime.withLock({ $0 }) else { return finish(token) }
-            readOfferedItems(count: header.count, { runtime.readItem(token, item: $0, $1) }) { [self] items in
+            let landing = folder()
+            jobs.withLock { $0[token] = Job(count: header.count, folder: landing) }
+            readOfferedItems(count: header.count, { [calls] in calls.readItem(token, item: $0, $1) }) {
+                [self] items in
                 queue.async { [self] in begin(token, items) }
             }
         case .offerEnded(_, .remote, let token, _):
@@ -163,8 +167,11 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
     }
 
     private func pull(_ index: Int, of token: Data) {
-        guard let runtime = runtime.withLock({ $0 }), let job = jobs.withLock({ $0[token] }), !job.withdrawn else {
-            return
+        guard let job = jobs.withLock({ $0[token] }), !job.withdrawn else { return }
+        guard let folder = job.folder else {
+            let detail = "this side has no folder to land drops in"
+            logger.log(.error, "\(detail, privacy: .public)")
+            return finish(token, refusing: WireError(.writeFailed, posixErrno: ENOENT, debugDetail: detail))
         }
         guard let (representation, offered) = Self.carried(job.items[index]) else {
             let detail = "a dropped item offers no file or folder"
@@ -173,11 +180,11 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
         }
         let order: ItemPullOrder
         do throws(WireError) {
-            order = try sink.order(
+            order = try calls.order(
                 token: token, item: UInt32(index), representation: UInt32(representation), byteCeiling: .max,
-                landing: .staged(directory: directory, name: .keepingBoth(offered.name)))
+                landing: .staged(directory: folder, name: .keepingBoth(offered.name)))
         } catch {
-            logger.log(.error, "Cannot land a drop in \(directory, privacy: .private): \(error.code, privacy: .public)")
+            logger.log(.error, "Cannot land a drop in \(folder, privacy: .private): \(error.code, privacy: .public)")
             return finish(token, refusing: error)
         }
         // The pull is asked for under the lock a Cancel commits under, so it is asked for before the Cancel's
@@ -190,7 +197,7 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
             readout.unitBegan(
                 id: UInt64(index), expectedBytes: offered.sizeEstimate,
                 name: String(decoding: offered.name, as: UTF8.self))
-            runtime.pullItem(order) { [self] result in
+            calls.pullItem(order) { [self] result in
                 switch result {
                 case .success(let id):
                     self.jobs.withLock { $0[token]?.pull = id }
@@ -283,20 +290,21 @@ public final class DropReceiver<FileSystem: MutableTreeFileSystem>: Sendable {
     /// Releases the offer of `token`, or refuses it with `error`, ending `job`'s readout with it, and hands on what
     /// landed of it.
     private func conclude(_ job: Job, of token: Data, refusing error: WireError?) {
-        let runtime = runtime.withLock { $0 }
         if let error {
             // A refusal is owed an answer whether or not a landing began.
             (job.readout ?? makeReadout(for: job, of: token))
                 .finish(.failed(ClipboardTransferFailure(pullEndedWith: error, fileCount: job.unlanded)))
-            runtime?.refuseOffer(token, error)
+            calls.refuseOffer(token, error)
         } else {
             job.readout?.finish(.completed)
-            runtime?.releaseOffer(token)
+            calls.releaseOffer(token)
         }
         logger.log(
             .notice,
             "A drop finished: \(job.landed.count, privacy: .public) of \(job.count, privacy: .public) items landed")
-        if !job.landed.isEmpty { landed(job.landed) }
+        if let folder = job.folder, !job.landed.isEmpty {
+            landed(job.landed.map { folder + "/" + String(decoding: $0, as: UTF8.self) })
+        }
     }
 
     /// Ends `job`'s readout for the drop of `token` the host or the connection ended before it finished.

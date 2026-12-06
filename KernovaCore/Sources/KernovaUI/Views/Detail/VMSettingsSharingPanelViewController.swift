@@ -277,7 +277,30 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
                 )
             ]
         case .linux:
-            [.body("Log forwarding needs the Kernova guest agent in the guest.")]
+            [
+                .body(
+                    "Drag and drop needs the Kernova session agent installed for the user logged in to the desktop at the guest's screen; the system service alone doesn't take drops. Log forwarding needs either one. Kernova offers to install or update them from the Virtual Machine menu."
+                )
+            ]
+        }
+    }
+
+    /// The "Drag and drop files" row's info for `guestOS`.
+    static func dropFilesInfo(for guestOS: VMGuestOS) -> [InfoPopoverParagraph] {
+        switch guestOS {
+        case .macOS:
+            [
+                .body(
+                    "Lets you drag files and folders between this Mac and the virtual machine's display. Files dropped on the display go to the guest's Downloads folder; files dragged out of it are copied where you drop them."
+                )
+            ]
+        case .linux:
+            [
+                .body(
+                    "Lets you drag files and folders from this Mac onto the virtual machine's display. They go to the Downloads folder of the user logged in to the desktop at the guest's screen, or to their home folder if no Downloads folder is set for them."
+                ),
+                .body("Needs the session agent installed for that user; the system service alone doesn't take drops."),
+            ]
         }
     }
 
@@ -343,12 +366,7 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
             case .dropFiles:
                 dropFilesSwitch = makeGroupedFormSwitch(target: self, action: #selector(dropFilesToggled))
                 return makeGroupedFormCardRow(
-                    "Drag and drop files", control: dropFilesSwitch,
-                    info: [
-                        .body(
-                            "Lets you drag files and folders between this Mac and the virtual machine's display. Files dropped on the display go to the guest's Downloads folder; files dragged out of it are copied where you drop them."
-                        )
-                    ])
+                    "Drag and drop files", control: dropFilesSwitch, info: Self.dropFilesInfo(for: guestOS))
             case .installReminder:
                 installReminderSwitch = makeGroupedFormSwitch(target: self, action: #selector(installReminderToggled))
                 let overrideCaption = GroupedFormStateNote(

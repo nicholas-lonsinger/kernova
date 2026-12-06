@@ -46,6 +46,11 @@ public struct POSIXTreeFileSystem: MutableTreeFileSystem {
         try open(name, in: directory, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     }
 
+    /// `O_DIRECTORY` at `path`, following symlinks.
+    public func openLandingDirectory(_ path: [UInt8]) throws(TreeFileSystemError) -> Int32 {
+        try Self.call(path) { Self.open(AT_FDCWD, $0, O_RDONLY | O_DIRECTORY | O_CLOEXEC, mode: 0, beneath: false) }
+    }
+
     /// `..` in `directory`, with no kernel containment: the open leaves `directory` by design.
     public func openParent(of directory: Int32) throws(TreeFileSystemError) -> Int32 {
         try Self.call([0x2E, 0x2E]) {
