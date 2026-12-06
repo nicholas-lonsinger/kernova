@@ -5,6 +5,7 @@ import Foundation
 #endif
 
 import KernovaLogging
+import KernovaSynchronization
 
 /// One peer's clipboard transfer state, as every surface renders it — the host
 /// keeps one per VM, a guest agent one for its host.
@@ -26,6 +27,13 @@ import KernovaLogging
 /// that completes or is cancelled — a retry of what failed. An operation of
 /// another gesture says nothing about it, whatever started that operation.
 ///
+/// **What is sent lands in the order it was sent.** An operation's
+/// publications, and a refusal queued behind them (``queueFinish(_:)``), go
+/// through one inbox the main actor applies in the order they were sent,
+/// whichever threads sent them; the inbox is the only way an operation's
+/// publications reach the reporter. A main-actor call to a public entry point
+/// applies at once, ahead of anything the inbox still holds.
+///
 /// Not `@Observable` — KernovaKit deploys to macOS 12, which has no Observation.
 /// It notifies through ``onReportChanged`` instead, and the host mirrors that
 /// into an observed property on `VMInstance`.
@@ -33,6 +41,21 @@ import KernovaLogging
 public final class ClipboardTransferReporter {
     private static let logger = KernovaLogger(
         subsystem: "app.kernova", category: "ClipboardTransfer")
+
+    /// One update that must land in the order it was sent, whatever isolation
+    /// sent it, applied as the same-named method applies it.
+    enum Delivery: Sendable {
+        case gestureBegan
+        case running(ClipboardTransferOperation, ClipboardProgressSnapshot, since: Date)
+        case finished(ClipboardTransferOperationID, ClipboardTransferFinish)
+        case completed(ClipboardTransferGesture, startedAt: Date)
+        case retire(ClipboardTransferOperationID)
+        case finish(ClipboardTransferFinish)
+    }
+
+    /// What has been sent and not yet applied, in the order sent. A drain is on
+    /// its way whenever it holds anything.
+    nonisolated private let inbox = Locked<[Delivery]>([])
 
     /// One live operation and its latest readout.
     ///
@@ -124,33 +147,6 @@ public final class ClipboardTransferReporter {
 
     // MARK: - Producer entry points
 
-    /// Records what `operation` just published.
-    public func publish(from operation: ClipboardTransferOperation, _ update: ClipboardTransferReport) {
-        switch update {
-        case .running(let snapshot, let since):
-            if let index = live.firstIndex(where: { $0.id == operation.id }) {
-                // Updated in place: moving it to the end on every progress tick
-                // would hand the readout back and forth between two transfers
-                // running side by side.
-                live[index].snapshot = snapshot
-                live[index].since = since
-            } else {
-                live.append(Live(id: operation.id, operation: operation, snapshot: snapshot, since: since))
-            }
-            absorbsRepeats = false
-            // The bar takes the readout back from a refusal that has had its
-            // moment on screen; it stays standing underneath.
-            failureAwaitsDisplacement = false
-            recompute()
-        case .finished(let finish):
-            let since = live.first { $0.id == operation.id }?.since
-            remove(operation.id)
-            record(finish, startedAt: since)
-        case .idle:
-            retire(operation)
-        }
-    }
-
     /// Records that a gesture has begun, so a repeat of what the last one
     /// reported is announced again rather than collapsed into it.
     ///
@@ -170,6 +166,13 @@ public final class ClipboardTransferReporter {
         record(finish, startedAt: nil)
     }
 
+    /// Records a refusal as ``finish(_:)`` does, from any thread, behind
+    /// everything already sent to the reporter: the last publication of an
+    /// operation that has ended included.
+    public nonisolated func queueFinish(_ finish: ClipboardTransferFinish) {
+        send(.finish(finish))
+    }
+
     /// Records that a transfer of `gesture` begun at `startedAt` delivered
     /// everything it asked for with no readout to dwell on: it clears the
     /// refusal it answers (``answers(_:gesture:startedAt:)``).
@@ -180,14 +183,69 @@ public final class ClipboardTransferReporter {
         clearFinished()
     }
 
-    /// Drops `operation` from the readout without a finished report.
-    public func retire(_ operation: ClipboardTransferOperation) {
-        retire(operation.id)
+    // MARK: - Inbox
+
+    /// Queues `delivery` behind everything sent before it. A send into an
+    /// empty inbox schedules the drain that applies it.
+    nonisolated func send(_ delivery: Delivery) {
+        let wasEmpty = inbox.withLock { inbox -> Bool in
+            inbox.append(delivery)
+            return inbox.count == 1
+        }
+        guard wasEmpty else { return }
+        Task { @MainActor in self.drainInbox() }
+    }
+
+    /// Applies everything sent before this drain began, in the order sent;
+    /// what is sent while it runs waits for the drain that send schedules.
+    private func drainInbox() {
+        let batch = inbox.withLock { inbox -> [Delivery] in
+            let batch = inbox
+            inbox = []
+            return batch
+        }
+        for delivery in batch {
+            switch delivery {
+            case .gestureBegan: gestureBegan()
+            case .running(let operation, let snapshot, let since): running(operation, snapshot, since: since)
+            case .finished(let id, let finish): finished(id, finish)
+            case .completed(let gesture, let startedAt): completed(gesture, startedAt: startedAt)
+            case .retire(let id): retire(id)
+            case .finish(let finish): self.finish(finish)
+            }
+        }
+    }
+
+    /// Records the running readout `operation` just published.
+    private func running(
+        _ operation: ClipboardTransferOperation, _ snapshot: ClipboardProgressSnapshot, since: Date
+    ) {
+        if let index = live.firstIndex(where: { $0.id == operation.id }) {
+            // Updated in place: moving it to the end on every progress tick
+            // would hand the readout back and forth between two transfers
+            // running side by side.
+            live[index].snapshot = snapshot
+            live[index].since = since
+        } else {
+            live.append(Live(id: operation.id, operation: operation, snapshot: snapshot, since: since))
+        }
+        absorbsRepeats = false
+        // The bar takes the readout back from a refusal that has had its
+        // moment on screen; it stays standing underneath.
+        failureAwaitsDisplacement = false
+        recompute()
+    }
+
+    /// Records the finished report of the operation `id` names.
+    private func finished(_ id: ClipboardTransferOperationID, _ finish: ClipboardTransferFinish) {
+        let since = live.first { $0.id == id }?.since
+        remove(id)
+        record(finish, startedAt: since)
     }
 
     /// Drops the operation `id` names from the readout without a finished
     /// report — what an operation that goes away unended sends.
-    func retire(_ id: ClipboardTransferOperationID) {
+    private func retire(_ id: ClipboardTransferOperationID) {
         remove(id)
         recompute()
     }

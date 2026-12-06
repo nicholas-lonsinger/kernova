@@ -28,8 +28,8 @@ struct AppClipboardReadoutTests {
     /// holds it weakly, and an operation nobody references has nothing left to
     /// cancel.
     private func runTransfer(
-        on instance: VMInstance, gesture: ClipboardTransferGesture, since: Date
-    ) -> (operation: ClipboardTransferOperation, cancelled: Locked<Bool>) {
+        on instance: VMInstance, gesture: ClipboardTransferGesture
+    ) async throws -> (operation: ClipboardTransferOperation, cancelled: Locked<Bool>) {
         let cancelled = Locked(false)
         let operation = ClipboardTransferOperation(
             gesture: gesture, direction: .inbound, peerName: instance.name, revealDelay: 0,
@@ -39,27 +39,20 @@ struct AppClipboardReadoutTests {
                 return operation.endCancelledIfLive()
             },
             reporter: instance.clipboardTransfers)
-        instance.clipboardTransfers.publish(
-            from: operation,
-            .running(
-                ClipboardProgressSnapshot(
-                    direction: .inbound, peerName: instance.name, currentItemName: nil,
-                    filesCompleted: 0, fileCount: 1, bytesTransferred: 1, totalBytes: 2,
-                    bytesPerSecond: nil, secondsRemaining: nil, gesture: gesture,
-                    elapsedSeconds: 1, isCancellable: true, operationID: operation.id),
-                since: since))
+        // With no reveal delay, its first transfer opens the bar.
+        operation.unitBegan(id: 1, expectedBytes: 2)
+        try await drainMainQueue()
         return (operation, cancelled)
     }
 
     // MARK: - Cancel routing
 
     @Test("Cancel reaches the VM the readout's id belongs to, not the newest one")
-    func cancelRoutesToTheOwningVM() {
+    func cancelRoutesToTheOwningVM() async throws {
         let older = makeInstance(name: "Build VM")
         let newer = makeInstance(name: "CI VM")
-        let shown = runTransfer(on: older, gesture: .paste, since: Date(timeIntervalSince1970: 100))
-        let latest = runTransfer(
-            on: newer, gesture: .paste, since: Date(timeIntervalSince1970: 200))
+        let shown = try await runTransfer(on: older, gesture: .paste)
+        let latest = try await runTransfer(on: newer, gesture: .paste)
 
         #expect(AppClipboardReadout.cancel(shown.operation.id, in: [older, newer]))
 

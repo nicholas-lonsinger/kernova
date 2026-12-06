@@ -4,7 +4,6 @@ import FoundationEssentials
 import Foundation
 #endif
 
-import Dispatch
 import KernovaLogging
 import KernovaSynchronization
 
@@ -113,7 +112,7 @@ public final class ClipboardTransferOperation: Sendable {
     }
 
     /// What an event resolved under the lock: the publication ``update(_:)``
-    /// enqueues there, and the records it makes once the lock is released,
+    /// sends there, and the records it makes once the lock is released,
     /// since an `os_log` under the lock would put every event behind it.
     private struct Outcome {
         var call: ReporterCall?
@@ -426,10 +425,8 @@ public final class ClipboardTransferOperation: Sendable {
         self.reporter = reporter
         self.state = Locked(
             State(startedAt: clock.now, expectedBytes: expectedBytes, expectedItems: expectedItems))
-        // Queued ahead of every publication of this operation's, which hop the same way.
-        DispatchQueue.main.async {
-            MainActor.assumeIsolated { reporter.gestureBegan() }
-        }
+        // Sent ahead of every publication of this operation's, through the same inbox.
+        reporter.send(.gestureBegan)
     }
 
     /// The `expectedBytes` floor of an operation that may move items of these size estimates: their sum,
@@ -443,17 +440,13 @@ public final class ClipboardTransferOperation: Sendable {
     ///
     /// The reporter holds the operation weakly, so without this the last bar
     /// an unended operation published would stand on every surface for good.
-    /// Every earlier publication captured `self`, so all of them have landed
-    /// before this runs and the retire is the last word.
+    /// Every earlier publication was sent while something held `self`, so the
+    /// retire is sent after all of them and is the last word.
     deinit {
         let (retires, logs) = state.withLock { $0.abandon(at: clock.now) }
         for event in logs { log(event) }
         guard retires else { return }
-        let reporter = reporter
-        let id = header.id
-        DispatchQueue.main.async {
-            MainActor.assumeIsolated { reporter.retire(id) }
-        }
+        reporter.send(.retire(header.id))
     }
 
     // MARK: - Transfer events
@@ -616,17 +609,14 @@ public final class ClipboardTransferOperation: Sendable {
         }
     }
 
-    /// Changes the state as `change` does under the lock, enqueuing there the
+    /// Changes the state as `change` does under the lock, sending there the
     /// publication it resolves, and makes its records once the lock is
     /// released.
     ///
-    /// Each publication is one hop onto the main queue, enqueued under the
-    /// lock that ordered the change it publishes, and the main queue runs hops
-    /// in the order they were enqueued: the reporter hears every publication
-    /// in the order the state changed, whichever threads changed it, and none
-    /// after the terminal's. A `Task { @MainActor }` per publication would not
-    /// keep that order. The coalescer bounds how often a change publishes, so
-    /// it bounds the hops too.
+    /// Each publication is sent to the reporter's inbox under the lock that
+    /// ordered the change it publishes, and the inbox applies them in the order
+    /// sent: the reporter hears every publication in the order the state
+    /// changed, whichever threads changed it, and none after the terminal's.
     private func update(_ change: (inout State) -> Outcome) {
         let logs = state.withLock { state -> [LogEvent] in
             let outcome = change(&state)
@@ -636,20 +626,16 @@ public final class ClipboardTransferOperation: Sendable {
         for event in logs { log(event) }
     }
 
-    /// Hops `call` onto the main queue for the reporter; only ``update(_:)``
-    /// calls it, under the lock.
+    /// Sends `call` to the reporter; only ``update(_:)`` calls it, under the
+    /// lock.
     private func send(_ call: ReporterCall) {
-        DispatchQueue.main.async { [self] in
-            MainActor.assumeIsolated {
-                switch call {
-                case .running(let snapshot, let since):
-                    reporter.publish(from: self, .running(snapshot, since: since))
-                case .finished(let finish):
-                    reporter.publish(from: self, .finished(finish))
-                case .completedUnseen(let startedAt):
-                    reporter.completed(header.gesture, startedAt: startedAt)
-                }
-            }
+        switch call {
+        case .running(let snapshot, let since):
+            reporter.send(.running(self, snapshot, since: since))
+        case .finished(let finish):
+            reporter.send(.finished(header.id, finish))
+        case .completedUnseen(let startedAt):
+            reporter.send(.completed(header.gesture, startedAt: startedAt))
         }
     }
 
