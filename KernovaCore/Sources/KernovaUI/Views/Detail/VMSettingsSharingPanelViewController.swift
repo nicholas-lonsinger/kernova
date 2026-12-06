@@ -279,7 +279,7 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         case .linux:
             [
                 .body(
-                    "Drag and drop and log forwarding need the Kernova guest agent in the guest. Kernova offers to install or update it from the Virtual Machine menu."
+                    "Drag and drop needs the Kernova session agent installed for the user logged in to the desktop at the guest's screen; the system service alone doesn't take drops. Log forwarding needs either one. Kernova offers to install or update them from the Virtual Machine menu."
                 )
             ]
         }
@@ -297,8 +297,9 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         case .linux:
             [
                 .body(
-                    "Lets you drag files and folders from this Mac onto the virtual machine's display. They go to the guest's Downloads folder."
-                )
+                    "Lets you drag files and folders from this Mac onto the virtual machine's display. They go to the Downloads folder of the user logged in to the desktop at the guest's screen, or to their home folder if no Downloads folder is set for them."
+                ),
+                .body("Needs the session agent installed for that user; the system service alone doesn't take drops."),
             ]
         }
     }

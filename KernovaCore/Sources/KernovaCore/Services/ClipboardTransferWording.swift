@@ -225,7 +225,7 @@ package struct ClipboardTransferWording: Equatable {
     ///
     /// A failure that ends the drop says it did not finish rather than that
     /// nothing was saved: a drop that fails partway leaves the files it
-    /// already moved in Downloads, and a message claiming otherwise would send
+    /// already moved into the guest, and a message claiming otherwise would send
     /// the user looking for something that is there.
     private static func dropWording(
         for failure: ClipboardTransferFailure, vm: String
@@ -239,8 +239,9 @@ package struct ClipboardTransferWording: Equatable {
             message = "The VM ran out of disk space, so the drop didn't finish."
             menuLine = "Drop: the VM ran out of disk space"
         case .itemFailed(.refused):
-            message = "The guest agent isn't allowed to use the VM's Downloads folder, so the drop didn't finish."
-            menuLine = "Drop: the VM's Downloads folder is off limits"
+            message =
+                "The guest agent isn't allowed to save in the VM's folder for dropped files, so the drop didn't finish."
+            menuLine = "Drop: the VM's folder for dropped files is off limits"
         case .itemFailed(.unwritable(let entry?)):
             message = "The VM couldn't save \(quoted(entry)), so the drop didn't finish."
             menuLine = "Drop: the VM couldn't save a dropped item"
@@ -262,9 +263,9 @@ package struct ClipboardTransferWording: Equatable {
         case .dropStopped(.movedToAnotherAgent):
             message = "Another guest agent in the VM took over drops, so the drop didn't finish."
             menuLine = "Drop: another guest agent took over drops"
-        case .dropStopped(.noDownloadsFolder):
-            message = "The VM's Downloads folder doesn't exist, so the drop didn't finish."
-            menuLine = "Drop: the VM has no Downloads folder"
+        case .dropStopped(.noDropFolder):
+            message = "The VM has no folder to save dropped files in, so the drop didn't finish."
+            menuLine = "Drop: the VM has no folder for dropped files"
         case .timedOut:
             message = "The VM stopped taking the files, so the drop was called off."
             menuLine = "Drop: the VM stopped taking the files"
@@ -275,7 +276,7 @@ package struct ClipboardTransferWording: Equatable {
             message = "The files couldn't be offered to the VM, so none were sent."
             menuLine = "Drop: the files didn't reach the VM"
         case .transferFailed, .itemFailed, .itemsSkipped, .nothingToCopy, .filesLeftOut:
-            message = "The drop didn't finish — some files may not be in the VM's Downloads folder."
+            message = "The drop didn't finish — some files may not have reached the VM."
             menuLine = "Drop: the files didn't reach the VM"
         }
         return ClipboardTransferWording(headline: headline(for: .drop, vm: vm), message: message, menuLine: menuLine)

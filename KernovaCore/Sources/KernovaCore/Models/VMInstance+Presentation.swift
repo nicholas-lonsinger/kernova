@@ -79,7 +79,7 @@ extension VMInstance {
         return .available
     }
 
-    /// Sends what is dropped on the display to the guest's Downloads folder,
+    /// Sends what is dropped on the display to the guest agent to land,
     /// reporting whether the drop was taken up: `pasteboard` is the drag's,
     /// and `promises` its file promises as `readObjects` returns them.
     ///

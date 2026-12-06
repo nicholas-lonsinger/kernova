@@ -160,7 +160,8 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
     // MARK: - Drag and Drop
 
     /// When `true`, files dragged onto this VM's display are sent to the guest
-    /// agent, which writes them into the guest's Downloads folder, and files
+    /// agent, which writes them into the guest user's Downloads folder (on
+    /// Linux, the XDG download directory), and files
     /// dragged out of the display in the guest, where its agent offers them, are
     /// copied where they are dropped on the Mac.
     ///

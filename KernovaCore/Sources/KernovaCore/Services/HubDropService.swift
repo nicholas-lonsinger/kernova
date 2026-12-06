@@ -215,7 +215,7 @@ package final class HubDropService: Sendable {
         case .disabledByPolicy: .turnedOff
         case .featureUnavailable where error.absence == .disabledByPolicy: .turnedOff
         case .featureUnavailable, .capabilityWithdrawn: .noAgent
-        case .writeFailed where error.posixErrno == ENOENT && error.item == nil: .noDownloadsFolder
+        case .writeFailed where error.posixErrno == ENOENT && error.item == nil: .noDropFolder
         default: nil
         }
     }

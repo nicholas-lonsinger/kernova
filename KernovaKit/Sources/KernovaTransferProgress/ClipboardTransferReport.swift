@@ -157,8 +157,8 @@ public enum ClipboardDropStop: Equatable, Sendable {
     case noAgent
     /// Another guest agent in the VM took the VM's drops over.
     case movedToAnotherAgent
-    /// The VM had no Downloads folder to land the drop in.
-    case noDownloadsFolder
+    /// The VM had no folder to land the drop in.
+    case noDropFolder
 }
 
 extension ClipboardTransferFailure {

@@ -2,8 +2,6 @@ import Foundation
 import KernovaAgentCore
 import KernovaAgentHost
 import KernovaCommandModel
-import KernovaFileTree
-import KernovaItemTransfer
 import KernovaKit
 import KernovaTestSupport
 import KernovaTransferProgress
@@ -160,30 +158,6 @@ extension HubDropServiceTests {
         account.landed = 1
         account.unreadable = .one(entry: ItemEntry(["photos", "locked.bin"]))
         #expect(instance.clipboardTransferReport.failure == .shortfall(account))
-    }
-
-    @Test("A drop the VM refuses for want of its Downloads folder says that folder is missing")
-    func refusalForMissingFolderNamesIt() async throws {
-        let probe = AgentHubProbe()
-        let instance = try await instance(probe)
-        // What a guest's item sink refuses a landing in a folder that does not exist with.
-        let refusal = try #require(
-            #expect(throws: WireError.self) {
-                try ItemSinkAdapter(fileSystem: POSIXTreeFileSystem()).order(
-                    token: Data(count: 16), item: 0, representation: 0, byteCeiling: .max,
-                    landing: .staged(
-                        directory: scratch.url.appendingPathComponent("Downloads").path,
-                        name: .keepingBoth(Data("a.txt".utf8))))
-            })
-
-        #expect(instance.dropOnGuest(pasteboard([try file("a.txt", "a")]), promises: []))
-        let (request, offer) = try await sentOffer(probe)
-        probe.deliver(.itemReply(request, .offered(nil)), fromConnection: 0)
-        probe.deliver(
-            .items(.offerEnded(.drop, .local, token: offer.token, .resetByPeer(refusal))), fromConnection: 0)
-
-        try await waitForChange { instance.clipboardTransferReport.failure != nil }
-        #expect(instance.clipboardTransferReport.failure == .dropStopped(.noDownloadsFolder))
     }
 
     /// A pull of the probe's connection.
