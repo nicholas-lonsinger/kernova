@@ -631,9 +631,9 @@ public final class ClipboardTransferOperation: Sendable {
     private func send(_ call: ReporterCall) {
         switch call {
         case .running(let snapshot, let since):
-            reporter.send(.publish(self, .running(snapshot, since: since)))
+            reporter.send(.running(self, snapshot, since: since))
         case .finished(let finish):
-            reporter.send(.publish(self, .finished(finish)))
+            reporter.send(.finished(header.id, finish))
         case .completedUnseen(let startedAt):
             reporter.send(.completed(header.gesture, startedAt: startedAt))
         }

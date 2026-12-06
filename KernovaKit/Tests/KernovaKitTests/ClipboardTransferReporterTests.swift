@@ -19,8 +19,8 @@ struct ClipboardTransferReporterTests {
     ) -> ClipboardTransferOperation {
         ClipboardTransferOperation(
             gesture: .paste, direction: .inbound, peerName: "macOS TEST",
-            // Nothing is driven through the operation itself here; a clock
-            // nothing advances or releases keeps it from timing anything.
+            // No reveal delay, so its first transfer opens a bar; a clock
+            // nothing advances or releases keeps it from timing anything else.
             revealDelay: 0, idleGap: 0, clock: GatedEngineClock(),
             onCancelRequested: { operation in
                 stopped.withLock { $0 = true }
@@ -29,19 +29,10 @@ struct ClipboardTransferReporterTests {
             reporter: reporter)
     }
 
-    private func snapshot(
-        bytes: UInt64, total: UInt64 = 100, gesture: ClipboardTransferGesture = .paste
-    ) -> ClipboardProgressSnapshot {
-        ClipboardProgressSnapshot(
-            direction: .inbound, peerName: "macOS TEST", currentItemName: nil, filesCompleted: 0,
-            fileCount: 1, bytesTransferred: bytes, totalBytes: total, bytesPerSecond: nil,
-            secondsRemaining: nil, gesture: gesture, elapsedSeconds: 1)
-    }
-
     // MARK: - Surface entry points
 
     @Test("a cancel reaches the operation its readout named, not the newest one")
-    func cancelReachesTheOperationItsReadoutNamed() {
+    func cancelReachesTheOperationItsReadoutNamed() async throws {
         let clock = GatedEngineClock()
         let reporter = makeReporter(clock: clock)
         let olderStopped = Locked(false)
@@ -49,8 +40,9 @@ struct ClipboardTransferReporterTests {
         let older = makeOperation(reporter, stopped: olderStopped)
         let newer = makeOperation(reporter, stopped: newerStopped)
 
-        reporter.publish(from: older, .running(snapshot(bytes: 1), since: Date()))
-        reporter.publish(from: newer, .running(snapshot(bytes: 2), since: Date()))
+        older.unitBegan(id: 1, expectedBytes: 100)
+        newer.unitBegan(id: 1, expectedBytes: 100)
+        try await drainMainQueue()
         #expect(reporter.cancel(older.id))
 
         #expect(olderStopped.withLock { $0 })
