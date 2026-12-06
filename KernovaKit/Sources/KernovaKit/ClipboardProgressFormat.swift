@@ -26,6 +26,17 @@ public enum ClipboardProgressFormat {
         }
     }
 
+    /// What the readout says of an operation none of whose transfers has begun
+    /// ("Waiting for “Ubuntu” to start receiving"), or `nil` once one has: that
+    /// the far side has not started, and nothing of why.
+    public static func waitingNote(_ snapshot: ClipboardProgressSnapshot) -> String? {
+        guard !snapshot.hasBegun else { return nil }
+        switch snapshot.direction {
+        case .inbound: return "Waiting for “\(snapshot.peerName)” to start sending"
+        case .outbound: return "Waiting for “\(snapshot.peerName)” to start receiving"
+        }
+    }
+
     /// Progress through the operation's files ("2 of 5" — a folder's file nodes
     /// count individually), or `nil` for a single-file transfer.
     public static func itemCounter(completed: Int, total: Int) -> String? {
@@ -121,6 +132,9 @@ public enum ClipboardProgressFormat {
                 gesture: snapshot.gesture)
         ]
         parts.append(percent(fraction: snapshot.fractionComplete))
+        if let waiting = waitingNote(snapshot) {
+            parts.append(waiting)
+        }
         if let counter = itemCounter(
             completed: snapshot.filesCompleted, total: snapshot.fileCount)
         {

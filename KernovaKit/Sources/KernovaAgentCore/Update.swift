@@ -124,7 +124,7 @@ package struct UpdateClient: FeatureMachine {
 
     /// The `UpdateCapability` advert, or the installer's absence.
     package var localAdvert: LocalAdvert {
-        LocalAdvert(version: 1, availability: Availability(availability) { $0.encodedCapability })
+        FeatureDescriptor.update.advert(Availability(availability) { $0.encodedCapability })
     }
 
     package func nextDeadline(on clock: JudgedClock) -> CoreInstant? { nil }
@@ -281,7 +281,7 @@ package struct UpdateServer: FeatureMachine {
 
     /// The host advertises UPDATE available with empty params.
     package var localAdvert: LocalAdvert {
-        LocalAdvert(version: 1, availability: .available(Data()))
+        FeatureDescriptor.update.advert(.available(Data()))
     }
 
     package func nextDeadline(on clock: JudgedClock) -> CoreInstant? { nil }

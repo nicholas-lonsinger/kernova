@@ -183,40 +183,47 @@ package struct StreamKindDescriptor: Sendable {
 }
 
 /// The fixed facts about each feature the core implements.
-struct FeatureDescriptor: Sendable {
-    var feature: FeatureID
-    var frozen: Bool
-    var policyGoverned: Bool
-    var version: UInt32
+package struct FeatureDescriptor: Sendable {
+    package let feature: FeatureID
+    let frozen: Bool
+    let policyGoverned: Bool
+    /// The feature's `FeatureAdvert.version`: what this side advertises, and the version its policy params are
+    /// encoded for.
+    package let version: UInt32
     /// Whether a far side's `params` decode as the feature's capability message.
-    var paramsDecode: @Sendable (Data) -> Bool
+    let paramsDecode: @Sendable (Data) -> Bool
 
-    static let all: [FeatureDescriptor] = [
-        FeatureDescriptor(
-            feature: .power, frozen: true, policyGoverned: false, version: 1,
-            paramsDecode: { PowerOffer(params: $0) != nil }),
-        FeatureDescriptor(
-            feature: .update, frozen: true, policyGoverned: false, version: 1,
-            paramsDecode: { UpdateOffer(params: $0) != nil }),
-        FeatureDescriptor(
-            feature: .logs, frozen: false, policyGoverned: true, version: 1,
-            paramsDecode: { (try? Kernova_V2_LogCapability(serializedBytes: $0)) != nil }),
-        FeatureDescriptor(
-            feature: .itemTransfer, frozen: false, policyGoverned: false, version: 1,
-            paramsDecode: { (try? Kernova_V2_ItemTransferCapability(serializedBytes: $0)) != nil }),
-        FeatureDescriptor(
-            feature: .clipboard, frozen: false, policyGoverned: true, version: 1,
-            paramsDecode: { (try? Kernova_V2_ClipboardCapability(serializedBytes: $0)) != nil }),
-        FeatureDescriptor(
-            feature: .drop, frozen: false, policyGoverned: true, version: 1,
-            paramsDecode: { (try? Kernova_V2_DropCapability(serializedBytes: $0)) != nil }),
-        FeatureDescriptor(
-            feature: .drag, frozen: false, policyGoverned: true, version: 1,
-            paramsDecode: { (try? Kernova_V2_DragCapability(serializedBytes: $0)) != nil }),
-    ]
+    package static let power = FeatureDescriptor(
+        feature: .power, frozen: true, policyGoverned: false, version: 1,
+        paramsDecode: { PowerOffer(params: $0) != nil })
+    package static let update = FeatureDescriptor(
+        feature: .update, frozen: true, policyGoverned: false, version: 1,
+        paramsDecode: { UpdateOffer(params: $0) != nil })
+    package static let logs = FeatureDescriptor(
+        feature: .logs, frozen: false, policyGoverned: true, version: 1,
+        paramsDecode: { (try? Kernova_V2_LogCapability(serializedBytes: $0)) != nil })
+    package static let itemTransfer = FeatureDescriptor(
+        feature: .itemTransfer, frozen: false, policyGoverned: false, version: 1,
+        paramsDecode: { (try? Kernova_V2_ItemTransferCapability(serializedBytes: $0)) != nil })
+    package static let clipboard = FeatureDescriptor(
+        feature: .clipboard, frozen: false, policyGoverned: true, version: 1,
+        paramsDecode: { (try? Kernova_V2_ClipboardCapability(serializedBytes: $0)) != nil })
+    package static let drop = FeatureDescriptor(
+        feature: .drop, frozen: false, policyGoverned: true, version: 2,
+        paramsDecode: { (try? Kernova_V2_DropCapability(serializedBytes: $0)) != nil })
+    package static let drag = FeatureDescriptor(
+        feature: .drag, frozen: false, policyGoverned: true, version: 1,
+        paramsDecode: { (try? Kernova_V2_DragCapability(serializedBytes: $0)) != nil })
 
-    static func lookup(_ feature: FeatureID) -> FeatureDescriptor? {
+    package static let all: [FeatureDescriptor] = [power, update, logs, itemTransfer, clipboard, drop, drag]
+
+    package static func lookup(_ feature: FeatureID) -> FeatureDescriptor? {
         all.first { $0.feature == feature }
+    }
+
+    /// This side's advert of the feature, at its version.
+    func advert(_ availability: Availability<Data>) -> LocalAdvert {
+        LocalAdvert(version: version, availability: availability)
     }
 }
 

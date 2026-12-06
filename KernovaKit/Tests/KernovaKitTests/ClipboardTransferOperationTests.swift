@@ -72,7 +72,7 @@ struct ClipboardTransferOperationTests {
         operation.unitBegan(id: 1, expectedBytes: 100)
         operation.unitEnded(id: 1, succeeded: true)
         operation.finishWhenIdle()
-        let gap = try #require(clock.parked.first)
+        let gap = try #require(clock.parked.first { $0.seconds == ClipboardTransferOperation.defaultIdleGap })
 
         // The gap passes, and before the terminal takes the lock the paste's
         // next pull begins.

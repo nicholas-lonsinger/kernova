@@ -10,7 +10,6 @@ import KernovaFileTree
 import KernovaItemTransfer
 import KernovaLogging
 import KernovaSynchronization
-import KernovaTransferProgress
 import KernovaWire
 
 /// This process's v2 peer: its claim, its connection to the host through `PeerAgentRuntime`, its power adapter
@@ -65,18 +64,15 @@ public final class MacAgentPeer: Sendable {
     }
 
     /// What the session's app hands its peer for the item features: DROP, landing each drop in the user's
-    /// Downloads folder, reporting it as `dropReadouts` says and handing what landed to `revealDrop`; and CLIPBOARD
-    /// and DRAG, whose owners `owners` builds, each calling into the connection through the calls it is handed.
+    /// Downloads folder and handing what landed to `revealDrop`; and CLIPBOARD and DRAG, whose owners `owners`
+    /// builds, each calling into the connection through the calls it is handed.
     public struct SessionItems {
-        let dropReadouts: TransferReadouts
         let revealDrop: @Sendable ([URL]) -> Void
         let owners: (PeerItemCalls) -> ItemFeatureOwners
 
         public init(
-            dropReadouts: TransferReadouts, revealDrop: @escaping @Sendable ([URL]) -> Void,
-            owners: @escaping (PeerItemCalls) -> ItemFeatureOwners
+            revealDrop: @escaping @Sendable ([URL]) -> Void, owners: @escaping (PeerItemCalls) -> ItemFeatureOwners
         ) {
-            self.dropReadouts = dropReadouts
             self.revealDrop = revealDrop
             self.owners = owners
         }
@@ -89,8 +85,7 @@ public final class MacAgentPeer: Sendable {
                 dropFolder: {
                     FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path
                 },
-                dropReadouts: dropReadouts,
-                dropLanded: { [revealDrop] paths in revealDrop(paths.map { URL(fileURLWithPath: $0) }) },
+                dropLanded: { [revealDrop] drop in revealDrop(drop.paths.map { URL(fileURLWithPath: $0) }) },
                 owners: owners)
         }
     }

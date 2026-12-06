@@ -67,10 +67,10 @@ package enum WireFrames {
             logs.params = Data()
             hello.features = [power, update, logs]
             if items {
-                for feature in [FeatureID.itemTransfer, .clipboard, .drop, .drag] {
+                for descriptor in [FeatureDescriptor.itemTransfer, .clipboard, .drop, .drag] {
                     var advert = Kernova_V2_FeatureAdvert()
-                    advert.feature = feature
-                    advert.version = 1
+                    advert.feature = descriptor.feature
+                    advert.version = descriptor.version
                     advert.params = Data()
                     hello.features.append(advert)
                 }

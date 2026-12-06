@@ -193,7 +193,7 @@ struct ClipboardPasteCancelTests {
             let (id, name) = link.open(0)
             end.pullEnded(id, .landed(.named(name)))
             #expect(try await first.returned() != nil)
-            let gap = try #require(clock.parked.first)
+            let gap = try #require(clock.parked.first { $0.seconds == ClipboardTransferOperation.defaultIdleGap })
             let terminalRan = Locked(false)
             Task.detached {
                 await clock.completion(of: gap)

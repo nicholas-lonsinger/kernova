@@ -47,9 +47,11 @@ public struct ClipboardTransferOperationID: Hashable, Comparable, Sendable {
 ///
 /// **One operation per object; the object is the identity.** Its bar climbs
 /// once whether its transfers run sequentially or concurrently, it shows nothing
-/// until it has been running for `revealDelay` (evaluated on each event, so an
-/// operation that finishes inside the gate never flashes UI), and it publishes
-/// exactly one terminal to its ``ClipboardTransferReporter``.
+/// until its reveal timer has fired `revealDelay` after it began — then at once
+/// while it still waits on its first transfer or has one in flight, else at its
+/// next event, so an operation that finishes inside the gate never flashes UI,
+/// and one that waits shows that it does — and it publishes exactly one terminal
+/// to its ``ClipboardTransferReporter``.
 ///
 /// **Each operation is a gesture of its own.** It announces itself to the
 /// reporter as it starts (``ClipboardTransferReporter/gestureBegan()``), ahead of
@@ -90,6 +92,14 @@ public final class ClipboardTransferOperation: Sendable {
             case .failed(let failure): self = .failed(failure)
             }
         }
+    }
+
+    /// What a readout shows of an operation beyond its counts.
+    private enum Phase: Sendable {
+        /// None of its transfers has begun: it waits on the far side.
+        case waiting
+        /// One of its transfers has begun.
+        case moving
     }
 
     private struct UnitState {
@@ -156,7 +166,6 @@ public final class ClipboardTransferOperation: Sendable {
 
     // MARK: - Injected seams
 
-    private let revealDelay: TimeInterval
     private let idleGap: TimeInterval
     /// What the reveal gate, the readout's timings and the idle terminal are
     /// measured on.
@@ -202,10 +211,17 @@ public final class ClipboardTransferOperation: Sendable {
         /// Last file seen streaming, kept so the readout still names something
         /// during the gap between two transfers.
         var lastActiveName: String?
-        /// Whether the reveal gate has been passed — once true, the readout is on
-        /// screen and the terminal must clear it.
-        var revealed = false
+        /// Whether the operation has run `revealDelay`: open from the start for a
+        /// delay of none, else opened by its reveal timer firing and nothing else,
+        /// so no second reading of a clock can veto it.
+        var gateOpen: Bool
+        /// The phase the last published readout showed; `nil` until one is on
+        /// screen, which the terminal must then clear.
+        private(set) var publishedPhase: Phase?
         var isFinished = false
+        /// The armed reveal at `revealDelay`, which any terminal cancels under the
+        /// lock.
+        var revealTimer: Task<Void, Never>?
         /// The armed idle terminal, `nil` while none is.
         ///
         /// A transfer beginning, or any terminal, cancels it under the lock, and
@@ -217,8 +233,9 @@ public final class ClipboardTransferOperation: Sendable {
         var coalescer = FetchProgressCoalescer()
         var rate = TransferRateEstimator()
 
-        init(startedAt: EngineInstant, expectedBytes: UInt64?, expectedItems: Int) {
+        init(startedAt: EngineInstant, expectedBytes: UInt64?, expectedItems: Int, gateOpen: Bool) {
             self.startedAt = startedAt
+            self.gateOpen = gateOpen
             self.expectedBytes = expectedBytes ?? 0
             bytesKnown = expectedBytes != nil
             self.expectedItems = expectedItems
@@ -257,6 +274,27 @@ public final class ClipboardTransferOperation: Sendable {
             idleTerminal = nil
         }
 
+        /// Calls off the armed idle terminal and the armed reveal: what every
+        /// terminal does.
+        mutating func cancelTimers() {
+            cancelIdleTerminal()
+            revealTimer?.cancel()
+            revealTimer = nil
+        }
+
+        /// Whether the reveal at `revealDelay` shows the readout: while the
+        /// operation waits on its first transfer or has one in flight, not in the
+        /// gap after its transfers ended, which its next transfer or its terminal
+        /// ends.
+        var revealsUnprompted: Bool { !isFinished && !revealed && (units.isEmpty || !isIdle) }
+
+        /// Whether a readout is on screen.
+        var revealed: Bool { publishedPhase != nil }
+
+        /// What the readout shows beyond its counts: waiting until a transfer
+        /// has begun.
+        var phase: Phase { units.isEmpty ? .waiting : .moving }
+
         /// Whether nothing is in flight.
         var isIdle: Bool { activeUnits.isEmpty }
 
@@ -277,26 +315,27 @@ public final class ClipboardTransferOperation: Sendable {
         /// Decides whether this event, sampled at `now`, may reach the UI, then
         /// resolves what to publish.
         ///
-        /// Only the reveal bypasses the throttle; everything else — the per-file
-        /// counter included — rides the coalescer, since a folder can complete
-        /// thousands of small files faster than a screen is worth repainting. The
-        /// final update is never lost: the throttle's final-chunk rule always
-        /// admits the update that reaches the total.
-        mutating func resolve(at now: EngineInstant, revealDelay: TimeInterval, header: Header) -> Outcome {
+        /// A change of ``phase`` from what is on screen — the reveal included —
+        /// is published at once; the counts within a phase ride the coalescer,
+        /// the per-file counter included, since a folder can complete thousands
+        /// of small files faster than a screen is worth repainting. The final
+        /// update is never lost: the throttle's final-chunk rule always admits the
+        /// update that reaches the total.
+        mutating func resolve(at now: EngineInstant, header: Header) -> Outcome {
             let elapsed = startedAt.seconds(to: now)
             if bytesKnown { rate.record(bytes: transferredBytes, seconds: elapsed) }
             let progress = self.progress
+            guard gateOpen else { return Outcome() }
 
             var logs: [LogEvent] = []
             let admits: Bool
-            if !revealed {
-                guard elapsed >= revealDelay else { return Outcome() }
-                revealed = true
-                // The reveal bypassed the throttle, so its watermarks must still
+            if publishedPhase != phase {
+                if !revealed { logs.append(.revealed(elapsed: elapsed, bytes: loggedBytes)) }
+                publishedPhase = phase
+                // The change bypassed the throttle, so its watermarks must still
                 // reflect what just went on screen — otherwise the next update
                 // would measure its delta from a count already shown.
                 coalescer.markForwarded(bytesTransferred: progress.done, at: now)
-                logs.append(.revealed(elapsed: elapsed, bytes: loggedBytes))
                 admits = true
             } else {
                 admits = coalescer.shouldForward(
@@ -313,7 +352,7 @@ public final class ClipboardTransferOperation: Sendable {
         mutating func finish(_ terminal: Ending, at now: EngineInstant, header: Header) -> Outcome {
             guard !isFinished else { return Outcome() }
             isFinished = true
-            cancelIdleTerminal()
+            cancelTimers()
             let outcome: ClipboardTransferOutcome
             let label: String
             var isFailure = false
@@ -355,7 +394,7 @@ public final class ClipboardTransferOperation: Sendable {
         mutating func abandon(at now: EngineInstant) -> (retires: Bool, logs: [LogEvent]) {
             guard !isFinished else { return (false, []) }
             isFinished = true
-            cancelIdleTerminal()
+            cancelTimers()
             return (revealed, [ended("abandoned", at: now)])
         }
 
@@ -375,7 +414,7 @@ public final class ClipboardTransferOperation: Sendable {
                 gesture: header.gesture,
                 elapsedSeconds: max(0, startedAt.seconds(to: now)),
                 isCancellable: header.isCancellable,
-                operationID: header.id, bytesKnown: bytesKnown)
+                operationID: header.id, bytesKnown: bytesKnown, hasBegun: phase == .moving)
         }
 
         func ended(_ terminal: String, at now: EngineInstant) -> LogEvent {
@@ -418,15 +457,19 @@ public final class ClipboardTransferOperation: Sendable {
         self.header = Header(
             id: ClipboardTransferOperationID(), gesture: gesture, direction: direction,
             peerName: peerName, isCancellable: onCancelRequested != nil, startedDate: Date())
-        self.revealDelay = revealDelay
         self.idleGap = idleGap
         self.clock = clock
         self.onCancelRequested = onCancelRequested
         self.reporter = reporter
         self.state = Locked(
-            State(startedAt: clock.now, expectedBytes: expectedBytes, expectedItems: expectedItems))
+            State(
+                startedAt: clock.now, expectedBytes: expectedBytes, expectedItems: expectedItems,
+                gateOpen: revealDelay <= 0))
         // Sent ahead of every publication of this operation's, through the same inbox.
         reporter.send(.gestureBegan)
+        state.withLock { state in
+            state.revealTimer = clock.schedule(after: revealDelay) { [weak self] in self?.revealTimerFired() }
+        }
     }
 
     /// The `expectedBytes` floor of an operation that may move items of these size estimates: their sum,
@@ -593,9 +636,23 @@ public final class ClipboardTransferOperation: Sendable {
             }
             recorded = true
             mutate(&state, id)
-            return state.resolve(at: clock.now, revealDelay: revealDelay, header: header)
+            return state.resolve(at: clock.now, header: header)
         }
         return recorded
+    }
+
+    /// Opens the reveal gate, the operation having run `revealDelay`, and shows
+    /// the readout now when it ``State/revealsUnprompted``.
+    ///
+    /// Runs on the reveal's own task, so a terminal that landed first is what
+    /// `Task.isCancelled` reads under the lock.
+    private func revealTimerFired() {
+        update { state in
+            guard !Task.isCancelled, !state.isFinished else { return Outcome() }
+            state.gateOpen = true
+            guard state.revealsUnprompted else { return Outcome() }
+            return state.resolve(at: clock.now, header: header)
+        }
     }
 
     /// Completes the operation once it has stayed idle for the whole gap.

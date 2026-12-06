@@ -493,7 +493,7 @@ public final class ClipboardItemExchange {
             pullEnded(id, result)
         case .pullAdvanced(_, let id, let landing):
             pullAdvanced(id, landing)
-        case .serveEnded:
+        case .serveAdvanced, .serveEnded:
             break
         }
     }
@@ -724,7 +724,7 @@ public final class ClipboardServeWaits: Sendable {
             for wait in waits {
                 wait.answer(.init(.failure(WireError(.itemRepresentationUnavailable, debugDetail: "the offer ended"))))
             }
-        case .offerReceived, .offerEnded, .offerRequested, .requestEnded, .pullAdvanced, .pullEnded:
+        case .offerReceived, .offerEnded, .offerRequested, .requestEnded, .pullAdvanced, .pullEnded, .serveAdvanced:
             break
         }
     }

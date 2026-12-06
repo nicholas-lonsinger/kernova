@@ -202,10 +202,29 @@ public enum ItemSourceEffect: Sendable, Equatable {
     case release(ItemPullID)
 }
 
+/// How far one served pull's container has been read for sending, in logical bytes — the unit of
+/// ``ItemLandingProgress``. Both figures are cumulative and only grow.
+public struct ItemServeProgress: Sendable, Equatable {
+    /// The bytes the entries read so far carried.
+    public var read: UInt64
+    /// The bytes the entries read so far declare their chunks carry, data and resource fork: what ``read``
+    /// reaches once each has all its bytes.
+    public var declared: UInt64
+
+    /// `read` bytes of the `declared` so far.
+    public init(read: UInt64, declared: UInt64) {
+        self.read = read
+        self.declared = declared
+    }
+
+    /// Nothing read or declared: where every serve starts.
+    public static let none = ItemServeProgress(read: 0, declared: 0)
+}
+
 /// The item source's answer to the outstanding `.read`.
 public enum ItemSourceInput: Sendable, Equatable {
-    /// The container's next bytes: 1 … `maxBytes` of them.
-    case bytes(ItemPullID, Data)
+    /// The container's next bytes: 1 … `maxBytes` of them, and how far it has been read with them.
+    case bytes(ItemPullID, Data, ItemServeProgress)
     /// The container has no more bytes.
     case finished(ItemPullID)
     /// The source cannot produce the container: `TOO_LARGE` past the byte ceiling,
@@ -289,6 +308,9 @@ public enum ItemTransferEvent: Sendable, Equatable {
     /// its sink's answer to its `.commit` or `.abort`, so the sink holds nothing of it but what it published;
     /// it may follow the connection's `.closed`.
     case pullEnded(FeatureID, ItemPullID, ItemPullResult)
+    /// A pull this side serves, of the item `PullRequest` names of an offer of `FeatureID`'s, was read further
+    /// for sending: its source's latest report, at each change, before its `.serveEnded`.
+    case serveAdvanced(FeatureID, ItemPullID, PullRequest, ItemServeProgress)
     /// A pull this side served, of the item `PullRequest` names of an offer of `FeatureID`'s, ended. Once per
     /// `.serve`.
     case serveEnded(FeatureID, ItemPullID, PullRequest, ItemServeResult)
@@ -299,7 +321,7 @@ public enum ItemTransferEvent: Sendable, Equatable {
         case .offerReceived(let header): header.feature
         case .offerRequested, .requestEnded: .clipboard
         case .offerEnded(let feature, _, _, _), .pullAdvanced(let feature, _, _), .pullEnded(let feature, _, _),
-            .serveEnded(let feature, _, _, _):
+            .serveAdvanced(let feature, _, _, _), .serveEnded(let feature, _, _, _):
             feature
         }
     }
@@ -348,7 +370,7 @@ struct ItemTransfer: Sendable {
 
     /// The `ItemTransferCapability` advert, or this build's absence.
     var localAdvert: LocalAdvert {
-        LocalAdvert(version: 1, availability: Availability(availability) { _ in Data() })
+        FeatureDescriptor.itemTransfer.advert(Availability(availability) { _ in Data() })
     }
 
     mutating func takeOutputs() -> (outputs: [ItemTransferOutput], diagnostics: [Diagnostic]) {

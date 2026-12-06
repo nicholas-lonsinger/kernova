@@ -61,6 +61,9 @@ public struct ClipboardProgressSnapshot: Equatable, Sendable {
     ///
     /// Filled in by the reporter, which is the only thing that sees them all.
     public let pendingBehind: Int
+    /// Whether any of the operation's transfers has begun. One with none begun is
+    /// waiting on the far side to start.
+    public let hasBegun: Bool
 
     /// Creates a snapshot of one clipboard operation in flight.
     public init(
@@ -69,7 +72,7 @@ public struct ClipboardProgressSnapshot: Equatable, Sendable {
         secondsRemaining: Double?, gesture: ClipboardTransferGesture,
         elapsedSeconds: TimeInterval, isCancellable: Bool = false,
         operationID: ClipboardTransferOperationID = .unattached,
-        pendingBehind: Int = 0, bytesKnown: Bool = true
+        pendingBehind: Int = 0, bytesKnown: Bool = true, hasBegun: Bool = true
     ) {
         self.direction = direction
         self.peerName = peerName
@@ -86,6 +89,7 @@ public struct ClipboardProgressSnapshot: Equatable, Sendable {
         self.isCancellable = isCancellable
         self.operationID = operationID
         self.pendingBehind = pendingBehind
+        self.hasBegun = hasBegun
     }
 
     /// Progress as a `0...1` fraction, clamped: of the bytes, or of the files
@@ -109,7 +113,7 @@ public struct ClipboardProgressSnapshot: Equatable, Sendable {
             bytesPerSecond: bytesPerSecond,
             secondsRemaining: secondsRemaining.map { max(0, $0 - seconds) }, gesture: gesture,
             elapsedSeconds: elapsedSeconds + seconds, isCancellable: isCancellable,
-            operationID: operationID, pendingBehind: pendingBehind, bytesKnown: bytesKnown)
+            operationID: operationID, pendingBehind: pendingBehind, bytesKnown: bytesKnown, hasBegun: hasBegun)
     }
 
     /// The same readout with ``pendingBehind`` set, for the reporter to stamp
@@ -122,6 +126,6 @@ public struct ClipboardProgressSnapshot: Equatable, Sendable {
             bytesTransferred: bytesTransferred, totalBytes: totalBytes,
             bytesPerSecond: bytesPerSecond, secondsRemaining: secondsRemaining, gesture: gesture,
             elapsedSeconds: elapsedSeconds, isCancellable: isCancellable, operationID: operationID,
-            pendingBehind: count, bytesKnown: bytesKnown)
+            pendingBehind: count, bytesKnown: bytesKnown, hasBegun: hasBegun)
     }
 }

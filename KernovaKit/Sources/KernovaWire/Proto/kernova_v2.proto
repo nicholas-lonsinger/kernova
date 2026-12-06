@@ -78,14 +78,14 @@ enum FeatureId {
   FEATURE_ID_UNSPECIFIED = 0;
   FEATURE_ID_POWER = 1;   // FROZEN feature, version 1 forever.
   FEATURE_ID_UPDATE = 2;  // FROZEN feature, version 1 forever.
-  FEATURE_ID_LOGS = 3;    // current-only, version 1.
+  FEATURE_ID_LOGS = 3;    // current-only.
 
   // Guest status: guest info (hostname, addresses, uptime) 4, metrics 5.
   reserved 4 to 9;
-  FEATURE_ID_CLIPBOARD = 10;  // current-only, version 1. Pasteboard offers, both ways.
-  FEATURE_ID_DROP = 11;       // current-only, version 1. Items dropped onto the VM, host -> peer.
-  FEATURE_ID_DRAG = 12;       // current-only, version 1. Items dragged out of the guest, peer -> host.
-  FEATURE_ID_ITEM_TRANSFER = 13;  // current-only, version 1. Pulls of offered items.
+  FEATURE_ID_CLIPBOARD = 10;  // current-only. Pasteboard offers, both ways.
+  FEATURE_ID_DROP = 11;       // current-only. Items dropped onto the VM, host -> peer.
+  FEATURE_ID_DRAG = 12;       // current-only. Items dragged out of the guest, peer -> host.
+  FEATURE_ID_ITEM_TRANSFER = 13;  // current-only. Pulls of offered items.
   reserved 14 to 19;
   // Exec, file browsing, and other later features.
   reserved 20 to 49;
@@ -623,7 +623,7 @@ message UpdateResult {
 }
 
 // ============================================================================
-// Logs (feature version 1; current-only)
+// Logs (current-only)
 // ============================================================================
 
 // FeatureAdvert.params for LOGS, both sides.
@@ -679,7 +679,7 @@ message LogBatch {
 }
 
 // ============================================================================
-// Item transfer (feature version 1; current-only)
+// Item transfer (current-only)
 // ============================================================================
 //
 // An offer is a stream of an item-set offer kind, owned by the feature that
@@ -886,7 +886,7 @@ message EndRecord {
 }
 
 // ============================================================================
-// Clipboard, drop and drag (each feature version 1; current-only)
+// Clipboard, drop and drag (current-only)
 // ============================================================================
 //
 // Each feature offers items on its own item-set offer kinds, and every byte
@@ -904,8 +904,10 @@ message EndRecord {
 // FOLDER representation. The peer ENDs the offer once every item has landed
 // but those whose pull the host RESET READ_FAILED or
 // ITEM_REPRESENTATION_UNAVAILABLE, which it skips; it RESETs the offer instead
-// with why the drop stopped: CANCELLED, that the peer's user stopped it. The
-// items it landed before stay.
+// with why the drop stopped. The host withdraws the offer RESET(CANCELLED) when
+// its user stops the drop: a pull the peer has not committed ends
+// ITEM_OFFER_STALE and leaves nothing, and one the host has sent in full may
+// still land. The items the peer landed before stay.
 // DRAG: the peer offers a drag in progress in the guest as a DRAG_OFFER of no
 // items, and the host takes it with DRAG_TAKE, which lists the drag's items,
 // one per MESSAGE, before its first TARGETED: they become the offer's items,

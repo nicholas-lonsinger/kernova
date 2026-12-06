@@ -192,7 +192,7 @@ struct ClipboardOffers: Sendable {
 
     /// The `ClipboardCapability` advert, or the absence.
     var localAdvert: LocalAdvert {
-        LocalAdvert(version: 1, availability: Availability(availability) { _ in Data() })
+        FeatureDescriptor.clipboard.advert(Availability(availability) { _ in Data() })
     }
 
     /// Resets every clipboard offer once CLIPBOARD is not usable.
@@ -251,7 +251,7 @@ struct DropOffers: Sendable {
 
     /// The `DropCapability` advert, or the absence.
     var localAdvert: LocalAdvert {
-        LocalAdvert(version: 1, availability: Availability(availability) { _ in Data() })
+        FeatureDescriptor.drop.advert(Availability(availability) { _ in Data() })
     }
 
     /// Resets every drop offer once DROP is not usable.
@@ -334,7 +334,7 @@ struct DragOffers: Sendable {
 
     /// The `DragCapability` advert, or the absence.
     var localAdvert: LocalAdvert {
-        LocalAdvert(version: 1, availability: Availability(availability) { _ in Data() })
+        FeatureDescriptor.drag.advert(Availability(availability) { _ in Data() })
     }
 
     mutating func takeOutputs() -> (events: [DragTakeEvent], diagnostics: [Diagnostic]) {

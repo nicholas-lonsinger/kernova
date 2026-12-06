@@ -18,25 +18,17 @@ import KernovaAgentCore
 import KernovaAgentRuntime
 import KernovaLogging
 import KernovaSynchronization
-import KernovaTransferProgress
 import KernovaWire
 
 /// A session peer's DROP owner: it lands each offer the host drops into one folder, the one `folder` names as the
 /// drop arrives, one item at a time in offer order, each item's FILE or FOLDER representation under the offer's
 /// name for it, Keep Both-named against what is already there. Once every item has landed but those the host
 /// could not serve, which it skips, it releases the offer, so the host knows what landed from how its serves
-/// ended, and hands `landed` the path of each item it published.
+/// ended, and hands `landed` what it published. The host shows the drop's progress.
 ///
 /// A landing that fails, a folder this side has none of or cannot open, or an item with no FILE or FOLDER
-/// representation stops the drop: it refuses the offer with that error, so the host hears why. An offer the host
-/// withdraws lands nothing more, and hands `landed` nothing.
-///
-/// Each drop reports on one readout, each item's pull a unit of it. Every item of the offer is read before the
-/// first pull, so the readout counts the whole drop from its first report: every item it will pull, and their
-/// bytes when each has a size estimate. The readout begins once the first item's landing is ordered, which opens
-/// the folder, so its clock leaves out the time the OS took asking the user. It ends with the drop: completed at
-/// the release, failed at a refusal or when the host or the connection cuts the drop off. Its Cancel refuses the
-/// offer `CANCELLED`, which ends the pull in flight `ITEM_OFFER_STALE`; what landed before stays.
+/// representation stops the drop: it refuses the offer with that error, so the host hears why, and hands `landed`
+/// what it published before. An offer the host withdraws lands nothing more, and hands `landed` nothing.
 ///
 /// Its work runs on its own serial queue, which opening the folder may block: the first landing in a folder the
 /// OS guards waits there while the OS asks the user.
@@ -52,34 +44,26 @@ final class DropReceiver: Sendable {
         /// The name each landed item was published under, in offer order.
         var landed: [Data] = []
         var withdrawn = false
-        /// The drop's readout, from the moment its first landing is ordered.
-        var readout: ClipboardTransferOperation?
-
-        /// The items it has yet to land, the one in flight among them.
-        var unlanded: Int { count - next }
     }
 
     private let folder: @Sendable () -> String?
     private let calls: PeerItemCalls
-    private let landed: @Sendable ([String]) -> Void
-    private let readouts: TransferReadouts
+    private let landed: @Sendable (LandedDrop) -> Void
     private let logger: KernovaLogger
     private let queue = DispatchQueue(label: "app.kernova.drop-receiver", qos: .userInitiated)
-    /// Every drop under way. A drop ends, under this lock, when its job leaves the table — its release, a
-    /// refusal, its Cancel — or is marked withdrawn by the host's or the connection's end; a pull is asked for
-    /// only under it, of a job that has not ended.
+    /// Every drop under way. A drop ends when its job leaves the table — its release or a refusal — or is marked
+    /// withdrawn by the host's or the connection's end, each on `queue`; a pull's id is recorded from the
+    /// runtime's queue, ahead of the pull's events.
     private let jobs = Locked<[Data: Job]>([:])
 
     /// A receiver landing through `calls` in the folder at the absolute path `folder` returns as each drop arrives,
-    /// reporting each drop as `readouts` says, and handing the paths each drop published, in offer order, to
-    /// `landed`.
+    /// handing what each drop published to `landed`.
     init(
-        folder: @escaping @Sendable () -> String?, calls: PeerItemCalls, readouts: TransferReadouts,
-        logger: KernovaLogger, landed: @escaping @Sendable ([String]) -> Void
+        folder: @escaping @Sendable () -> String?, calls: PeerItemCalls, logger: KernovaLogger,
+        landed: @escaping @Sendable (LandedDrop) -> Void
     ) {
         self.folder = folder
         self.calls = calls
-        self.readouts = readouts
         self.logger = logger
         self.landed = landed
     }
@@ -92,8 +76,8 @@ final class DropReceiver: Sendable {
                 queue.async { [self] in connectionEnded() }
             },
             events: { [self] _, event in
-                // Handled where it arrives, so it reaches the readout ahead of its pull's end, which hops.
-                if case .pullAdvanced(_, let id, let landing) = event { return advanced(id, landing) }
+                // Nothing here reads how far a pull has landed, so that needs no hop.
+                if case .pullAdvanced = event { return }
                 queue.async { [self] in handle(event) }
             },
             content: { _, _, _ in
@@ -113,30 +97,26 @@ final class DropReceiver: Sendable {
                 queue.async { [self] in begin(token, items) }
             }
         case .offerEnded(_, .remote, let token, _):
-            let idle = jobs.withLock { jobs -> Job? in
+            let idle = jobs.withLock { jobs -> Bool in
                 jobs[token]?.withdrawn = true
-                guard jobs[token]?.pull == nil else { return nil }
-                return jobs.removeValue(forKey: token)
+                guard jobs[token]?.pull == nil else { return false }
+                return jobs.removeValue(forKey: token) != nil
             }
-            if let idle {
-                logger.log(.notice, "The host withdrew a drop before it finished")
-                interrupted(idle, of: token)
-            }
+            if idle { logger.log(.notice, "The host withdrew a drop before it finished") }
         case .pullEnded(_, let id, let result):
             pullEnded(id, result)
-        case .offerEnded(_, .local, _, _), .serveEnded, .offerRequested, .requestEnded, .pullAdvanced:
+        case .offerEnded(_, .local, _, _), .serveAdvanced, .serveEnded, .offerRequested, .requestEnded,
+            .pullAdvanced:
             break
         }
     }
 
     /// Every offer of the ended connection is gone with it; one whose pull is still committing ends with it.
     private func connectionEnded() {
-        let idle = jobs.withLock { jobs -> [Data: Job] in
+        jobs.withLock { jobs in
             for token in jobs.keys { jobs[token]?.withdrawn = true }
-            defer { jobs = jobs.filter { $0.value.pull != nil } }
-            return jobs.filter { $0.value.pull == nil }
+            jobs = jobs.filter { $0.value.pull != nil }
         }
-        for (token, job) in idle { interrupted(job, of: token) }
     }
 
     /// Starts landing the offer of `token` once every one of its `items` has been read, finishing it when one was
@@ -157,7 +137,7 @@ final class DropReceiver: Sendable {
     private func advance(_ token: Data) {
         guard let job = jobs.withLock({ $0[token] }), !job.withdrawn else { return }
         guard job.next < job.count else { return finish(token) }
-        pull(job.next, of: token)
+        pull(job.next, of: job, token: token)
     }
 
     /// The representation a drop lands of `item`, its first FILE or FOLDER one, with its index; nil when it has
@@ -166,8 +146,7 @@ final class DropReceiver: Sendable {
         item.representations.firstIndex { [.file, .folder].contains($0.storage) }.map { ($0, item.representations[$0]) }
     }
 
-    private func pull(_ index: Int, of token: Data) {
-        guard let job = jobs.withLock({ $0[token] }), !job.withdrawn else { return }
+    private func pull(_ index: Int, of job: Job, token: Data) {
         guard let folder = job.folder else {
             let detail = "this side has no folder to land drops in"
             logger.log(.error, "\(detail, privacy: .public)")
@@ -187,62 +166,17 @@ final class DropReceiver: Sendable {
             logger.log(.error, "Cannot land a drop in \(folder, privacy: .private): \(error.code, privacy: .public)")
             return finish(token, refusing: error)
         }
-        // The pull is asked for under the lock a Cancel commits under, so it is asked for before the Cancel's
-        // refusal or not at all.
-        let asked = jobs.withLock { jobs -> Bool in
-            guard var job = jobs[token], !job.withdrawn else { return false }
-            let readout = job.readout ?? makeReadout(for: job, of: token)
-            job.readout = readout
-            jobs[token] = job
-            readout.unitBegan(
-                id: UInt64(index), expectedBytes: offered.sizeEstimate,
-                name: String(decoding: offered.name, as: UTF8.self))
-            calls.pullItem(order) { [self] result in
-                switch result {
-                case .success(let id):
-                    self.jobs.withLock { $0[token]?.pull = id }
-                case .failure(let error):
-                    queue.async { [self] in
-                        logger.log(.error, "A drop's pull did not open: \(error.code, privacy: .public)")
-                        finish(token, refusing: error)
-                    }
+        calls.pullItem(order) { [self] result in
+            switch result {
+            case .success(let id):
+                jobs.withLock { $0[token]?.pull = id }
+            case .failure(let error):
+                queue.async { [self] in
+                    logger.log(.error, "A drop's pull did not open: \(error.code, privacy: .public)")
+                    finish(token, refusing: error)
                 }
             }
-            return true
         }
-        if !asked { logger.log(.notice, "A drop ended while its next item's landing was ordered") }
-    }
-
-    /// The readout of the drop of `token`, counting every item of `job` it will pull, and their bytes when each
-    /// has an estimate; its clock starts now.
-    private func makeReadout(for job: Job, of token: Data) -> ClipboardTransferOperation {
-        let estimates = job.items.compactMap { Self.carried($0)?.representation.sizeEstimate }
-        return ClipboardTransferOperation(
-            gesture: .drop, direction: .inbound, peerName: readouts.peerName,
-            expectedBytes: ClipboardTransferOperation.expectedBytes(estimates: estimates),
-            expectedItems: estimates.count, revealDelay: readouts.revealDelay, clock: readouts.clock,
-            onCancelRequested: { [weak self] in self?.cancel(token, $0) ?? false }, reporter: readouts.reporter)
-    }
-
-    /// The pull `id` landed further, as `landing` says.
-    private func advanced(_ id: ItemPullID, _ landing: ItemLandingProgress) {
-        guard let job = jobs.withLock({ $0.values.first { $0.pull == id } }), let readout = job.readout else { return }
-        readout.unitProgressed(id: UInt64(job.next), landed: landing.landed, declared: landing.declared)
-    }
-
-    /// A Cancel on `readout`: while `readout` is the drop's and still live, it ends cancelled and the drop ends in
-    /// that one step, so no later item's pull is asked for; then the offer is refused `CANCELLED`. Whether it
-    /// cancelled.
-    @MainActor
-    private func cancel(_ token: Data, _ readout: ClipboardTransferOperation) -> Bool {
-        let job = jobs.withLock { jobs -> Job? in
-            guard jobs[token]?.readout === readout, readout.endCancelledIfLive() else { return nil }
-            return jobs.removeValue(forKey: token)
-        }
-        guard let job else { return false }
-        logger.log(.notice, "The user cancelled a drop")
-        conclude(job, of: token, refusing: WireError(.cancelled, debugDetail: "the user cancelled the drop"))
-        return true
     }
 
     private func pullEnded(_ id: ItemPullID, _ result: ItemPullResult) {
@@ -254,9 +188,7 @@ final class DropReceiver: Sendable {
                 return (token, job)
             })
         else { return }
-        let landedWhole = if case .landed = result { true } else { false }
-        job.readout?.unitEnded(id: UInt64(job.next), succeeded: landedWhole)
-        if job.withdrawn { return interrupted(job, of: token) }
+        if job.withdrawn { return }
         switch result {
         case .landed(.named(let name)):
             jobs.withLock { $0[token]?.landed.append(name) }
@@ -281,36 +213,20 @@ final class DropReceiver: Sendable {
         advance(token)
     }
 
-    /// Ends the drop of `token`: releases its offer, or refuses it with `error`.
+    /// Ends the drop of `token`: releases its offer, or refuses it with `error`, and hands on what landed of it.
     private func finish(_ token: Data, refusing error: WireError? = nil) {
         guard let job = jobs.withLock({ $0.removeValue(forKey: token) }) else { return }
-        conclude(job, of: token, refusing: error)
-    }
-
-    /// Releases the offer of `token`, or refuses it with `error`, ending `job`'s readout with it, and hands on what
-    /// landed of it.
-    private func conclude(_ job: Job, of token: Data, refusing error: WireError?) {
         if let error {
-            // A refusal is owed an answer whether or not a landing began.
-            (job.readout ?? makeReadout(for: job, of: token))
-                .finish(.failed(ClipboardTransferFailure(pullEndedWith: error, fileCount: job.unlanded)))
             calls.refuseOffer(token, error)
         } else {
-            job.readout?.finish(.completed)
             calls.releaseOffer(token)
         }
         logger.log(
             .notice,
             "A drop finished: \(job.landed.count, privacy: .public) of \(job.count, privacy: .public) items landed")
         if let folder = job.folder, !job.landed.isEmpty {
-            landed(job.landed.map { folder + "/" + String(decoding: $0, as: UTF8.self) })
+            landed(LandedDrop(folder: folder, names: job.landed.map { String(decoding: $0, as: UTF8.self) }))
         }
-    }
-
-    /// Ends `job`'s readout for the drop of `token` the host or the connection ended before it finished.
-    private func interrupted(_ job: Job, of token: Data) {
-        // A refusal is owed an answer whether or not a landing began.
-        (job.readout ?? makeReadout(for: job, of: token)).finish(.failed(.interrupted(fileCount: job.unlanded)))
     }
 }
 #endif

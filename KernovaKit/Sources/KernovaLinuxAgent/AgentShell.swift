@@ -25,7 +25,6 @@ import KernovaItemTransfer
 import KernovaLogging
 import KernovaPlatformLinux
 import KernovaSynchronization
-import KernovaTransferProgress
 
 /// The process: parses the command, then runs a peer until it stops for good, or answers and exits.
 enum AgentShell {
@@ -100,7 +99,7 @@ enum AgentShell {
     /// Runs the peer for `role`: reads its identity, then holds a connection to the host through
     /// `PeerAgentRuntime` for as long as logind gives it a session to serve, forwarding its own records
     /// when the host's policy turns LOGS on, and, as the session peer, landing what the host drops in the
-    /// user's download directory.
+    /// user's download directory and showing it in the file manager.
     private static func runPeer(_ role: PeerRole, label: String) -> Never {
         // First, so every record the process makes reaches the ring, the start notice included.
         let logs = LogForwarding()
@@ -176,13 +175,38 @@ enum AgentShell {
     }
 
     /// What the session peer serves of the item features: DROP, landing each drop in the download directory
-    /// `environment`'s user directories name as it arrives. Nothing shows a readout or a landing in the guest.
+    /// `environment`'s user directories name as it arrives, and showing what landed in the file manager.
     private static func sessionItems(_ environment: [String: String]) -> SessionPeerItems {
         SessionPeerItems(
             fileSystem: POSIXTreeFileSystem(), subsystem: "app.kernova.agent",
             dropFolder: { XDGDirectories.download(environment: environment) },
-            dropReadouts: TransferReadouts(reporter: ClipboardTransferReporter(), peerName: "Mac"),
-            dropLanded: { _ in })
+            dropLanded: { drop in revealQueue.async { reveal(drop) } })
+    }
+
+    /// Where a drop's reveal runs: its call waits on the file manager, which the bus may first have to start.
+    private static let revealQueue = DispatchQueue(label: "app.kernova.agent.reveal")
+
+    /// Opens one view of the folder `drop` landed in, in the file manager on the user's session bus: its one item
+    /// selected, or the folder's contents when it landed several. Where no file manager answers, the reveal is
+    /// absent: one record says why.
+    private static func reveal(_ drop: LandedDrop) {
+        let bus: DBusBusConnection
+        do throws(DBusConnectError) {
+            bus = try DBusBusConnection(bus: .user) { _ in }
+        } catch {
+            return logger.log(
+                .error, "Cannot reach the session bus to show a drop: \(String(describing: error), privacy: .public)")
+        }
+        do throws(DBusServiceError) {
+            let fileManager = FileManager1(connection: bus)
+            if drop.names.count == 1 {
+                try fileManager.showItem(drop.paths[0])
+            } else {
+                try fileManager.showFolder(drop.folder)
+            }
+        } catch {
+            logger.log(.notice, "No file manager showed a drop: \(String(describing: error), privacy: .public)")
+        }
     }
 
     /// The installer of the install this executable runs from; nil when it runs from none, as a development

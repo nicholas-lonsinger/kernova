@@ -329,7 +329,7 @@ final class Bench: Sendable {
         func read() async throws -> Data {
             source.handle(.read(Self.id, maxBytes: WireConstants.maxRawDataPayload), reporter: sourceReporter)
             let read = try await sources.next()
-            guard case .bytes(_, let bytes)? = read else { throw SourceEnded(read: read) }
+            guard case .bytes(_, let bytes, _)? = read else { throw SourceEnded(read: read) }
             return bytes
         }
         sink.handle(.begin(Self.id, order, representation), reporter: reporter)

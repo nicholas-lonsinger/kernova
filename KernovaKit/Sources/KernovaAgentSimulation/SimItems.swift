@@ -165,7 +165,7 @@ package struct ContainerItemSource: Sendable {
             guard offset < bytes.count else { return .finished(id) }
             let end = min(offset + maxBytes, bytes.count)
             containers[id]?.offset = end
-            return .bytes(id, bytes.subdata(in: (bytes.startIndex + offset)..<(bytes.startIndex + end)))
+            return .bytes(id, bytes.subdata(in: (bytes.startIndex + offset)..<(bytes.startIndex + end)), .none)
         case .release(let id):
             containers[id] = nil
             return nil
