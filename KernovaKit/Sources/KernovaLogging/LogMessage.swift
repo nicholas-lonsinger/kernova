@@ -90,6 +90,7 @@ public struct LogMessage: ExpressibleByStringInterpolation, Sendable, Equatable 
             append(value, privacy, byDefault: .private)
         }
 
+        // periphery:ignore - used by the Linux agent, which the dead-code scan does not build
         /// Another message's runs, each marked as that message marks it unless
         /// `privacy` says otherwise.
         public mutating func appendInterpolation(_ message: LogMessage, privacy: LogPrivacy? = nil) {

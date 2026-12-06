@@ -1,7 +1,6 @@
 import AppKit
 import KernovaCommandModel
 import KernovaCore
-import KernovaKit
 
 /// One row of the status-item dropdown's VM section.
 struct StatusMenuVMRow: Equatable {

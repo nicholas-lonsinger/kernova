@@ -134,4 +134,17 @@ private final class PolicyRecordingFileSystem: TreeFileSystem, Sendable {
 
     func close(_ descriptor: Int32) { posix.close(descriptor) }
 }
+
+extension DatalessMaterialization {
+    /// This thread's own policy, or nil when it follows its process.
+    fileprivate static var ofThisThread: DatalessMaterialization? {
+        switch getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+            & IOPOL_MATERIALIZE_DATALESS_FILES_BASIC_MASK
+        {
+        case IOPOL_MATERIALIZE_DATALESS_FILES_OFF: .off
+        case IOPOL_MATERIALIZE_DATALESS_FILES_ON: .on
+        default: nil
+        }
+    }
+}
 #endif

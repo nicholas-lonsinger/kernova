@@ -42,6 +42,7 @@ public struct VMStateReport: Codable, Sendable, Hashable {
         case status, failure, operation, owed, session, network, agentStatus, address
     }
 
+    // periphery:ignore - Codable synthesis finds CodingKeys by name
     private typealias CodingKeys = Field
 
     /// States each fact.
@@ -85,6 +86,7 @@ public struct VMFailureReport: Codable, Sendable, Hashable {
         case kind, title, message
     }
 
+    // periphery:ignore - Codable synthesis finds CodingKeys by name
     private typealias CodingKeys = Field
 
     /// States what failed, what it is called and what the user was told.
@@ -254,6 +256,7 @@ public struct VMSessionReport: Codable, Sendable, Hashable {
         case id, guest, pendingStop, shutdownRequestInFlight
     }
 
+    // periphery:ignore - Codable synthesis finds CodingKeys by name
     private typealias CodingKeys = Field
 
     /// States the session's facts.
