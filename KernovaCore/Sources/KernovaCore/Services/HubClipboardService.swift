@@ -10,6 +10,7 @@ import KernovaLogging
 import KernovaSynchronization
 import KernovaTransferProgress
 import KernovaWire
+import Synchronization
 
 /// A VM's clipboard: the host's ``ClipboardEnd`` over the host pasteboard, run over the guest agent's CLIPBOARD
 /// items through the agent hub to the feature's console peer, with what it does reported to the VM's transfer
@@ -33,14 +34,13 @@ final class HubClipboardService {
     /// The host's clipboard end, both directions of it.
     @ObservationIgnored let end: ClipboardEnd<ClipboardHost>
 
-    /// The hub whose console peer carries the clipboard; set once the hub exists, before it accepts anything.
-    @ObservationIgnored var hub: AgentHub?
+    /// The hub whose console peer carries the clipboard, once ``attach(_:)`` has given it.
+    @ObservationIgnored private let hub = Mutex<AgentHub?>(nil)
 
     /// The VM's name, for logs and reports.
     @ObservationIgnored private let label: @MainActor () -> String
 
     @ObservationIgnored private let sink: ItemSinkAdapter<POSIXTreeFileSystem>
-    @ObservationIgnored private var peer: PeerHandle?
 
     nonisolated private static let logger = KernovaLogger(subsystem: "app.kernova", category: "HubClipboardService")
 
@@ -63,37 +63,24 @@ final class HubClipboardService {
         end.setMayOffer(true)
     }
 
-    /// CLIPBOARD's owner on the hub's connections: a pull's progress and end are handled on the hub's queue, so a
-    /// paste waiting on a pull never needs the main actor.
+    /// CLIPBOARD's owner on the hub's connections.
     nonisolated func owner() -> ItemFeatureOwner<PeerHandle> {
         let end = end
         return ItemFeatureOwner(
-            usable: { [weak self] peer in MainActorBridge.async { self?.setConsolePeer(peer) } },
+            usable: { [weak self] peer in end.linkChanged(peer.flatMap { self?.link(to: $0) }) },
             events: { [weak self] peer, event in
-                switch event {
-                case .pullEnded(_, let id, let result): end.pullEnded(id, result)
-                case .pullAdvanced(_, let id, let landing): end.pullAdvanced(id, landing)
-                default: MainActorBridge.async { self?.handle(event, from: peer) }
-                }
+                guard let link = self?.link(to: peer) else { return }
+                end.deliver(event, on: link)
             },
             content: { id, request, _ in end.content(id, request) })
     }
 
-    // MARK: - Inputs
-
-    /// CLIPBOARD's console peer is now `peer`, or none.
-    func setConsolePeer(_ peer: PeerHandle?) {
-        guard peer != self.peer else { return }
-        self.peer = peer
-        let link = peer.flatMap(link(to:))
-        isConnected = link != nil
-        end.setLink(link)
-        guard let peer else { return }
-        Self.logger.log(
-            .notice,
-            "The guest agent's peer \(peer.rawValue, privacy: .public) carries the clipboard for '\(self.label(), privacy: .public)'"
-        )
+    /// Calls through `hub`, the one built with ``owner()``, before it accepts anything.
+    func attach(_ hub: AgentHub) {
+        self.hub.withLock { $0 = hub }
     }
+
+    // MARK: - Inputs
 
     /// Offers as `gate` says from now on; a change ends both sides' offers.
     func setGate(_ gate: ClipboardOfferGate) {
@@ -107,26 +94,31 @@ final class HubClipboardService {
         end.pasteCeilingChanged()
     }
 
-    private func link(to peer: PeerHandle) -> HubClipboardLink? {
-        guard let hub else {
-            assertionFailure("a console peer before the hub was set")
+    nonisolated private func link(to peer: PeerHandle) -> HubClipboardLink? {
+        guard let hub = hub.withLock({ $0 }) else {
+            assertionFailure("a console peer before the hub was attached")
             return nil
         }
         return HubClipboardLink(hub: hub, peer: peer, sink: sink)
     }
 
-    private func handle(_ event: ItemTransferEvent, from peer: PeerHandle) {
-        guard let link = link(to: peer) else { return }
-        end.handle(event, on: link)
-    }
-
-    // MARK: - Logging
+    // MARK: - What the end did
 
     private func heard(_ event: ClipboardEndEvent) {
-        guard case .retracted(let retraction, let ending) = event,
-            let line = ClipboardRetractionLog.line(retraction, on: .host(vm: label()), because: ending)
-        else { return }
-        Self.logger.log(.notice, "\(line, privacy: .public)")
+        switch event {
+        case .linkChanged(let connected):
+            isConnected = connected
+            guard connected else { return }
+            Self.logger.log(
+                .notice, "A guest agent's peer carries the clipboard for '\(self.label(), privacy: .public)'")
+        case .retracted(let retraction, let ending):
+            guard let line = ClipboardRetractionLog.line(retraction, on: .host(vm: label()), because: ending) else {
+                return
+            }
+            Self.logger.log(.notice, "\(line, privacy: .public)")
+        case .readBegan, .readEnded, .notAdmitted, .published, .requestRefused, .served, .landed, .pasteRefused:
+            break
+        }
     }
 }
 

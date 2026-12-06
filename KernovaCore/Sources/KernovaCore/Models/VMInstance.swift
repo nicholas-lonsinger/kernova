@@ -530,7 +530,7 @@ package final class VMInstance {
         clipboardTransfers.onRefusalChanged = { [weak self] refusal in
             self?.clipboardRefusal = refusal
         }
-        hubClipboard.hub = agentHub
+        hubClipboard.attach(agentHub)
     }
 
     deinit {

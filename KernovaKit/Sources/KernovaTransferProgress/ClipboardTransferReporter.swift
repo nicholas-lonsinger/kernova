@@ -53,9 +53,7 @@ public final class ClipboardTransferReporter {
         case finish(ClipboardTransferFinish)
     }
 
-    /// What has been sent and not yet applied, in the order sent. A drain is on
-    /// its way whenever it holds anything.
-    nonisolated private let inbox = Locked<[Delivery]>([])
+    nonisolated private let inbox = MainActorInbox()
 
     /// One live operation and its latest readout.
     ///
@@ -185,34 +183,19 @@ public final class ClipboardTransferReporter {
 
     // MARK: - Inbox
 
-    /// Queues `delivery` behind everything sent before it. A send into an
-    /// empty inbox schedules the drain that applies it.
+    /// Queues `delivery` behind everything sent before it.
     nonisolated func send(_ delivery: Delivery) {
-        let wasEmpty = inbox.withLock { inbox -> Bool in
-            inbox.append(delivery)
-            return inbox.count == 1
-        }
-        guard wasEmpty else { return }
-        Task { @MainActor in self.drainInbox() }
+        inbox.send { self.apply(delivery) }
     }
 
-    /// Applies everything sent before this drain began, in the order sent;
-    /// what is sent while it runs waits for the drain that send schedules.
-    private func drainInbox() {
-        let batch = inbox.withLock { inbox -> [Delivery] in
-            let batch = inbox
-            inbox = []
-            return batch
-        }
-        for delivery in batch {
-            switch delivery {
-            case .gestureBegan: gestureBegan()
-            case .running(let operation, let snapshot, let since): running(operation, snapshot, since: since)
-            case .finished(let id, let finish): finished(id, finish)
-            case .completed(let gesture, let startedAt): completed(gesture, startedAt: startedAt)
-            case .retire(let id): retire(id)
-            case .finish(let finish): self.finish(finish)
-            }
+    private func apply(_ delivery: Delivery) {
+        switch delivery {
+        case .gestureBegan: gestureBegan()
+        case .running(let operation, let snapshot, let since): running(operation, snapshot, since: since)
+        case .finished(let id, let finish): finished(id, finish)
+        case .completed(let gesture, let startedAt): completed(gesture, startedAt: startedAt)
+        case .retire(let id): retire(id)
+        case .finish(let finish): self.finish(finish)
         }
     }
 

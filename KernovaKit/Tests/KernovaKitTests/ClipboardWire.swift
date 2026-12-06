@@ -6,9 +6,9 @@ import KernovaSynchronization
 import KernovaTestSupport
 import KernovaWire
 
-/// The main-queue work a set of ``ClipboardWire``s has handed the ends and not yet seen run: each event it
-/// delivers on the main queue, and a mark queued behind each completion it calls, so every hop the end's own
-/// code queued from inside that completion runs before the mark does.
+/// The work a set of ``ClipboardWire``s has handed the ends and not yet seen run: a mark queued on the main queue
+/// behind each completion it calls and each batch of events it delivers. What those queued in an end's inbox runs
+/// as main-actor jobs, which the main queue runs in order, so it runs before the mark does.
 final class ClipboardWireWork: Sendable {
     private let pending = Locked(0)
     /// Fires each time a piece of that work ran; await it instead of polling.
@@ -17,29 +17,23 @@ final class ClipboardWireWork: Sendable {
     /// Whether nothing handed over is still queued.
     var isIdle: Bool { pending.withLock { $0 == 0 } }
 
-    /// Runs `body` on the main queue, counted until it has.
-    func onMain(_ body: @escaping @MainActor @Sendable () -> Void) {
+    /// Queues a mark behind whatever the caller just queued on the main queue, counted until it has run.
+    func mark() {
         pending.withLock { $0 += 1 }
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { body() }
             self.pending.withLock { $0 -= 1 }
             self.changed.notify()
         }
     }
-
-    /// Queues a mark behind whatever the caller just queued on the main queue.
-    func mark() {
-        onMain {}
-    }
 }
 
 /// One CLIPBOARD connection between a host's end and a guest's, in memory, with the item registry's rules a
-/// clipboard end relies on: a side's call takes effect on its own side at once — its events reach it on the main
-/// queue, after the call's answer — and reaches the far side only when the test delivers it, one message at a time,
-/// in order. A side's clipboard offer, once it opens, releases every offer of the far side's it holds and
-/// withdraws its own previous one `ITEM_OFFER_REPLACED`; only the host opens a request, which is no offer, and
-/// which ends as ``ItemCommand/requestClipboardOffer(_:token:)`` says; a call naming a token its side does not
-/// hold changes nothing. Once ``cut()``, it carries nothing more.
+/// clipboard end relies on: a side's call takes effect on its own side at once — its events reach its end after the
+/// call's answer — and reaches the far side only when the test delivers it, one message at a time, in order. A
+/// side's clipboard offer, once it opens, releases every offer of the far side's it holds and withdraws its own
+/// previous one `ITEM_OFFER_REPLACED`; only the host opens a request, which is no offer, and which ends as
+/// ``ItemCommand/requestClipboardOffer(_:token:)`` says; a call naming a token its side does not hold changes
+/// nothing. Once ``cut()``, it carries nothing more.
 ///
 /// An offer's open is answered at once, or — on a wire that holds opens — only when the test answers it
 /// (``answerOldestOpen(of:)``): the far side may hear the offer first, as on a real connection, where the answer
@@ -109,26 +103,22 @@ final class ClipboardWire: Sendable {
     private let state = Locked(State())
     private let holdsOpens: Bool
     private let work: ClipboardWireWork
-    /// Hands an event to a side's end.
-    private let deliver: @MainActor @Sendable (Side, ItemTransferEvent, ClipboardWire) -> Void
+    /// Hands an event to a side's end, on any queue.
+    private let deliver: @Sendable (Side, ItemTransferEvent, ClipboardWire) -> Void
     /// Pull `id`'s content from a side's end, asked off the main thread.
     private let content: @Sendable (Side, ItemPullID, PullRequest) -> Result<ItemContent, WireError>
-    /// Hands a pull's end to the side that opened it, on any queue.
-    private let pullEnded: @Sendable (Side, ItemPullID, ItemPullResult) -> Void
 
     init(
         work: ClipboardWireWork, holdsOpens: Bool = false,
-        deliver: @escaping @MainActor @Sendable (Side, ItemTransferEvent, ClipboardWire) -> Void,
+        deliver: @escaping @Sendable (Side, ItemTransferEvent, ClipboardWire) -> Void,
         content: @escaping @Sendable (Side, ItemPullID, PullRequest) -> Result<ItemContent, WireError> = { _, _, _ in
             .failure(WireError(.itemRepresentationUnavailable))
-        },
-        pullEnded: @escaping @Sendable (Side, ItemPullID, ItemPullResult) -> Void = { _, _, _ in }
+        }
     ) {
         self.work = work
         self.holdsOpens = holdsOpens
         self.deliver = deliver
         self.content = content
-        self.pullEnded = pullEnded
     }
 
     /// `side`'s item calls.
@@ -197,7 +187,6 @@ final class ClipboardWire: Sendable {
     /// `side`'s whose open is still to be answered answers it first, and arrives after the answer: the far side's
     /// end of an offer reaches its opener after the open's answer, which the connection gave before the far side
     /// could hear of the offer.
-    @MainActor
     @discardableResult
     func deliverNext(toward side: Side) -> Message? {
         let answering: Data? = state.withLock { state in
@@ -247,11 +236,7 @@ final class ClipboardWire: Sendable {
                 return (message, [.requestEnded(.local, token: token, .resetByPeer(error))])
             }
         }
-        if answering == nil {
-            for event in events { deliver(side, event, self) }
-        } else {
-            hand(events, to: side)
-        }
+        hand(events, to: side)
         return message
     }
 
@@ -397,11 +382,9 @@ final class ClipboardWire: Sendable {
         }
         completion(.success(id))
         work.mark()
-        let content = content
-        let pullEnded = pullEnded
-        DispatchQueue.global().async {
+        DispatchQueue.global().async { [self] in
             let result = Self.land(content(side.far, id, order.request), as: order.landing)
-            pullEnded(side, id, result)
+            deliver(side, .pullEnded(.clipboard, id, result), self)
         }
     }
 
@@ -424,11 +407,12 @@ final class ClipboardWire: Sendable {
         }
     }
 
-    /// Hands `events` to `side`'s end on the main queue.
+    /// Hands `events` to `side`'s end, unless the connection was cut: a cut connection's events reach no end, each
+    /// having left it as the connection did.
     private func hand(_ events: [ItemTransferEvent], to side: Side) {
-        for event in events {
-            work.onMain { [self] in deliver(side, event, self) }
-        }
+        guard !events.isEmpty, !state.withLock(\.cut) else { return }
+        for event in events { deliver(side, event, self) }
+        work.mark()
     }
 
     /// One side's item calls into the wire.

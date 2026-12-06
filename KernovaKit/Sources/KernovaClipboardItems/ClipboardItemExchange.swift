@@ -29,8 +29,9 @@ import KernovaWire
 /// - A connection's leaving ends every offer and request it carried: what an end wrote of the far side's is the
 ///   end's to retract, since nothing more of it can be pulled.
 ///
-/// Offers and ends hop onto the main actor in the order the connection emitted them; a pull's progress and end are
-/// handled on the connection's queue, so a paste waiting on a pull never needs the main actor.
+/// What the connection delivers (``deliver(_:on:)``) and what its calls answer reach the main actor through the end's
+/// one inbox, in the order sent; a pull's progress and end are handled where they arrive, so a paste waiting on a
+/// pull never needs the main actor.
 @MainActor
 public final class ClipboardItemExchange {
     /// Which end an exchange is: the one end of a crossing whose copy wins.
@@ -148,21 +149,25 @@ public final class ClipboardItemExchange {
     private let pasteCeiling: @Sendable () -> Int
     private let pulls = ClipboardPullRegistry()
     private let serves = ClipboardServeWaits()
+    nonisolated private let inbox: MainActorInbox
     private let reports: ClipboardEndReports
     private let logger: KernovaLogger
 
     /// An exchange taking the far side's offers as `gate` admits them, landing their representations in clipboard
     /// staging labelled `stagingLabel` under `stagingRoot`, reading the paste ceiling from `pasteCeiling` each
-    /// time a pull needs it, and reporting each offer's pulls as `reports` says.
+    /// time a pull needs it, reporting each offer's pulls as `reports` says, and running what reaches it off the
+    /// main actor through `inbox`.
     init(
         side: Side, gate: ClipboardOfferGate, stagingLabel: String, stagingRoot: ProcessStagingRoot,
-        pasteCeiling: @escaping @Sendable () -> Int, reports: ClipboardEndReports, logger: KernovaLogger
+        pasteCeiling: @escaping @Sendable () -> Int, reports: ClipboardEndReports, inbox: MainActorInbox,
+        logger: KernovaLogger
     ) {
         self.side = side
         self.gate = gate
         staging = ClipboardFileStaging(label: stagingLabel, root: stagingRoot)
         self.pasteCeiling = pasteCeiling
         self.reports = reports
+        self.inbox = inbox
         self.logger = logger
     }
 
@@ -293,6 +298,7 @@ public final class ClipboardItemExchange {
         _ offer: ItemOffer, on link: any ClipboardItemLink, _ opened: @escaping @MainActor (Bool) -> Void
     ) {
         let logger = logger
+        let inbox = inbox
         let count = offer.items.count
         link.offerItems(offer) { refusal in
             if let refusal {
@@ -301,7 +307,7 @@ public final class ClipboardItemExchange {
             } else {
                 logger.log(.notice, "Offered the clipboard: \(count, privacy: .public) item(s)")
             }
-            MainActorBridge.async { opened(refusal == nil) }
+            inbox.send { opened(refusal == nil) }
         }
     }
 
@@ -347,13 +353,14 @@ public final class ClipboardItemExchange {
         let token = Self.freshToken()
         request = Request(token: token)
         let logger = logger
+        let inbox = inbox
         link.requestOffer(token) { [weak self] refusal in
             guard let refusal else { return logger.log(.notice, "Asked the far side for its clipboard") }
             logger.log(
                 .notice,
                 "The request for the far side's clipboard was not opened: \(String(describing: refusal), privacy: .public)"
             )
-            MainActorBridge.async { self?.requestEnded(token, refusedWith: refusal) }
+            inbox.send { self?.requestEnded(token, refusedWith: refusal) }
         }
     }
 
@@ -467,9 +474,22 @@ public final class ClipboardItemExchange {
 
     // MARK: The far side's offer
 
-    /// Hands `event`, of the connection `link` names, to the exchange. A pull's progress and end are handled where
-    /// they arrive (``pullAdvanced(_:_:)``, ``pullEnded(_:_:)``).
-    func handle(_ event: ItemTransferEvent, on link: any ClipboardItemLink) {
+    /// Hands `event`, of the connection `link` names, to the exchange from any thread: a pull's progress and end at
+    /// once, where they arrive; every other event the exchange acts on through the inbox.
+    nonisolated func deliver(_ event: ItemTransferEvent, on link: any ClipboardItemLink) {
+        switch event {
+        case .pullEnded(_, let id, let result):
+            pulls.ended(id, result)
+        case .pullAdvanced(_, let id, let landing):
+            pulls.advanced(id, landing)
+        case .serveAdvanced:
+            break
+        case .offerRequested, .requestEnded, .offerReceived, .offerEnded, .serveEnded:
+            inbox.send { [weak self] in self?.handle(event, on: link) }
+        }
+    }
+
+    private func handle(_ event: ItemTransferEvent, on link: any ClipboardItemLink) {
         serves.end(by: event)
         switch event {
         case .offerRequested(let token):
@@ -489,11 +509,7 @@ public final class ClipboardItemExchange {
             self.remote = nil
             remote.close(.interrupted)
             onRemoteOfferEnded?(remote, Self.ending(closure))
-        case .pullEnded(_, let id, let result):
-            pullEnded(id, result)
-        case .pullAdvanced(_, let id, let landing):
-            pullAdvanced(id, landing)
-        case .serveAdvanced, .serveEnded:
+        case .pullEnded, .pullAdvanced, .serveAdvanced, .serveEnded:
             break
         }
     }
@@ -510,16 +526,6 @@ public final class ClipboardItemExchange {
         case .disabledByPolicy: return .settingChanged
         default: return .linkLost
         }
-    }
-
-    /// A pull of the far side's offer ended: handled where it arrives, on any queue.
-    nonisolated func pullEnded(_ id: ItemPullID, _ result: ItemPullResult) {
-        pulls.ended(id, result)
-    }
-
-    /// A pull of the far side's offer landed further: handled where it arrives, on any queue.
-    nonisolated func pullAdvanced(_ id: ItemPullID, _ landing: ItemLandingProgress) {
-        pulls.advanced(id, landing)
     }
 
     /// Releases `remote`, which this end's pasteboard no longer holds: this side pulls nothing more of it, and
@@ -560,8 +566,9 @@ public final class ClipboardItemExchange {
         }
         if !header.request.isEmpty { request?.answer = header.token }
         reading.insert(header.token)
+        let inbox = inbox
         readOfferedItems(count: header.count, { link.readItem(header.token, item: $0, $1) }) { [weak self] items in
-            MainActorBridge.async { self?.read(header, items, on: link) }
+            inbox.send { self?.read(header, items, on: link) }
         }
     }
 
@@ -591,11 +598,12 @@ public final class ClipboardItemExchange {
         let generation = nextGeneration
         nextGeneration += 1
         let ceiling = pasteCeiling
+        let inbox = inbox
         return ClipboardRemoteOffer(
             header: header, items: items, link: link, staging: staging, generation: generation,
             ceiling: { UInt64(clamping: max(ceiling(), 0)) }, registry: pulls, logger: logger,
             readouts: reports.readouts(),
-            landed: { [weak self] in MainActorBridge.async { self?.onLanded?() } },
+            landed: { [weak self] in inbox.send { self?.onLanded?() } },
             cancelled: { [weak self] in self?.cancelledHere($0) })
     }
 }

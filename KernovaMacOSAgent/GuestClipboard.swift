@@ -58,33 +58,24 @@ final class GuestClipboard {
         let end = end
         let link = AgentClipboardLink(calls: calls)
         return ItemFeatureOwner(
-            usable: { [weak self] usable in
-                MainActorBridge.async { self?.setLink(usable == nil ? nil : link) }
-            },
-            events: { _, event in
-                switch event {
-                case .pullEnded(_, let id, let result): end.pullEnded(id, result)
-                case .pullAdvanced(_, let id, let landing): end.pullAdvanced(id, landing)
-                default: MainActorBridge.async { end.handle(event, on: link) }
-                }
-            },
+            usable: { usable in end.linkChanged(usable == nil ? nil : link) },
+            events: { _, event in end.deliver(event, on: link) },
             content: { id, request, _ in end.content(id, request) },
-            policy: { [weak self] policy in MainActorBridge.async { self?.apply(policy) } })
+            policy: { [weak self] policy in self?.apply(policy) })
     }
 
     /// Takes the paste ceiling the host's policy sets, the default when it sets none, and offers at every copy
-    /// while it runs passthrough, otherwise only at the host's request.
-    func apply(_ policy: PolicySnapshot) {
+    /// while it runs passthrough, otherwise only at the host's request — from any thread, in order with the
+    /// connection's events. Pulls land under the new ceiling from now on.
+    nonisolated func apply(_ policy: PolicySnapshot) {
         let value = ClipboardPolicyValue(policy)
         let ceiling = ClipboardPasteLimit.fromPolicy(value?.maxPasteBytes ?? 0)
         let changed = pasteCeiling.withLock { held in
             defer { held = ceiling }
             return held != ceiling
         }
-        end.setGate(value?.passthrough == true ? .everyCopy : .onCommand)
-        guard changed else { return }
-        logger.log(.notice, "The host sets the paste ceiling to \(ceiling, privacy: .public) bytes")
-        end.pasteCeilingChanged()
+        if changed { logger.log(.notice, "The host sets the paste ceiling to \(ceiling, privacy: .public) bytes") }
+        end.policyChanged(gate: value?.passthrough == true ? .everyCopy : .onCommand, ceilingChanged: changed)
     }
 
     /// Whether this session owns the console now: only then does this side offer.
@@ -92,25 +83,19 @@ final class GuestClipboard {
         end.setMayOffer(onConsole)
     }
 
-    /// The connection that can use CLIPBOARD now, or none.
-    func setLink(_ link: (any ClipboardItemLink)?) {
-        end.setLink(link)
-        if link == nil {
-            activity = .disabled
-        } else if case .disabled = activity {
-            activity = .enabled
-        }
-    }
-
     /// Ends the clipboard's connection: nothing more crosses.
     func stop() {
-        setLink(nil)
+        end.setLink(nil)
     }
 
     // MARK: What the end did
 
     private func heard(_ event: ClipboardEndEvent) {
         switch event {
+        case .linkChanged(connected: false):
+            activity = .disabled
+        case .linkChanged(connected: true):
+            if case .disabled = activity { activity = .enabled }
         case .readEnded(_, .offered):
             activity = .offeredToHost
         case .published(.written), .published(.writtenWithoutFiles):
