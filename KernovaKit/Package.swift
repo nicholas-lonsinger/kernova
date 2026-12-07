@@ -222,6 +222,18 @@ var targets: [Target] = [
         dependencies: ["KernovaAgentCore", "KernovaWire", "KernovaLogging", "KernovaSynchronization", "CKernovaShims"],
         swiftSettings: sharedSwiftSettings
     ),
+    // The clipboard over the agent connection's items, the same at the host and the macOS guest agent: the seam to a
+    // platform's clipboard (`PlatformClipboard`), what a copy offers and how the far side's offer is published, the
+    // end, and the pulls that land the far side's representations. Its sources, like `KernovaStaging`'s, compile
+    // only for Darwin and Linux.
+    .target(
+        name: "KernovaClipboardItems",
+        dependencies: [
+            "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaLogging", "KernovaSynchronization",
+            "KernovaTransferProgress", "KernovaStaging", "KernovaItemTransfer", "KernovaFileTree",
+        ],
+        swiftSettings: sharedSwiftSettings
+    ),
     // The deterministic, fault-injecting harness that runs `KernovaAgentCore`
     // endpoints against each other on virtual time.
     .target(
@@ -437,16 +449,6 @@ if declaresAppleTargets {
         .target(
             name: "KernovaCommandModel",
             dependencies: ["KernovaLogging", "KernovaSynchronization", "KernovaStaging"],
-            swiftSettings: sharedSwiftSettings
-        ),
-        // The clipboard over the agent connection's items, the same at the host and the macOS guest agent: a
-        // platform clipboard's offers, the far side's offers published lazily, and the pulls that land them.
-        .target(
-            name: "KernovaClipboardItems",
-            dependencies: [
-                "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaLogging", "KernovaSynchronization",
-                "KernovaTransferProgress", "KernovaStaging", "KernovaItemTransfer",
-            ],
             swiftSettings: sharedSwiftSettings
         ),
         // The Mac's pasteboard: `NSPasteboardClipboard`, the clipboard end's platform clipboard over it, and the

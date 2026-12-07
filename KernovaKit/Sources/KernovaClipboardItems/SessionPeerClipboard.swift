@@ -1,4 +1,10 @@
+#if canImport(Darwin) || os(Linux)
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
+
 import KernovaAgentCore
 import KernovaAgentRuntime
 import KernovaItemTransfer
@@ -104,3 +110,4 @@ struct AgentClipboardLink: ClipboardItemLink {
             budget: budget)
     }
 }
+#endif

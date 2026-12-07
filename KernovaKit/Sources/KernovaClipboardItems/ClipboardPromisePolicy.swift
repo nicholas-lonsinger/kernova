@@ -1,4 +1,10 @@
+#if canImport(Darwin) || os(Linux)
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
+
 import KernovaTransferProgress
 import KernovaWire
 
@@ -88,3 +94,4 @@ public enum ClipboardOfferPublishOutcome: Equatable, Sendable {
     /// The clipboard refused the publication: nothing of the offer was placed, and what it held is gone.
     case writeFailed
 }
+#endif

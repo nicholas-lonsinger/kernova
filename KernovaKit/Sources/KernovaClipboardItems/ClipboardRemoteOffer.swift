@@ -1,5 +1,12 @@
+#if canImport(Darwin) || os(Linux)
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
+
 import KernovaAgentCore
+import KernovaFileTree
 import KernovaLogging
 import KernovaStaging
 import KernovaSynchronization
@@ -23,8 +30,8 @@ import KernovaWire
 /// pulls in flight are cancelled, and the side's exchange lets the offer go
 /// (``ClipboardItemExchange/RemoteEnding/cancelledHere``).
 ///
-/// Safe from any thread: a paste asks on whatever thread the pasteboard fires its provider on, and a pull ends
-/// on the connection's queue, so neither waits for the main actor.
+/// Safe from any thread: a paste asks on whatever thread its platform's clipboard asks on, and a pull ends on the
+/// connection's queue, so neither waits for the main actor.
 final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     /// How this side ending the offer leaves a run of pulls it cuts short.
     enum Closing: Sendable {
@@ -229,13 +236,12 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         var landed: Landed?
         switch result {
         case .landed(.named(let name)):
-            guard let url = opened.directory?.appendingPathComponent(String(decoding: name, as: UTF8.self)) else {
-                break
-            }
+            guard let directory = opened.directory else { break }
+            let url = directory.appendingPathComponent(String(decoding: name, as: UTF8.self))
             if !opened.isInline {
                 landed = Landed(content: .staged(url))
-            } else if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
-                landed = Landed(content: .staged(url), byteCount: UInt64(size))
+            } else if let size = Self.size(ofFile: name, in: directory) {
+                landed = Landed(content: .staged(url), byteCount: size)
             }
         case .landed(.inline(let data)):
             if opened.directory == nil { landed = Landed(content: .memory(data), byteCount: UInt64(data.count)) }
@@ -430,6 +436,17 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
 
     /// The name an INLINE representation's file lands under, in a directory of its own.
     private static let inlineName = Data("content".utf8)
+
+    /// The size of the regular file `name` names in `directory`; nil when it is no regular file, or cannot be read.
+    private static func size(ofFile name: Data, in directory: URL) -> UInt64? {
+        let fileSystem = POSIXTreeFileSystem()
+        guard let opened = try? fileSystem.openLandingDirectory(Array(directory.path.utf8)) else { return nil }
+        defer { fileSystem.close(opened) }
+        guard let status = try? fileSystem.status(of: Array(name), in: opened), status.kind == .regular else {
+            return nil
+        }
+        return UInt64(clamping: status.size)
+    }
 }
 
 /// Where an end reports, on `reporter` under the far side's name as `peerName` gives it: each refusal its events
@@ -479,3 +496,4 @@ final class ClipboardPullRegistry: Sendable {
         pulls.withLock { $0.removeValue(forKey: id) }?.ended(id, result)
     }
 }
+#endif
