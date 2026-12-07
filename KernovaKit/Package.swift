@@ -115,8 +115,8 @@ var targets: [Target] = [
         swiftSettings: sharedSwiftSettings
     ),
     // The scratch directory, test waits, engine clocks and interposed file system of the test targets that cannot
-    // reach `KernovaTestSupport`, which re-exports it; and the clipboard end's harness, whose sweep each platform
-    // runs over a clipboard of its own.
+    // reach `KernovaTestSupport`, which re-exports it; and the clipboard end's harness, whose sweep macOS runs over
+    // the Mac's pasteboard adapter and Linux over the fake.
     .target(
         name: "KernovaPortableTestSupport",
         dependencies: [
