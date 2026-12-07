@@ -125,7 +125,8 @@ public final class X11Connection: Sendable {
     private func handle(_ event: ByteStreamEvent) {
         switch event {
         case .received(let bytes):
-            let (packets, received) = state.withLock { state in
+            let (packets, received) = state.withLock { state -> ([X11Packet], (@Sendable ([X11Packet]) -> Void)?) in
+                guard !state.over else { return ([], nil) }
                 state.inbound.append(bytes)
                 return (frame(&state.inbound), state.received)
             }

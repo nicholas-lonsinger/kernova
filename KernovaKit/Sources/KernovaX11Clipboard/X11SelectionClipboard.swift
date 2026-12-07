@@ -32,7 +32,8 @@ public final class X11SelectionClipboard: PlatformClipboard {
     private var publications: [Int: (publication: ClipboardPublication, released: @MainActor @Sendable () -> Void)] =
         [:]
     private var nextPublication = 0
-    private var reads: [Int: CheckedContinuation<X11SelectionEngine.Reading, Never>] = [:]
+    /// Each read waiting, to hear what it found and the generation it found it at.
+    private var reads: [Int: CheckedContinuation<(X11SelectionEngine.Reading, Int), Never>] = [:]
     private var serves: [Int: CheckedContinuation<X11SelectionEngine.Served, Never>] = [:]
     private var nextCall = 0
     /// Every holding source waiting to hear the clipboard move on from it.
@@ -70,7 +71,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
     /// What the selection holds, each flavor its target's: a holding of plain text alone is measured first, and holds
     /// nothing when its text is empty.
     public func read() async -> ClipboardReading {
-        let reading = await withCheckedContinuation { continuation in
+        let (reading, generation) = await withCheckedContinuation { continuation in
             nextCall += 1
             reads[nextCall] = continuation
             apply(engine.handle(.read(id: nextCall)))
@@ -79,7 +80,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
         case .ownPublication:
             return .ownPublication
         case .holds(let holder, let flavors):
-            let source = X11HoldingSource(clipboard: self, generation: engine.generation, holder: holder)
+            let source = X11HoldingSource(clipboard: self, generation: generation, holder: holder)
             let held = flavors.map { flavor in
                 var type = TypeDescriptor()
                 type.mime = flavor.mime
@@ -161,7 +162,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
             case .replaced:
                 changed()
             case .readEnded(let id, let reading):
-                reads.removeValue(forKey: id)?.resume(returning: reading)
+                reads.removeValue(forKey: id)?.resume(returning: (reading, engine.generation))
             case .serveEnded(let id, let served):
                 serves.removeValue(forKey: id)?.resume(returning: served)
             case .pull(let id, let publication, let item, let representation):

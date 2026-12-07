@@ -96,9 +96,9 @@ The host and every agent share one protocol stack in KernovaKit.
 agent, over the one `ByteStream`: `KernovaPlatformPOSIX`'s `POSIXByteStream`,
 on the vsock socket an agent dials and the engine's `AgentListenerHost`
 accepts. Calls into an OS live in `KernovaPlatformDarwin` and
-`KernovaPlatformLinux`, in the `KernovaPlatformPOSIX`, `KernovaFileTree` and
-`KernovaStaging` targets both compile for, and in the Apple-only
-`KernovaPasteboard`.
+`KernovaPlatformLinux`, in the `KernovaPlatformPOSIX`, `KernovaFileTree`,
+`KernovaStaging` and `KernovaX11Clipboard` targets both compile for, and in the
+Apple-only `KernovaPasteboard`.
 
 - The app links the `KernovaAgentHost` product through `KernovaCore`.
 - `KernovaMacOSAgent` links `KernovaPlatformDarwin`, whose `MacAgentPeer` runs
