@@ -38,7 +38,7 @@ import Foundation
 /// it receives.
 package final class NestedEventLoopWait: Sendable {
     /// How a ``wait(timeout:isResolved:)`` ended.
-    enum Ending: Sendable, Equatable {
+    package enum Ending: Sendable, Equatable {
         /// The wait saw `isResolved()` hold before either `.deadline` case.
         case resolved
         /// The wait's own final `nextEvent`, the one bounded by the deadline,
@@ -54,7 +54,7 @@ package final class NestedEventLoopWait: Sendable {
     /// wait's `nextEvent` dequeues the wake: Apple does not document which
     /// AppKit loops dequeue application-defined events, and when such a loop
     /// ends, nothing returns from the wait's `nextEvent`.
-    static let defaultSlice: TimeInterval = 0.1
+    package static let defaultSlice: TimeInterval = 0.1
 
     /// Marks the wake event apart from application-defined events posted by
     /// anyone else.
@@ -97,7 +97,7 @@ package final class NestedEventLoopWait: Sendable {
     ///
     /// - Parameter slice: longest one `nextEvent` blocks; see ``defaultSlice``.
     /// - Returns: the wait, or `nil` where the caller must park.
-    static func current(slice: TimeInterval = defaultSlice) -> NestedEventLoopWait? {
+    package static func current(slice: TimeInterval = defaultSlice) -> NestedEventLoopWait? {
         guard Thread.isMainThread else { return nil }
         guard MainActor.assumeIsolated({ NSApp != nil }) else { return nil }
         let mode = RunLoop.current.currentMode
@@ -110,7 +110,7 @@ package final class NestedEventLoopWait: Sendable {
     /// Main thread only. Every event is dispatched, so `isResolved` may become
     /// true from work the loop itself ran; anything else that makes it true
     /// calls ``wake()``.
-    func wait(timeout: TimeInterval, isResolved: @Sendable () -> Bool) -> Ending {
+    package func wait(timeout: TimeInterval, isResolved: @Sendable () -> Bool) -> Ending {
         MainActor.assumeIsolated {
             Self.activeWaits += 1
             defer {
@@ -131,7 +131,7 @@ package final class NestedEventLoopWait: Sendable {
     /// a main-queue block, which a nested loop entered from the main queue would
     /// never drain (`performOnMainRunLoop`). `CFRunLoop` is safe to call from any
     /// thread; `NSApp` is not.
-    func wake() {
+    package func wake() {
         CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) {
             MainActor.assumeIsolated {
                 guard Self.activeWaits > 0 else { return }

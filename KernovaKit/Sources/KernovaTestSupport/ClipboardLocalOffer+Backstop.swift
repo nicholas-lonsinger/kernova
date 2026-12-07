@@ -1,4 +1,4 @@
-import KernovaKit
+import KernovaClipboardItems
 
 extension ClipboardLocalOffer {
     /// What ``serve(item:representation:)`` serves, under the backstop, its access let go: a serve waits on whatever

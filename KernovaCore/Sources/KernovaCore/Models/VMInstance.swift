@@ -6,8 +6,8 @@ import KernovaClipboardItems
 import KernovaCommandModel
 import KernovaFileTree
 import KernovaItemTransfer
-import KernovaKit
 import KernovaLogging
+import KernovaPasteboard
 import KernovaStaging
 import KernovaTransferProgress
 import KernovaWire

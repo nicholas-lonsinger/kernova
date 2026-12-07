@@ -1,6 +1,6 @@
 import AppKit
+import KernovaClipboardItems
 import KernovaCore
-import KernovaKit
 import KernovaLogging
 
 /// The "Clipboard" pane of the Settings window.

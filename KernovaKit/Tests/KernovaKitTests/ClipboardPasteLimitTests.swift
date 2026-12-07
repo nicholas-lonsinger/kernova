@@ -1,7 +1,6 @@
+import KernovaClipboardItems
 import KernovaTestSupport
 import Testing
-
-@testable import KernovaKit
 
 @Suite("ClipboardPasteLimit", .caseScoped)
 struct ClipboardPasteLimitTests {

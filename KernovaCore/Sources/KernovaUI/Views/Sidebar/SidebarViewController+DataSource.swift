@@ -1,7 +1,7 @@
 import AppKit
 import KernovaCommandModel
 import KernovaCore
-import KernovaKit
+import KernovaPasteboard
 
 /// The outline view's items — the ``SidebarTree``'s nodes — and the drags
 /// they make and take.

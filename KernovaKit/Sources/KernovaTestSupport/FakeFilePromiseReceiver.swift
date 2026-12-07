@@ -1,5 +1,5 @@
 import Foundation
-import KernovaKit
+import KernovaPasteboard
 
 /// A file promise whose source a test plays: it names its files, each of one
 /// type, up front or once called in, and writes them into the destination it

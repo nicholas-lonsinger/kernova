@@ -5,6 +5,7 @@ import KernovaClipboardItems
 import KernovaItemTransfer
 import KernovaKit
 import KernovaLogging
+import KernovaPasteboard
 import KernovaPlatformDarwin
 import KernovaTransferProgress
 

@@ -1,5 +1,3 @@
-import KernovaKit
-
 /// The one wording of the line an end logs when it retracts its write of the far side's clipboard, the same at the
 /// host and the guest: each names the far side where the other names it.
 public enum ClipboardRetractionLog {

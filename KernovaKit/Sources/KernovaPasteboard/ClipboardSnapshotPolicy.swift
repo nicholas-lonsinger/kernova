@@ -1,4 +1,5 @@
 import Foundation
+import KernovaClipboardItems
 
 /// The single policy deciding which pasteboard representations may cross the
 /// clipboard channel.

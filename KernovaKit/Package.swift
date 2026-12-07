@@ -378,7 +378,9 @@ var targets: [Target] = [
 
 if declaresAppleTargets {
     products += [
-        .library(name: "KernovaKit", targets: ["KernovaKit", "KernovaTransferProgress", "KernovaStaging"]),
+        .library(
+            name: "KernovaKit",
+            targets: ["KernovaKit", "KernovaTransferProgress", "KernovaStaging", "KernovaPasteboard"]),
         .library(name: "KernovaCommandModel", targets: ["KernovaCommandModel"]),
         .library(name: "KernovaAppKitShared", targets: ["KernovaAppKitShared"]),
         // Static for the reasons `KernovaLogging`'s comment gives, so read it
@@ -425,8 +427,6 @@ if declaresAppleTargets {
             dependencies: [
                 "KernovaLogging",
                 "KernovaSynchronization",
-                "KernovaFileTree",
-                "KernovaWire",
                 "KernovaTransferProgress",
                 "KernovaStaging",
             ],
@@ -444,8 +444,18 @@ if declaresAppleTargets {
         .target(
             name: "KernovaClipboardItems",
             dependencies: [
-                "KernovaKit", "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaLogging",
-                "KernovaSynchronization", "KernovaTransferProgress", "KernovaStaging", "KernovaItemTransfer",
+                "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaLogging", "KernovaSynchronization",
+                "KernovaTransferProgress", "KernovaStaging", "KernovaItemTransfer",
+            ],
+            swiftSettings: sharedSwiftSettings
+        ),
+        // The Mac's pasteboard: `NSPasteboardClipboard`, the clipboard end's platform clipboard over it, and the
+        // reads, writes and file promises a drop and a drag share with it.
+        .target(
+            name: "KernovaPasteboard",
+            dependencies: [
+                "KernovaClipboardItems", "KernovaKit", "KernovaFileTree", "KernovaLogging", "KernovaSynchronization",
+                "KernovaStaging", "KernovaWire",
             ],
             swiftSettings: sharedSwiftSettings
         ),
@@ -500,8 +510,8 @@ if declaresAppleTargets {
         .target(
             name: "KernovaTestSupport",
             dependencies: [
-                "KernovaKit", "KernovaLogging", "KernovaSynchronization", "KernovaPortableTestSupport",
-                "KernovaTransferProgress", "KernovaStaging",
+                "KernovaKit", "KernovaPasteboard", "KernovaClipboardItems", "KernovaLogging", "KernovaSynchronization",
+                "KernovaPortableTestSupport", "KernovaTransferProgress", "KernovaStaging",
             ],
             swiftSettings: sharedSwiftSettings
         ),
@@ -510,8 +520,8 @@ if declaresAppleTargets {
             dependencies: [
                 "KernovaKit", "KernovaCommandModel", "KernovaAppKitShared", "KernovaAppRegistry",
                 "KernovaCLICore", "KernovaTestSupport", "KernovaLogging", "KernovaSynchronization", "KernovaWire",
-                "KernovaClipboardItems", "KernovaAgentCore", "KernovaAgentRuntime", "KernovaConsole",
-                "KernovaTransferProgress", "KernovaStaging",
+                "KernovaClipboardItems", "KernovaPasteboard", "KernovaAgentCore", "KernovaAgentRuntime",
+                "KernovaConsole", "KernovaTransferProgress", "KernovaStaging",
             ],
             swiftSettings: sharedSwiftSettings
         ),

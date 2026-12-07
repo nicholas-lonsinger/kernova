@@ -3,6 +3,7 @@ import ApplicationServices
 import Foundation
 import KernovaKit
 import KernovaLogging
+import KernovaPasteboard
 import KernovaSynchronization
 import UniformTypeIdentifiers
 

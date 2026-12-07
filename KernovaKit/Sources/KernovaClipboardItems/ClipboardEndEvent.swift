@@ -1,5 +1,4 @@
 import KernovaAgentCore
-import KernovaKit
 import KernovaTransferProgress
 
 /// When a side offers its clipboard to the other: the one thing the clipboard setting gates. Everything after an

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import KernovaKit
+import KernovaPasteboard
 import KernovaSynchronization
 
 /// In-memory ``ClipboardPasteboard`` over ``FakeWritePasteboard``.

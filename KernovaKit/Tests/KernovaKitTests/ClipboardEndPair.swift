@@ -9,7 +9,7 @@ import KernovaTestSupport
 import KernovaTransferProgress
 import KernovaWire
 
-@testable import KernovaKit
+@testable import KernovaPasteboard
 
 /// A host's ``ClipboardEnd`` and a guest's over two fake pasteboards their test alone polls, joined by a
 /// ``ClipboardWire`` whose messages cross only when the test delivers them: everything either end does runs as the

@@ -1,5 +1,5 @@
 import Foundation
-import KernovaKit
+import KernovaPasteboard
 
 /// What a VM display moves files through, both ways: drops sent into the guest,
 /// and the guest's own drags taken over at the display's edge.

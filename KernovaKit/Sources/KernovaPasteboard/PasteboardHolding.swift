@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
+import KernovaClipboardItems
 import KernovaFileTree
+import KernovaKit
 import KernovaSynchronization
 import KernovaWire
 

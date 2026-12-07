@@ -64,22 +64,13 @@ public final class ClipboardFileStaging: Sendable {
 
     private let state = Locked(State())
 
-    /// This process's root for clipboard staging, the host's and the guest
-    /// agent's alike, whose process end and next launch withdraw every item of
-    /// the general pasteboard whose file lands in what they leave or remove
-    /// (``ClipboardStagingRetirement``).
-    public static let processRoot = ProcessStagingRoot(
-        parent: FileManager.default.temporaryDirectory.appendingPathComponent(
-            "KernovaClipboardStaging", isDirectory: true),
-        retirement: ClipboardStagingRetirement())
-
     /// Staging that keeps the newest ``maxGenerations`` generations.
     ///
     /// - Parameters:
     ///   - label: distinguishes co-resident roots (e.g. `"agent"` vs `"host"`).
     ///     The root nests a unique per-instance component under the label, so two
     ///     same-label instances never share a root.
-    ///   - root: the process root the label nests under — ``processRoot`` in
+    ///   - root: the process root the label nests under — the process's own in
     ///     production.
     public init(label: String, root: ProcessStagingRoot) {
         stagingRoot = root

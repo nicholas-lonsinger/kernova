@@ -1,4 +1,5 @@
 import Foundation
+import KernovaKit
 
 /// Holds the calling thread until a condition resolves: on the main run loop's
 /// base by running the event loop (``NestedEventLoopWait``), anywhere else by

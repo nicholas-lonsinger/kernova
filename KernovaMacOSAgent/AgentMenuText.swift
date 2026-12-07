@@ -1,6 +1,6 @@
 import Foundation
 import KernovaAgentCore
-import KernovaKit
+import KernovaClipboardItems
 import KernovaTransferProgress
 
 /// Pure text mappers for the guest agent's menu-bar dropdown.

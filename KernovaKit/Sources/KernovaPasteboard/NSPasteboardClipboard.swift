@@ -1,4 +1,5 @@
 import Foundation
+import KernovaClipboardItems
 import KernovaStaging
 
 /// A Mac pasteboard as a clipboard end's ``PlatformClipboard``, over the one watch of it in this process, the

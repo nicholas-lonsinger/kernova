@@ -9,7 +9,7 @@ import KernovaTestSupport
 #endif
 
 @testable import KernovaCore
-@testable import KernovaKit
+@testable import KernovaPasteboard
 @testable import KernovaTransferProgress
 
 // `waitForChange` below is here rather than in KernovaTestSupport: it is built

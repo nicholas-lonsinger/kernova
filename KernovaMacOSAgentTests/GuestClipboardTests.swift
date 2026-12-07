@@ -10,7 +10,7 @@ import KernovaTransferProgress
 import KernovaWire
 import Testing
 
-@testable import KernovaKit
+@testable import KernovaPasteboard
 
 /// The guest's clipboard over the session peer's CLIPBOARD items: when its copies are offered to the host, what
 /// becomes of the host's offers, and what the menu shows of the connection — over a fake pasteboard only the test

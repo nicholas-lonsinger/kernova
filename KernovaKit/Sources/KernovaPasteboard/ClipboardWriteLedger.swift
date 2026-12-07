@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import KernovaClipboardItems
 import KernovaLogging
 import KernovaSynchronization
 import KernovaWire

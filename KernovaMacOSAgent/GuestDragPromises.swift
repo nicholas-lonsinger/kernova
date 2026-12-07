@@ -1,7 +1,7 @@
 import Foundation
 import KernovaAgentCore
-import KernovaKit
 import KernovaLogging
+import KernovaPasteboard
 import KernovaStaging
 import KernovaWire
 

@@ -1,9 +1,10 @@
 import AppKit
 import Foundation
+import KernovaClipboardItems
 import KernovaTestSupport
 import Testing
 
-@testable import KernovaKit
+@testable import KernovaPasteboard
 
 /// The grants reading a pasteboard's file URLs takes and the bookmarks a copy's read makes, held by what the read
 /// offers, over a fake pasteboard whose sandbox counts grants and follows bookmarks as a Mac does.

@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import KernovaKit
+import KernovaPasteboard
 import KernovaSynchronization
 
 /// In-memory `ClipboardWritePasteboard` recording every promised write, with a

@@ -9,7 +9,7 @@ import KernovaTransferProgress
 import KernovaWire
 import Testing
 
-@testable import KernovaKit
+@testable import KernovaPasteboard
 
 /// A paste's Cancel on its readout, at each point of a multi-file paste: a Cancel the paste is still running for
 /// spends the offer, so nothing more of it is pulled and its write is withdrawn; one after the paste's readout ended

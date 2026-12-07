@@ -1,5 +1,5 @@
 import Foundation
-import KernovaKit
+import KernovaClipboardItems
 import KernovaTransferProgress
 
 /// The sentences one refused clipboard or drop transfer is rendered with,

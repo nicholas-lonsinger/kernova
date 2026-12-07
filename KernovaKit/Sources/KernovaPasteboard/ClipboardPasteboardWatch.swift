@@ -1,4 +1,5 @@
 import Foundation
+import KernovaClipboardItems
 
 /// The one poll of a pasteboard in this process: NSPasteboard posts no change notification, so whatever must hear
 /// that its change count moved observes this. A pasteboard is polled while anything observes it, and no longer

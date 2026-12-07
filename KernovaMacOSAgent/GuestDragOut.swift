@@ -3,8 +3,8 @@ import Foundation
 import KernovaAgentCore
 import KernovaAgentRuntime
 import KernovaItemTransfer
-import KernovaKit
 import KernovaLogging
+import KernovaPasteboard
 import KernovaStaging
 import KernovaSynchronization
 import KernovaWire

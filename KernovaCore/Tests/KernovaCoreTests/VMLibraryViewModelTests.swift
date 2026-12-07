@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import KernovaAgentHost
 import KernovaCommandModel
-import KernovaKit
+import KernovaPasteboard
 import KernovaTestSupport
 import Testing
 

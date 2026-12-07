@@ -1,6 +1,6 @@
 import Foundation
+import KernovaClipboardItems
 import KernovaCommandModel
-import KernovaKit
 import KernovaLogging
 
 /// App-wide user preferences backed by `UserDefaults`.

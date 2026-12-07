@@ -1,12 +1,13 @@
 import AppKit
 import Foundation
+import KernovaClipboardItems
 import KernovaStaging
 import KernovaSynchronization
 import KernovaTestSupport
 import KernovaWire
 import Testing
 
-@testable import KernovaKit
+@testable import KernovaPasteboard
 
 /// The pasteboard ↔ item bridge end to end: a source pasteboard read into an
 /// offer, the offer published lazily onto a destination pasteboard, and a

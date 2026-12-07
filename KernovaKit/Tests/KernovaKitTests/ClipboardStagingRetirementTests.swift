@@ -4,7 +4,7 @@ import KernovaStaging
 import KernovaTestSupport
 import Testing
 
-@testable import KernovaKit
+@testable import KernovaPasteboard
 
 /// A launch's reclaim of exited processes' clipboard staging, over a fake clipboard whose sandbox counts the grants
 /// each read of a file URL takes as a Mac does.
