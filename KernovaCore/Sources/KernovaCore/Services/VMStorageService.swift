@@ -1,5 +1,6 @@
 import Foundation
 import KernovaCommandModel
+import KernovaFileTree
 import KernovaKit
 import KernovaLogging
 import KernovaStaging
@@ -84,9 +85,9 @@ package struct VMStorageService: Sendable {
     /// Renames a finished staged bundle into `vmsDirectory`, the single instant at
     /// which a write becomes a VM the library can load.
     ///
-    /// `renamex_np` with `RENAME_EXCL` is the collision guard: the kernel returns
-    /// `EEXIST` for an occupied destination — an empty or non-empty directory, or
-    /// a file — in the same call that renames. `FileManager.moveItem` checks
+    /// The exclusive rename is the collision guard: the kernel returns `EEXIST`
+    /// for an occupied destination — an empty or non-empty directory, or a
+    /// file — in the same call that renames. `FileManager.moveItem` checks
     /// first and renames after, so a concurrent publish to the same name can win
     /// the gap, and the loser fails with Cocoa error 512 over `ENOTEMPTY`
     /// (`docs/research/2026-09-24-file-coordination-rename-and-flock.md`,
@@ -95,19 +96,13 @@ package struct VMStorageService: Sendable {
     /// - Throws: ``VMStorageError/bundleAlreadyExists(_:)`` when the destination
     ///   is occupied; a `POSIXError` for any other failure.
     package func publishBundle(from stagedURL: URL, to bundleURL: URL) throws {
-        let result = stagedURL.withUnsafeFileSystemRepresentation { source in
-            bundleURL.withUnsafeFileSystemRepresentation { destination -> Int32 in
-                guard let source, let destination else { return ENAMETOOLONG }
-                return renamex_np(source, destination, UInt32(RENAME_EXCL)) == 0 ? 0 : errno
-            }
-        }
-        switch result {
-        case 0:
-            break
-        case EEXIST:
-            throw VMStorageError.bundleAlreadyExists(bundleURL)
-        default:
-            throw POSIXError(POSIXErrorCode(rawValue: result) ?? .EIO)
+        do throws(TreeFileSystemError) {
+            try POSIXTreeFileSystem().rename(
+                Array(stagedURL.path.utf8), in: treeRootDirectory, to: Array(bundleURL.path.utf8),
+                in: treeRootDirectory)
+        } catch {
+            guard error.code != EEXIST else { throw VMStorageError.bundleAlreadyExists(bundleURL) }
+            throw POSIXError(POSIXErrorCode(rawValue: error.code) ?? .EIO)
         }
         Self.logger.log(
             .notice,

@@ -39,8 +39,8 @@ public final class AppCopyClaim: Sendable {
     public enum Unavailable: Error, Sendable, Equatable {
         /// The copy's files have no name in the group container.
         case unnamed(KernovaAppGroup.CopyPathFailure)
-        /// The lock file could not be opened, with the `errno` the open failed
-        /// with.
+        /// The lock file could not be opened or locked, with the `errno` that
+        /// failed it.
         case unlockable(Errno)
     }
 

@@ -47,8 +47,8 @@ public final class ExclusiveFileLock: Sendable {
     ///
     /// - Returns: `nil` when another open file description already holds a lock
     ///   on it, this process's own included.
-    /// - Throws: the `errno` the open failed with — `ENOENT` when nothing is at
-    ///   `url`.
+    /// - Throws: the `errno` the open or the lock failed with — `ENOENT` when
+    ///   nothing is at `url`.
     public static func tryAcquire(at url: URL) throws(POSIXError) -> ExclusiveFileLock? {
         try tryAcquire(open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC))
     }
@@ -58,13 +58,12 @@ public final class ExclusiveFileLock: Sendable {
     ///
     /// - Returns: `nil` when another open file description already holds a lock
     ///   on it, this process's own included.
-    /// - Throws: the `errno` the open failed with.
+    /// - Throws: the `errno` the open or the lock failed with.
     public static func tryAcquire(creatingFileAt url: URL) throws(POSIXError) -> ExclusiveFileLock? {
         try tryAcquire(open(url.path, O_RDONLY | O_CREAT | O_NONBLOCK | O_CLOEXEC, 0o600))
     }
 
-    /// Locks what an open returned, without waiting, closing it again when another open file description holds a
-    /// lock on it.
+    /// Locks what an open returned, without waiting, closing it again when the lock fails.
     private static func tryAcquire(_ descriptor: Int32) throws(POSIXError) -> ExclusiveFileLock? {
         guard descriptor >= 0 else { throw POSIXError(errno: errno) }
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {

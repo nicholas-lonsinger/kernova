@@ -90,7 +90,7 @@ package final class VMCommandSocketListener {
         case .failure(.unlockable(let error)):
             Self.logger.log(
                 .error,
-                "This copy's lock file could not be opened (\(error.description, privacy: .public)) — the command socket is unavailable"
+                "This copy's lock file could not be locked (\(error.description, privacy: .public)) — the command socket is unavailable"
             )
             return
         }
