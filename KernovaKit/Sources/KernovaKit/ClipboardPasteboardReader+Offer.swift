@@ -53,18 +53,20 @@ extension ClipboardPasteboardReader {
     ///
     /// - An item naming a file on disk holds it, named as it was copied by, and every other type of the item beside
     ///   it but those naming the file, which the far side rebuilds from the file it lands. An item whose file is gone,
-    ///   or this process cannot open, with no promise beside it, holds those other types alone, the file lost.
+    ///   or this process cannot open or tell the type or size of, with no promise beside it, holds those other types
+    ///   alone, the file lost.
     /// - `promises` are the receivers `readObjects(forClasses: [NSFilePromiseReceiver.self])` yields: one per item
     ///   that carries one (``carriesPromiseReceiver(_:)``), in order. Every such item takes the next, whether or not
-    ///   it holds it. An item naming no file on disk, or one this process cannot open, holds its receiver's file
-    ///   promised: it is called in only when served, into a directory `promiseDestination` makes, and named as the
-    ///   promise names it so far, every other type of the item beside it but those naming a file or the promise.
+    ///   it holds it. An item naming no file on disk, or one this process cannot open or tell the type or size of,
+    ///   holds its receiver's file promised: it is called in only when served, into a directory `promiseDestination`
+    ///   makes, and named as the promise names it so far, every other type of the item beside it but those naming a
+    ///   file or the promise.
     /// - Any other item holds each of its types, its bytes read from the pasteboard when served, and only while the
     ///   pasteboard is unchanged. Marker and file-reference types are never held, nor a type carrying the URL of a
     ///   file the item names.
     ///
-    /// The pasteboard's markers are its marks; one that suppresses an offer ends the read
-    /// (``ClipboardMarks/suppressesOffer``). Stat-ing the files, and `sizeOf`'s folder estimate, run off the main
+    /// The pasteboard's markers are its marks; a glance at it that may offer nothing ends the read
+    /// (``ClipboardGlance/mayOfferSomething``). Stat-ing the files, and `sizeOf`'s folder estimate, run off the main
     /// actor and download no dataless file (``readableSource(for:opening:)``).
     ///
     /// A pasteboard holding a promised write of this process, as `publisher`'s ledger records it, is never read: each
@@ -119,11 +121,11 @@ extension ClipboardPasteboardReader {
         let pasteboardItems = pasteboard.items
         let changeCount = pasteboard.changeCount
         let grants = pasteboard.fileGrants
-        let marks = ClipboardSnapshotPolicy.marks(of: pasteboardItems.lazy.flatMap { $0.types.lazy.map(\.rawValue) })
-        guard !pasteboardItems.isEmpty, !marks.suppressesOffer else {
+        let glance = ClipboardSnapshotPolicy.glance(of: pasteboardItems)
+        guard glance.mayOfferSomething else {
             let nothing = PasteboardHolding(
                 origins: [], readFrom: pasteboard, at: changeCount, servingFrom: pasteboard, fileGrants: grants)
-            return ClipboardHolding(marks: marks, items: [], source: nothing)
+            return ClipboardHolding(glance: glance, items: [], source: nothing)
         }
 
         var pending: [PendingItem] = []
@@ -177,10 +179,8 @@ extension ClipboardPasteboardReader {
         }.value
         let holding = PasteboardHolding(
             origins: origins, readFrom: pasteboard, at: changeCount, servingFrom: pasteboard, promises: promises,
-            promiseDestination: promiseDestination,
-            fileAccess: items.contains(where: \.holdsSomething) ? fileAccess : nil,
-            fileGrants: grants)
-        return ClipboardHolding(marks: marks, items: items, source: holding)
+            promiseDestination: promiseDestination, fileAccess: fileAccess, fileGrants: grants)
+        return ClipboardHolding(glance: glance, items: items, source: holding)
     }
 
     /// The types of an item, of `types`, held INLINE: every type but a marker, a file reference — a file promise's own
@@ -236,17 +236,16 @@ extension ClipboardPasteboardReader {
             let reached = reach.flatMap { $0.reached(through: grants) }
             defer { reached?.grant?.release() }
             guard let reached, let source = readableSource(for: reached.url),
-                let values = try? source.resourceValues(forKeys: [.contentTypeKey, .isDirectoryKey, .fileSizeKey])
+                let facts = fileFacts(of: source, sizeOf: sizeOf)
             else {
-                // A file this process cannot open is never held; the item's promise, called in, writes one it can,
-                // and with none the rest of the item crosses without it.
+                // A file this process cannot open, or tell the type or size of, is never held; the item's promise,
+                // called in, writes one it can, and with none the rest of the item is held without it, the file lost.
                 guard let promise else {
                     return .copied(
                         flavors: flavors(of: others, routes: &routes), files: [], lost: [url.lastPathComponent])
                 }
                 return promised(promise.index, promise.file, others: others, routes: &routes)
             }
-            let name = url.lastPathComponent
             // A grant the holding holds reaches the file as read; a bookmark reaches it wherever it is when served.
             let origin: ClipboardFileReach
             if case .bookmarked(let bookmark)? = reach {
@@ -254,25 +253,37 @@ extension ClipboardPasteboardReader {
             } else {
                 origin = .granted(source)
             }
-            let file: ClipboardHeldFile
-            if values.isDirectory == true {
-                file = ClipboardHeldFile(
-                    name: name,
-                    type: TypeDescriptor(appleUTI: values.contentType?.identifier ?? UTType.folder.identifier),
-                    kind: .folder(estimatedBytes: sizeOf?(source) ?? 0),
-                    isImage: values.contentType?.conforms(to: .image) == true, promised: false,
-                    route: routes.route(.folder(origin)), contents: nil)
-            } else {
-                guard let contentType = values.contentType, let size = values.fileSize else {
-                    return .copied(flavors: [], files: [], lost: [name])
-                }
-                file = ClipboardHeldFile(
-                    name: name, type: TypeDescriptor(appleUTI: contentType.identifier), kind: .file(bytes: size),
-                    isImage: contentType.conforms(to: .image), promised: false, route: routes.route(.file(origin)),
-                    contents: routes.route(.fileContents(origin)))
+            let route: ClipboardRoute
+            let contents: ClipboardRoute?
+            switch facts.kind {
+            case .folder:
+                route = routes.route(.folder(origin))
+                contents = nil
+            case .file:
+                route = routes.route(.file(origin))
+                contents = routes.route(.fileContents(origin))
             }
+            let file = ClipboardHeldFile(
+                name: url.lastPathComponent, type: facts.type, kind: facts.kind, isImage: facts.isImage,
+                promised: false, route: route, contents: contents)
             return .copied(flavors: flavors(of: others, routes: &routes), files: [file], lost: [])
         }
+    }
+
+    /// What `source`, a file or folder this process can open, is: its type, whether it is an image's, and its kind,
+    /// a folder's bytes estimated by `sizeOf`. Nil when it is a file whose type or size cannot be told.
+    nonisolated private static func fileFacts(
+        of source: URL, sizeOf: (@Sendable (URL) -> Int)?
+    ) -> (type: TypeDescriptor, kind: ClipboardHeldFile.Kind, isImage: Bool)? {
+        guard let values = try? source.resourceValues(forKeys: [.contentTypeKey, .isDirectoryKey, .fileSizeKey])
+        else { return nil }
+        let isImage = values.contentType?.conforms(to: .image) == true
+        if values.isDirectory == true {
+            let type = TypeDescriptor(appleUTI: values.contentType?.identifier ?? UTType.folder.identifier)
+            return (type, .folder(estimatedBytes: sizeOf?(source) ?? 0), isImage)
+        }
+        guard let contentType = values.contentType, let size = values.fileSize else { return nil }
+        return (TypeDescriptor(appleUTI: contentType.identifier), .file(bytes: size), isImage)
     }
 
     /// The file promise `index` as `file`, with pasteboard item `others.item`'s `others.types` beside it.
@@ -308,15 +319,5 @@ extension ClipboardPasteboardReader {
         return PromisedFile(
             name: name, type: TypeDescriptor(appleUTI: (contentType ?? fallbackType).identifier), isFolder: isFolder,
             isImage: contentType?.conforms(to: .image) == true)
-    }
-}
-
-extension ClipboardHeldItem {
-    /// Whether it holds anything a holding can offer.
-    fileprivate var holdsSomething: Bool {
-        switch self {
-        case .copied(let flavors, let files, _): !flavors.isEmpty || !files.isEmpty
-        case .relayed(let representations): !representations.isEmpty
-        }
     }
 }

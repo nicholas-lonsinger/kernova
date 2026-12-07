@@ -14,13 +14,16 @@ public protocol PlatformClipboard: AnyObject {
     /// The generation this adapter's latest write left, a publication or a retraction, whether the platform took it or
     /// refused it; nil before its first.
     var ownGeneration: ClipboardGeneration? { get }
-    /// Whether what the clipboard holds may offer something, judged without fetching anything.
-    var mayOfferSomething: Bool { get }
+    /// What the clipboard holds now at a glance, fetching nothing: the glance a read of it now reports
+    /// (``ClipboardHolding/glance``).
+    var glance: ClipboardGlance { get }
     /// Hears each consumer's ask whose bytes the platform refused, so the consumer got nothing.
     var onPasteRefused: (@MainActor () -> Void)? { get set }
 
-    /// Calls `changed` after each replacement, once whatever the replacement ended — a publication, an offer's source
-    /// (``ClipboardHoldingSource/whenMovedOn(_:)``) — has heard its end, for as long as the observation is held.
+    /// Calls `changed` for as long as the observation is held: at least once after each replacement, and possibly when
+    /// nothing replaced anything, so the observer tells a replacement by ``generation``. A call after a replacement
+    /// comes once whatever the replacement ended — a publication, an offer's source
+    /// (``ClipboardHoldingSource/whenMovedOn(_:)``) — has heard its end.
     func observe(_ changed: @escaping @MainActor () -> Void) -> any ClipboardObservation
 
     /// What the clipboard holds, as facts, fetching no flavor an offer of it carries as bytes.
@@ -69,20 +72,40 @@ public enum ClipboardReading {
 
 /// What a platform clipboard holds, read as facts.
 public struct ClipboardHolding {
-    /// Its marks.
-    public let marks: ClipboardMarks
-    /// What each of its items holds; none when it holds nothing, or when its marks suppress an offer
-    /// (``ClipboardMarks/suppressesOffer``), when nothing more of it is read.
+    /// What it held at a glance when read.
+    public let glance: ClipboardGlance
+    /// What each of its items holds; none unless its glance may offer something
+    /// (``ClipboardGlance/mayOfferSomething``), when nothing more of it is read.
     public let items: [ClipboardHeldItem]
-    /// Serves what the items hold, while the clipboard holds what was read.
+    /// Serves what the items hold, while the clipboard holds what was read. It holds what serving them needs for as
+    /// long as it lives — on the Mac, the grants of access to files the read took, which a later read of the same
+    /// copy takes none of.
     public let source: any ClipboardHoldingSource
 
-    /// A holding of `items`, marked `marks`, served by `source`.
-    public init(marks: ClipboardMarks, items: [ClipboardHeldItem], source: any ClipboardHoldingSource) {
-        self.marks = marks
+    /// A holding of `items`, seen as `glance`, served by `source`.
+    public init(glance: ClipboardGlance, items: [ClipboardHeldItem], source: any ClipboardHoldingSource) {
+        self.glance = glance
         self.items = items
         self.source = source
     }
+}
+
+/// What a platform clipboard holds at a glance, told from what it names without fetching anything.
+public struct ClipboardGlance: Equatable, Sendable {
+    /// It holds nothing.
+    public var isEmpty: Bool
+    /// Its marks.
+    public var marks: ClipboardMarks
+
+    /// A glance as given.
+    public init(isEmpty: Bool, marks: ClipboardMarks = ClipboardMarks()) {
+        self.isEmpty = isEmpty
+        self.marks = marks
+    }
+
+    /// Whether a read of what it saw may offer something: it holds something, and its marks don't suppress an offer
+    /// (``ClipboardMarks/suppressesOffer``). A read that may offer something can still find nothing it can offer.
+    public var mayOfferSomething: Bool { !isEmpty && !marks.suppressesOffer }
 }
 
 /// The marks a platform's clipboard convention puts on what it holds.

@@ -170,9 +170,4 @@ public final class PasteboardFileAccess {
 
     /// Whether this holds any grant.
     public var holdsGrants: Bool { !granted.isEmpty }
-
-    /// Whether the pasteboard read still stands at the generation it read.
-    public var standsOnItsPasteboard: Bool {
-        generation.pasteboard.map { $0.changeCount == generation.changeCount } ?? false
-    }
 }

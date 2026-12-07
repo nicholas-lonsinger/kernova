@@ -8,9 +8,9 @@ import KernovaStaging
 import KernovaSynchronization
 import KernovaWire
 
-/// A guest agent's clipboard over its session peer's CLIPBOARD items, the same in every agent: a ``ClipboardEnd`` over
-/// the OS's clipboard, offering only while the session owns the console, and fed the host's policy — whether it offers
-/// at every copy or only at the host's request, and the paste ceiling.
+/// A guest agent's clipboard over its session peer's CLIPBOARD items: a ``ClipboardEnd`` over the OS's clipboard,
+/// offering only while the session owns the console, and fed the host's policy — whether it offers at every copy or
+/// only at the host's request, and the paste ceiling.
 @MainActor
 public final class SessionPeerClipboard {
     /// The label of the clipboard staging an agent's end lands in, and its clipboard calls its own copies in under.

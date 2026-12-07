@@ -30,8 +30,7 @@ public protocol ClipboardReadPasteboard: AnyObject {
     var items: [any ClipboardPasteboardItemReading] { get }
 
     /// The file promises the pasteboard holds, as
-    /// `readObjects(forClasses: [NSFilePromiseReceiver.self])` returns them:
-    /// the receivers `ClipboardPasteboardReader.readOffer` takes.
+    /// `readObjects(forClasses: [NSFilePromiseReceiver.self])` returns them.
     @MainActor var filePromiseReceivers: [any FilePromiseReceiving] { get }
 
     /// What holds the grants of access to files that reading this pasteboard's `public.file-url`s takes
@@ -50,17 +49,6 @@ extension NSPasteboard: ClipboardReadPasteboard {
 
     /// This process's grants.
     public var fileGrants: SandboxFileGrants { .shared }
-}
-
-extension ClipboardReadPasteboard {
-    /// Whether what the pasteboard holds may offer something, read from its
-    /// types alone so nothing is fetched: it is not empty, and not marked
-    /// transient.
-    public var mayOfferSomething: Bool {
-        let types = items.flatMap(\.types)
-        let transient = NSPasteboard.PasteboardType(ClipboardSnapshotPolicy.transientMarkerUTI)
-        return !types.isEmpty && !types.contains(transient)
-    }
 }
 
 /// Both halves of a pasteboard: the one a clipboard end polls for the user's

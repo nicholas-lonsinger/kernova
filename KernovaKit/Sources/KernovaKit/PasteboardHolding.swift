@@ -47,7 +47,7 @@ final class PasteboardHolding: ClipboardHoldingSource {
     }
 
     /// The grants of access to the files the holding reaches by their paths, held while it lives: a drop's every
-    /// file, a copy's each it couldn't bookmark. Nil when it reaches none, or holds nothing to offer.
+    /// file, a copy's each it couldn't bookmark. Nil when it reaches none.
     let fileAccess: PasteboardFileAccess?
     /// What starts the grant each serve of a bookmarked file or folder is read under.
     private let fileGrants: SandboxFileGrants
@@ -131,7 +131,8 @@ final class PasteboardHolding: ClipboardHoldingSource {
         }
         let holding = PasteboardHolding(
             origins: origins, readFrom: pasteboard, at: pasteboard.changeCount, servingFrom: nil)
-        return ClipboardHolding(marks: ClipboardMarks(concealed: publication.concealed), items: items, source: holding)
+        let glance = ClipboardGlance(isEmpty: false, marks: ClipboardMarks(concealed: publication.concealed))
+        return ClipboardHolding(glance: glance, items: items, source: holding)
     }
 
     /// Serves what `route` names, reading its bytes now.

@@ -17,9 +17,10 @@ public enum ClipboardOfferComposer {
     }
 
     /// What a copy offers. Each file a held item names is an item of its own: its FILE or FOLDER under the name the
-    /// copy gave it, and an image file's bytes INLINE beside it. The held item's flavors go INLINE beside its first
-    /// file — but the type that file's image bytes serve already — or are the item alone when it names no file. A
-    /// relayed item is offered as it was published.
+    /// copy gave it, and an image file's bytes INLINE beside it when they can be served as bytes
+    /// (``ClipboardHeldFile/contents``). The held item's flavors go INLINE beside its first file — but the type that
+    /// file's image bytes serve already — or are the item alone when it holds no file; each file it lost is counted
+    /// lost either way. A relayed item is offered as it was published.
     @MainActor
     public static func copy(of holding: ClipboardHolding, vocabulary: any ClipboardTypeVocabulary) -> Outcome {
         compose(holding) { held in
@@ -92,8 +93,7 @@ public enum ClipboardOfferComposer {
     /// out.
     @MainActor
     private static func compose(_ holding: ClipboardHolding, _ items: (ClipboardHeldItem) -> [Composed]) -> Outcome {
-        if holding.marks.suppressesOffer { return .suppressed }
-        guard !holding.items.isEmpty else { return .empty }
+        guard holding.glance.mayOfferSomething else { return holding.glance.isEmpty ? .empty : .suppressed }
         var offered: [OfferedItem] = []
         var routes: [[ClipboardRoute]] = []
         var lost: [String] = []
@@ -108,7 +108,7 @@ public enum ClipboardOfferComposer {
         }
         guard !offered.isEmpty else { return .nothingOfferable(lost: lost) }
         let offer = ClipboardLocalOffer(
-            items: offered, routes: routes, concealed: holding.marks.concealed, source: holding.source)
+            items: offered, routes: routes, concealed: holding.glance.marks.concealed, source: holding.source)
         return .offer(offer, lost: lost)
     }
 }
