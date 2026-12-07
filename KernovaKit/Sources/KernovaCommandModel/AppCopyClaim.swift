@@ -1,5 +1,5 @@
 import Foundation
-import KernovaKit
+import KernovaStaging
 import System
 
 /// This process's claim to be the one running process of its copy of Kernova,
@@ -60,13 +60,13 @@ public final class AppCopyClaim: Sendable {
         } catch {
             return .unavailable(.unnamed(error))
         }
-        do throws(Errno) {
+        do throws(POSIXError) {
             guard let lock = try ExclusiveFileLock.tryAcquire(creatingFileAt: files.lockURL) else {
                 return .alreadyHeld
             }
             return .claimed(AppCopyClaim(socketPath: files.socketPath, lock: lock))
         } catch {
-            return .unavailable(.unlockable(error))
+            return .unavailable(.unlockable(Errno(rawValue: error.code.rawValue)))
         }
     }
 }

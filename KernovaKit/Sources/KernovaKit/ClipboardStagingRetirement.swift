@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import KernovaLogging
+import KernovaStaging
 
 /// How a process's clipboard staging is given up — the process ending, and the next launch removing what it left:
 /// every pasteboard item whose file lands in it goes whole first, on the main actor, so no item a write placed ever

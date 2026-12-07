@@ -1,8 +1,19 @@
+#if canImport(Darwin) || os(Linux)
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
+import KernovaFileTree
 import KernovaLogging
 import KernovaSynchronization
-import System
 
 /// What a staging root's process end and the next launch's reclaim go through when something outside the staging
 /// may name a file in what is left or goes: a pasteboard item never outlives the file it names, so every one whose
@@ -58,10 +69,10 @@ public final class ProcessStagingRoot: Sendable {
 
     /// Removes `url` outright, whatever its depth or modes. Nothing is left to notice the failure but the log:
     /// every caller is already giving the content up.
-    static func discard(_ url: URL) {
+    package static func discard(_ url: URL) {
         do {
             try StagedItemRemoval.remove(at: url)
-        } catch Errno.noSuchFileOrDirectory {
+        } catch let error as POSIXError where error.code == .ENOENT {
             // Already gone.
         } catch {
             logger.log(
@@ -71,14 +82,14 @@ public final class ProcessStagingRoot: Sendable {
 
     /// Makes sure ``url`` is a directory this object holds the lock on: builds
     /// and locks it the first time, and again under the same name whenever the
-    /// directory it locked is no longer the entry at ``url`` — the system's temp
-    /// cleaner removes old directories whatever locks they hold.
+    /// directory it locked is no longer the entry at ``url`` — the lock is
+    /// advisory, so whatever removes old files there can remove it.
     ///
-    /// Call before creating anything under ``url``. A rebuilt root is empty. The parent, and with it everything
-    /// staged under it, is excluded from backups (``excludeFromBackups(_:)``).
+    /// Call before creating anything under ``url``. A rebuilt root is empty. On Darwin the parent, and with it
+    /// everything staged under it, is excluded from backups (``excludeFromBackups(_:)``).
     ///
-    /// - Throws: the error that stopped the root being built, `Errno.fileExists`
-    ///   when something else occupies ``url``; nothing is left under the parent,
+    /// - Throws: the error that stopped the root being built, `EEXIST` when
+    ///   something else occupies ``url``; nothing is left under the parent,
     ///   and a later call tries again.
     public func claim() throws {
         try directoryLock.withLock { directoryLock in
@@ -89,17 +100,23 @@ public final class ProcessStagingRoot: Sendable {
 
             let manager = FileManager.default
             try manager.createDirectory(at: parent, withIntermediateDirectories: true)
+            #if canImport(Darwin)
             Self.excludeFromBackups(parent)
+            #endif
             let building = parent.appendingPathComponent(
                 "." + url.lastPathComponent, isDirectory: true)
             try manager.createDirectory(at: building, withIntermediateDirectories: false)
             do {
                 guard let acquired = try ExclusiveFileLock.tryAcquire(at: building) else {
-                    throw Errno.wouldBlock
+                    throw POSIXError(.EWOULDBLOCK)
                 }
                 // The lock rides the inode through the rename.
-                guard renamex_np(building.path, url.path, UInt32(RENAME_EXCL)) == 0 else {
-                    throw Errno(rawValue: errno)
+                do throws(TreeFileSystemError) {
+                    try POSIXTreeFileSystem().rename(
+                        Array(building.path.utf8), in: treeRootDirectory, to: Array(url.path.utf8),
+                        in: treeRootDirectory)
+                } catch {
+                    throw POSIXError(errno: error.code)
                 }
                 directoryLock = acquired
             } catch {
@@ -124,18 +141,19 @@ public final class ProcessStagingRoot: Sendable {
         var current = url
         for component in targetPath.dropFirst(rootPath.count + 1).split(separator: "/") {
             current.appendPathComponent(String(component), isDirectory: true)
-            if mkdir(current.path, S_IRWXU | S_IRWXG | S_IRWXO) != 0, errno != EEXIST {
-                throw Errno(rawValue: errno)
+            if mkdir(current.path, 0o777) != 0, errno != EEXIST {
+                throw POSIXError(errno: errno)
             }
         }
     }
 
+    #if canImport(Darwin)
     /// Marks `directory` excluded from backups, which excludes everything under it: what is staged is the user's
     /// copied content, and neither the sandboxed app's temporary directory (its container's `Data/tmp`) nor the
     /// guest agent's is excluded from Time Machine by any rule Apple documents. `isExcludedFromBackup`: "whether
     /// the resource is excluded from all backups of app data"
     /// ([URLResourceValues.isExcludedFromBackup](https://developer.apple.com/documentation/foundation/urlresourcevalues/isexcludedfrombackup)).
-    static func excludeFromBackups(_ directory: URL) {
+    private static func excludeFromBackups(_ directory: URL) {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         var directory = directory
@@ -147,6 +165,7 @@ public final class ProcessStagingRoot: Sendable {
                 "Could not exclude the staging directory from backups: \(String(describing: error), privacy: .public)")
         }
     }
+    #endif
 
     /// Whether the entry at `url` is the directory `held` has open.
     private static func isEntry(at url: URL, lockedBy held: ExclusiveFileLock) -> Bool {
@@ -164,19 +183,19 @@ public final class ProcessStagingRoot: Sendable {
     /// and is never judged. Each entry taken stays locked until it is gone, so no other reclaimer takes it too.
     /// Safe to run from any process at any time, before or after ``claim()``.
     public func reclaimAbandonedRoots(then done: @escaping @Sendable () -> Void = {}) {
-        let manager = FileManager.default
         var abandoned: [(entry: URL, lock: ExclusiveFileLock)] = []
-        let entries = (try? manager.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)) ?? []
-        for entry in entries where !entry.lastPathComponent.hasPrefix(".") {
-            do {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
+        for name in names where !name.hasPrefix(".") {
+            let entry = parent.appendingPathComponent(name)
+            do throws(POSIXError) {
                 guard let lock = try ExclusiveFileLock.tryAcquire(at: entry) else { continue }
                 abandoned.append((entry, lock))
-            } catch Errno.noSuchFileOrDirectory {
+            } catch let error where error.code == .ENOENT {
                 // Another reclaimer removed it first.
             } catch {
                 Self.logger.log(
                     .warning,
-                    "Could not reclaim staging entry '\(entry.lastPathComponent, privacy: .public)': \(String(describing: error), privacy: .public)"
+                    "Could not reclaim staging entry '\(name, privacy: .public)': \(String(describing: error), privacy: .public)"
                 )
             }
         }
@@ -191,3 +210,4 @@ public final class ProcessStagingRoot: Sendable {
         retirement.retireAbandoned(taken.map(\.entry), then: removeAll)
     }
 }
+#endif

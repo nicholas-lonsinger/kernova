@@ -1,4 +1,5 @@
 import Foundation
+import KernovaStaging
 import KernovaSynchronization
 
 /// The local temp directories streamed file representations land in, so a

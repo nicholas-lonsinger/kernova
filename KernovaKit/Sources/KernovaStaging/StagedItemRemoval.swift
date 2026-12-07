@@ -1,12 +1,15 @@
-import Darwin
+#if canImport(Darwin) || os(Linux)
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
 import KernovaFileTree
-import System
 
 /// Removes staged content outright: a file, a symlink (never its target), or
 /// a directory tree of any depth and any mode, through ``TreeRemoval``.
 ///
-/// `FileManager.removeItem` and `removefile(3)` remove nothing from a tree
+/// On Darwin, `FileManager.removeItem` and `removefile(3)` remove nothing from a tree
 /// whose paths run past `PATH_MAX` or that holds a directory its owner cannot
 /// write (docs/research/2026-10-23-applearchive-extract-semantics.md, finding
 /// 12), and `REMOVEFILE_ALLOW_LONG_PATHS` changes the process's working
@@ -16,22 +19,18 @@ import System
 public enum StagedItemRemoval {
     /// Removes the item at `url`.
     ///
-    /// - Throws: the `Errno` of the first call that failed —
-    ///   `.noSuchFileOrDirectory` when nothing is at `url` — or, when a
-    ///   directory was moved out from under the removal, a failure naming no
-    ///   reason. What was removed before it stays removed.
+    /// - Throws: the `POSIXError` of the first call that failed — `ENOENT`
+    ///   when nothing is at `url` — or, when a directory was moved out from
+    ///   under the removal, a failure naming no reason. What was removed
+    ///   before it stays removed.
     public static func remove(at url: URL) throws {
-        try remove(at: url, on: POSIXTreeFileSystem())
-    }
-
-    /// ``remove(at:)`` against `fileSystem`.
-    static func remove<FileSystem: MutableTreeFileSystem>(at url: URL, on fileSystem: FileSystem) throws {
         do {
-            try TreeRemoval.remove(Array(url.path.utf8), in: AT_FDCWD, on: fileSystem)
+            try TreeRemoval.remove(Array(url.path.utf8), in: treeRootDirectory, on: POSIXTreeFileSystem())
         } catch let error as TreeFileSystemError {
-            throw Errno(rawValue: error.code)
+            throw POSIXError(errno: error.code)
         } catch DirectoryCursorFailure.system(let error) {
-            throw Errno(rawValue: error.code)
+            throw POSIXError(errno: error.code)
         }
     }
 }
+#endif

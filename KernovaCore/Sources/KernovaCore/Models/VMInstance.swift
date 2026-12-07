@@ -8,6 +8,7 @@ import KernovaFileTree
 import KernovaItemTransfer
 import KernovaKit
 import KernovaLogging
+import KernovaStaging
 import KernovaTransferProgress
 import KernovaWire
 

@@ -2,6 +2,7 @@ import Foundation
 import KernovaCommandModel
 import KernovaKit
 import KernovaLogging
+import KernovaStaging
 
 /// Manages VM bundle directories on disk under `~/Library/Application Support/Kernova/VMs/`.
 ///

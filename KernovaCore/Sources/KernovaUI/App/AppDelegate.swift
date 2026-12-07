@@ -4,6 +4,7 @@ import KernovaCommandModel
 import KernovaCore
 import KernovaKit
 import KernovaLogging
+import KernovaStaging
 
 @MainActor
 package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {

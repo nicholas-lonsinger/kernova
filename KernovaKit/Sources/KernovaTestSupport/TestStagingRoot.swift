@@ -1,5 +1,5 @@
 import Foundation
-import KernovaKit
+import KernovaStaging
 
 /// A ``ProcessStagingRoot`` under a parent no other test shares, removed with
 /// everything under it when the test case that made it ends.

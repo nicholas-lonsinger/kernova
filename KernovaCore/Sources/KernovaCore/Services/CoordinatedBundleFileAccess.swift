@@ -1,5 +1,6 @@
 import Foundation
 import KernovaKit
+import KernovaStaging
 
 /// ``VMBundleFileAccessing`` over the real files, coordinated with
 /// `NSFileCoordinator` on the bundle directory.
