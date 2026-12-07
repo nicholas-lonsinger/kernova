@@ -225,10 +225,15 @@ public final class FakePlatformClipboard: PlatformClipboard {
 }
 
 // periphery:ignore - used by the Linux-only test targets, which the dead-code scan does not build
-/// Names each wire type's flavor by its MIME type, and gives no type a filename extension.
+/// Names each wire type's flavor by its MIME type, and gives no type a filename extension, on a clipboard that holds
+/// files and several items as the Mac's does.
 public struct MIMEClipboardVocabulary: ClipboardTypeVocabulary {
     /// The vocabulary.
     public init() {}
+
+    public var carriesFiles: Bool { true }
+
+    public var carriesSeveralItems: Bool { true }
 
     public func inlineName(for type: TypeDescriptor) -> String? {
         type.mime.isEmpty ? nil : type.mime

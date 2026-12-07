@@ -26,25 +26,31 @@ public enum ClipboardPromisePolicy {
     /// its files may land at most `room` bytes, `vocabulary` naming its flavors.
     ///
     /// Each item is published as each type of its representations `vocabulary` names, served by the first that has it,
-    /// and as its first FILE or FOLDER; an item with none of either is left out. One paste is one operation against
-    /// the consumer's deadline, so its files are measured together, each by its size estimate: a set over the room is
+    /// and, where the clipboard carries files, as its first FILE or FOLDER; an item with none of either is left out,
+    /// and on a clipboard of one item every item after the first left in. One paste is one operation against the
+    /// consumer's deadline, so its files are measured together, each by its size estimate: a set over the room is
     /// left out whole rather than landing 2 of 3 files, the sum saturating so an absurd total fails rather than wraps.
     public static func plan(
         _ items: [OfferedItem], offer: Data, concealed: Bool, puller: any ClipboardItemPulling, room: Int,
         vocabulary: any ClipboardTypeVocabulary
     ) -> Plan {
-        let whole = items.map { flavors(of: $0, servingFiles: true, vocabulary) }
+        let carried = items.indices.compactMap { index in
+            let flavors = flavors(of: items[index], servingFiles: vocabulary.carriesFiles, vocabulary)
+            return flavors.isEmpty ? nil : (index: index, flavors: flavors)
+        }
+        let whole = vocabulary.carriesSeveralItems ? carried : Array(carried.prefix(1))
         var files = 0
         var total: UInt64 = 0
-        for (item, flavors) in zip(items, whole) {
+        for (index, flavors) in whole {
             for case .file(let representation) in flavors {
                 files += 1
-                total = total.saturatingAdding(item.representations[representation].sizeEstimate)
+                total = total.saturatingAdding(items[index].representations[representation].sizeEstimate)
             }
         }
         let fits = files == 0 || total <= UInt64(max(room, 0))
-        let published = fits ? whole : items.map { flavors(of: $0, servingFiles: false, vocabulary) }
-        let publishedItems = zip(items.indices, published).compactMap { index, flavors in
+        let published =
+            fits ? whole : whole.map { ($0.index, flavors(of: items[$0.index], servingFiles: false, vocabulary)) }
+        let publishedItems = published.compactMap { index, flavors in
             flavors.isEmpty ? nil : ClipboardPublication.Item(index: index, offered: items[index], flavors: flavors)
         }
         guard !publishedItems.isEmpty else { return fits ? .nothingToPublish : .tooLarge }

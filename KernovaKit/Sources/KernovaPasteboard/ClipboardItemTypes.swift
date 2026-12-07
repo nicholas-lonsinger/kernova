@@ -35,6 +35,10 @@ public struct PasteboardTypeVocabulary: ClipboardTypeVocabulary {
     /// The Mac's vocabulary.
     public init() {}
 
+    public var carriesFiles: Bool { true }
+
+    public var carriesSeveralItems: Bool { true }
+
     /// `type`'s pasteboard type (``TypeDescriptor/appleUTI``), unless it is one no representation crosses as bytes
     /// (``ClipboardSnapshotPolicy/shouldSkipBeforeReading(uti:)``).
     public func inlineName(for type: TypeDescriptor) -> String? {

@@ -57,8 +57,14 @@ public struct ClipboardGeneration: Hashable, Sendable {
 /// An observer's hold on a platform clipboard's changes: it observes until it is let go.
 public protocol ClipboardObservation: AnyObject {}
 
-/// How a platform names the wire's types.
+/// How a platform names the wire's types, and what its clipboard holds.
 public protocol ClipboardTypeVocabulary: Sendable {
+    /// Whether the clipboard holds files and folders: an offer's FILE and FOLDER representations are published only
+    /// where it does.
+    var carriesFiles: Bool { get }
+    /// Whether the clipboard holds several items at once: where it holds one, an offer is published as its first item
+    /// with anything the clipboard carries.
+    var carriesSeveralItems: Bool { get }
     /// This platform's name for `type` as a flavor carried as bytes; nil when it has none, or carries none of it as
     /// bytes — a mark, or a reference to a file.
     func inlineName(for type: TypeDescriptor) -> String?

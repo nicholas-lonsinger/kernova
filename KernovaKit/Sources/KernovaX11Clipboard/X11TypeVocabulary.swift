@@ -26,6 +26,11 @@ public struct X11TypeVocabulary: ClipboardTypeVocabulary {
 
     public init() {}
 
+    public var carriesFiles: Bool { false }
+
+    /// A selection is one owner's one set of targets.
+    public var carriesSeveralItems: Bool { false }
+
     /// The type's MIME type when the table has it.
     public func inlineName(for type: TypeDescriptor) -> String? {
         Self.table.contains { $0.mime == type.mime } ? type.mime : nil
