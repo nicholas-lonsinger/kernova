@@ -6,6 +6,7 @@ import KernovaClipboardItems
 import KernovaItemTransfer
 import KernovaKit
 import KernovaLogging
+import KernovaStaging
 import KernovaSynchronization
 import KernovaWire
 

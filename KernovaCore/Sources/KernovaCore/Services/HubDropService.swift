@@ -5,6 +5,7 @@ import KernovaAgentRuntime
 import KernovaClipboardItems
 import KernovaKit
 import KernovaLogging
+import KernovaStaging
 import KernovaTransferProgress
 import KernovaWire
 import Synchronization

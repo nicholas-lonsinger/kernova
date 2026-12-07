@@ -1,5 +1,5 @@
 import Foundation
-import KernovaKit
+import KernovaStaging
 import System
 
 /// This process's claim to be the one running process of its copy of Kernova,
@@ -39,8 +39,8 @@ public final class AppCopyClaim: Sendable {
     public enum Unavailable: Error, Sendable, Equatable {
         /// The copy's files have no name in the group container.
         case unnamed(KernovaAppGroup.CopyPathFailure)
-        /// The lock file could not be opened, with the `errno` the open failed
-        /// with.
+        /// The lock file could not be opened or locked, with the `errno` that
+        /// failed it.
         case unlockable(Errno)
     }
 
@@ -60,13 +60,13 @@ public final class AppCopyClaim: Sendable {
         } catch {
             return .unavailable(.unnamed(error))
         }
-        do throws(Errno) {
+        do throws(POSIXError) {
             guard let lock = try ExclusiveFileLock.tryAcquire(creatingFileAt: files.lockURL) else {
                 return .alreadyHeld
             }
             return .claimed(AppCopyClaim(socketPath: files.socketPath, lock: lock))
         } catch {
-            return .unavailable(.unlockable(error))
+            return .unavailable(.unlockable(Errno(rawValue: error.code.rawValue)))
         }
     }
 }

@@ -4,6 +4,7 @@ import KernovaCommandModel
 import KernovaKit
 
 #if SWIFT_PACKAGE
+import KernovaStaging
 import KernovaTestSupport
 #endif
 

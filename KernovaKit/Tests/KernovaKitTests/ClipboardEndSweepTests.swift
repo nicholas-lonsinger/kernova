@@ -2,6 +2,7 @@ import Foundation
 import KernovaAgentCore
 import KernovaClipboardItems
 import KernovaKit
+import KernovaStaging
 import KernovaTestSupport
 import KernovaWire
 import Testing

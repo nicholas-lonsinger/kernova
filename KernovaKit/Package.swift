@@ -207,6 +207,14 @@ var targets: [Target] = [
         ],
         swiftSettings: sharedSwiftSettings
     ),
+    // A process's own directory under a staging parent several processes share, reclaimed once its owner exits;
+    // the removal of what is staged there; and the `flock(2)` lock both ride on. Its sources, like
+    // `KernovaFileTree`'s calls into the OS, compile only for Darwin and Linux.
+    .target(
+        name: "KernovaStaging",
+        dependencies: ["KernovaFileTree", "KernovaLogging", "KernovaSynchronization"],
+        swiftSettings: sharedSwiftSettings
+    ),
     // A user-visible transfer's progress: the operation aggregating its transfers into one readout, the reporter
     // every surface renders, the engine clock they measure on, and what a pull's ending error fails a transfer with.
     .target(
@@ -357,11 +365,12 @@ var targets: [Target] = [
         swiftSettings: sharedSwiftSettings
     ),
     // The portable targets' tests. It cannot reach `KernovaTestSupport`, which
-    // is Apple-only, so its suites carry no `.caseScoped` and mint no scratch.
+    // is Apple-only, so its suites carry no `.caseScoped`.
     .testTarget(
         name: "KernovaPortableTests",
         dependencies: [
-            "KernovaLogging", "KernovaSynchronization", "KernovaDigest", "KernovaISO9660", "KernovaPortableTestSupport",
+            "KernovaLogging", "KernovaSynchronization", "KernovaDigest", "KernovaISO9660", "KernovaStaging",
+            "KernovaPortableTestSupport",
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -369,7 +378,7 @@ var targets: [Target] = [
 
 if declaresAppleTargets {
     products += [
-        .library(name: "KernovaKit", targets: ["KernovaKit", "KernovaTransferProgress"]),
+        .library(name: "KernovaKit", targets: ["KernovaKit", "KernovaTransferProgress", "KernovaStaging"]),
         .library(name: "KernovaCommandModel", targets: ["KernovaCommandModel"]),
         .library(name: "KernovaAppKitShared", targets: ["KernovaAppKitShared"]),
         // Static for the reasons `KernovaLogging`'s comment gives, so read it
@@ -419,6 +428,7 @@ if declaresAppleTargets {
                 "KernovaFileTree",
                 "KernovaWire",
                 "KernovaTransferProgress",
+                "KernovaStaging",
             ],
             swiftSettings: sharedSwiftSettings
         ),
@@ -426,7 +436,7 @@ if declaresAppleTargets {
         // the command wire, the library's queries, config-file decoding.
         .target(
             name: "KernovaCommandModel",
-            dependencies: ["KernovaKit", "KernovaLogging", "KernovaSynchronization"],
+            dependencies: ["KernovaLogging", "KernovaSynchronization", "KernovaStaging"],
             swiftSettings: sharedSwiftSettings
         ),
         // The clipboard over the agent connection's items, the same at the host and the macOS guest agent: a
@@ -435,7 +445,7 @@ if declaresAppleTargets {
             name: "KernovaClipboardItems",
             dependencies: [
                 "KernovaKit", "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaLogging",
-                "KernovaSynchronization", "KernovaTransferProgress",
+                "KernovaSynchronization", "KernovaTransferProgress", "KernovaStaging",
             ],
             swiftSettings: sharedSwiftSettings
         ),
@@ -491,7 +501,7 @@ if declaresAppleTargets {
             name: "KernovaTestSupport",
             dependencies: [
                 "KernovaKit", "KernovaLogging", "KernovaSynchronization", "KernovaPortableTestSupport",
-                "KernovaTransferProgress",
+                "KernovaTransferProgress", "KernovaStaging",
             ],
             swiftSettings: sharedSwiftSettings
         ),
@@ -501,7 +511,7 @@ if declaresAppleTargets {
                 "KernovaKit", "KernovaCommandModel", "KernovaAppKitShared", "KernovaAppRegistry",
                 "KernovaCLICore", "KernovaTestSupport", "KernovaLogging", "KernovaSynchronization", "KernovaWire",
                 "KernovaClipboardItems", "KernovaAgentCore", "KernovaAgentRuntime", "KernovaConsole",
-                "KernovaTransferProgress",
+                "KernovaTransferProgress", "KernovaStaging",
             ],
             swiftSettings: sharedSwiftSettings
         ),

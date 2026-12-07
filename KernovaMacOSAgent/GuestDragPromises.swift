@@ -2,6 +2,7 @@ import Foundation
 import KernovaAgentCore
 import KernovaKit
 import KernovaLogging
+import KernovaStaging
 import KernovaWire
 
 /// The file promises of drags the host takes out of the guest, received at

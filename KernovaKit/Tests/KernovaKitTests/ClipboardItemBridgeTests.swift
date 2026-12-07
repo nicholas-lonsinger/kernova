@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import KernovaStaging
 import KernovaSynchronization
 import KernovaTestSupport
 import KernovaWire

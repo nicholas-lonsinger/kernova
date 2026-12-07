@@ -5,6 +5,7 @@ import KernovaAgentRuntime
 import KernovaItemTransfer
 import KernovaKit
 import KernovaLogging
+import KernovaStaging
 import KernovaSynchronization
 import KernovaWire
 import UniformTypeIdentifiers

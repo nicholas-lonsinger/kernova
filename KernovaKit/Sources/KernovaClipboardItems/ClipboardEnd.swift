@@ -3,6 +3,7 @@ import KernovaAgentCore
 import KernovaAgentRuntime
 import KernovaKit
 import KernovaLogging
+import KernovaStaging
 import KernovaSynchronization
 import KernovaTransferProgress
 import KernovaWire
