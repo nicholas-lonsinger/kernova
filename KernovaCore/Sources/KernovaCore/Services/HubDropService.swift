@@ -36,7 +36,7 @@ package final class HubDropService: Sendable {
 
     /// One open offer: what serves its pulls, where its promises land, what the drop carried, and its readout.
     private struct Offer {
-        let source: ClipboardOfferSource
+        let source: ClipboardLocalOffer
         /// The files of the drop's promises, which `staging` holds.
         let promised: [CalledInFilePromise.File]
         let staging: URL?
@@ -131,7 +131,9 @@ package final class HubDropService: Sendable {
             promised = promises.flatMap(\.files)
         }
         Task { @MainActor [self, staging, promises, promised] in
-            let outcome = await ClipboardPasteboardReader.readDropOffer(from: pasteboard, promises: promises)
+            let outcome = ClipboardOfferComposer.drop(
+                of: await ClipboardPasteboardReader.readDrop(from: pasteboard, promises: promises),
+                vocabulary: PasteboardTypeVocabulary())
             guard case .offer(let source, let lost) = outcome else {
                 release(staging, after: promised)
                 guard case .nothingOfferable(let lost) = outcome, !lost.isEmpty else {

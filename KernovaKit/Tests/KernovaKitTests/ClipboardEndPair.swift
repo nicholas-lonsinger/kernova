@@ -43,6 +43,9 @@ final class ClipboardEndPair {
     let guestPasteboard = FakePasteboard(pollsOnlyWhenTold: true)
     let host: ClipboardEnd<ClipboardHost>
     let guest: ClipboardEnd<ClipboardGuest>
+    /// Each end's clipboard: the Mac's, over its fake pasteboard.
+    private let hostClipboard: HeldReadClipboard
+    private let guestClipboard: HeldReadClipboard
     let work = ClipboardWireWork()
     /// The connection now; nil while the ends are unlinked.
     private(set) var wire: ClipboardWire?
@@ -63,19 +66,20 @@ final class ClipboardEndPair {
         holdsSteps: Bool = false, pasteCeiling: @escaping @Sendable () -> Int = { ClipboardPasteLimit.defaultBytes }
     ) {
         self.holdsSteps = holdsSteps
+        hostClipboard = HeldReadClipboard(over: hostPasteboard, label: "pair-host", staging, holdsReads: holdsSteps)
+        guestClipboard = HeldReadClipboard(over: guestPasteboard, label: "pair-guest", staging, holdsReads: holdsSteps)
         host = ClipboardEnd(
-            pasteboard: hostPasteboard, gate: gate, stagingLabel: "pair-host", stagingRoot: staging,
+            clipboard: hostClipboard, gate: gate, stagingLabel: "pair-host", stagingRoot: staging,
             pasteCeiling: pasteCeiling,
             reports: ClipboardEndReports(reporter: ClipboardTransferReporter(), peerName: { "guest" }),
-            providerRegistry: LazyClipboardProviderRegistry(), ledger: ClipboardWriteLedger(), logger: Self.logger)
+            logger: Self.logger)
         guest = ClipboardEnd(
-            pasteboard: guestPasteboard, gate: gate, stagingLabel: "pair-guest", stagingRoot: staging,
+            clipboard: guestClipboard, gate: gate, stagingLabel: "pair-guest", stagingRoot: staging,
             pasteCeiling: pasteCeiling,
             reports: ClipboardEndReports(reporter: ClipboardTransferReporter(), peerName: { "host" }),
-            providerRegistry: LazyClipboardProviderRegistry(), ledger: ClipboardWriteLedger(), logger: Self.logger)
-        for board in [hostPasteboard, guestPasteboard] {
-            board.holdsReads = holdsSteps
-            board.readsChanged = { [work] in work.changed.notify() }
+            logger: Self.logger)
+        for clipboard in [hostClipboard, guestClipboard] {
+            clipboard.readsChanged = { [work] in work.changed.notify() }
         }
         host.onEvent = { [weak self] in self?.heard($0, from: .host) }
         guest.onEvent = { [weak self] in self?.heard($0, from: .guest) }
@@ -86,6 +90,8 @@ final class ClipboardEndPair {
     }
 
     func pasteboard(_ side: Side) -> FakePasteboard { side == .host ? hostPasteboard : guestPasteboard }
+
+    private func clipboard(_ side: Side) -> HeldReadClipboard { side == .host ? hostClipboard : guestClipboard }
 
     // MARK: Steps
 
@@ -115,11 +121,11 @@ final class ClipboardEndPair {
     /// The oldest read of `side`'s pasteboard waiting to land lands; false when none waits.
     @discardableResult
     func landRead(on side: Side) -> Bool {
-        pasteboard(side).landOldestRead()
+        clipboard(side).landOldestRead()
     }
 
     /// How many reads of `side`'s pasteboard wait to land.
-    func heldReads(on side: Side) -> Int { pasteboard(side).heldReadCount }
+    func heldReads(on side: Side) -> Int { clipboard(side).heldReadCount }
 
     /// `side` pastes its pasteboard's first promised type, the bytes it gets back; nil when it holds no promise, or
     /// the paste got nothing.
@@ -167,8 +173,8 @@ final class ClipboardEndPair {
         try await work.changed.wait {
             self.work.isIdle
                 && Side.allCases.allSatisfy { side in
-                    let board = self.pasteboard(side)
-                    return board.readsReachedLanding == self.readsBegun[side] && board.landingsDone
+                    let clipboard = self.clipboard(side)
+                    return clipboard.readsReachedLanding == self.readsBegun[side] && clipboard.landingsDone
                 }
         }
     }
@@ -199,5 +205,78 @@ final class ClipboardEndPair {
         events[side, default: []].append(event)
         if case .readBegan = event { readsBegun[side, default: 0] += 1 }
         work.changed.notify()
+    }
+}
+
+/// The Mac's clipboard over a fake pasteboard, whose test decides when each read an end makes of it lands: a read
+/// waits, once the Mac's clipboard has read it, until ``landOldestRead()`` lets it land, so what happens between a
+/// read's start and its end rests on the test's steps alone.
+@MainActor
+private final class HeldReadClipboard: PlatformClipboard {
+    private let clipboard: NSPasteboardClipboard
+    /// Whether each read waits for ``landOldestRead()``; off, every read lands as soon as it has read.
+    private let holdsReads: Bool
+    /// Hears each read reaching its landing, held or not, and each held read landing.
+    var readsChanged: (@MainActor () -> Void)?
+    /// How many reads reached their landing, held or not.
+    private(set) var readsReachedLanding = 0
+    private var heldReads: [CheckedContinuation<Void, Never>] = []
+    private var landing = 0
+
+    /// The clipboard over `pasteboard`, with a provider registry and a ledger of its own.
+    init(over pasteboard: FakePasteboard, label: String, _ staging: ProcessStagingRoot, holdsReads: Bool) {
+        clipboard = NSPasteboardClipboard(
+            pasteboard: pasteboard, stagingLabel: label, stagingRoot: staging,
+            providerRegistry: LazyClipboardProviderRegistry(), ledger: ClipboardWriteLedger())
+        self.holdsReads = holdsReads
+    }
+
+    /// Whether every read let land has landed: its end has run its landing, which follows in the same main-actor
+    /// turn as ``readsChanged`` hears it.
+    var landingsDone: Bool { landing == 0 }
+
+    /// How many reads wait to land.
+    var heldReadCount: Int { heldReads.count }
+
+    /// Lets the oldest read waiting to land land; false when none waits.
+    @discardableResult
+    func landOldestRead() -> Bool {
+        guard !heldReads.isEmpty else { return false }
+        landing += 1
+        heldReads.removeFirst().resume()
+        return true
+    }
+
+    func read() async -> ClipboardReading {
+        let reading = await clipboard.read()
+        readsReachedLanding += 1
+        readsChanged?()
+        guard holdsReads else { return reading }
+        await withCheckedContinuation { heldReads.append($0) }
+        landing -= 1
+        readsChanged?()
+        return reading
+    }
+
+    var vocabulary: any ClipboardTypeVocabulary { clipboard.vocabulary }
+    var generation: ClipboardGeneration { clipboard.generation }
+    var ownGeneration: ClipboardGeneration? { clipboard.ownGeneration }
+    var mayOfferSomething: Bool { clipboard.mayOfferSomething }
+
+    var onPasteRefused: (@MainActor () -> Void)? {
+        get { clipboard.onPasteRefused }
+        set { clipboard.onPasteRefused = newValue }
+    }
+
+    func observe(_ changed: @escaping @MainActor () -> Void) -> any ClipboardObservation {
+        clipboard.observe(changed)
+    }
+
+    func publish(_ publication: ClipboardPublication, released: @escaping @MainActor @Sendable () -> Void) -> Bool {
+        clipboard.publish(publication, released: released)
+    }
+
+    func retract(servingOffer token: Data, withdrawing withdrawal: ClipboardWithdrawal) -> ClipboardRetraction? {
+        clipboard.retract(servingOffer: token, withdrawing: withdrawal)
     }
 }

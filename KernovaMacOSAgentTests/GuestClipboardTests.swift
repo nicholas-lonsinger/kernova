@@ -42,9 +42,9 @@ struct GuestClipboardTests {
 
     /// Opens the gate on `link`: on the console, passthrough on, the connection usable.
     private func openGate(_ rig: Rig, _ link: RecordingLink) async throws {
-        rig.clipboard.setOnConsole(true)
-        rig.clipboard.apply(Self.policy(passthrough: true))
-        rig.clipboard.end.linkChanged(link)
+        rig.clipboard.peer.setOnConsole(true)
+        rig.clipboard.peer.apply(Self.policy(passthrough: true))
+        rig.clipboard.peer.end.linkChanged(link)
         try await drainMainQueue()
     }
 
@@ -68,7 +68,7 @@ struct GuestClipboardTests {
     /// Has the host offer one item on `link` as `token` and waits for the guest pasteboard to be written.
     private func receiveHostOffer(_ rig: Rig, _ link: RecordingLink, token: Data = hostToken) async throws {
         let before = rig.pasteboard.changeCount
-        rig.clipboard.end.deliver(
+        rig.clipboard.peer.end.deliver(
             .offerReceived(ItemSetHeaderValue(feature: .clipboard, token: token, concealed: false, count: 1)),
             on: link)
         try await rig.pasteboard.changed.wait { rig.pasteboard.changeCount != before }
@@ -80,10 +80,10 @@ struct GuestClipboardTests {
     func statusFollowsTheConnection() async throws {
         let rig = rig()
         #expect(rig.clipboard.activity == .disabled)
-        rig.clipboard.end.linkChanged(RecordingLink())
+        rig.clipboard.peer.end.linkChanged(RecordingLink())
         try await drainMainQueue()
         #expect(rig.clipboard.activity == .enabled)
-        rig.clipboard.end.linkChanged(nil)
+        rig.clipboard.peer.end.linkChanged(nil)
         try await drainMainQueue()
         #expect(rig.clipboard.activity == .disabled)
     }
@@ -94,9 +94,9 @@ struct GuestClipboardTests {
     func policySetsThePullCeiling() async throws {
         let rig = rig()
         let link = RecordingLink(items: [Self.textItem()])
-        rig.clipboard.end.linkChanged(link)
+        rig.clipboard.peer.end.linkChanged(link)
         let first = ClipboardPasteLimit.choices[0]
-        rig.clipboard.apply(Self.policy(passthrough: false, maxPasteBytes: first))
+        rig.clipboard.peer.apply(Self.policy(passthrough: false, maxPasteBytes: first))
         try await receiveHostOffer(rig, link)
         let pasteboard = rig.pasteboard
         let type = NSPasteboard.PasteboardType.string
@@ -107,7 +107,7 @@ struct GuestClipboardTests {
 
         // The first offer's text landed, and serves again without a pull: a new offer's pull shows the ceiling.
         let raised = 16 * 1024 * 1024 * 1024
-        rig.clipboard.apply(Self.policy(passthrough: false, maxPasteBytes: raised))
+        rig.clipboard.peer.apply(Self.policy(passthrough: false, maxPasteBytes: raised))
         try await receiveHostOffer(rig, link, token: Self.token(8))
         _ = try await offCooperativePool { pasteboard.invokeProvider(forType: type) }
         #expect(link.ceilings == [UInt64(first), UInt64(raised)])
@@ -145,7 +145,7 @@ struct GuestClipboardTests {
         let rig = rig()
         let link = RecordingLink()
         try await openGate(rig, link)
-        let end = rig.clipboard.end
+        let end = rig.clipboard.peer.end
         func id(_ stream: UInt32) -> ItemPullID {
             ItemPullID(generation: ConnectionGeneration(rawValue: 1), stream: StreamID(rawValue: stream))
         }

@@ -2,120 +2,89 @@ import Foundation
 import KernovaTransferProgress
 import KernovaWire
 
-/// The receive-side gate on the items a peer offered: which representations
-/// may be published and pulled at all, which pasteboard type each serves, and
-/// the deadline-bound total the paste cap is compared against.
-///
-/// Every rule here reads offer metadata only — no byte of the offer has crossed
-/// when they are applied.
-enum ClipboardPromisePolicy {
-    /// Whether an offered representation is kept: published to the pasteboard,
-    /// and reachable by a pull.
+/// How the far side's offer is published on this side's clipboard, decided from its metadata alone — no byte of it has
+/// crossed — before the platform's clipboard is called: which representations it publishes, under which flavor each,
+/// and whether its files fit within the bytes its pulls may still land.
+public enum ClipboardPromisePolicy {
+    /// What publishing an offer comes to.
+    public enum Plan {
+        /// Its files are over the room, and nothing else is in it: nothing is published.
+        case tooLarge
+        /// It holds nothing this clipboard carries: nothing is published.
+        case nothingToPublish
+        /// `publication`, without `filesLeftOut` files that are over the room.
+        case publish(ClipboardPublication, filesLeftOut: Int)
+    }
+
+    /// How the far side's offer `offer` of `items`, marked `concealed` and pulled through `puller`, is published when
+    /// its files may land at most `room` bytes, `vocabulary` naming its flavors.
     ///
-    /// An INLINE representation is kept when it names a type a Mac pasteboard
-    /// carries that is not an identity-skip type (a marker, a file reference).
-    /// Its size is not consulted: a sender reads no bytes to offer, so an
-    /// estimate of 0 means unknown. A FILE or FOLDER is always kept: the offer
-    /// registry admits no item whose name breaks `Representation.name`'s
-    /// contract.
-    static func keeps(_ representation: Representation) -> Bool {
-        switch representation.storage {
-        case .inline:
-            guard let uti = representation.type.appleUTI else { return false }
-            return !ClipboardSnapshotPolicy.shouldSkipBeforeReading(uti: uti)
-        case .file, .folder:
-            return true
-        case .unspecified, .UNRECOGNIZED:
-            return false
+    /// Each item is published as each type of its representations `vocabulary` names, served by the first that has it,
+    /// and as its first FILE or FOLDER; an item with none of either is left out. One paste is one operation against
+    /// the consumer's deadline, so its files are measured together, each by its size estimate: a set over the room is
+    /// left out whole rather than landing 2 of 3 files, the sum saturating so an absurd total fails rather than wraps.
+    public static func plan(
+        _ items: [OfferedItem], offer: Data, concealed: Bool, puller: any ClipboardItemPulling, room: Int,
+        vocabulary: any ClipboardTypeVocabulary
+    ) -> Plan {
+        let whole = items.map { flavors(of: $0, servingFiles: true, vocabulary) }
+        var files = 0
+        var total: UInt64 = 0
+        for (item, flavors) in zip(items, whole) {
+            for case .file(let representation) in flavors {
+                files += 1
+                total = total.saturatingAdding(item.representations[representation].sizeEstimate)
+            }
         }
+        let fits = files == 0 || total <= UInt64(max(room, 0))
+        let published = fits ? whole : items.map { flavors(of: $0, servingFiles: false, vocabulary) }
+        let publishedItems = zip(items.indices, published).compactMap { index, flavors in
+            flavors.isEmpty ? nil : ClipboardPublication.Item(index: index, offered: items[index], flavors: flavors)
+        }
+        guard !publishedItems.isEmpty else { return fits ? .nothingToPublish : .tooLarge }
+        return .publish(
+            ClipboardPublication(offer: offer, concealed: concealed, items: publishedItems, puller: puller),
+            filesLeftOut: fits ? 0 : files)
     }
 
-    /// One pasteboard type a published item promises, and the representation
-    /// that serves it.
-    struct PromisedType: Equatable, Sendable {
-        /// The pasteboard type: the representation's UTI, or `public.file-url`.
-        let pasteboardType: String
-        /// Index into the item's representations.
-        let representation: Int
-
-        /// Whether the type is `public.file-url`, served by landing a FILE or
-        /// FOLDER and handing over its URL.
-        var isFileURL: Bool { pasteboardType == ClipboardPasteboardPublisher.ItemSpec.fileURLType }
-    }
-
-    /// The pasteboard types `item` promises, in its order of preference.
-    ///
-    /// Each type is served by the first kept representation that maps to it, so
-    /// an item's best representation of a type wins. `servingFileURLs` false
-    /// withholds `public.file-url`, leaving the item's inline types.
-    static func promisedTypes(for item: OfferedItem, servingFileURLs: Bool = true) -> [PromisedType] {
-        var types: [PromisedType] = []
-        var seen: Set<String> = []
-        for (index, representation) in item.representations.enumerated() where keeps(representation) {
-            let pasteboardType: String
-            if representation.storage == .inline, let uti = representation.type.appleUTI {
-                pasteboardType = uti
-            } else if servingFileURLs {
-                pasteboardType = ClipboardPasteboardPublisher.ItemSpec.fileURLType
-            } else {
+    /// The flavors `item` is published as, in its order: each type `vocabulary` names among its INLINE representations,
+    /// served by the first of that type, and — when `servingFiles` — its first FILE or FOLDER.
+    private static func flavors(
+        of item: OfferedItem, servingFiles: Bool, _ vocabulary: any ClipboardTypeVocabulary
+    ) -> [ClipboardPublication.Flavor] {
+        var flavors: [ClipboardPublication.Flavor] = []
+        var names: Set<String> = []
+        var servesFile = !servingFiles
+        for (index, representation) in item.representations.enumerated() {
+            switch representation.storage {
+            case .inline:
+                guard let name = vocabulary.inlineName(for: representation.type), names.insert(name).inserted else {
+                    continue
+                }
+                flavors.append(.inline(name: name, representation: index))
+            case .file, .folder:
+                guard !servesFile else { continue }
+                servesFile = true
+                flavors.append(.file(representation: index))
+            case .unspecified, .UNRECOGNIZED:
                 continue
             }
-            if seen.insert(pasteboardType).inserted {
-                types.append(PromisedType(pasteboardType: pasteboardType, representation: index))
-            }
         }
-        return types
+        return flavors
     }
+}
 
-    /// An offer's paste-bound total against the most its pulls may land.
-    struct PasteBudget: Equatable, Sendable {
-        /// Total declared bytes of every representation served as
-        /// `public.file-url`.
-        let total: UInt64
-        /// The most bytes this total was measured against.
-        let limit: Int
-        /// Whether the set is over the limit, and so refused whole. A total
-        /// exactly at the limit is within it.
-        var exceeds: Bool { total > UInt64(limit) }
-    }
-
-    /// The paste-bound total of `items` against `limit`: the size estimate of
-    /// every representation served as `public.file-url`, which is the payload
-    /// one paste has to land against the OS deadline.
-    ///
-    /// One paste is one deadline-bound operation, so the OS clock sees the sum
-    /// rather than each file: a set over the cap is refused whole rather than
-    /// landing 2 of 3 files. A promised representation counts its estimate, 0
-    /// while its size is unknown. The sum saturates, so an absurd declared total
-    /// fails the cap rather than wrapping under it.
-    static func pasteBudget(_ items: [OfferedItem], limit: Int) -> PasteBudget {
-        var total: UInt64 = 0
-        for item in items {
-            for promised in promisedTypes(for: item) where promised.isFileURL {
-                total = total.saturatingAdding(item.representations[promised.representation].sizeEstimate)
-            }
-        }
-        return PasteBudget(total: total, limit: limit)
-    }
-
-    /// How a peer's offer is written within the paste ceiling, decided before anything of it is written.
-    enum WritePlan: Equatable, Sendable {
-        /// Whole: its files fit.
-        case whole
-        /// Without its `files` file representations, which do not fit; the rest is written.
-        case withoutFiles(count: Int)
-        /// Not at all: its files do not fit, and nothing else is in it.
-        case tooLarge
-
-        /// Whether the write serves `public.file-url`.
-        var servesFileURLs: Bool { self == .whole }
-    }
-
-    /// How `items` are written when their files may land at most `limit` bytes.
-    static func writePlan(_ items: [OfferedItem], limit: Int) -> WritePlan {
-        let files = items.reduce(0) { $0 + promisedTypes(for: $1).filter(\.isFileURL).count }
-        guard files > 0, pasteBudget(items, limit: max(limit, 0)).exceeds else { return .whole }
-        let remains = items.contains { !promisedTypes(for: $0, servingFileURLs: false).isEmpty }
-        return remains ? .withoutFiles(count: files) : .tooLarge
-    }
+/// What publishing the far side's offer did to this side's clipboard.
+public enum ClipboardOfferPublishOutcome: Equatable, Sendable {
+    /// The offer holds nothing the clipboard carries: the clipboard is untouched.
+    case nothingToWrite
+    /// The offer is files alone, over the paste ceiling `limitBytes`: refused whole, the clipboard untouched.
+    case tooLarge(limitBytes: Int)
+    /// The clipboard holds the offer whole.
+    case written
+    /// The clipboard holds the offer without its `count` files: with them, the offer is over the paste ceiling
+    /// `limitBytes`.
+    case writtenWithoutFiles(count: Int, limitBytes: Int)
+    /// The clipboard refused the publication: nothing of the offer was placed, and what it held is gone.
+    case writeFailed
 }

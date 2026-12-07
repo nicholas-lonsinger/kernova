@@ -440,12 +440,12 @@ if declaresAppleTargets {
             swiftSettings: sharedSwiftSettings
         ),
         // The clipboard over the agent connection's items, the same at the host and the macOS guest agent: a
-        // pasteboard's offers, the far side's offers published lazily, and the pulls that land them.
+        // platform clipboard's offers, the far side's offers published lazily, and the pulls that land them.
         .target(
             name: "KernovaClipboardItems",
             dependencies: [
                 "KernovaKit", "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaLogging",
-                "KernovaSynchronization", "KernovaTransferProgress", "KernovaStaging",
+                "KernovaSynchronization", "KernovaTransferProgress", "KernovaStaging", "KernovaItemTransfer",
             ],
             swiftSettings: sharedSwiftSettings
         ),

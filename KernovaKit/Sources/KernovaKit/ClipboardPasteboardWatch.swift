@@ -19,7 +19,7 @@ public final class ClipboardPasteboardWatch {
 
     /// One observer's hold on a pasteboard's watch: it observes until it is cancelled or its holder lets it go.
     @MainActor
-    public final class Observation {
+    public final class Observation: ClipboardObservation {
         fileprivate let id: Int
         fileprivate weak var watch: ClipboardPasteboardWatch?
 

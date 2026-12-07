@@ -12,8 +12,8 @@ import KernovaWire
 /// connection can use the feature now. Its current clipboard is one of: this side's offer, the far side's offer
 /// it published, or nothing — never two at once.
 ///
-/// - This side's offer is one ``ClipboardOfferSource``, each pull of it served from it, withdrawn once the
-///   pasteboard it was read from moves on (``ClipboardOfferSource/whenMovedOn(_:)``). Making one ends the far
+/// - This side's offer is one ``ClipboardLocalOffer``, each pull of it served from it, withdrawn once the
+///   clipboard it was read from moves on (``ClipboardLocalOffer/whenMovedOn(_:)``). Making one ends the far
 ///   side's (``onRemoteOfferEnded`` hears `.superseded`), and the source lives only while its offer does: a new
 ///   connection carries only a copy made after it came up, never a source held from before.
 /// - The far side's offer arrives as ``ClipboardRemoteOffer``, its items read whole, for the end to publish.
@@ -118,16 +118,16 @@ public final class ClipboardItemExchange {
     private enum Local {
         case none
         /// Sent and not yet answered: once it opens, it is served from `source`.
-        case opening(token: Data, source: ClipboardOfferSource)
+        case opening(token: Data, source: ClipboardLocalOffer)
         /// This end's clipboard, served from `source`.
-        case open(token: Data, source: ClipboardOfferSource)
+        case open(token: Data, source: ClipboardLocalOffer)
     }
 
     private var local = Local.none
     /// This side's offers withdrawn while they opened, by token, with the code each is withdrawn with once it opens.
     private var abandoned: [Data: ErrorCode] = [:]
     /// This side's open offer: its token and the source it is served from.
-    private var openLocal: (token: Data, source: ClipboardOfferSource)? {
+    private var openLocal: (token: Data, source: ClipboardLocalOffer)? {
         if case .open(let token, let source) = local { (token, source) } else { nil }
     }
     /// The host: this end's request on `link` (``requestOffer(on:)``), until the offer answering it is taken or
@@ -234,11 +234,11 @@ public final class ClipboardItemExchange {
     /// Makes `source`, which holds at least one item, this end's clipboard and offers it on the connection,
     /// withdrawing this side's offer before it and ending the far side's, answering the host's `request` when one
     /// is named, which is released once the offer opens. Once it opens, this end's own request ends unheard
-    /// (``requestCrossed(_:on:)``). The offer is withdrawn once the pasteboard it was read from moves on from it.
+    /// (``requestCrossed(_:on:)``). The offer is withdrawn once the clipboard it was read from moves on from it.
     /// False when nothing was sent: `request` was answered or ended already, or no connection carries the
     /// clipboard.
     @discardableResult
-    func offer(_ source: ClipboardOfferSource, answering request: OfferRequest?) -> Bool {
+    func offer(_ source: ClipboardLocalOffer, answering request: OfferRequest?) -> Bool {
         if let request, requests.remove(request.token) == nil { return false }
         supersedeRemote()
         guard let link else { return false }
@@ -268,8 +268,8 @@ public final class ClipboardItemExchange {
         return true
     }
 
-    /// The pasteboard `source` was read from moved on: this side's offer of it, sent or open, is withdrawn.
-    private func movedOn(from source: ClipboardOfferSource) {
+    /// The clipboard `source` was read from moved on: this side's offer of it, sent or open, is withdrawn.
+    private func movedOn(from source: ClipboardLocalOffer) {
         switch local {
         case .opening(_, let offered), .open(_, let offered):
             guard offered === source else { return }
@@ -530,7 +530,7 @@ public final class ClipboardItemExchange {
         }
     }
 
-    /// Releases `remote`, which this end's pasteboard no longer holds: this side pulls nothing more of it, and
+    /// Releases `remote`, which this end's clipboard no longer holds: this side pulls nothing more of it, and
     /// what it landed stays servable.
     func release(_ remote: ClipboardRemoteOffer) {
         if self.remote === remote { self.remote = nil }
@@ -620,10 +620,10 @@ public final class ClipboardServeWaits: Sendable {
         /// What the pull is served.
         public let content: Result<ItemContent, WireError>
         /// The grant a FILE or FOLDER is read under, nil when it needs none.
-        public let access: SandboxFileGrants.Grant?
+        public let access: (any ClipboardAccessHold)?
 
         /// `content`, read under `access`.
-        public init(_ content: Result<ItemContent, WireError>, access: SandboxFileGrants.Grant? = nil) {
+        public init(_ content: Result<ItemContent, WireError>, access: (any ClipboardAccessHold)? = nil) {
             self.content = content
             self.access = access
         }
@@ -661,7 +661,7 @@ public final class ClipboardServeWaits: Sendable {
         /// Its content is being served.
         case serving(Wait)
         /// Its content was served, and is read under `access`; its end is still to come.
-        case served(access: SandboxFileGrants.Grant?)
+        case served(access: (any ClipboardAccessHold)?)
         /// Its serve ended; its content is still to be asked for, or to be answered.
         case ended
     }

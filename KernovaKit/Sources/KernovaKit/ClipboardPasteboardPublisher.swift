@@ -83,33 +83,6 @@ extension NSPasteboard: ClipboardWritePasteboard {
     }
 }
 
-/// Which promises of a write a retraction withdraws. Two rules hold for either, item by item:
-///
-/// - An item marked concealed goes whole, read or not, what it holds as data with it: it lives only while its
-///   source still holds it and the link carrying it is up, and once the source can no longer clear it, nothing
-///   else will.
-/// - An item that loses a file-reference type (`public.file-url`) goes whole, what it holds as data with it: its
-///   other types name or picture the file, and alone they paste as a stand-in for it — a name clipping in Finder.
-///
-/// Everything else the write holds as data stays.
-public enum ClipboardWithdrawal: Equatable, Sendable {
-    /// Each promised type no reader has had, while what a paste had stays as data: the offer's carriage ended —
-    /// the link ended, or the clipboard setting changed — and the far side may hold it still.
-    case unread
-    /// Every promise, read or not: the far side withdrew its offer, and nothing of what it promised stays.
-    case everyPromise
-}
-
-/// What withdrawing a write's promises left on the pasteboard.
-public enum ClipboardRetraction: Equatable, Sendable {
-    /// Nothing: no item kept anything.
-    case cleared
-    /// Part of the write, written again alone as data: the items and types the withdrawal left.
-    case keptPart
-    /// Everything: the withdrawal left every item and type, all of it written again as data.
-    case keptEverything
-}
-
 // MARK: - Publisher
 
 /// The one place a clipboard publication reaches a pasteboard, on either side of
@@ -199,7 +172,7 @@ public final class ClipboardPasteboardPublisher {
     /// promises anything nor holds an item marked concealed, never runs it.
     @discardableResult
     func write(
-        _ specs: [ItemSpec], source: ClipboardWriteSource, onReleased: (@MainActor @Sendable () -> Void)? = nil
+        _ specs: [ItemSpec], source: ClipboardPublication, onReleased: (@MainActor @Sendable () -> Void)? = nil
     ) -> Bool {
         // Captures the registry, not `self`, so a provider's lifetime is
         // decoupled from this object.
@@ -279,8 +252,14 @@ public final class ClipboardPasteboardPublisher {
     }
 
     /// Withdraws `withdrawal`'s promises of this publisher's most recent write when the pasteboard still holds
-    /// it and it serves the offer `token`, as ``ClipboardWithdrawal`` lays out: what is left is written again
-    /// alone, as data, and the pasteboard is cleared when nothing is. Nil when the write no longer stands there.
+    /// it and it serves the offer `token`: what is left is written again alone, as data, and the pasteboard is
+    /// cleared when nothing is. Nil when the write no longer stands there.
+    ///
+    /// Two rules hold for either withdrawal, item by item. An item marked concealed goes whole, read or not, what it
+    /// holds as data with it: it lives only while its source still holds it and the link carrying it is up, and once
+    /// the source can no longer clear it, nothing else will. An item that loses a file-reference type
+    /// (`public.file-url`) goes whole, what it holds as data with it: its other types name or picture the file, and
+    /// alone they paste as a stand-in for it — a name clipping in Finder.
     ///
     /// A pasteboard the user has written over since is theirs and is left untouched, as is a write serving
     /// another offer, or none, or neither promising anything nor holding an item marked concealed. What a paste

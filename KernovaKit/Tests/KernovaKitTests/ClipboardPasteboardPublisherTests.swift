@@ -34,12 +34,12 @@ struct ClipboardPasteboardPublisherTests {
     }
 
     /// A write serving the offer `token`, its specs the test's own.
-    private func serving(_ token: Data) -> ClipboardWriteSource {
-        ClipboardWriteSource(offer: token, items: [], concealed: false, servingFileURLs: true, puller: Puller())
+    private func serving(_ token: Data) -> ClipboardPublication {
+        ClipboardPublication(offer: token, concealed: false, items: [], puller: Puller())
     }
 
     /// A write serving `offer`.
-    private var servingOffer: ClipboardWriteSource { serving(offer) }
+    private var servingOffer: ClipboardPublication { serving(offer) }
 
     private func makeSpec(_ uti: String, bytes: Data) -> ClipboardPasteboardPublisher.ItemSpec {
         ClipboardPasteboardPublisher.ItemSpec(types: [uti]) { _ in bytes }
