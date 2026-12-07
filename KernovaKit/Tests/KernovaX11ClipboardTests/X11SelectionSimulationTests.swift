@@ -13,6 +13,8 @@ import Testing
 /// - (d) an own write moves the generation by one and is what the own generation names; nothing else moves the own
 ///   generation, and the generation moves only at a replacement another client made after this client's start, read
 ///   since the last move;
+/// - (e) no owner finds the window it answers into gone: none this client asked from is destroyed before its owner
+///   answered, and none answered with `INCR`, whose owner writes into it once its property is deleted;
 /// and wherever nothing is in flight:
 /// - (b) a read reports what the server's owner holds, and no read or serve is left waiting; and when another
 ///   client's change is the server's latest, the generation moved after this client read it.
@@ -24,6 +26,7 @@ struct X11SelectionSimulationTests {
             Budget(copies: [.text, .text], reads: 1, serves: 1),
             Budget(copies: [.text, .image], reads: 1, serves: 1),
             Budget(copies: [.reassert], reads: 1, serves: 1),
+            Budget(copies: [.largeImage, .text], reads: 1, serves: 1),
         ])
     func servesRaceCopies(_ budget: Budget) throws {
         var simulation = Simulation(budget: budget)
@@ -98,6 +101,8 @@ enum Copy: String, Hashable, Sendable {
     case emptyText
     /// Mutter owning the selection again for what it holds: a second notify of one copy.
     case reassert
+    /// A Wayland application's image, more than one request carries: Mutter answers for it with `INCR`.
+    case largeImage
 }
 
 /// Something that ever held the selection.
@@ -114,7 +119,7 @@ enum Content: Hashable {
         case .nothing: return nil
         case .mutter(let serial, .text), .mutter(let serial, .reassert): return Data("text \(serial)".utf8)
         case .mutter(_, .emptyText): return Data()
-        case .mutter(let serial, .image): return Data("png \(serial)".utf8)
+        case .mutter(let serial, .image), .mutter(let serial, .largeImage): return Data("png \(serial)".utf8)
         case .publication(let id), .copyOfPublication(let id): return Simulation.pulledBytes(id)
         }
     }
@@ -122,7 +127,7 @@ enum Content: Hashable {
     var targets: [X11Atom] {
         switch self {
         case .nothing: []
-        case .mutter(_, .image): [Atoms.png]
+        case .mutter(_, .image), .mutter(_, .largeImage): [Atoms.png]
         case .mutter, .publication, .copyOfPublication: [Atoms.utf8, Atoms.plainUTF8]
         }
     }
@@ -140,6 +145,7 @@ enum Atoms {
     static let utf8 = named("UTF8_STRING")
     static let plainUTF8 = named("text/plain;charset=utf-8")
     static let png = named("image/png")
+    static let incr = named("INCR")
     /// Mutter's conversion property, which this client never interns.
     static let metaSelection = X11Atom(900)
 }
@@ -291,6 +297,8 @@ struct World: Hashable {
     private var othersChanges: Set<UInt32> = []
     /// The server's latest owner change is one of those, not one of this client's.
     private var othersChangedLast = false
+    /// This client's windows Mutter answered into with `INCR`, which it writes into once their property is deleted.
+    private var incrWindows: Set<X11Window> = []
 
     // What the engine reported.
     /// It read a notify of one of ``othersChanges`` and has not moved the generation since.
@@ -334,7 +342,7 @@ struct World: Hashable {
             asks: asks, pulls: pulls, publicationOf: publicationOf, reads: reads,
             serves: serves.mapValues { Served(holder: $0.0, target: $0.1) }, holding: holding,
             holdingTarget: holdingTarget, othersChanges: othersChanges, othersChangedLast: othersChangedLast,
-            unmovedChange: unmovedChange)
+            unmovedChange: unmovedChange, incrWindows: incrWindows)
     }
 
     private struct Served: Hashable {
@@ -367,6 +375,7 @@ struct World: Hashable {
         let othersChanges: Set<UInt32>
         let othersChangedLast: Bool
         let unmovedChange: Bool
+        let incrWindows: Set<X11Window>
     }
 
     var steps: [Step] {
@@ -391,7 +400,7 @@ struct World: Hashable {
         case .clientReads:
             try drive(.packet(inbound.removeFirst()))
         case .mutterAnswers:
-            mutterAnswers(mutterRequests.removeFirst())
+            try mutterAnswers(mutterRequests.removeFirst())
         case .pullCompletes(let index):
             let pull = pulls.remove(at: index)
             try drive(.pulled(id: pull.id, Simulation.pulledBytes(pull.publication)))
@@ -582,6 +591,9 @@ struct World: Hashable {
             windows[window] = Window(ours: true, propertyChanges: mask & 0x0040_0000 != 0)
         case .destroyWindow(let window):
             guard windows.removeValue(forKey: window) != nil else { return badWindow(window, request) }
+            guard !incrWindows.contains(window) else {
+                throw Violation(description: "(e) window \(window) was destroyed under Mutter's INCR answer")
+            }
             if owner == window, let id = publicationOf[window] {
                 // A destroyed owner: the selection is unowned, and Mutter owns what its clipboard manager read.
                 setOwner(.none, at: time, holding: .nothing, byOthers: true)
@@ -698,25 +710,30 @@ struct World: Hashable {
         setOwner(Simulation.mutterWindow, at: time, holding: mutterContent, byOthers: true)
     }
 
-    /// Mutter answers `request` from what the selection holds when it does.
-    private mutating func mutterAnswers(_ request: X11SelectionRequest) {
+    /// Mutter answers `request` from what the selection holds when it does, into the window it was asked from.
+    private mutating func mutterAnswers(_ request: X11SelectionRequest) throws {
         time += 1
         let content = currentContent
         var answered = X11Atom.none
-        if var window = windows[request.requestor] {
-            if request.target == Atoms.targets, !content.targets.isEmpty {
-                let atoms = content.targets + [Atoms.targets, Atoms.timestamp]
-                window.properties[request.property] = Property(
-                    type: .atom, format: 32,
-                    value: Data(
-                        atoms.flatMap { atom in (0..<4).map { UInt8(truncatingIfNeeded: atom.rawValue >> (8 * $0)) } }))
-                answered = request.property
-            } else if let bytes = content.bytes(request.target) {
-                window.properties[request.property] = Property(type: request.target, format: 8, value: bytes)
-                answered = request.property
-            }
-            windows[request.requestor] = window
+        guard var window = windows[request.requestor] else {
+            throw Violation(description: "(e) Mutter answered into window \(request.requestor), which is gone")
         }
+        if case .mutter(_, .largeImage) = content, request.target == Atoms.png {
+            window.properties[request.property] = Property(type: Atoms.incr, format: 32, value: Data(count: 4))
+            incrWindows.insert(request.requestor)
+            answered = request.property
+        } else if request.target == Atoms.targets, !content.targets.isEmpty {
+            let atoms = content.targets + [Atoms.targets, Atoms.timestamp]
+            window.properties[request.property] = Property(
+                type: .atom, format: 32,
+                value: Data(
+                    atoms.flatMap { atom in (0..<4).map { UInt8(truncatingIfNeeded: atom.rawValue >> (8 * $0)) } }))
+            answered = request.property
+        } else if let bytes = content.bytes(request.target) {
+            window.properties[request.property] = Property(type: request.target, format: 8, value: bytes)
+            answered = request.property
+        }
+        windows[request.requestor] = window
         inbound.append(
             .event(
                 sequence: sequence,

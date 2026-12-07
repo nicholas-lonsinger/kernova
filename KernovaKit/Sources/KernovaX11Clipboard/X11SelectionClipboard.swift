@@ -44,7 +44,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
     private var observers: [(observation: Weak<Observation>, changed: @MainActor () -> Void)] = []
 
     /// The clipboard of `connection`'s server, which it starts reading; `connectionLost` hears once that the
-    /// connection ended, every publication and holding gone with it, unless ``close()`` ended it.
+    /// connection ended, every publication and holding gone with it, unless it ended after ``close()`` began.
     public init(connection: X11Connection, connectionLost: @escaping @MainActor () -> Void) {
         let inbox = MainActorInbox()
         let target = Target()
@@ -136,9 +136,10 @@ public final class X11SelectionClipboard: PlatformClipboard {
         return .cleared
     }
 
-    /// Ends this clipboard as the connection's end would — every read and serve waiting ends, and every publication
-    /// is released — and gives the selection up; returns once the server has taken every request this clipboard
-    /// sent, then closes the connection without calling `connectionLost`.
+    /// Ends this clipboard as the connection's end would — every read and serve waiting ends, every publication is
+    /// released, and every consumer waiting on a paste is refused — and gives the selection up; returns once the
+    /// server has taken every request this clipboard sent, or once the connection has ended, and closes the
+    /// connection without calling `connectionLost`.
     public func close() async {
         guard !ended else { return }
         drain()
@@ -167,8 +168,12 @@ public final class X11SelectionClipboard: PlatformClipboard {
     /// The connection is gone, with every publication and holding: what waits ends, and `connectionLost` hears it
     /// unless a close was under way.
     private func end(_ reason: String) {
-        closing?.resume()
-        closing = nil
+        if let closing {
+            Self.logger.log(
+                .notice, "\(reason, privacy: .public), before the server took what this clipboard sent as it closed")
+            closing.resume()
+            self.closing = nil
+        }
         guard !ended else { return }
         Self.logger.log(.error, "\(reason, privacy: .public)")
         drain()
