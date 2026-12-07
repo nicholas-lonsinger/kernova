@@ -14,8 +14,9 @@ import Foundation
 /// - Every XFIXES owner change read before the reply to the `GetSelectionOwner` sent behind an own write was made
 ///   before the server took that write, so it is dropped: the write replaced it. That reply names the owner then: the
 ///   write's own window, or None for a retraction, and the write stands; anything else, and the write lost to it.
-/// - A conversion is answered by whoever owned the selection when the server took it, so one whose answer any owner
-///   change is read ahead of fails: its bytes may be a newer holding's.
+/// - A conversion is answered by whoever owned the selection when the server took it, so one not yet answered when an
+///   owner change or an own write is read is abandoned: its bytes may be a newer holding's, and its owner may never
+///   answer.
 /// - Each publication owns through a window of its own, never reused, so a consumer's request names the publication it
 ///   asks.
 public struct X11SelectionEngine: Hashable, Sendable {
@@ -143,13 +144,17 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     private struct Conversion: Hashable {
         let requestor: X11Window
-        let purpose: Purpose
+        var purpose: Purpose
+        /// Its owner answered: what it wrote is its answer, whatever has changed since.
+        var answered = false
 
         enum Purpose: Hashable {
             case targets(Resolution)
             /// Measures `holder`'s only flavor, plain text, for read `read`.
             case size(read: Int, Holder, [Flavor])
-            case serve(id: Int, stamp: Int)
+            case serve(id: Int)
+            /// Its read or serve ended before the owner answered: its window goes once the owner does.
+            case abandoned
         }
     }
 
@@ -371,6 +376,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
     private mutating func ownerChanged(_ owner: X11Window, _ time: UInt32, _ outputs: inout [Output]) {
         changes += 1
         lastChange = OwnerChange(owner: owner, time: time)
+        for read in abandonConversions(&outputs) { evaluate(read: read, &outputs) }
         guard confirmed else { return }
         resolve(owner, time: time, initial: false, &outputs)
     }
@@ -438,6 +444,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         latestWrite += 1
         confirmed = false
         resolution = nil
+        waiting += abandonConversions(&outputs)
         if case .publication(let replaced) = self.standing {
             outputs.append(.released(replaced.id))
             if replaced.window == owning {
@@ -524,26 +531,46 @@ public struct X11SelectionEngine: Hashable, Sendable {
                 .getProperty(requestor, property: property, delete: true, longLength: longLength),
                 .property(requestor: requestor), &outputs)
         case .size(let read, let holder, _):
-            guard holder.stamp == changes else {
-                finish(conversion, &outputs)
-                return evaluate(read: read, &outputs)
-            }
             guard !refused else {
                 finish(conversion, &outputs)
                 return outputs.append(.readEnded(id: read, .holds(holder, [])))
             }
+            answered(conversion)
             send(
                 .getProperty(requestor, property: property, delete: false, longLength: 0),
                 .property(requestor: requestor), &outputs)
-        case .serve(let id, let stamp):
-            guard stamp == changes, !refused else {
+        case .serve(let id):
+            guard !refused else {
                 finish(conversion, &outputs)
                 return outputs.append(.serveEnded(id: id, .unavailable))
             }
+            answered(conversion)
             send(
                 .getProperty(requestor, property: property, delete: true, longLength: longLength),
                 .property(requestor: requestor), &outputs)
+        case .abandoned:
+            finish(conversion, &outputs)
         }
+    }
+
+    /// Ends every read and serve whose conversion's owner has not answered: a serve fails, and each read returned is
+    /// answered again from what the selection holds once it settles.
+    private mutating func abandonConversions(_ outputs: inout [Output]) -> [Int] {
+        var reads: [Int] = []
+        for index in conversions.indices where !conversions[index].answered {
+            switch conversions[index].purpose {
+            case .size(let read, _, _): reads.append(read)
+            case .serve(let id): outputs.append(.serveEnded(id: id, .unavailable))
+            case .targets, .abandoned: continue
+            }
+            conversions[index].purpose = .abandoned
+        }
+        return reads
+    }
+
+    private mutating func answered(_ conversion: Conversion) {
+        guard let index = conversions.firstIndex(where: { $0.requestor == conversion.requestor }) else { return }
+        conversions[index].answered = true
     }
 
     /// The property the conversion into `requestor` wrote.
@@ -564,10 +591,12 @@ public struct X11SelectionEngine: Hashable, Sendable {
         case .size(let read, let holder, let flavors):
             guard holder.stamp == changes else { return evaluate(read: read, &outputs) }
             outputs.append(.readEnded(id: read, .holds(holder, value.bytesAfter == 0 ? [] : flavors)))
-        case .serve(let id, _):
+        case .serve(let id):
             let served: Served =
                 value.type == setup.atoms.incr || value.bytesAfter > 0 ? .readFailed : .bytes(value.value)
             outputs.append(.serveEnded(id: id, served))
+        case .abandoned:
+            break
         }
     }
 
@@ -612,7 +641,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         guard case .others(let standing) = standing, standing == holder, holder.stamp == changes,
             holder.targets.contains(target)
         else { return outputs.append(.serveEnded(id: id, .unavailable)) }
-        convert(target, time: holder.time, for: .serve(id: id, stamp: holder.stamp), &outputs)
+        convert(target, time: holder.time, for: .serve(id: id), &outputs)
     }
 
     // MARK: Answering consumers
@@ -685,7 +714,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
             switch conversion.purpose {
             case .targets: break
             case .size(let read, _, _): outputs.append(.readEnded(id: read, .holds(nil, [])))
-            case .serve(let id, _): outputs.append(.serveEnded(id: id, .unavailable))
+            case .serve(let id): outputs.append(.serveEnded(id: id, .unavailable))
+            case .abandoned: break
             }
         }
         conversions = []

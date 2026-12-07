@@ -187,11 +187,11 @@ public final class X11Connection: Sendable {
 
     /// The display number of a local `DISPLAY`: `:N`, `unix:N`, either with a screen after a dot.
     private static func displayNumber(_ display: String) throws(X11ConnectFailure) -> Int {
-        guard let colon = display.lastIndex(of: ":") else { throw .noSocket("DISPLAY \(display) names no display") }
+        guard let colon = display.lastIndex(of: ":") else { throw .noSocket("DISPLAY '\(display)' names no display") }
         let host = display[..<colon]
         let number = display[display.index(after: colon)...].prefix { $0 != "." }
         guard host.isEmpty || host == "unix", let value = Int(number), value >= 0 else {
-            throw .noSocket("DISPLAY \(display) names no local display")
+            throw .noSocket("DISPLAY '\(display)' names no local display")
         }
         return value
     }
