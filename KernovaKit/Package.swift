@@ -115,10 +115,15 @@ var targets: [Target] = [
         swiftSettings: sharedSwiftSettings
     ),
     // The scratch directory, test waits, engine clocks and interposed file system of the test targets that cannot
-    // reach `KernovaTestSupport`, which re-exports it.
+    // reach `KernovaTestSupport`, which re-exports it; and the clipboard end's harness, whose sweep each platform
+    // runs over a clipboard of its own.
     .target(
         name: "KernovaPortableTestSupport",
-        dependencies: ["KernovaFileTree", "KernovaSynchronization", "KernovaTransferProgress", "CKernovaShims"],
+        dependencies: [
+            "KernovaFileTree", "KernovaSynchronization", "KernovaTransferProgress", "KernovaClipboardItems",
+            "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaStaging", "KernovaLogging",
+            "CKernovaShims",
+        ],
         swiftSettings: sharedSwiftSettings
     ),
     // The Linux agent's display version, which Tools/build-linux-guest-agent.sh
@@ -390,7 +395,7 @@ var targets: [Target] = [
     // compile only for Darwin and Linux.
     .testTarget(
         name: "KernovaClipboardItemsTests",
-        dependencies: ["KernovaClipboardItems", "KernovaPortableTestSupport"],
+        dependencies: ["KernovaClipboardItems", "KernovaStaging", "KernovaPortableTestSupport"],
         swiftSettings: sharedSwiftSettings
     ),
 ]

@@ -1,9 +1,8 @@
+#if (canImport(Darwin) || os(Linux)) && canImport(Testing)
 import Foundation
 import KernovaAgentCore
 import KernovaClipboardItems
-import KernovaKit
 import KernovaStaging
-import KernovaTestSupport
 import KernovaWire
 import Testing
 
@@ -15,16 +14,19 @@ import Testing
 /// rule let it go unheard — and, once nothing is in flight, the last copy a trigger offered is written on the far
 /// side unless a rule let it go.
 ///
-/// Every read of a pasteboard lands, and every offer's open is answered, only as a step of its own, so each other
+/// Every read of a clipboard lands, and every offer's open is answered, only as a step of its own, so each other
 /// step can land between a read's start and its end and between an open's start and its answer; each sequence
 /// ends by landing, answering and delivering everything still in flight, once in each ``DrainOrder``.
 ///
 /// The model knows the rules, not the code: what each step permits it computes from the ends' gates, the link, the
 /// copies each user made and when each end's poll started, and the offers it observes on the wire.
-@Suite("ClipboardEnd sweep", .caseScoped)
+///
+/// Each platform's test runs it over the clipboard its end runs over there (``PairedClipboard``), recording each
+/// sequence that breaks a rule as an issue of that test.
 @MainActor
-struct ClipboardEndSweepTests {
+public struct ClipboardEndSweep<Clipboard: PairedClipboard> {
     typealias Side = ClipboardWire.Side
+    typealias Pair = ClipboardEndPair<Clipboard>
 
     enum Action: Hashable, CustomStringConvertible {
         /// A side's user copies something new.
@@ -43,9 +45,9 @@ struct ClipboardEndSweepTests {
         case deliver(Side)
         /// The oldest message toward a side, an offer, is reset over its budget by that side's item registry.
         case overBudget(Side)
-        /// Both pasteboards' watches tick.
+        /// Both clipboards tell their observers what changed.
         case poll
-        /// The oldest read of a side's pasteboard lands.
+        /// The oldest read of a side's clipboard lands.
         case land(Side)
         /// A side's oldest open is answered.
         case answer(Side)
@@ -71,14 +73,16 @@ struct ClipboardEndSweepTests {
         }
     }
 
-    /// Where a sweep starts: both ends under one gate and linked, each pasteboard empty or holding a copy its
+    /// Where a sweep starts: both ends under one gate and linked, each clipboard empty or holding a copy its
     /// user made before the link came up.
     struct Start: CustomStringConvertible {
         let gate: ClipboardOfferGate
         let copiedBefore: Bool
 
-        static let all = [ClipboardOfferGate.everyCopy, .onCommand].flatMap { gate in
-            [false, true].map { Start(gate: gate, copiedBefore: $0) }
+        static var all: [Start] {
+            [ClipboardOfferGate.everyCopy, .onCommand].flatMap { gate in
+                [false, true].map { Start(gate: gate, copiedBefore: $0) }
+            }
         }
 
         var description: String { "\(gate)\(copiedBefore ? ", each side holding a copy made before the link" : "")" }
@@ -121,16 +125,20 @@ struct ClipboardEndSweepTests {
 
     /// The deepest sequence the sweep runs from each start, before it lets what is in flight finish: the deepest
     /// that runs in seconds.
-    static let depth = 4
+    static var depth: Int { 4 }
 
-    private let staging = TestStagingRoot()
+    private let staging: ProcessStagingRoot
 
-    @Test(
-        "Every sequence of copies, commands, requests, gate, link and console changes, deliveries, over-budget offers, polls, landings, answers and pastes keeps the rules"
-    )
-    func sweep() async throws {
+    /// The sweep, each pair's staging under `staging`.
+    public init(staging: ProcessStagingRoot) {
+        self.staging = staging
+    }
+
+    /// Runs every sequence of copies, commands, requests, gate, link and console changes, deliveries, over-budget
+    /// offers, polls, landings, answers and pastes from each start, recording the first that breaks a rule.
+    public func run() async throws {
         for start in Start.all {
-            let root = try await Run.start(staging: staging.root, start, replaying: [])
+            let root = try await Run.start(staging: staging, start, replaying: [])
             guard try await explore(root, prefix: [], from: start, depth: Self.depth) else { return }
         }
     }
@@ -146,7 +154,7 @@ struct ClipboardEndSweepTests {
             for (index, order) in DrainOrder.allCases.enumerated() {
                 let leaf =
                     index == DrainOrder.allCases.count - 1
-                    ? run : try await Run.start(staging: staging.root, start, replaying: prefix)
+                    ? run : try await Run.start(staging: staging, start, replaying: prefix)
                 guard let (drained, violation) = try await leaf.drain(order) else { continue }
                 Issue.record("Starting \(start), after \(prefix + drained), drained \(order): \(violation)")
                 return false
@@ -156,7 +164,7 @@ struct ClipboardEndSweepTests {
         let actions = run.enabled
         for (index, action) in actions.enumerated() {
             let child =
-                index == actions.count - 1 ? run : try await Run.start(staging: staging.root, start, replaying: prefix)
+                index == actions.count - 1 ? run : try await Run.start(staging: staging, start, replaying: prefix)
             let sequence = prefix + [action]
             if let violation = try await child.step(action) {
                 Issue.record("Starting \(start), after \(sequence): \(violation)")
@@ -170,10 +178,10 @@ struct ClipboardEndSweepTests {
     /// One sequence's ends and its model.
     @MainActor
     final class Run {
-        let pair: ClipboardEndPair
+        let pair: Pair
         var model: Model
 
-        private init(pair: ClipboardEndPair, model: Model) {
+        private init(pair: Pair, model: Model) {
             self.pair = pair
             self.model = model
         }
@@ -183,7 +191,7 @@ struct ClipboardEndSweepTests {
             let model = Model(start)
             let copied =
                 start.copiedBefore ? Dictionary(uniqueKeysWithValues: Side.allCases.map { ($0, model.name($0)) }) : [:]
-            let pair = ClipboardEndPair(staging: staging, gate: start.gate, copied: copied, holdsSteps: true)
+            let pair = Pair(staging: staging, gate: start.gate, copied: copied, holdsSteps: true)
             let run = Run(pair: pair, model: model)
             try await run.pair.settle()
             for action in prefix {
@@ -319,13 +327,13 @@ struct ClipboardEndSweepTests {
             for side in Side.allCases {
                 switch pair.holding(side) {
                 case .user(let name) where name != model.name(side):
-                    return "\(side)'s pasteboard holds \(name), not its user's last copy \(model.name(side))"
+                    return "\(side)'s clipboard holds \(name), not its user's last copy \(model.name(side))"
                 case .data where model.pasted[side] != true:
-                    return "\(side)'s pasteboard holds written data, with no paste to have read any"
+                    return "\(side)'s clipboard holds written data, with no paste to have read any"
                 case .write(let name):
                     guard model.mayHold(name, on: side) else {
                         return
-                            "\(side)'s pasteboard holds a promised write of \(name), which no live offer it took serves"
+                            "\(side)'s clipboard holds a promised write of \(name), which no live offer it took serves"
                     }
                 case .user, .data, .nothing:
                     break
@@ -341,7 +349,7 @@ struct ClipboardEndSweepTests {
                         return "\(side)'s offer of \(offer.name) outlived a reset of \(side)'s offers"
                     }
                     if model.dirty[side] != true, pair.holding(side) != .user(offer.name) {
-                        return "\(side) still offers \(offer.name), which its pasteboard moved on from"
+                        return "\(side) still offers \(offer.name), which its clipboard moved on from"
                     }
                 }
             }
@@ -353,10 +361,10 @@ struct ClipboardEndSweepTests {
 
         /// Whether `side` may have opened `offer` now, as a trigger its gate admitted asked it to.
         private func permits(_ offer: ItemOffer, by side: Side) -> String? {
-            let name = ClipboardEndPair.name(of: offer.items)
+            let name = Pair.name(of: offer.items)
             let gate = model.gate[side]!
             guard pair.holding(side) == .user(name), name == model.name(side) else {
-                return "\(side) offered \(name), which is not its user's copy on its pasteboard"
+                return "\(side) offered \(name), which is not its user's copy on its clipboard"
             }
             guard model.linked, model.mayOffer[side]! else { return "\(side) offered \(name) while it may not offer" }
             if !offer.request.isEmpty {
@@ -396,7 +404,7 @@ struct ClipboardEndSweepTests {
                     }
                 }
                 if case .write(let name) = pair.holding(side),
-                    !wire.open(side.far).values.contains(where: { ClipboardEndPair.name(of: $0.items) == name })
+                    !wire.open(side.far).values.contains(where: { Pair.name(of: $0.items) == name })
                 {
                     return "\(side) holds a write of \(name), which \(side.far) no longer offers"
                 }
@@ -476,7 +484,7 @@ struct ClipboardEndSweepTests {
         var copies: [Side: Int] = [.host: 0, .guest: 0]
         /// The copy count when each side's poll began: a copy after it is one passthrough offers.
         var baseline: [Side: Int] = [.host: 0, .guest: 0]
-        /// A side's user copied since its pasteboard's watch last ticked, so its end cannot know yet.
+        /// A side's user copied since its clipboard's watch last ticked, so its end cannot know yet.
         var dirty: [Side: Bool] = [.host: false, .guest: false]
         /// A side pasted its write of the far side's offer since its user last copied.
         var pasted: [Side: Bool] = [.host: false, .guest: false]
@@ -525,8 +533,8 @@ struct ClipboardEndSweepTests {
             }
         }
 
-        /// The host's command, with its pasteboard holding `holding`.
-        mutating func commanded(holding: ClipboardEndPair.Holding) {
+        /// The host's command, with its clipboard holding `holding`.
+        mutating func commanded(holding: PairedClipboardHolding) {
             guard linked, gate[.host] == .onCommand else { return }
             pendingCommand = true
             if holding == .user(name(.host)) { owe(.host, request: Data()) }
@@ -581,7 +589,7 @@ struct ClipboardEndSweepTests {
 
         mutating func record(_ offer: ItemOffer, by side: Side) {
             offers[offer.token] = Offer(
-                side: side, name: ClipboardEndPair.name(of: offer.items), request: offer.request,
+                side: side, name: Pair.name(of: offer.items), request: offer.request,
                 sequence: nextSequence, openedAt: ownResets[side] ?? 0, crossing: side == .host ? hostRequest : nil)
             nextSequence += 1
         }
@@ -594,16 +602,16 @@ struct ClipboardEndSweepTests {
         }
 
         /// Whether the host holds a copy passthrough is yet to offer, which a guest offer arriving now crosses.
-        func hostHoldsUnsentCopy(_ pair: ClipboardEndPair) -> Bool {
+        func hostHoldsUnsentCopy(_ pair: Pair) -> Bool {
             linked && gate[.host] == .everyCopy && copies[.host]! > baseline[.host]!
                 && pair.holding(.host) == .user(name(.host))
                 && !offers.values.contains { $0.side == .host && $0.name == name(.host) }
         }
 
-        /// `message` reaches `side`, whose pasteboard holds `holding`; an offer reaching the host `crossed` one of
+        /// `message` reaches `side`, whose clipboard holds `holding`; an offer reaching the host `crossed` one of
         /// the host's own that it had not seen.
         mutating func delivered(
-            _ message: ClipboardWire.Message, toward side: Side, crossed: Bool, holding: ClipboardEndPair.Holding
+            _ message: ClipboardWire.Message, toward side: Side, crossed: Bool, holding: PairedClipboardHolding
         ) {
             switch message {
             case .requested(let token):
@@ -652,3 +660,4 @@ struct ClipboardEndSweepTests {
         }
     }
 }
+#endif

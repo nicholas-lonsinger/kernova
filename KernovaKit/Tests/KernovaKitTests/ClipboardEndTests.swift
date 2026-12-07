@@ -14,6 +14,8 @@ import Testing
 @Suite("ClipboardEnd", .caseScoped)
 @MainActor
 struct ClipboardEndTests {
+    private typealias Pair = ClipboardEndPair<PasteboardPairedClipboard>
+
     private let staging = TestStagingRoot()
     private let scratch = TestScratchDirectory(prefix: "clipboard-end")
 
@@ -21,18 +23,18 @@ struct ClipboardEndTests {
         try FileManager.default.createDirectory(at: scratch.url, withIntermediateDirectories: true)
     }
 
-    private func readOutcomes(_ pair: ClipboardEndPair, _ side: ClipboardWire.Side) -> [ClipboardReadOutcome] {
+    private func readOutcomes(_ pair: Pair, _ side: ClipboardWire.Side) -> [ClipboardReadOutcome] {
         (pair.events[side] ?? []).compactMap { if case .readEnded(_, let outcome) = $0 { outcome } else { nil } }
     }
 
     // MARK: - File grants
 
     /// A host end whose copy of `copied` the guest's end holds open, and that offer.
-    private func openCopy(_ copied: URL, gate: ClipboardOfferGate) async throws -> (ClipboardEndPair, ItemOffer) {
+    private func openCopy(_ copied: URL, gate: ClipboardOfferGate) async throws -> (Pair, ItemOffer) {
         try Data("copied".utf8).write(to: copied)
-        let pair = ClipboardEndPair(staging: staging.root, gate: gate)
+        let pair = Pair(staging: staging.root, gate: gate)
         try await pair.settle()
-        pair.hostPasteboard.setFiles([copied])
+        pair.clipboard(.host).pasteboard.setFiles([copied])
         if gate == .everyCopy { pair.poll() } else { pair.host.offerOnCommand() }
         try await pair.settle()
         return (pair, try #require(pair.wire?.opened(.host).last))
@@ -65,7 +67,7 @@ struct ClipboardEndTests {
     func pullHoldsItsGrantUntilItsServeEnds(ending: ServeEnding) async throws {
         let copied = scratch.url.appendingPathComponent("copied.txt")
         let (pair, offer) = try await openCopy(copied, gate: .everyCopy)
-        let sandbox = pair.hostPasteboard.sandbox
+        let sandbox = pair.clipboard(.host).pasteboard.sandbox
         let link = try #require(pair.wire).hostLink
         let (id, request) = Self.pull(of: offer)
         let host = pair.host
@@ -110,7 +112,7 @@ struct ClipboardEndTests {
             return
         }
         #expect(error.code == .cancelled)
-        #expect(pair.hostPasteboard.sandbox.grants(of: copied) == 0)
+        #expect(pair.clipboard(.host).pasteboard.sandbox.grants(of: copied) == 0)
     }
 
     /// When a pull's serve ends, against its content's answer.
@@ -146,11 +148,11 @@ struct ClipboardEndTests {
 
     @Test("A copied zero-byte file is offered like any other, with nothing left out")
     func zeroByteFileIsOffered() async throws {
-        let pair = ClipboardEndPair(staging: staging.root, gate: .everyCopy)
+        let pair = Pair(staging: staging.root, gate: .everyCopy)
         try await pair.settle()
         let empty = scratch.url.appendingPathComponent("empty.txt")
         try Data().write(to: empty)
-        pair.hostPasteboard.setFiles([empty])
+        pair.clipboard(.host).pasteboard.setFiles([empty])
         pair.poll()
         try await pair.settle()
 
