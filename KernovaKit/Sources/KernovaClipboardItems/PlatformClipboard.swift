@@ -20,8 +20,8 @@ public protocol PlatformClipboard: AnyObject {
     /// The generation this adapter's latest write left, a publication or a retraction, whether the platform took it or
     /// refused it; nil before its first.
     var ownGeneration: ClipboardGeneration? { get }
-    /// What the clipboard holds now at a glance, fetching nothing: the glance a read of it now reports
-    /// (``ClipboardHolding/glance``).
+    /// What the clipboard holds now at a glance, from what it names, fetching nothing: a read of it can find it holds
+    /// nothing.
     var glance: ClipboardGlance { get }
     /// Hears each consumer's ask whose bytes the platform refused, so the consumer got nothing.
     var onPasteRefused: (@MainActor () -> Void)? { get set }

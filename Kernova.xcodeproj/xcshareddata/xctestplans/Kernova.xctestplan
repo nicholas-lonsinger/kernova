@@ -90,6 +90,14 @@
       "parallelizable" : true,
       "target" : {
         "containerPath" : "container:KernovaKit",
+        "identifier" : "KernovaX11ClipboardTests",
+        "name" : "KernovaX11ClipboardTests"
+      }
+    },
+    {
+      "parallelizable" : true,
+      "target" : {
+        "containerPath" : "container:KernovaKit",
         "identifier" : "KernovaFileTreeTests",
         "name" : "KernovaFileTreeTests"
       }

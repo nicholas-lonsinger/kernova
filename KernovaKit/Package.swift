@@ -239,6 +239,16 @@ var targets: [Target] = [
         ],
         swiftSettings: sharedSwiftSettings
     ),
+    // A guest's X11 CLIPBOARD as a `PlatformClipboard`, over a client of the X11 wire protocol of its own. Its
+    // sources, like `KernovaClipboardItems`', compile only for Darwin and Linux.
+    .target(
+        name: "KernovaX11Clipboard",
+        dependencies: [
+            "KernovaClipboardItems", "KernovaPlatformPOSIX", "KernovaAgentRuntime", "KernovaAgentCore", "KernovaWire",
+            "KernovaLogging", "KernovaSynchronization", "CKernovaShims",
+        ],
+        swiftSettings: sharedSwiftSettings
+    ),
     // The deterministic, fault-injecting harness that runs `KernovaAgentCore`
     // endpoints against each other on virtual time.
     .target(
@@ -389,6 +399,12 @@ var targets: [Target] = [
             "KernovaLogging", "KernovaSynchronization", "KernovaDigest", "KernovaISO9660", "KernovaStaging",
             "KernovaTransferProgress", "KernovaPortableTestSupport",
         ],
+        swiftSettings: sharedSwiftSettings
+    ),
+    // Its suites, like the target they test, compile only for Darwin and Linux.
+    .testTarget(
+        name: "KernovaX11ClipboardTests",
+        dependencies: ["KernovaX11Clipboard"],
         swiftSettings: sharedSwiftSettings
     ),
     // Like `KernovaPortableTests`, it cannot reach `KernovaTestSupport`. Its suites, like the target they test,
