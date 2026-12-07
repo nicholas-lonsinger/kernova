@@ -1,11 +1,11 @@
 import Foundation
-import KernovaTestSupport
+import KernovaPortableTestSupport
+import KernovaSynchronization
 import Testing
 
 @testable import KernovaTransferProgress
-import KernovaSynchronization
 
-@Suite("EngineClock conformances", .caseScoped)
+@Suite("EngineClock conformances")
 struct EngineClockTests {
     @Test(
         "sleep suspends, and seconds(since:) sees the elapsed time",

@@ -1,8 +1,8 @@
+#if canImport(Darwin) || os(Linux)
 import KernovaClipboardItems
-import KernovaTestSupport
 import Testing
 
-@Suite("ClipboardPasteLimit", .caseScoped)
+@Suite("ClipboardPasteLimit")
 struct ClipboardPasteLimitTests {
 
     // MARK: - fromPolicy
@@ -12,3 +12,4 @@ struct ClipboardPasteLimitTests {
         #expect(ClipboardPasteLimit.fromPolicy(UInt64.max) == Int.max)
     }
 }
+#endif

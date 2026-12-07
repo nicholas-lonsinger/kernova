@@ -114,11 +114,11 @@ var targets: [Target] = [
         name: "KernovaISO9660",
         swiftSettings: sharedSwiftSettings
     ),
-    // The scratch directory, test waits and interposed file system of the test targets that cannot
+    // The scratch directory, test waits, engine clocks and interposed file system of the test targets that cannot
     // reach `KernovaTestSupport`, which re-exports it.
     .target(
         name: "KernovaPortableTestSupport",
-        dependencies: ["KernovaFileTree", "KernovaSynchronization", "CKernovaShims"],
+        dependencies: ["KernovaFileTree", "KernovaSynchronization", "KernovaTransferProgress", "CKernovaShims"],
         swiftSettings: sharedSwiftSettings
     ),
     // The Linux agent's display version, which Tools/build-linux-guest-agent.sh
@@ -382,8 +382,15 @@ var targets: [Target] = [
         name: "KernovaPortableTests",
         dependencies: [
             "KernovaLogging", "KernovaSynchronization", "KernovaDigest", "KernovaISO9660", "KernovaStaging",
-            "KernovaPortableTestSupport",
+            "KernovaTransferProgress", "KernovaPortableTestSupport",
         ],
+        swiftSettings: sharedSwiftSettings
+    ),
+    // Like `KernovaPortableTests`, it cannot reach `KernovaTestSupport`. Its suites, like the target they test,
+    // compile only for Darwin and Linux.
+    .testTarget(
+        name: "KernovaClipboardItemsTests",
+        dependencies: ["KernovaClipboardItems", "KernovaPortableTestSupport"],
         swiftSettings: sharedSwiftSettings
     ),
 ]
@@ -513,7 +520,7 @@ if declaresAppleTargets {
             name: "KernovaTestSupport",
             dependencies: [
                 "KernovaKit", "KernovaPasteboard", "KernovaClipboardItems", "KernovaLogging", "KernovaSynchronization",
-                "KernovaPortableTestSupport", "KernovaTransferProgress", "KernovaStaging",
+                "KernovaPortableTestSupport", "KernovaStaging",
             ],
             swiftSettings: sharedSwiftSettings
         ),

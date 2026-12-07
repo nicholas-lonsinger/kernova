@@ -1,11 +1,11 @@
 import Foundation
+import KernovaPortableTestSupport
 import KernovaSynchronization
-import KernovaTestSupport
 import Testing
 
 @testable import KernovaTransferProgress
 
-@Suite("ClipboardTransferReporter", .caseScoped)
+@Suite("ClipboardTransferReporter")
 @MainActor
 struct ClipboardTransferReporterTests {
     /// A reporter whose dwell passes only when the test releases it from `clock`.
