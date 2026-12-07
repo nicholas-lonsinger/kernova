@@ -41,26 +41,15 @@ public enum X11ConnectFailure: Error, Equatable, Sendable {
     case timedOut(String)
 }
 
-/// One connection to the X server of `DISPLAY` over its local socket, with XFIXES and BIG-REQUESTS: the handshake,
-/// then packets framed in and requests encoded out on one serial queue. It reads nothing past the handshake until
-/// ``start(received:ended:)``.
+/// One connection to the X server of `DISPLAY` over its local socket, with XFIXES and BIG-REQUESTS, handshaken and not
+/// yet read past the handshake: ``start(received:ended:)`` hands it to the channel that reads and writes it.
 public final class X11Connection: Sendable {
     /// What the handshake learned.
     public let setup: X11Setup
     /// XFIXES' first event code.
     private let xfixesFirstEvent: UInt8
-    private let stream: POSIXByteStream
-    private let queue = DispatchQueue(label: "app.kernova.x11")
-    private let state = Locked(State())
-
-    private struct State: Sendable {
-        var received: (@Sendable ([X11Packet]) -> Void)?
-        var ended: (@Sendable (String) -> Void)?
-        var outgoing: [Data] = []
-        var writing = false
-        var inbound = Data()
-        var over = false
-    }
+    /// The socket, until it is started.
+    private let stream: Locked<POSIXByteStream?>
 
     /// Connects to `display`, a `DISPLAY` value, presenting the cookie the authority file at `authority` holds for it,
     /// and completes the handshake — setup, XFIXES 5.0, BIG-REQUESTS and the atoms ``X11Atoms`` names — blocking the
@@ -79,7 +68,7 @@ public final class X11Connection: Sendable {
             self.setup = setup
             self.xfixesFirstEvent = xfixesFirstEvent
             do {
-                stream = try POSIXByteStream(adopting: descriptor)
+                stream = Locked(try POSIXByteStream(adopting: descriptor))
             } catch {
                 throw X11ConnectFailure.closed("adopting the socket: \(error)")
             }
@@ -90,20 +79,67 @@ public final class X11Connection: Sendable {
     }
 
     deinit {
-        stream.shutdown()
+        stream.withLock { $0 }?.shutdown()
     }
 
-    /// Reads the server's packets from now on: each read's whole packets go to `received`, in order, on the
-    /// connection's queue; `ended` hears once, after the last of them, why the connection ended.
+    /// Reads the server's packets from now on: each read's whole packets go to `received`, in order; `ended` hears
+    /// once, after the last of them, why the connection ended. Once only: the channel it returns writes the
+    /// connection, and ends it.
     public func start(
         received: @escaping @Sendable ([X11Packet]) -> Void, ended: @escaping @Sendable (String) -> Void
-    ) {
-        state.withLock { state in
-            state.received = received
-            state.ended = ended
+    ) -> X11Channel {
+        let stream = self.stream.withLock { stream in
+            defer { stream = nil }
+            return stream
         }
+        guard let stream else { preconditionFailure("an X11 connection started twice") }
+        return X11Channel(stream: stream, xfixesFirstEvent: xfixesFirstEvent, received: received, ended: ended)
+    }
+
+    // MARK: Connecting
+
+    /// The display number of a local `DISPLAY`: `:N`, `unix:N`, either with a screen after a dot.
+    private static func displayNumber(_ display: String) throws(X11ConnectFailure) -> Int {
+        guard let colon = display.lastIndex(of: ":") else { throw .noSocket("DISPLAY '\(display)' names no display") }
+        let host = display[..<colon]
+        let number = display[display.index(after: colon)...].prefix { $0 != "." }
+        guard host.isEmpty || host == "unix", let value = Int(number), value >= 0 else {
+            throw .noSocket("DISPLAY '\(display)' names no local display")
+        }
+        return value
+    }
+}
+
+/// A started connection: packets framed in and requests encoded out on one serial queue.
+public final class X11Channel: Sendable {
+    private let stream: POSIXByteStream
+    private let xfixesFirstEvent: UInt8
+    private let queue = DispatchQueue(label: "app.kernova.x11")
+    private let state: Locked<State>
+
+    private struct State: Sendable {
+        let received: @Sendable ([X11Packet]) -> Void
+        var ended: (@Sendable (String) -> Void)?
+        var outgoing: [Data] = []
+        var writing = false
+        /// Once every request sent before ``close()`` is written, the connection ends.
+        var closing = false
+        var inbound = Data()
+        var over = false
+    }
+
+    fileprivate init(
+        stream: POSIXByteStream, xfixesFirstEvent: UInt8, received: @escaping @Sendable ([X11Packet]) -> Void,
+        ended: @escaping @Sendable (String) -> Void
+    ) {
+        self.stream = stream
+        self.xfixesFirstEvent = xfixesFirstEvent
+        state = Locked(State(received: received, ended: ended))
         stream.start(on: queue) { [weak self] event in self?.handle(event) }
-        queue.async { [weak self] in self?.pump() }
+    }
+
+    deinit {
+        stream.shutdown()
     }
 
     /// Sends `requests`, in order after every request sent before.
@@ -117,9 +153,13 @@ public final class X11Connection: Sendable {
         }
     }
 
-    /// Ends the connection.
+    /// Ends the connection once every request sent before is written.
     public func close() {
-        queue.async { [weak self] in self?.finish("closed by this client") }
+        queue.async { [weak self] in
+            guard let self else { return }
+            state.withLock { $0.closing = true }
+            pump()
+        }
     }
 
     private func handle(_ event: ByteStreamEvent) {
@@ -154,20 +194,31 @@ public final class X11Connection: Sendable {
         return packets
     }
 
-    /// Writes what is queued, one write at a time.
+    /// Writes what is queued, one write at a time, and ends the connection once a close finds nothing left to write.
     private func pump() {
-        let chunks = state.withLock { state -> [Data]? in
-            guard state.received != nil, !state.writing, !state.over, !state.outgoing.isEmpty else { return nil }
+        enum Next {
+            case write([Data])
+            case finish
+        }
+        let next = state.withLock { state -> Next? in
+            guard !state.writing, !state.over else { return nil }
+            guard !state.outgoing.isEmpty else { return state.closing ? .finish : nil }
             state.writing = true
             defer { state.outgoing = [] }
-            return state.outgoing
+            return .write(state.outgoing)
         }
-        guard let chunks else { return }
-        stream.write(chunks) { [weak self] error in
-            guard let self else { return }
-            state.withLock { $0.writing = false }
-            if let error { return finish("writing failed: \(error)") }
-            pump()
+        switch next {
+        case .write(let chunks):
+            stream.write(chunks) { [weak self] error in
+                guard let self else { return }
+                state.withLock { $0.writing = false }
+                if let error { return finish("writing failed: \(error)") }
+                pump()
+            }
+        case .finish:
+            finish("closed by this client")
+        case nil:
+            break
         }
     }
 
@@ -181,19 +232,6 @@ public final class X11Connection: Sendable {
         guard let ended else { return }
         stream.shutdown()
         ended(reason)
-    }
-
-    // MARK: Connecting
-
-    /// The display number of a local `DISPLAY`: `:N`, `unix:N`, either with a screen after a dot.
-    private static func displayNumber(_ display: String) throws(X11ConnectFailure) -> Int {
-        guard let colon = display.lastIndex(of: ":") else { throw .noSocket("DISPLAY '\(display)' names no display") }
-        let host = display[..<colon]
-        let number = display[display.index(after: colon)...].prefix { $0 != "." }
-        guard host.isEmpty || host == "unix", let value = Int(number), value >= 0 else {
-            throw .noSocket("DISPLAY '\(display)' names no local display")
-        }
-        return value
     }
 }
 

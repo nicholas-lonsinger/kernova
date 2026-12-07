@@ -24,11 +24,14 @@ public final class X11SelectionClipboard: PlatformClipboard {
 
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "X11Clipboard")
 
-    private let connection: X11Connection
+    private let setup: X11Setup
+    private let channel: X11Channel
     private let connectionLost: @MainActor () -> Void
-    private let inbox = MainActorInbox()
+    private let inbox: MainActorInbox
     private var engine: X11SelectionEngine
+    /// Nothing more is published, read or served: the connection ended, or ``close()`` began.
     private var ended = false
+    private var closing: CheckedContinuation<Void, Never>?
     private var publications: [Int: (publication: ClipboardPublication, released: @MainActor @Sendable () -> Void)] =
         [:]
     private var nextPublication = 0
@@ -41,15 +44,18 @@ public final class X11SelectionClipboard: PlatformClipboard {
     private var observers: [(observation: Weak<Observation>, changed: @MainActor () -> Void)] = []
 
     /// The clipboard of `connection`'s server, which it starts reading; `connectionLost` hears once that the
-    /// connection ended, every publication and holding gone with it.
+    /// connection ended, every publication and holding gone with it, unless ``close()`` ended it.
     public init(connection: X11Connection, connectionLost: @escaping @MainActor () -> Void) {
-        self.connection = connection
+        let inbox = MainActorInbox()
+        let target = Target()
+        self.inbox = inbox
+        setup = connection.setup
+        channel = connection.start(
+            received: { packets in inbox.send { target.clipboard?.received(packets) } },
+            ended: { reason in inbox.send { target.clipboard?.lost(reason) } })
         self.connectionLost = connectionLost
         engine = X11SelectionEngine(setup: connection.setup)
-        let inbox = inbox
-        connection.start(
-            received: { [weak self] packets in inbox.send { self?.received(packets) } },
-            ended: { [weak self] reason in inbox.send { self?.lost(reason) } })
+        target.clipboard = self
         apply(engine.handle(.start))
     }
 
@@ -74,6 +80,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
         let (reading, generation) = await withCheckedContinuation { continuation in
             nextCall += 1
             reads[nextCall] = continuation
+            guard !ended else { return drain() }
             apply(engine.handle(.read(id: nextCall)))
         }
         switch reading {
@@ -93,23 +100,26 @@ public final class X11SelectionClipboard: PlatformClipboard {
         }
     }
 
-    /// Owns the selection with the first item's flavors the vocabulary names, each as every target it is offered as.
+    /// Owns the selection with the publication's item — on a clipboard of one item the plan gives one — as every
+    /// target each of its flavors is offered as.
     public func publish(
         _ publication: ClipboardPublication, released: @escaping @MainActor @Sendable () -> Void
     ) -> Bool {
         guard !ended else { return false }
         nextPublication += 1
-        publications[nextPublication] = (publication, released)
+        let id = nextPublication
         var offered: [X11SelectionEngine.Offered] = []
-        if let item = publication.items.first {
+        for item in publication.items {
             for case .inline(let name, let representation) in item.flavors {
-                for target in connection.setup.atoms.targets(offering: name)
+                for target in setup.atoms.targets(offering: name)
                 where !offered.contains(where: { $0.target == target }) {
                     offered.append(.init(target: target, item: item.index, representation: representation))
                 }
             }
         }
-        apply(engine.handle(.publish(id: nextPublication, concealed: publication.concealed, offered: offered)))
+        apply(engine.handle(.publish(id: id, concealed: publication.concealed, offered: offered)))
+        guard !ended else { return false }
+        publications[id] = (publication, released)
         inbox.send { [weak self] in self?.changed() }
         return true
     }
@@ -118,10 +128,25 @@ public final class X11SelectionClipboard: PlatformClipboard {
     public func retract(
         servingOffer token: Data, withdrawing withdrawal: ClipboardWithdrawal
     ) -> ClipboardRetraction? {
-        guard let id = engine.standingPublication, publications[id]?.publication.offer == token else { return nil }
+        guard !ended, let id = engine.standingPublication, publications[id]?.publication.offer == token else {
+            return nil
+        }
         apply(engine.handle(.retract(id: id)))
         inbox.send { [weak self] in self?.changed() }
         return .cleared
+    }
+
+    /// Ends this clipboard as the connection's end would — every read and serve waiting ends, and every publication
+    /// is released — and gives the selection up; returns once the server has taken every request this clipboard
+    /// sent, then closes the connection without calling `connectionLost`.
+    public func close() async {
+        guard !ended else { return }
+        drain()
+        await withCheckedContinuation { continuation in
+            closing = continuation
+            apply(engine.handle(.close))
+        }
+        channel.close()
     }
 
     // MARK: The engine
@@ -131,6 +156,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
     }
 
     private func pulled(_ id: Int, _ bytes: Data?) {
+        guard !ended else { return }
         apply(engine.handle(.pulled(id: id, bytes)))
     }
 
@@ -138,24 +164,47 @@ public final class X11SelectionClipboard: PlatformClipboard {
         end("The X11 connection ended: \(reason)")
     }
 
-    /// Every publication and holding is gone with the connection, and every read and serve waiting ends.
+    /// The connection is gone, with every publication and holding: what waits ends, and `connectionLost` hears it
+    /// unless a close was under way.
     private func end(_ reason: String) {
+        closing?.resume()
+        closing = nil
         guard !ended else { return }
-        ended = true
         Self.logger.log(.error, "\(reason, privacy: .public)")
-        apply(engine.handle(.connectionEnded))
+        drain()
         connectionLost()
     }
 
-    /// Sends `outputs`' requests, then carries out the rest in order.
+    /// Ends every read and serve this clipboard was asked for and releases every publication, whatever the engine
+    /// holds of them: nothing more is published, read or served.
+    private func drain() {
+        ended = true
+        let reads = reads
+        self.reads = [:]
+        for read in reads.values { read.resume(returning: (.holds(nil, []), engine.generation)) }
+        let serves = serves
+        self.serves = [:]
+        for serve in serves.values { serve.resume(returning: .unavailable) }
+        let publications = publications
+        self.publications = [:]
+        for publication in publications.values { publication.released() }
+    }
+
+    /// Sends `outputs`' requests, then carries out the rest in order; once ended, only what ends a close.
     private func apply(_ outputs: [X11SelectionEngine.Output]) {
-        connection.send(
+        channel.send(
             outputs.compactMap { output in
                 if case .request(let request) = output { request } else { nil }
             })
         for output in outputs {
             switch output {
-            case .request:
+            case .closed:
+                closing?.resume()
+                closing = nil
+            case .failed(let reason):
+                channel.close()
+                end("The X11 connection is ended: \(reason)")
+            case _ where ended, .request:
                 break
             case .released(let id):
                 publications.removeValue(forKey: id)?.released()
@@ -174,9 +223,6 @@ public final class X11SelectionClipboard: PlatformClipboard {
             case .pasteRefused:
                 Self.logger.log(.notice, "A paste's bytes are more than one X11 request carries: refused")
                 onPasteRefused?()
-            case .failed(let reason):
-                connection.close()
-                end("The X11 connection is ended: \(reason)")
             }
         }
     }
@@ -193,6 +239,12 @@ public final class X11SelectionClipboard: PlatformClipboard {
         }
     }
 
+    /// The clipboard the connection's closures reach once it is built.
+    @MainActor
+    private final class Target {
+        weak var clipboard: X11SelectionClipboard?
+    }
+
     // MARK: Holdings
 
     fileprivate var currentGeneration: Int { engine.generation }
@@ -203,6 +255,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
         await withCheckedContinuation { continuation in
             nextCall += 1
             serves[nextCall] = continuation
+            guard !ended else { return drain() }
             apply(engine.handle(.serve(id: nextCall, holder, target: target)))
         }
     }

@@ -10,8 +10,12 @@ import Testing
 /// - (a) bytes served are the bytes of the holding the read found, or the serve fails; bytes answering a consumer are
 ///   the bytes of the publication it asked;
 /// - (c) no read reports this client's own publication, or GNOME's copy of it, as another client's holding;
+/// - (d) an own write moves the generation by one and is what the own generation names; nothing else moves the own
+///   generation, and the generation moves only at a replacement another client made after this client's start, read
+///   since the last move;
 /// and wherever nothing is in flight:
-/// - (b) a read reports what the server's owner holds, and no read or serve is left waiting.
+/// - (b) a read reports what the server's owner holds, and no read or serve is left waiting; and when another
+///   client's change is the server's latest, the generation moved after this client read it.
 @Suite("X11 selection simulation")
 struct X11SelectionSimulationTests {
     @Test(
@@ -174,7 +178,7 @@ struct Simulation {
     mutating func run() throws {
         var world = World(budget: budget)
         do {
-            try world.absorb(world.engine.handle(.start))
+            try world.drive(.start)
             if !budget.fromStart { try world.settle() }
             try explore(world)
         } catch let violation as Violation {
@@ -283,6 +287,14 @@ struct World: Hashable {
     private var atStart: Content?
     private var mutterContent = Content.mutter(serial: 0, .text)
     private var mutterSerial = 0
+    /// The times of the owner changes another client made after this client's first `GetSelectionOwner` was taken.
+    private var othersChanges: Set<UInt32> = []
+    /// The server's latest owner change is one of those, not one of this client's.
+    private var othersChangedLast = false
+
+    // What the engine reported.
+    /// It read a notify of one of ``othersChanges`` and has not moved the generation since.
+    private var unmovedChange = false
 
     // Between them.
     private var outbound: [X11Request] = []
@@ -321,7 +333,8 @@ struct World: Hashable {
             mutterContent: mutterContent, outbound: outbound, inbound: inbound, mutterRequests: mutterRequests,
             asks: asks, pulls: pulls, publicationOf: publicationOf, reads: reads,
             serves: serves.mapValues { Served(holder: $0.0, target: $0.1) }, holding: holding,
-            holdingTarget: holdingTarget)
+            holdingTarget: holdingTarget, othersChanges: othersChanges, othersChangedLast: othersChangedLast,
+            unmovedChange: unmovedChange)
     }
 
     private struct Served: Hashable {
@@ -351,6 +364,9 @@ struct World: Hashable {
         let serves: [Int: Served]
         let holding: X11SelectionEngine.Holder?
         let holdingTarget: X11Atom?
+        let othersChanges: Set<UInt32>
+        let othersChangedLast: Bool
+        let unmovedChange: Bool
     }
 
     var steps: [Step] {
@@ -373,12 +389,12 @@ struct World: Hashable {
         case .serverTakes:
             try serverTakes(outbound.removeFirst())
         case .clientReads:
-            try absorb(engine.handle(.packet(inbound.removeFirst())))
+            try drive(.packet(inbound.removeFirst()))
         case .mutterAnswers:
             mutterAnswers(mutterRequests.removeFirst())
         case .pullCompletes(let index):
             let pull = pulls.remove(at: index)
-            try absorb(engine.handle(.pulled(id: pull.id, Simulation.pulledBytes(pull.publication))))
+            try drive(.pulled(id: pull.id, Simulation.pulledBytes(pull.publication)))
         case .copy(let copy):
             budget.copies.removeFirst()
             mutterCopies(copy)
@@ -386,18 +402,17 @@ struct World: Hashable {
             budget.publishes -= 1
             nextCall += 1
             let id = nextCall
-            let outputs = engine.handle(
+            let outputs = try drive(
                 .publish(
                     id: id, concealed: false,
                     offered: [Atoms.utf8, Atoms.plainUTF8].map { .init(target: $0, item: 0, representation: 0) }))
             for case .request(.createWindow(let window, _, let mask)) in outputs where mask != 0 {
                 publicationOf[window] = id
             }
-            try absorb(outputs)
         case .retract:
             budget.retracts -= 1
             guard let id = engine.standingPublication else { return }
-            try absorb(engine.handle(.retract(id: id)))
+            try drive(.retract(id: id))
         case .ask:
             budget.asks -= 1
             consumerAsks()
@@ -405,20 +420,48 @@ struct World: Hashable {
             budget.reads -= 1
             nextCall += 1
             reads.insert(nextCall)
-            try absorb(engine.handle(.read(id: nextCall)))
+            try drive(.read(id: nextCall))
         case .serve:
             budget.serves -= 1
             guard let holding, let holdingTarget else { return }
             nextCall += 1
             serves[nextCall] = (holding, holdingTarget)
-            try absorb(engine.handle(.serve(id: nextCall, holding, target: holdingTarget)))
+            try drive(.serve(id: nextCall, holding, target: holdingTarget))
         }
     }
 
     // MARK: This client's side
 
+    /// Hands the engine `input` and takes what it gives back, checking (d) and each fact it reports.
+    @discardableResult
+    mutating func drive(_ input: X11SelectionEngine.Input) throws -> [X11SelectionEngine.Output] {
+        let generation = engine.generation
+        let own = engine.ownGeneration
+        if case .packet(.event(_, .ownerChanged(_, _, let time))) = input, othersChanges.contains(time) {
+            unmovedChange = true
+        }
+        let outputs = engine.handle(input)
+        let moves = outputs.filter { $0 == .replaced }.count
+        switch input {
+        case .publish, .retract:
+            guard moves == 0, engine.generation == generation + 1, engine.ownGeneration == engine.generation else {
+                throw Violation(
+                    description: "(d) an own write moved the generation \(generation) to \(engine.generation)")
+            }
+        default:
+            guard engine.generation == generation + moves, engine.ownGeneration == own else {
+                throw Violation(
+                    description: "(d) the generation moved \(generation) to \(engine.generation) with \(moves) "
+                        + "replacements, the own generation \(String(describing: own)) to "
+                        + "\(String(describing: engine.ownGeneration))")
+            }
+        }
+        try absorb(outputs)
+        return outputs
+    }
+
     /// Takes the engine's outputs, checking each fact it reports.
-    mutating func absorb(_ outputs: [X11SelectionEngine.Output]) throws {
+    private mutating func absorb(_ outputs: [X11SelectionEngine.Output]) throws {
         for output in outputs {
             switch output {
             case .request(let request):
@@ -444,7 +487,12 @@ struct World: Hashable {
                 }
             case .failed(let reason):
                 throw Violation(description: "the engine failed: \(reason)")
-            case .released, .replaced, .pasteRefused:
+            case .replaced:
+                guard unmovedChange else {
+                    throw Violation(description: "(d) the generation moved with no other client's change read since")
+                }
+                unmovedChange = false
+            case .released, .pasteRefused, .closed:
                 break
             }
         }
@@ -475,23 +523,25 @@ struct World: Hashable {
         guard reads.isEmpty, serves.isEmpty else {
             throw Violation(description: "(b) nothing is in flight, and reads \(reads) and serves \(serves.keys) wait")
         }
+        guard !(othersChangedLast && unmovedChange) else {
+            throw Violation(description: "(b) another client's change is the latest, and the generation did not move")
+        }
         var probe = self
         probe.budget = Budget()
         probe.nextCall += 1
         let id = probe.nextCall
         probe.reads.insert(id)
         var reading: X11SelectionEngine.Reading?
-        var outputs = probe.engine.handle(.read(id: id))
+        var outputs = try probe.drive(.read(id: id))
         while true {
             for case .readEnded(id, let ended) in outputs { reading = ended }
-            try probe.absorb(outputs)
             if let reading { return try check(reading) }
             guard let step = probe.steps.first(where: \.isInternal) else {
                 throw Violation(description: "(b) a read waits with nothing in flight")
             }
             outputs = []
             switch step {
-            case .clientReads: outputs = probe.engine.handle(.packet(probe.inbound.removeFirst()))
+            case .clientReads: outputs = try probe.drive(.packet(probe.inbound.removeFirst()))
             default: try probe.take(step)
             }
         }
@@ -534,10 +584,10 @@ struct World: Hashable {
             guard windows.removeValue(forKey: window) != nil else { return badWindow(window, request) }
             if owner == window, let id = publicationOf[window] {
                 // A destroyed owner: the selection is unowned, and Mutter owns what its clipboard manager read.
-                setOwner(.none, at: time, holding: .nothing)
+                setOwner(.none, at: time, holding: .nothing, byOthers: true)
                 time += 1
                 mutterContent = .copyOfPublication(id)
-                setOwner(Simulation.mutterWindow, at: time, holding: mutterContent)
+                setOwner(Simulation.mutterWindow, at: time, holding: mutterContent, byOthers: true)
             }
         case .changeProperty(let window, let property, let type, let format, let append, let data):
             guard var target = windows[window] else { return badWindow(window, request) }
@@ -569,7 +619,9 @@ struct World: Hashable {
             guard selection == Atoms.clipboard else { return }
             let changed = requested == 0 ? time : requested
             guard changed >= lastChange, changed <= time else { return }
-            setOwner(window, at: changed, holding: publicationOf[window].map(Content.publication) ?? .nothing)
+            setOwner(
+                window, at: changed, holding: publicationOf[window].map(Content.publication) ?? .nothing,
+                byOthers: false)
         case .getSelectionOwner:
             if atStart == nil { atStart = currentContent }
             inbound.append(ownerReply(sequence, owner))
@@ -622,10 +674,12 @@ struct World: Hashable {
             .error(X11Error(code: 3, sequence: sequence, value: window.rawValue, minorOpcode: 0, majorOpcode: 0)))
     }
 
-    private mutating func setOwner(_ window: X11Window, at changed: UInt32, holding: Content) {
+    private mutating func setOwner(_ window: X11Window, at changed: UInt32, holding: Content, byOthers: Bool) {
         owner = window
         lastChange = changed
         history[Change(owner: window, time: changed)] = holding
+        if byOthers, atStart != nil, selecting { othersChanges.insert(changed) }
+        othersChangedLast = byOthers && atStart != nil && selecting
         if selecting {
             inbound.append(
                 .event(sequence: sequence, .ownerChanged(owner: window, selection: Atoms.clipboard, timestamp: changed))
@@ -641,7 +695,7 @@ struct World: Hashable {
             mutterSerial += 1
             mutterContent = .mutter(serial: mutterSerial, copy)
         }
-        setOwner(Simulation.mutterWindow, at: time, holding: mutterContent)
+        setOwner(Simulation.mutterWindow, at: time, holding: mutterContent, byOthers: true)
     }
 
     /// Mutter answers `request` from what the selection holds when it does.

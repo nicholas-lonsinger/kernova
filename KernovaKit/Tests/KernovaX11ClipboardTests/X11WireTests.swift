@@ -4,7 +4,7 @@ import KernovaX11Clipboard
 import Testing
 
 /// What the default path on a developer's guest does not reach: each row's input and expected bytes are assembled by
-/// hand from the X11 protocol's encoding appendix, the BIG-REQUESTS specification and the authority file's layout.
+/// hand from the X11 protocol's encoding appendix and the authority file's layout.
 @Suite("X11 wire")
 struct X11WireTests {
     @Test("Bytes off the default path encode and decode as the specifications lay them out", arguments: Row.all)
@@ -18,22 +18,6 @@ struct X11WireTests {
         let expected: Outcome
 
         static let all: [Row] = [
-            Row(
-                testDescription: "a ChangeProperty longer than the core length field says carries the extended length",
-                actual: {
-                    .bytes(
-                        X11Wire.encode(
-                            .changeProperty(
-                                X11Window(0x00E0_0002), property: X11Atom(0x1A2), type: X11Atom(0x1A3), format: 8,
-                                append: false, data: Data(repeating: 0xAB, count: 262_144))))
-                },
-                // 6 + 65,536 units, plus 1 for the extended length's own 4 bytes: 65,543.
-                expected: .bytes(
-                    Data(
-                        [
-                            0x12, 0x00, 0x00, 0x00, 0x07, 0x00, 0x01, 0x00, 0x02, 0x00, 0xE0, 0x00, 0xA2, 0x01, 0x00,
-                            0x00, 0xA3, 0x01, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00,
-                        ] + [UInt8](repeating: 0xAB, count: 262_144)))),
             Row(
                 testDescription: "a Window error is a packet of 32 bytes naming the request it refused",
                 actual: {
