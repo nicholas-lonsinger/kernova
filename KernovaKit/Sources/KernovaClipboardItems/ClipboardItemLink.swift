@@ -1,4 +1,10 @@
+#if canImport(Darwin) || os(Linux)
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
+
 import KernovaAgentCore
 import KernovaSynchronization
 import KernovaWire
@@ -39,3 +45,4 @@ public protocol ClipboardHostItemLink: ClipboardItemLink {
     /// follows, and withdrawing `token` calls it off.
     func requestOffer(_ token: Data, _ completion: @escaping @Sendable (WireError?) -> Void)
 }
+#endif

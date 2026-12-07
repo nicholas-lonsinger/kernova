@@ -1,9 +1,10 @@
 import AppIntents
 import Cocoa
+import KernovaClipboardItems
 import KernovaCommandModel
 import KernovaCore
-import KernovaKit
 import KernovaLogging
+import KernovaPasteboard
 import KernovaStaging
 
 @MainActor

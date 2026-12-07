@@ -1,6 +1,6 @@
 import Foundation
 import KernovaAgentCore
-import KernovaKit
+import KernovaPasteboard
 import KernovaSynchronization
 import KernovaTestSupport
 import KernovaTransferProgress

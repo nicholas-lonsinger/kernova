@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
 import KernovaClipboardItems
-import KernovaKit
 import KernovaLogging
+import KernovaPasteboard
 import KernovaStaging
 
 /// The macOS guest's clipboard: the agents' ``SessionPeerClipboard`` over the guest's pasteboard, and what its end

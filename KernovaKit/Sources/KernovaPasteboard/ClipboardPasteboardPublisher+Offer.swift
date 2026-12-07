@@ -1,5 +1,7 @@
 import AppKit
 import Foundation
+import KernovaClipboardItems
+import KernovaKit
 import KernovaLogging
 import KernovaSynchronization
 
@@ -33,6 +35,11 @@ extension ClipboardPasteboardPublisher {
     /// The item specs promising `publication`, as ``publish(_:onReleased:)`` writes them, each fire taking its
     /// main-thread wait from `eventLoopWait`. An item promising a file URL is marked with the staging root the
     /// publication's puller lands its file under (``ClipboardStagingRetirement/marker(landingUnder:)``).
+    ///
+    /// A file flavor is promised as the `public.file-url` of the file its pull landed, the only mechanism by which a
+    /// Finder **Paste** creates a file. Verified 2026-08-15 (macOS 26): an `NSFilePromiseProvider` written to
+    /// `NSPasteboard.general` advertises its promise types, but ⌘V in Finder creates nothing and TextEdit pastes
+    /// nothing, and neither calls the provider's delegate; a `public.file-url` on the same pasteboard pastes in both.
     nonisolated static func itemSpecs(
         for publication: ClipboardPublication,
         eventLoopWait: @escaping @Sendable () -> NestedEventLoopWait? = { NestedEventLoopWait.current() }

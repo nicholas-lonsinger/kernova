@@ -1,24 +1,27 @@
+#if canImport(Darwin) || os(Linux)
 import Foundation
 import KernovaAgentCore
 import KernovaAgentRuntime
 import KernovaClipboardItems
 import KernovaSynchronization
-import KernovaTestSupport
 import KernovaWire
 
 /// The work a set of ``ClipboardWire``s has handed the ends and not yet seen run: a mark queued on the main queue
 /// behind each completion it calls and each batch of events it delivers. What those queued in an end's inbox runs
 /// as main-actor jobs, which the main queue runs in order, so it runs before the mark does.
-final class ClipboardWireWork: Sendable {
+public final class ClipboardWireWork: Sendable {
     private let pending = Locked(0)
     /// Fires each time a piece of that work ran; await it instead of polling.
-    let changed = AsyncGate()
+    public let changed = AsyncGate()
+
+    /// No work handed over.
+    public init() {}
 
     /// Whether nothing handed over is still queued.
-    var isIdle: Bool { pending.withLock { $0 == 0 } }
+    public var isIdle: Bool { pending.withLock { $0 == 0 } }
 
     /// Queues a mark behind whatever the caller just queued on the main queue, counted until it has run.
-    func mark() {
+    public func mark() {
         pending.withLock { $0 += 1 }
         DispatchQueue.main.async {
             self.pending.withLock { $0 -= 1 }
@@ -38,15 +41,15 @@ final class ClipboardWireWork: Sendable {
 /// An offer's open is answered at once, or — on a wire that holds opens — only when the test answers it
 /// (``answerOldestOpen(of:)``): the far side may hear the offer first, as on a real connection, where the answer
 /// hops through the opener's queues.
-final class ClipboardWire: Sendable {
-    enum Side: Sendable, Hashable, CaseIterable {
+public final class ClipboardWire: Sendable {
+    public enum Side: Sendable, Hashable, CaseIterable {
         case host, guest
 
-        var far: Side { self == .host ? .guest : .host }
+        public var far: Side { self == .host ? .guest : .host }
     }
 
     /// What crosses toward one side.
-    enum Message: Sendable, Equatable {
+    public enum Message: Sendable, Equatable {
         /// The far side opened this offer.
         case opened(ItemSetHeaderValue, [OfferedItem])
         /// The host asks this side to offer its clipboard.
@@ -60,9 +63,9 @@ final class ClipboardWire: Sendable {
     }
 
     /// One side's open offer.
-    struct Open: Sendable {
-        let header: ItemSetHeaderValue
-        let items: [OfferedItem]
+    public struct Open: Sendable {
+        public let header: ItemSetHeaderValue
+        public let items: [OfferedItem]
     }
 
     /// A request of the host's as its item registry holds it, until the guest released it and the offer answering
@@ -108,7 +111,7 @@ final class ClipboardWire: Sendable {
     /// Pull `id`'s content from a side's end, asked off the main thread.
     private let content: @Sendable (Side, ItemPullID, PullRequest) -> Result<ItemContent, WireError>
 
-    init(
+    public init(
         work: ClipboardWireWork, holdsOpens: Bool = false,
         deliver: @escaping @Sendable (Side, ItemTransferEvent, ClipboardWire) -> Void,
         content: @escaping @Sendable (Side, ItemPullID, PullRequest) -> Result<ItemContent, WireError> = { _, _, _ in
@@ -122,33 +125,33 @@ final class ClipboardWire: Sendable {
     }
 
     /// `side`'s item calls.
-    func link(_ side: Side) -> Link { Link(wire: self, side: side) }
+    public func link(_ side: Side) -> Link { Link(wire: self, side: side) }
 
     /// The host's link, which can also ask the guest for its clipboard.
-    var hostLink: HostLink { HostLink(items: link(.host)) }
+    public var hostLink: HostLink { HostLink(items: link(.host)) }
 
     // MARK: What the test sees
 
     /// The messages toward `side` not yet delivered, oldest first.
-    func queue(toward side: Side) -> [Message] { state.withLock { $0.queues[side] ?? [] } }
+    public func queue(toward side: Side) -> [Message] { state.withLock { $0.queues[side] ?? [] } }
 
     /// `side`'s open offers, by token.
-    func open(_ side: Side) -> [Data: Open] { state.withLock { $0.local[side] ?? [:] } }
+    public func open(_ side: Side) -> [Data: Open] { state.withLock { $0.local[side] ?? [:] } }
 
     /// The host's requests its side holds, not yet ended.
-    var openRequests: Set<Data> { state.withLock { Set($0.localRequests.keys) } }
+    public var openRequests: Set<Data> { state.withLock { Set($0.localRequests.keys) } }
 
     /// Every offer `side` opened, in order.
-    func opened(_ side: Side) -> [ItemOffer] { state.withLock { $0.opened[side] ?? [] } }
+    public func opened(_ side: Side) -> [ItemOffer] { state.withLock { $0.opened[side] ?? [] } }
 
     /// Every request the host opened, in order.
-    var requests: [Data] { state.withLock(\.requests) }
+    public var requests: [Data] { state.withLock(\.requests) }
 
     /// The tokens of `side`'s offers whose opens are still to be answered, oldest first.
-    func unansweredOpens(_ side: Side) -> [Data] { state.withLock { $0.unanswered[side]?.map(\.token) ?? [] } }
+    public func unansweredOpens(_ side: Side) -> [Data] { state.withLock { $0.unanswered[side]?.map(\.token) ?? [] } }
 
     /// Answers `side`'s oldest open still to be answered, then hands it the events the open caused.
-    func answerOldestOpen(of side: Side) {
+    public func answerOldestOpen(of side: Side) {
         let open = state.withLock { state in
             state.unanswered[side]?.isEmpty == false ? state.unanswered[side]?.removeFirst() : nil
         }
@@ -160,7 +163,7 @@ final class ClipboardWire: Sendable {
 
     /// The oldest message toward `side`, an offer, never reaches its end: `side`'s item registry resets it
     /// `TOO_LARGE`, as it does an offer over the budget its far side's open offers share.
-    func refuseOverBudget(toward side: Side) {
+    public func refuseOverBudget(toward side: Side) {
         let events = state.withLock { state -> [ItemTransferEvent] in
             guard case .opened(let header, _)? = state.queues[side]?.first else { return [] }
             state.queues[side]?.removeFirst()
@@ -172,7 +175,7 @@ final class ClipboardWire: Sendable {
     }
 
     /// Ends the connection: nothing queued arrives, and nothing more is carried.
-    func cut() {
+    public func cut() {
         state.withLock { state in
             state.cut = true
             state.queues = [.host: [], .guest: []]
@@ -188,7 +191,7 @@ final class ClipboardWire: Sendable {
     /// end of an offer reaches its opener after the open's answer, which the connection gave before the far side
     /// could hear of the offer.
     @discardableResult
-    func deliverNext(toward side: Side) -> Message? {
+    public func deliverNext(toward side: Side) -> Message? {
         let answering: Data? = state.withLock { state in
             switch state.queues[side]?.first {
             case .released(let token)?, .refused(let token, _)?:
@@ -416,32 +419,32 @@ final class ClipboardWire: Sendable {
     }
 
     /// One side's item calls into the wire.
-    struct Link: ClipboardItemLink {
+    public struct Link: ClipboardItemLink {
         let wire: ClipboardWire
         let side: Side
 
-        func offerItems(_ offer: ItemOffer, _ completion: @escaping @Sendable (WireError?) -> Void) {
+        public func offerItems(_ offer: ItemOffer, _ completion: @escaping @Sendable (WireError?) -> Void) {
             wire.offer(offer, from: side, completion)
         }
 
-        func withdrawOffer(_ token: Data, code: ErrorCode) { wire.withdraw(token, code: code, from: side) }
-        func releaseOffer(_ token: Data) { wire.release(token, from: side) }
-        func refuseOffer(_ token: Data, _ error: WireError) { wire.refuse(token, error, from: side) }
+        public func withdrawOffer(_ token: Data, code: ErrorCode) { wire.withdraw(token, code: code, from: side) }
+        public func releaseOffer(_ token: Data) { wire.release(token, from: side) }
+        public func refuseOffer(_ token: Data, _ error: WireError) { wire.refuse(token, error, from: side) }
 
-        func readItem(_ token: Data, item: UInt32, _ completion: @escaping @Sendable (OfferedItem?) -> Void) {
+        public func readItem(_ token: Data, item: UInt32, _ completion: @escaping @Sendable (OfferedItem?) -> Void) {
             completion(wire.readItem(token, item: item, from: side))
             wire.work.mark()
         }
 
-        func pullItem(
+        public func pullItem(
             _ order: ItemPullOrder, _ completion: @escaping @Sendable (Result<ItemPullID, WireError>) -> Void
         ) {
             wire.pull(order, from: side, completion)
         }
 
-        func cancelPull(_ id: ItemPullID) {}
+        public func cancelPull(_ id: ItemPullID) {}
 
-        func order(
+        public func order(
             token: Data, item: UInt32, representation: UInt32, byteCeiling: UInt64, landing: ItemLanding,
             budget: ByteBudget?
         ) throws(WireError) -> ItemPullOrder {
@@ -455,34 +458,34 @@ final class ClipboardWire: Sendable {
     }
 
     /// The host's calls into the wire: its item calls, and its requests that the guest offer its clipboard.
-    struct HostLink: ClipboardHostItemLink {
+    public struct HostLink: ClipboardHostItemLink {
         let items: Link
 
-        func requestOffer(_ token: Data, _ completion: @escaping @Sendable (WireError?) -> Void) {
+        public func requestOffer(_ token: Data, _ completion: @escaping @Sendable (WireError?) -> Void) {
             items.wire.requestOffer(token, completion)
         }
 
-        func offerItems(_ offer: ItemOffer, _ completion: @escaping @Sendable (WireError?) -> Void) {
+        public func offerItems(_ offer: ItemOffer, _ completion: @escaping @Sendable (WireError?) -> Void) {
             items.offerItems(offer, completion)
         }
 
-        func withdrawOffer(_ token: Data, code: ErrorCode) { items.withdrawOffer(token, code: code) }
-        func releaseOffer(_ token: Data) { items.releaseOffer(token) }
-        func refuseOffer(_ token: Data, _ error: WireError) { items.refuseOffer(token, error) }
+        public func withdrawOffer(_ token: Data, code: ErrorCode) { items.withdrawOffer(token, code: code) }
+        public func releaseOffer(_ token: Data) { items.releaseOffer(token) }
+        public func refuseOffer(_ token: Data, _ error: WireError) { items.refuseOffer(token, error) }
 
-        func readItem(_ token: Data, item: UInt32, _ completion: @escaping @Sendable (OfferedItem?) -> Void) {
+        public func readItem(_ token: Data, item: UInt32, _ completion: @escaping @Sendable (OfferedItem?) -> Void) {
             items.readItem(token, item: item, completion)
         }
 
-        func pullItem(
+        public func pullItem(
             _ order: ItemPullOrder, _ completion: @escaping @Sendable (Result<ItemPullID, WireError>) -> Void
         ) {
             items.pullItem(order, completion)
         }
 
-        func cancelPull(_ id: ItemPullID) { items.cancelPull(id) }
+        public func cancelPull(_ id: ItemPullID) { items.cancelPull(id) }
 
-        func order(
+        public func order(
             token: Data, item: UInt32, representation: UInt32, byteCeiling: UInt64, landing: ItemLanding,
             budget: ByteBudget?
         ) throws(WireError) -> ItemPullOrder {
@@ -492,3 +495,4 @@ final class ClipboardWire: Sendable {
         }
     }
 }
+#endif

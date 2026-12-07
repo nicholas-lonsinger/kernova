@@ -4,7 +4,8 @@ import KernovaTestSupport
 import KernovaWire
 import Testing
 
-@testable import KernovaKit
+@testable import KernovaClipboardItems
+@testable import KernovaPasteboard
 
 /// The one place a clipboard publication reaches a pasteboard: how every write
 /// is marked, what a failed one leaves behind, when a write is still this

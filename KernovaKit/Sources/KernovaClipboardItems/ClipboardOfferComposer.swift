@@ -1,4 +1,10 @@
+#if canImport(Darwin) || os(Linux)
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
+
 import KernovaWire
 
 /// What a clipboard holding offers: the one place each fact a read of a platform clipboard reported becomes a
@@ -182,3 +188,4 @@ extension Representation {
         return representation
     }
 }
+#endif

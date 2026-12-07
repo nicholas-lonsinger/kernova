@@ -1,4 +1,10 @@
+#if canImport(Darwin) || os(Linux)
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
+
 import KernovaStaging
 import KernovaWire
 
@@ -342,3 +348,4 @@ public enum ClipboardRetraction: Equatable, Sendable {
     /// Everything: the withdrawal left every item and flavor.
     case keptEverything
 }
+#endif

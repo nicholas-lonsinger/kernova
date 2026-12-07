@@ -1,7 +1,8 @@
 import Foundation
 import KernovaAgentHost
+import KernovaClipboardItems
 import KernovaCommandModel
-import KernovaKit
+import KernovaPasteboard
 
 #if SWIFT_PACKAGE
 import KernovaStaging

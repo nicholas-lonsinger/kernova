@@ -3,6 +3,7 @@ import Foundation
 import KernovaAgentCore
 import KernovaAgentHost
 import KernovaAgentRuntime
+import KernovaClipboardItems
 import KernovaCommandModel
 import KernovaTestSupport
 import KernovaWire
@@ -10,7 +11,7 @@ import Testing
 
 @testable import KernovaCore
 @testable import KernovaCoreTestSupport
-@testable import KernovaKit
+@testable import KernovaPasteboard
 
 /// A VM's clipboard over the guest agent's CLIPBOARD items, driven through its agent hub with a probe standing in
 /// for the guest's connection and a host pasteboard the test alone polls: what the hub is asked to send, what the

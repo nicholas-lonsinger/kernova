@@ -1,5 +1,5 @@
 import Foundation
-import KernovaTestSupport
+import KernovaPortableTestSupport
 import Testing
 
 @testable import KernovaTransferProgress
@@ -30,7 +30,7 @@ private final class Recorder {
     }
 }
 
-@Suite("ClipboardTransferOperation", .caseScoped)
+@Suite("ClipboardTransferOperation")
 @MainActor
 struct ClipboardTransferOperationTests {
     private static let revealDelay = ClipboardTransferOperation.defaultRevealDelay

@@ -1,8 +1,8 @@
 import Foundation
 import KernovaAgentHost
 import KernovaCommandModel
-import KernovaKit
 import KernovaLogging
+import KernovaPasteboard
 
 /// The set of VMs the app knows about, the arrivals becoming ones, and the
 /// bookkeeping that keeps them in step with the bundles on disk: membership

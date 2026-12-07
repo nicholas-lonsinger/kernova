@@ -2,7 +2,7 @@ import Foundation
 import KernovaAgentHost
 import KernovaClipboardItems
 import KernovaCommandModel
-import KernovaKit
+import KernovaPasteboard
 import KernovaWire
 
 /// Whether the VM display takes files dragged onto it, and if not, why.

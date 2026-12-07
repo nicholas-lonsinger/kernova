@@ -1,85 +1,61 @@
-import AppKit
+#if canImport(Darwin) || os(Linux)
 import Foundation
 import KernovaAgentCore
 import KernovaAgentRuntime
 import KernovaClipboardItems
 import KernovaLogging
 import KernovaStaging
-import KernovaTestSupport
 import KernovaTransferProgress
 import KernovaWire
 
-@testable import KernovaKit
-
-/// A host's ``ClipboardEnd`` and a guest's over two fake pasteboards their test alone polls, joined by a
+/// A host's ``ClipboardEnd`` and a guest's over two platform clipboards their test alone drives, joined by a
 /// ``ClipboardWire`` whose messages cross only when the test delivers them: everything either end does runs as the
 /// test steps it, and ``settle()`` waits until what a step set off has run. A pair that holds its steps also
-/// lands each read of a pasteboard and answers each offer's open only when the test says so.
+/// lands each read of a clipboard and answers each offer's open only when the test says so.
 @MainActor
-final class ClipboardEndPair {
-    typealias Side = ClipboardWire.Side
+public final class ClipboardEndPair<Clipboard: PairedClipboard> {
+    public typealias Side = ClipboardWire.Side
 
-    /// What a side's pasteboard holds, by the name each copy's one type carries.
-    enum Holding: Equatable, CustomStringConvertible {
-        case nothing
-        /// A copy of this side's user's.
-        case user(String)
-        /// This end's promised write of the far side's offer of a copy.
-        case write(String)
-        /// Data this end wrote, promising nothing.
-        case data
-
-        var description: String {
-            switch self {
-            case .nothing: "nothing"
-            case .user(let name): "user copy \(name)"
-            case .write(let name): "promised write of \(name)"
-            case .data: "written data"
-            }
-        }
-    }
-
-    let hostPasteboard = FakePasteboard(pollsOnlyWhenTold: true)
-    let guestPasteboard = FakePasteboard(pollsOnlyWhenTold: true)
-    let host: ClipboardEnd<ClipboardHost>
-    let guest: ClipboardEnd<ClipboardGuest>
-    /// Each end's clipboard: the Mac's, over its fake pasteboard.
-    private let hostClipboard: HeldReadClipboard
-    private let guestClipboard: HeldReadClipboard
-    let work = ClipboardWireWork()
+    public let host: ClipboardEnd<ClipboardHost>
+    public let guest: ClipboardEnd<ClipboardGuest>
+    private let hostClipboard: Clipboard
+    private let guestClipboard: Clipboard
+    /// Each end's clipboard as the end reads it, its reads held for the test.
+    private let hostReads: HeldReadClipboard
+    private let guestReads: HeldReadClipboard
+    public let work = ClipboardWireWork()
     /// The connection now; nil while the ends are unlinked.
-    private(set) var wire: ClipboardWire?
+    public private(set) var wire: ClipboardWire?
     /// Every event each end emitted, in order.
-    private(set) var events: [Side: [ClipboardEndEvent]] = [.host: [], .guest: []]
-    /// How many reads of its pasteboard each end began.
+    public private(set) var events: [Side: [ClipboardEndEvent]] = [.host: [], .guest: []]
+    /// How many reads of its clipboard each end began.
     private var readsBegun: [Side: Int] = [.host: 0, .guest: 0]
     private let holdsSteps: Bool
-
-    private static let typePrefix = "com.kernova.test.copy."
-    private static let logger = KernovaLogger(subsystem: "app.kernova.tests", category: "ClipboardEndPair")
 
     /// Two ends under `gate`, each allowed to offer, under `pasteCeiling`, over a fresh connection that comes up —
     /// once they ``settle()`` — after each side `copied` names holds that copy; holding each read's landing and each
     /// open's answer for the test when `holdsSteps`.
-    init(
+    public init(
         staging: ProcessStagingRoot, gate: ClipboardOfferGate, copied: [Side: String] = [:],
         holdsSteps: Bool = false, pasteCeiling: @escaping @Sendable () -> Int = { ClipboardPasteLimit.defaultBytes }
     ) {
         self.holdsSteps = holdsSteps
-        hostClipboard = HeldReadClipboard(over: hostPasteboard, label: "pair-host", staging, holdsReads: holdsSteps)
-        guestClipboard = HeldReadClipboard(over: guestPasteboard, label: "pair-guest", staging, holdsReads: holdsSteps)
+        hostClipboard = Clipboard(label: "pair-host", staging: staging)
+        guestClipboard = Clipboard(label: "pair-guest", staging: staging)
+        hostReads = HeldReadClipboard(over: hostClipboard.clipboard, holdsReads: holdsSteps)
+        guestReads = HeldReadClipboard(over: guestClipboard.clipboard, holdsReads: holdsSteps)
         host = ClipboardEnd(
-            clipboard: hostClipboard, gate: gate, stagingLabel: "pair-host", stagingRoot: staging,
+            clipboard: hostReads, gate: gate, stagingLabel: "pair-host", stagingRoot: staging,
             pasteCeiling: pasteCeiling,
             reports: ClipboardEndReports(reporter: ClipboardTransferReporter(), peerName: { "guest" }),
-            logger: Self.logger)
+            logger: pairLogger)
         guest = ClipboardEnd(
-            clipboard: guestClipboard, gate: gate, stagingLabel: "pair-guest", stagingRoot: staging,
+            clipboard: guestReads, gate: gate, stagingLabel: "pair-guest", stagingRoot: staging,
             pasteCeiling: pasteCeiling,
             reports: ClipboardEndReports(reporter: ClipboardTransferReporter(), peerName: { "host" }),
-            logger: Self.logger)
-        for clipboard in [hostClipboard, guestClipboard] {
-            clipboard.readsChanged = { [work] in work.changed.notify() }
+            logger: pairLogger)
+        for reads in [hostReads, guestReads] {
+            reads.readsChanged = { [work] in work.changed.notify() }
         }
         host.onEvent = { [weak self] in self?.heard($0, from: .host) }
         guest.onEvent = { [weak self] in self?.heard($0, from: .guest) }
@@ -89,24 +65,25 @@ final class ClipboardEndPair {
         linkUp()
     }
 
-    func pasteboard(_ side: Side) -> FakePasteboard { side == .host ? hostPasteboard : guestPasteboard }
+    /// `side`'s clipboard.
+    public func clipboard(_ side: Side) -> Clipboard { side == .host ? hostClipboard : guestClipboard }
 
-    private func clipboard(_ side: Side) -> HeldReadClipboard { side == .host ? hostClipboard : guestClipboard }
+    private func reads(_ side: Side) -> HeldReadClipboard { side == .host ? hostReads : guestReads }
 
     // MARK: Steps
 
-    /// `side`'s user copies the one-type item `name` names.
-    func copy(_ name: String, on side: Side) {
-        pasteboard(side).setItem([(type: NSPasteboard.PasteboardType(Self.typePrefix + name), data: Data(name.utf8))])
+    /// `side`'s user copies the one-flavor item `name` names.
+    public func copy(_ name: String, on side: Side) {
+        clipboard(side).copy(name)
     }
 
-    /// A tick of both pasteboards' watches, the host's first.
-    func poll() {
-        ClipboardPasteboardWatch.pollForTesting(hostPasteboard)
-        ClipboardPasteboardWatch.pollForTesting(guestPasteboard)
+    /// Both clipboards tell their observers what changed, the host's first.
+    public func poll() {
+        hostClipboard.notifyChange()
+        guestClipboard.notifyChange()
     }
 
-    func setGate(_ gate: ClipboardOfferGate, on side: Side) {
+    public func setGate(_ gate: ClipboardOfferGate, on side: Side) {
         switch side {
         case .host: host.setGate(gate)
         case .guest: guest.setGate(gate)
@@ -114,29 +91,27 @@ final class ClipboardEndPair {
     }
 
     /// Whether the guest may offer: its session owns the console.
-    func setGuestMayOffer(_ mayOffer: Bool) {
+    public func setGuestMayOffer(_ mayOffer: Bool) {
         guest.setMayOffer(mayOffer)
     }
 
-    /// The oldest read of `side`'s pasteboard waiting to land lands; false when none waits.
+    /// The oldest read of `side`'s clipboard waiting to land lands; false when none waits.
     @discardableResult
-    func landRead(on side: Side) -> Bool {
-        clipboard(side).landOldestRead()
+    public func landRead(on side: Side) -> Bool {
+        reads(side).landOldestRead()
     }
 
-    /// How many reads of `side`'s pasteboard wait to land.
-    func heldReads(on side: Side) -> Int { clipboard(side).heldReadCount }
+    /// How many reads of `side`'s clipboard wait to land.
+    public func heldReads(on side: Side) -> Int { reads(side).heldReadCount }
 
-    /// `side` pastes its pasteboard's first promised type, the bytes it gets back; nil when it holds no promise, or
-    /// the paste got nothing.
-    func paste(on side: Side) async throws -> Data? {
-        let board = pasteboard(side)
-        guard let type = board.promisedTypes.first else { return nil }
-        return try await offCooperativePool { board.invokeProvider(forType: type) }
+    /// `side` pastes the first flavor its publication of the far side's offer promises, the bytes it gets back; nil
+    /// when nothing is published, or the paste got nothing.
+    public func paste(on side: Side) async throws -> Data? {
+        try await clipboard(side).paste()
     }
 
     /// A fresh connection carries the clipboard on both ends, once they ``settle()``.
-    func linkUp() {
+    public func linkUp() {
         let host = host
         let guest = guest
         // Weak: each end holds the wire through its link.
@@ -159,7 +134,7 @@ final class ClipboardEndPair {
     }
 
     /// The connection ends on both ends, once they ``settle()``.
-    func linkDown() {
+    public func linkDown() {
         wire?.cut()
         wire = nil
         host.linkChanged(nil)
@@ -167,38 +142,28 @@ final class ClipboardEndPair {
         work.mark()
     }
 
-    /// Suspends until nothing a step set off is still to run: no read of either pasteboard in flight but one waiting
+    /// Suspends until nothing a step set off is still to run: no read of either clipboard in flight but one waiting
     /// to land, and no event or completion the wire handed an end still queued.
-    func settle() async throws {
+    public func settle() async throws {
         try await work.changed.wait {
             self.work.isIdle
                 && Side.allCases.allSatisfy { side in
-                    let clipboard = self.clipboard(side)
-                    return clipboard.readsReachedLanding == self.readsBegun[side] && clipboard.landingsDone
+                    let reads = self.reads(side)
+                    return reads.readsReachedLanding == self.readsBegun[side] && reads.landingsDone
                 }
         }
     }
 
     // MARK: What the test sees
 
-    /// What `side`'s pasteboard holds.
-    func holding(_ side: Side) -> Holding {
-        let board = pasteboard(side)
-        let promised = board.promisedTypesByItem
-        if !promised.isEmpty { return .write(Self.names(promised.flatMap { $0 })) }
-        if board.dataByItem.contains(where: { !$0.isEmpty }) { return .data }
-        let types = board.items.flatMap(\.types)
-        return types.isEmpty ? .nothing : .user(Self.names(types))
+    /// What `side`'s clipboard holds.
+    public func holding(_ side: Side) -> PairedClipboardHolding {
+        clipboard(side).holding
     }
 
     /// The copy `offer` carries, by its name.
-    static func name(of offer: [OfferedItem]) -> String {
-        names(offer.flatMap(\.representations).map { NSPasteboard.PasteboardType($0.type.appleUTI ?? "") })
-    }
-
-    private static func names(_ types: [NSPasteboard.PasteboardType]) -> String {
-        types.map { $0.rawValue.hasPrefix(typePrefix) ? String($0.rawValue.dropFirst(typePrefix.count)) : $0.rawValue }
-            .joined(separator: "+")
+    public static func name(of offer: [OfferedItem]) -> String {
+        offer.flatMap(\.representations).map { Clipboard.copyName(of: $0.type) }.joined(separator: "+")
     }
 
     private func heard(_ event: ClipboardEndEvent, from side: Side) {
@@ -208,12 +173,14 @@ final class ClipboardEndPair {
     }
 }
 
-/// The Mac's clipboard over a fake pasteboard, whose test decides when each read an end makes of it lands: a read
-/// waits, once the Mac's clipboard has read it, until ``landOldestRead()`` lets it land, so what happens between a
-/// read's start and its end rests on the test's steps alone.
+private let pairLogger = KernovaLogger(subsystem: "app.kernova.tests", category: "ClipboardEndPair")
+
+/// A platform clipboard whose test decides when each read an end makes of it lands: a read waits, once the platform
+/// clipboard has read it, until ``landOldestRead()`` lets it land, so what happens between a read's start and its end
+/// rests on the test's steps alone.
 @MainActor
 private final class HeldReadClipboard: PlatformClipboard {
-    private let clipboard: NSPasteboardClipboard
+    private let clipboard: any PlatformClipboard
     /// Whether each read waits for ``landOldestRead()``; off, every read lands as soon as it has read.
     private let holdsReads: Bool
     /// Hears each read reaching its landing, held or not, and each held read landing.
@@ -223,11 +190,9 @@ private final class HeldReadClipboard: PlatformClipboard {
     private var heldReads: [CheckedContinuation<Void, Never>] = []
     private var landing = 0
 
-    /// The clipboard over `pasteboard`, with a provider registry and a ledger of its own.
-    init(over pasteboard: FakePasteboard, label: String, _ staging: ProcessStagingRoot, holdsReads: Bool) {
-        clipboard = NSPasteboardClipboard(
-            pasteboard: pasteboard, stagingLabel: label, stagingRoot: staging,
-            providerRegistry: LazyClipboardProviderRegistry(), ledger: ClipboardWriteLedger())
+    /// `clipboard`, its reads held when `holdsReads`.
+    init(over clipboard: any PlatformClipboard, holdsReads: Bool) {
+        self.clipboard = clipboard
         self.holdsReads = holdsReads
     }
 
@@ -280,3 +245,4 @@ private final class HeldReadClipboard: PlatformClipboard {
         clipboard.retract(servingOffer: token, withdrawing: withdrawal)
     }
 }
+#endif

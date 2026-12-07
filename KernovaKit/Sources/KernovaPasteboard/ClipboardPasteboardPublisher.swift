@@ -1,5 +1,7 @@
 import AppKit
 import Foundation
+import KernovaClipboardItems
+import KernovaKit
 
 // MARK: - Seams
 

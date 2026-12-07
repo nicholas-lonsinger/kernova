@@ -1,25 +1,28 @@
+#if canImport(Darwin) || os(Linux)
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
+
 import KernovaStaging
 import KernovaSynchronization
 
-/// The local temp directories streamed file representations land in, so a
-/// receiver can put a concrete `public.file-url` on the pasteboard — the only
-/// mechanism by which a Finder **Paste** creates a file. Verified 2026-08-15
-/// (macOS 26): an `NSFilePromiseProvider` written to `NSPasteboard.general`
-/// advertises its promise types, but ⌘V in Finder creates nothing and TextEdit
-/// pastes nothing, and neither calls the provider's delegate; a `public.file-url`
-/// on the same pasteboard pastes in both.
+/// The local directories the far side's file representations land in, so a
+/// platform clipboard can publish each as a reference to a file this side
+/// holds (``ClipboardPublication/Flavor/file(representation:)``).
 ///
 /// One directory per offer generation; the newest ``maxGenerations`` are kept,
-/// so a pasteboard URL a newer offer replaced survives while Finder copies it
-/// out, and the generation past them deletes the oldest, retracting nothing
-/// from the pasteboard. An eviction deletes no file a write of this side names,
-/// or an offer can still serve: a far-side offer's pulls land in its own
-/// generation only while this side's write of it stands, and every later
-/// offer's write replaces what an earlier one left, a pasted file kept
-/// included; this side's own offer calls its promises in to a generation of
-/// its own, which only the far side's pulls of that offer read, and only while
-/// it is this side's one open offer.
+/// so a file a newer offer's publication replaced survives while a paste of it
+/// still copies it out, and the generation past them deletes the oldest,
+/// retracting nothing from the clipboard. An eviction deletes no file a
+/// publication of this side names, or an offer can still serve: a far-side
+/// offer's pulls land in its own generation only while this side's publication
+/// of it stands, and every later offer's publication replaces what an earlier
+/// one left, a pasted file kept included; this side's own offer calls in what
+/// its clipboard holds only as a promise to a generation of its own, which only
+/// the far side's pulls of that offer read, and only while it is this side's
+/// one open offer.
 ///
 /// Each instance owns a private root (the label plus a per-instance component)
 /// under its process's ``ProcessStagingRoot``. What it keeps stays for as long
@@ -64,22 +67,13 @@ public final class ClipboardFileStaging: Sendable {
 
     private let state = Locked(State())
 
-    /// This process's root for clipboard staging, the host's and the guest
-    /// agent's alike, whose process end and next launch withdraw every item of
-    /// the general pasteboard whose file lands in what they leave or remove
-    /// (``ClipboardStagingRetirement``).
-    public static let processRoot = ProcessStagingRoot(
-        parent: FileManager.default.temporaryDirectory.appendingPathComponent(
-            "KernovaClipboardStaging", isDirectory: true),
-        retirement: ClipboardStagingRetirement())
-
     /// Staging that keeps the newest ``maxGenerations`` generations.
     ///
     /// - Parameters:
     ///   - label: distinguishes co-resident roots (e.g. `"agent"` vs `"host"`).
     ///     The root nests a unique per-instance component under the label, so two
     ///     same-label instances never share a root.
-    ///   - root: the process root the label nests under — ``processRoot`` in
+    ///   - root: the process root the label nests under — the process's own in
     ///     production.
     public init(label: String, root: ProcessStagingRoot) {
         stagingRoot = root
@@ -103,3 +97,4 @@ public final class ClipboardFileStaging: Sendable {
         }
     }
 }
+#endif

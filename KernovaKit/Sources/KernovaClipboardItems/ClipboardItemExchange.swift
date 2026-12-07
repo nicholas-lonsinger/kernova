@@ -1,8 +1,13 @@
-import Dispatch
+#if canImport(Darwin) || os(Linux)
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
+
+import Dispatch
 import KernovaAgentCore
 import KernovaAgentRuntime
-import KernovaKit
 import KernovaLogging
 import KernovaStaging
 import KernovaSynchronization
@@ -739,3 +744,4 @@ public final class ClipboardServeWaits: Sendable {
         }
     }
 }
+#endif

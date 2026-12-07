@@ -3,7 +3,7 @@ import Foundation
 import KernovaTestSupport
 import Testing
 
-@testable import KernovaKit
+@testable import KernovaPasteboard
 import KernovaSynchronization
 
 /// Exercises the shared `LazyClipboardDataProvider`.

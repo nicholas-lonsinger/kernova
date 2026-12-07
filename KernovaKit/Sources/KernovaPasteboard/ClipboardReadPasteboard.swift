@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import KernovaKit
 
 /// The reads one pasteboard item answers, item-scoped rather than resolved
 /// across the pasteboard: an intake decides a file copy from *every* item's own

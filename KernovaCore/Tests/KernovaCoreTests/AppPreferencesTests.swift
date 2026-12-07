@@ -1,6 +1,6 @@
 import Foundation
+import KernovaClipboardItems
 import KernovaCommandModel
-import KernovaKit
 import KernovaTestSupport
 import Testing
 

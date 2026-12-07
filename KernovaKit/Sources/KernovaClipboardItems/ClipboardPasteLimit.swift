@@ -1,4 +1,9 @@
+#if canImport(Darwin) || os(Linux)
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
 
 /// The ceiling on what one clipboard offer's pulls land, its files and every
 /// other representation together, and the ladder of values a user may select
@@ -78,10 +83,8 @@ public enum ClipboardPasteLimit {
             value /= 1024
             unitIndex += 1
         }
-        let rounded = (value * 10).rounded() / 10
-        let number =
-            rounded == rounded.rounded()
-            ? String(Int(rounded)) : String(format: "%.1f", rounded)
+        let tenths = Int((value * 10).rounded())
+        let number = tenths % 10 == 0 ? "\(tenths / 10)" : "\(tenths / 10).\(tenths % 10)"
         return "\(number) \(units[unitIndex])"
     }
 
@@ -95,3 +98,4 @@ public enum ClipboardPasteLimit {
         return max(1, Int(seconds.rounded()))
     }
 }
+#endif

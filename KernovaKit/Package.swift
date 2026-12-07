@@ -114,11 +114,16 @@ var targets: [Target] = [
         name: "KernovaISO9660",
         swiftSettings: sharedSwiftSettings
     ),
-    // The scratch directory, test waits and interposed file system of the test targets that cannot
-    // reach `KernovaTestSupport`, which re-exports it.
+    // The scratch directory, test waits, engine clocks and interposed file system of the test targets that cannot
+    // reach `KernovaTestSupport`, which re-exports it; and the clipboard end's harness, whose sweep macOS runs over
+    // the Mac's pasteboard adapter and Linux over the fake.
     .target(
         name: "KernovaPortableTestSupport",
-        dependencies: ["KernovaFileTree", "KernovaSynchronization", "CKernovaShims"],
+        dependencies: [
+            "KernovaFileTree", "KernovaSynchronization", "KernovaTransferProgress", "KernovaClipboardItems",
+            "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaStaging", "KernovaLogging",
+            "CKernovaShims",
+        ],
         swiftSettings: sharedSwiftSettings
     ),
     // The Linux agent's display version, which Tools/build-linux-guest-agent.sh
@@ -220,6 +225,18 @@ var targets: [Target] = [
     .target(
         name: "KernovaTransferProgress",
         dependencies: ["KernovaAgentCore", "KernovaWire", "KernovaLogging", "KernovaSynchronization", "CKernovaShims"],
+        swiftSettings: sharedSwiftSettings
+    ),
+    // The clipboard over the agent connection's items, the same at the host and the macOS guest agent: the seam to a
+    // platform's clipboard (`PlatformClipboard`), what a copy offers and how the far side's offer is published, the
+    // end, and the pulls that land the far side's representations. Its sources, like `KernovaStaging`'s, compile
+    // only for Darwin and Linux.
+    .target(
+        name: "KernovaClipboardItems",
+        dependencies: [
+            "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaLogging", "KernovaSynchronization",
+            "KernovaTransferProgress", "KernovaStaging", "KernovaItemTransfer", "KernovaFileTree",
+        ],
         swiftSettings: sharedSwiftSettings
     ),
     // The deterministic, fault-injecting harness that runs `KernovaAgentCore`
@@ -370,15 +387,24 @@ var targets: [Target] = [
         name: "KernovaPortableTests",
         dependencies: [
             "KernovaLogging", "KernovaSynchronization", "KernovaDigest", "KernovaISO9660", "KernovaStaging",
-            "KernovaPortableTestSupport",
+            "KernovaTransferProgress", "KernovaPortableTestSupport",
         ],
+        swiftSettings: sharedSwiftSettings
+    ),
+    // Like `KernovaPortableTests`, it cannot reach `KernovaTestSupport`. Its suites, like the target they test,
+    // compile only for Darwin and Linux.
+    .testTarget(
+        name: "KernovaClipboardItemsTests",
+        dependencies: ["KernovaClipboardItems", "KernovaStaging", "KernovaPortableTestSupport"],
         swiftSettings: sharedSwiftSettings
     ),
 ]
 
 if declaresAppleTargets {
     products += [
-        .library(name: "KernovaKit", targets: ["KernovaKit", "KernovaTransferProgress", "KernovaStaging"]),
+        .library(
+            name: "KernovaKit",
+            targets: ["KernovaKit", "KernovaTransferProgress", "KernovaStaging", "KernovaPasteboard"]),
         .library(name: "KernovaCommandModel", targets: ["KernovaCommandModel"]),
         .library(name: "KernovaAppKitShared", targets: ["KernovaAppKitShared"]),
         // Static for the reasons `KernovaLogging`'s comment gives, so read it
@@ -425,8 +451,6 @@ if declaresAppleTargets {
             dependencies: [
                 "KernovaLogging",
                 "KernovaSynchronization",
-                "KernovaFileTree",
-                "KernovaWire",
                 "KernovaTransferProgress",
                 "KernovaStaging",
             ],
@@ -439,13 +463,13 @@ if declaresAppleTargets {
             dependencies: ["KernovaLogging", "KernovaSynchronization", "KernovaStaging"],
             swiftSettings: sharedSwiftSettings
         ),
-        // The clipboard over the agent connection's items, the same at the host and the macOS guest agent: a
-        // platform clipboard's offers, the far side's offers published lazily, and the pulls that land them.
+        // The Mac's pasteboard: `NSPasteboardClipboard`, the clipboard end's platform clipboard over it, and the
+        // reads, writes and file promises a drop and a drag share with it.
         .target(
-            name: "KernovaClipboardItems",
+            name: "KernovaPasteboard",
             dependencies: [
-                "KernovaKit", "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaLogging",
-                "KernovaSynchronization", "KernovaTransferProgress", "KernovaStaging", "KernovaItemTransfer",
+                "KernovaClipboardItems", "KernovaKit", "KernovaFileTree", "KernovaLogging", "KernovaSynchronization",
+                "KernovaStaging", "KernovaWire",
             ],
             swiftSettings: sharedSwiftSettings
         ),
@@ -500,8 +524,8 @@ if declaresAppleTargets {
         .target(
             name: "KernovaTestSupport",
             dependencies: [
-                "KernovaKit", "KernovaLogging", "KernovaSynchronization", "KernovaPortableTestSupport",
-                "KernovaTransferProgress", "KernovaStaging",
+                "KernovaKit", "KernovaPasteboard", "KernovaClipboardItems", "KernovaLogging", "KernovaSynchronization",
+                "KernovaPortableTestSupport", "KernovaStaging",
             ],
             swiftSettings: sharedSwiftSettings
         ),
@@ -510,8 +534,8 @@ if declaresAppleTargets {
             dependencies: [
                 "KernovaKit", "KernovaCommandModel", "KernovaAppKitShared", "KernovaAppRegistry",
                 "KernovaCLICore", "KernovaTestSupport", "KernovaLogging", "KernovaSynchronization", "KernovaWire",
-                "KernovaClipboardItems", "KernovaAgentCore", "KernovaAgentRuntime", "KernovaConsole",
-                "KernovaTransferProgress", "KernovaStaging",
+                "KernovaClipboardItems", "KernovaPasteboard", "KernovaAgentCore", "KernovaAgentRuntime",
+                "KernovaConsole", "KernovaTransferProgress", "KernovaStaging",
             ],
             swiftSettings: sharedSwiftSettings
         ),

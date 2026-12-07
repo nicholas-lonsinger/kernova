@@ -57,7 +57,7 @@ public final class SandboxFileGrants: Sendable {
     }
 
     /// One grant this process holds of `url`'s path, given back once: at ``release()``, or once nothing holds it.
-    public final class Grant: ClipboardAccessHold {
+    public final class Grant: Sendable {
         /// The URL the grant was taken through.
         public let url: URL
         /// The path the grant was counted under as it was taken, which its give-back is counted under too.
@@ -98,7 +98,7 @@ public final class SandboxFileGrants: Sendable {
     private let platform: Platform
     private let paths = Locked<[String: Holders]>([:])
     /// Where a grant held for a file that couldn't be bookmarked is reported.
-    let logger: KernovaLogger
+    package let logger: KernovaLogger
 
     /// Grants that `platform` takes and gives back, reported through `logger`.
     public init(
@@ -134,7 +134,7 @@ public final class SandboxFileGrants: Sendable {
     }
 
     /// The grant a pasteboard read took of the file or folder `url` names.
-    func pasteboardGranted(_ url: URL) -> Grant {
+    package func pasteboardGranted(_ url: URL) -> Grant {
         let path = Self.path(of: url)
         paths.withLock { $0[path, default: Holders()].count += 1 }
         return Grant(url: url, path: path, grants: self, started: false)

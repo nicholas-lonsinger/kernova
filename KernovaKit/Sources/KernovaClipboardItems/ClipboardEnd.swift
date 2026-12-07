@@ -1,7 +1,12 @@
+#if canImport(Darwin) || os(Linux)
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
+
 import KernovaAgentCore
 import KernovaAgentRuntime
-import KernovaKit
 import KernovaLogging
 import KernovaStaging
 import KernovaSynchronization
@@ -320,7 +325,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
                 .notice, "An offer's files are over the \(ceiling, privacy: .public)-byte paste ceiling: not written")
             outcome = .tooLarge(limitBytes: ceiling)
         case .nothingToPublish:
-            logger.log(.notice, "An offer promises nothing a pasteboard carries: not written")
+            logger.log(.notice, "An offer promises nothing this clipboard carries: not written")
             outcome = .nothingToWrite
         case .publish(let publication, let filesLeftOut):
             if !clipboard.publish(publication, released: { [weak self] in self?.publicationEnded(id) }) {
@@ -403,3 +408,4 @@ extension ClipboardEnd where Role == ClipboardHost {
         exchange.requestOffer(on: link)
     }
 }
+#endif

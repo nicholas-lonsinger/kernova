@@ -1,5 +1,5 @@
 import AppKit
-import KernovaKit
+import KernovaPasteboard
 
 /// How a display finds the file promises a drag carries.
 ///

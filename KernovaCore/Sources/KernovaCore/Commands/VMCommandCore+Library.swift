@@ -1,7 +1,7 @@
 import Foundation
 import KernovaCommandModel
-import KernovaKit
 import KernovaLogging
+import KernovaPasteboard
 
 /// The library verbs — create, clone, rename, delete, import, and the cancel
 /// that stops any of them still writing a bundle.

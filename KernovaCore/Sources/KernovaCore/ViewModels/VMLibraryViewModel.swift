@@ -2,6 +2,7 @@ import Foundation
 import KernovaCommandModel
 import KernovaKit
 import KernovaLogging
+import KernovaPasteboard
 
 /// The AppKit adapter over ``VMCommandCore``: the sheets and alerts that gather
 /// consent for a verb, the routing of a refused verb to the right surface, and

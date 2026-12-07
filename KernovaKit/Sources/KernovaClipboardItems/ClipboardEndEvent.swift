@@ -1,5 +1,5 @@
+#if canImport(Darwin) || os(Linux)
 import KernovaAgentCore
-import KernovaKit
 import KernovaTransferProgress
 
 /// When a side offers its clipboard to the other: the one thing the clipboard setting gates. Everything after an
@@ -42,7 +42,7 @@ public enum ClipboardGuest: ClipboardEndRole {
     public static func itemCalls(_ link: any ClipboardItemLink) -> any ClipboardItemLink { link }
 }
 
-/// What started a read of a side's pasteboard to offer it.
+/// What started a read of a side's clipboard to offer it.
 public enum ClipboardOfferTrigger: Sendable, Equatable {
     /// The poll saw a copy.
     case copy
@@ -52,20 +52,20 @@ public enum ClipboardOfferTrigger: Sendable, Equatable {
     case request
 }
 
-/// What a read of a side's pasteboard came to.
+/// What a read of a side's clipboard came to.
 public enum ClipboardReadOutcome: Sendable, Equatable {
     /// It is offered, but for `skipped` of its items, each naming a file that is gone or could not be read.
     case offered(skipped: Int)
-    /// The pasteboard is empty, or marked transient or auto-generated.
+    /// The clipboard is empty, or marked transient or auto-generated.
     case nothingToCopy
-    /// The pasteboard holds items, none of them anything a pasteboard carries, and none naming a file that is
+    /// The clipboard holds items, none of them anything an offer carries, and none naming a file that is
     /// gone or could not be read.
     case nothingCarriable
-    /// The pasteboard's items name files, none of which could be read, and hold nothing else.
+    /// The clipboard's items name files, none of which could be read, and hold nothing else.
     case unreadable
-    /// The pasteboard holds this end's write of the far side's offer, which the far side holds already.
+    /// The clipboard holds this end's publication of the far side's offer, which the far side holds already.
     case heldByFarSide
-    /// Nothing was offered: the pasteboard moved on before the read landed, a newer read replaced it, or what it
+    /// Nothing was offered: the clipboard moved on before the read landed, a newer read replaced it, or what it
     /// would answer — the connection, the setting, this side's right to offer, the request — ended first.
     case superseded
 }
@@ -74,15 +74,15 @@ public enum ClipboardReadOutcome: Sendable, Equatable {
 public enum ClipboardEndEvent: Sendable, Equatable {
     /// A connection carries the clipboard from now on, or — not `connected` — none does.
     case linkChanged(connected: Bool)
-    /// A read of this side's pasteboard began; its ``readEnded(_:_:)`` follows once.
+    /// A read of this side's clipboard began; its ``readEnded(_:_:)`` follows once.
     case readBegan(ClipboardOfferTrigger)
-    /// A read of this side's pasteboard ended.
+    /// A read of this side's clipboard ended.
     case readEnded(ClipboardOfferTrigger, ClipboardReadOutcome)
     /// The trigger offers nothing, and nothing is read: the gate does not admit it, or this side may not offer.
     case notAdmitted(ClipboardOfferTrigger)
-    /// The far side's offer was written to this side's pasteboard, or not, as the outcome says.
+    /// The far side's offer was published on this side's clipboard, or not, as the outcome says.
     case published(ClipboardOfferPublishOutcome)
-    /// This side's write of the far side's offer was withdrawn, leaving what the retraction says, because the
+    /// This side's publication of the far side's offer was withdrawn, leaving what the retraction says, because the
     /// offer ended so.
     case retracted(ClipboardRetraction, ClipboardItemExchange.RemoteEnding)
     /// The host: nothing the guest offered for its request was taken, and why.
@@ -91,7 +91,7 @@ public enum ClipboardEndEvent: Sendable, Equatable {
     case served
     /// A pull of the far side's offer landed here.
     case landed
-    /// The pasteboard refused a paste's bytes of this side's write of the far side's offer.
+    /// The platform refused a paste's bytes of this side's publication of the far side's offer.
     case pasteRefused
 }
 
@@ -99,7 +99,7 @@ extension ClipboardEndEvent {
     /// The refusal this event reports, the gesture it ended and why; nil for one that reports none.
     ///
     /// This side's clipboard is offered as `.forward` whether a copy or a command offered it; the far side's
-    /// arrives as `.copy` whether passthrough or a command brought it. A read that finds nothing a pasteboard
+    /// arrives as `.copy` whether passthrough or a command brought it. A read that finds nothing an offer
     /// carries says so only to the command that asked for it, so only the host reports it: a guest has no command,
     /// and the host hears its own request's answer as ``requestRefused(_:)``. A failed pull ends its paste's
     /// readout failed, which reports it; a retraction is logged, never reported.
@@ -130,3 +130,4 @@ extension ClipboardEndEvent {
         }
     }
 }
+#endif

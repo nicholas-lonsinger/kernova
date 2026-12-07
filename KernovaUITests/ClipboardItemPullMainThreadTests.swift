@@ -1,11 +1,13 @@
 import AppKit
 import Foundation
+import KernovaClipboardItems
 import KernovaSynchronization
 import KernovaTestSupport
 import KernovaWire
 import Testing
 
 @testable import KernovaKit
+@testable import KernovaPasteboard
 
 /// A peer's item pulled by a paste fired on the main thread: the publisher's
 /// hold runs the application's event loop instead of parking. It needs a live

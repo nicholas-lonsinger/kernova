@@ -1,11 +1,12 @@
 import AppKit
 import Foundation
+import KernovaClipboardItems
 import KernovaTestSupport
 import KernovaWire
 import Testing
 import UniformTypeIdentifiers
 
-@testable import KernovaKit
+@testable import KernovaPasteboard
 
 @Suite("ClipboardPasteboardReader", .caseScoped)
 @MainActor

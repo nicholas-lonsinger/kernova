@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import KernovaKit
+import KernovaPasteboard
 
 /// One in-memory pasteboard item: the types it declares, in fidelity order, and
 /// the bytes it hands over for each.
