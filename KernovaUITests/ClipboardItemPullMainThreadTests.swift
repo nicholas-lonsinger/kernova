@@ -35,9 +35,16 @@ struct ClipboardItemPullMainThreadTests {
         text.storage = .inline
         var item = OfferedItem()
         item.representations = [text]
-        let items = [item]
+        guard
+            case .publish(let publication, _) = ClipboardPromisePolicy.plan(
+                [item], offer: Data(repeating: 1, count: 16), concealed: false, puller: RunLoopPuller(), room: .max,
+                vocabulary: PasteboardTypeVocabulary())
+        else {
+            Issue.record("the text is not published")
+            return
+        }
         let specs = ClipboardPasteboardPublisher.itemSpecs(
-            for: items, concealed: false, puller: RunLoopPuller(),
+            for: publication,
             eventLoopWait: {
                 let wait = NestedEventLoopWait.current()
                 if let wait { waits.withLock { $0.append(wait) } }

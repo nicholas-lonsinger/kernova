@@ -11,7 +11,7 @@ public final class ClipboardPasteboardWatch {
     /// When an observer hears a poll, relative to the others.
     public enum Turn: Comparable, Sendable {
         /// Ends what the change replaced: a write, or a concealed copy sent of what the pasteboard held. Heard
-        /// first, so all a replaced write held is let go before anything reads what replaced it.
+        /// first, so all a replaced write held is let go before any read the poll starts.
         case standingWrites
         /// Reads what the change put on the pasteboard.
         case newCopies
@@ -19,7 +19,7 @@ public final class ClipboardPasteboardWatch {
 
     /// One observer's hold on a pasteboard's watch: it observes until it is cancelled or its holder lets it go.
     @MainActor
-    public final class Observation {
+    public final class Observation: ClipboardObservation {
         fileprivate let id: Int
         fileprivate weak var watch: ClipboardPasteboardWatch?
 

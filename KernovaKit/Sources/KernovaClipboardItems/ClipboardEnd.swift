@@ -8,29 +8,25 @@ import KernovaSynchronization
 import KernovaTransferProgress
 import KernovaWire
 
-/// One side's whole clipboard over the agent connection, the same at the host and a guest agent: its pasteboard,
-/// the one publisher writing the far side's offers there, and the exchange carrying both sides' offers.
+/// One side's whole clipboard over the agent connection, the same at the host and a guest agent: its platform's
+/// clipboard, which it reads to offer and publishes the far side's offers on, and the exchange carrying both sides'
+/// offers.
 ///
 /// What crosses is always a live offer, read as metadata and pulled at paste. The gate decides only when this side
 /// offers (``ClipboardOfferGate``): every read that offers starts from a trigger the gate admits — a copy the poll
 /// saw, this side's command, or the host's request — and from there every offer is the same. An offer lives while
-/// the pasteboard it was read from holds what it was read from, so a later copy withdraws it in either gate, and
-/// the far side retracts its write; a copy over the far side's write lets the far side's offer go. Changing the gate
-/// ends every offer of either side's this end sent or took, and so does the connection's end; nothing is sent
-/// again when either returns.
+/// the clipboard it was read from holds what it was read from, so a later copy withdraws it in either gate, and
+/// the far side retracts its publication; a copy over the far side's publication lets the far side's offer go.
+/// Changing the gate ends every offer of either side's this end sent or took, and so does the connection's end;
+/// nothing is sent again when either returns.
 @MainActor
 public final class ClipboardEnd<Role: ClipboardEndRole> {
     /// Hears what this end does, once the end has reported the refusal it carries.
     public var onEvent: ((ClipboardEndEvent) -> Void)?
 
-    private let pasteboard: any ClipboardPasteboard
-    private let publisher: ClipboardPasteboardPublisher
+    private let clipboard: any PlatformClipboard
     private let exchange: ClipboardItemExchange
     nonisolated private let inbox = MainActorInbox()
-    /// Where a file promise copied here is called in when the far side pulls an offer of it: each read's in a
-    /// generation of its own, so every promise one offer called in stays while that offer can serve it.
-    private let promiseStaging: ClipboardFileStaging
-    private var nextPromiseGeneration: UInt64 = 1
     private let reports: ClipboardEndReports
     private let logger: KernovaLogger
     private var mayOffer = false
@@ -42,19 +38,16 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     private var poll: Poll?
     private var read: Read?
     private var nextRead = 0
-    /// The far side's offer this end wrote, or held back over the paste ceiling, while it is this end's clipboard.
+    /// The far side's offer this end published, or held back over the paste ceiling, while it is this end's
+    /// clipboard.
     private var published: Publication?
     private var nextPublication = 0
-    /// The grants of access to the files of the pasteboard generation this end read last that its offer reaches by
-    /// their paths, held while the pasteboard stands at it: reading it again takes none (``PasteboardFileAccess``), so
-    /// a later read of the same copy — a command, or one after the connection returns — still reaches them.
-    private var lastRead: (access: PasteboardFileAccess, watch: ClipboardPasteboardWatch.Observation)?
 
     private struct Poll {
-        let observation: ClipboardPasteboardWatch.Observation
-        /// The change count the poll is done with: one it read and found standing when the read landed, this
-        /// end's own write, or the count it started at.
-        var settled: Int
+        let observation: any ClipboardObservation
+        /// The generation the poll is done with: one it read and found standing when the read landed, this end's
+        /// own write, or the one it started at.
+        var settled: ClipboardGeneration
     }
 
     private enum Trigger {
@@ -71,43 +64,38 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         }
     }
 
-    /// The one read of the pasteboard in flight, of the pasteboard as it stood at `changeCount`.
+    /// The one read of the clipboard in flight, of the clipboard as it stood at `generation`.
     private struct Read {
         let id: Int
         let trigger: Trigger
-        let changeCount: Int
+        let generation: ClipboardGeneration
     }
 
     private struct Publication {
         let remote: ClipboardRemoteOffer
-        /// Tells this publication's write from a later one of the same offer.
+        /// Tells this publication from a later one of the same offer.
         let id: Int
-        /// The room its write was cut within (``ClipboardRemoteOffer/pasteRoom``) — files left out, or nothing
-        /// written — and the change count the pasteboard stood at then: what
-        /// ``ClipboardEnd/pasteCeilingChanged()`` publishes it again over.
-        var cut: (room: UInt64, changeCount: Int)?
+        /// The room it was cut within (``ClipboardRemoteOffer/pasteRoom``) — files left out, or nothing published
+        /// — and the generation the clipboard stood at then: what ``ClipboardEnd/pasteCeilingChanged()`` publishes it
+        /// again over.
+        var cut: (room: UInt64, generation: ClipboardGeneration)?
     }
 
-    /// An end over `pasteboard` offering as `gate` says, its writes' providers held by `providerRegistry` and
-    /// recorded in `ledger`, landing the far side's representations, and calling in its own copied promises, in
-    /// clipboard staging labelled `stagingLabel` under `stagingRoot`, under the paste ceiling `pasteCeiling` reads
-    /// each time it is needed, its refusals and its pastes' pulls reported as `reports` says. It offers nothing until
-    /// a connection carries the clipboard and it may offer.
+    /// An end over `clipboard` offering as `gate` says, landing the far side's representations in clipboard staging
+    /// labelled `stagingLabel` under `stagingRoot`, under the paste ceiling `pasteCeiling` reads each time it is
+    /// needed, its refusals and its pastes' pulls reported as `reports` says. It offers nothing until a connection
+    /// carries the clipboard and it may offer.
     public init(
-        pasteboard: any ClipboardPasteboard, gate: ClipboardOfferGate, stagingLabel: String,
-        stagingRoot: ProcessStagingRoot, pasteCeiling: @escaping @Sendable () -> Int,
-        reports: ClipboardEndReports, providerRegistry: LazyClipboardProviderRegistry = .shared,
-        ledger: ClipboardWriteLedger = .shared, logger: KernovaLogger
+        clipboard: any PlatformClipboard, gate: ClipboardOfferGate, stagingLabel: String,
+        stagingRoot: ProcessStagingRoot, pasteCeiling: @escaping @Sendable () -> Int, reports: ClipboardEndReports,
+        logger: KernovaLogger
     ) {
-        self.pasteboard = pasteboard
+        self.clipboard = clipboard
         self.reports = reports
         self.logger = logger
-        publisher = ClipboardPasteboardPublisher(
-            pasteboard: pasteboard, providerRegistry: providerRegistry, ledger: ledger)
         exchange = ClipboardItemExchange(
             side: Role.side, gate: gate, stagingLabel: stagingLabel, stagingRoot: stagingRoot,
             pasteCeiling: pasteCeiling, reports: reports, inbox: inbox, logger: logger)
-        promiseStaging = ClipboardFileStaging(label: "\(stagingLabel)-promises", root: stagingRoot)
         exchange.onRemoteOffer = { [weak self] in self?.publish($0) }
         exchange.onRemoteOfferEnded = { [weak self] in self?.remoteEnded($0, $1) }
         exchange.holdsUnsentCopy = { [weak self] in self?.holdsUnsentCopy ?? false }
@@ -116,7 +104,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         exchange.onRequestRefused = { [weak self] in self?.emit(.requestRefused($0)) }
         exchange.onServed = { [weak self] in self?.emit(.served) }
         exchange.onLanded = { [weak self] in self?.emit(.landed) }
-        publisher.onPasteRefused = { [weak self] in self?.emit(.pasteRefused) }
+        clipboard.onPasteRefused = { [weak self] in self?.emit(.pasteRefused) }
     }
 
     /// When this side offers.
@@ -125,7 +113,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     // MARK: Inputs
 
     /// Runs over `link` from now on, or over nothing: everything the connection before carried ends — the read in
-    /// flight, both sides' offers, this end's write of the far side's, retracted as at a link's end — and the
+    /// flight, both sides' offers, this end's publication of the far side's, retracted as at a link's end — and the
     /// new one is offered only what is copied after it.
     public func setLink(_ link: Role.Link?) {
         voidRead(refusing: WireError(.cancelled, debugDetail: "the connection left"))
@@ -136,8 +124,8 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     }
 
     /// Offers as `gate` says from now on. A change ends what either side's offers carried: the read in flight,
-    /// this side's offer and the far side's — this end's write of it retracted as at a link's end — and any request
-    /// either side has open; turning passthrough on offers only what is copied after.
+    /// this side's offer and the far side's — this end's publication of it retracted as at a link's end — and any
+    /// request either side has open; turning passthrough on offers only what is copied after.
     public func setGate(_ gate: ClipboardOfferGate) {
         guard gate != exchange.gate else { return }
         logger.log(
@@ -161,11 +149,11 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         rearmPoll()
     }
 
-    /// The paste ceiling may have risen: the far side's offer a lower one cut is written again, within the room it
-    /// has now, while it is still this end's clipboard and nothing has written this pasteboard since.
+    /// The paste ceiling may have risen: the far side's offer a lower one cut is published again, within the room it
+    /// has now, while it is still this end's clipboard and nothing has replaced what the clipboard held since.
     public func pasteCeilingChanged() {
         guard let published, let cut = published.cut, published.remote.pasteRoom.bytes > cut.room,
-            pasteboard.changeCount == cut.changeCount
+            clipboard.generation == cut.generation
         else { return }
         logger.log(.notice, "The paste ceiling rose: the far side's clipboard it cut is written again")
         publish(published.remote)
@@ -202,36 +190,33 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
 
     // MARK: Offering
 
-    /// Polls for copies from the pasteboard's change count now while a connection carries the clipboard, the gate
-    /// is ``ClipboardOfferGate/everyCopy`` and this side may offer, and not otherwise.
+    /// Polls for copies from the clipboard's generation now while a connection carries the clipboard, the gate is
+    /// ``ClipboardOfferGate/everyCopy`` and this side may offer, and not otherwise.
     private func rearmPoll() {
         poll = nil
         guard link != nil, exchange.gate == .everyCopy, mayOffer else { return }
         poll = Poll(
-            observation: ClipboardPasteboardWatch.observe(pasteboard, in: .newCopies) { [weak self] in
-                self?.polled()
-            },
-            settled: pasteboard.changeCount)
+            observation: clipboard.observe { [weak self] in self?.polled() }, settled: clipboard.generation)
     }
 
     /// A poll: a change the poll is not done with, and not being read, is read and offered.
     private func polled() {
         guard let poll else { return }
-        let current = pasteboard.changeCount
-        guard current != publisher.lastWriteChangeCount else {
+        let current = clipboard.generation
+        guard current != clipboard.ownGeneration else {
             self.poll?.settled = current
             return
         }
-        guard current != poll.settled, read?.changeCount != current else { return }
+        guard current != poll.settled, read?.generation != current else { return }
         readAndOffer(.copy)
     }
 
-    /// Whether the pasteboard holds a copy of the user's the poll is not done with — read now, or not read yet —
+    /// Whether the clipboard holds a copy of the user's the poll is not done with — read now, or not read yet —
     /// which a far-side offer made meanwhile crosses and loses to.
     private var holdsUnsentCopy: Bool {
         guard let poll else { return false }
-        let current = pasteboard.changeCount
-        return current != poll.settled && current != publisher.lastWriteChangeCount && pasteboard.mayOfferSomething
+        let current = clipboard.generation
+        return current != poll.settled && current != clipboard.ownGeneration && clipboard.glance.mayOfferSomething
     }
 
     /// The host asks for this side's clipboard: read and offered, unless this side may not offer.
@@ -243,8 +228,8 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         readAndOffer(.request(request))
     }
 
-    /// Reads the pasteboard as it stands and offers it, for a trigger the gate admits: the one way this end reads
-    /// its pasteboard to offer it. A newer read replaces the one in flight.
+    /// Reads the clipboard as it stands and offers it, for a trigger the gate admits: the one way this end reads
+    /// its clipboard to offer it. A newer read replaces the one in flight.
     private func readAndOffer(_ trigger: Trigger) {
         switch (exchange.gate, trigger) {
         case (.everyCopy, .copy), (.onCommand, .command), (.onCommand, .request):
@@ -260,54 +245,36 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         voidRead(refusing: WireError(.itemOfferReplaced, debugDetail: "a newer read replaced it"))
         let id = nextRead
         nextRead += 1
-        read = Read(id: id, trigger: trigger, changeCount: pasteboard.changeCount)
+        read = Read(id: id, trigger: trigger, generation: clipboard.generation)
         emit(.readBegan(trigger.reported))
-        let pasteboard = pasteboard
-        let publisher = publisher
-        let promises = pasteboard.filePromiseReceivers
-        let promiseStaging = promiseStaging
-        let promiseGeneration = nextPromiseGeneration
-        nextPromiseGeneration += 1
+        let clipboard = clipboard
         Task { @MainActor [weak self] in
-            let outcome = await ClipboardPasteboardReader.readOffer(
-                from: pasteboard, publisher: publisher, promises: promises,
-                promiseDestination: { try promiseStaging.reserveScratchDirectory(generation: promiseGeneration) })
-            #if DEBUG
-            if let held = pasteboard as? any ClipboardTestHeldReadPasteboard { await held.readMayLandForTesting() }
-            #endif
-            if case .offer(let source, _) = outcome { self?.holdWhileStanding(source.fileAccess) }
-            self?.landed(outcome, of: id)
+            let reading = await clipboard.read()
+            self?.landed(reading, of: id)
         }
     }
 
-    /// Holds `access`, a read's, in place of the last read's, until the pasteboard moves on from the generation it
-    /// read.
-    private func holdWhileStanding(_ access: PasteboardFileAccess?) {
-        guard let access, access.standsOnItsPasteboard, lastRead?.access !== access else { return }
-        let watch = ClipboardPasteboardWatch.observe(pasteboard, in: .standingWrites) { [weak self] in
-            guard let self, let lastRead = self.lastRead, !lastRead.access.standsOnItsPasteboard else { return }
-            self.lastRead = nil
-        }
-        lastRead = (access, watch)
-    }
-
-    /// Read `id` landed with `outcome`. One the pasteboard outran is dropped: the poll reads what replaced it, and
+    /// Read `id` landed with `reading`. One the clipboard outran is dropped: the poll reads what replaced it, and
     /// a command or request, which offers the clipboard as it stands, reads again.
-    private func landed(_ outcome: ClipboardPasteboardReader.OfferOutcome, of id: Int) {
+    private func landed(_ reading: ClipboardReading, of id: Int) {
         guard let read, read.id == id else { return }
         self.read = nil
         let trigger = read.trigger.reported
-        guard pasteboard.changeCount == read.changeCount else {
+        guard clipboard.generation == read.generation else {
             emit(.readEnded(trigger, .superseded))
             if case .copy = read.trigger { return }
             return readAndOffer(read.trigger)
         }
-        if case .copy = read.trigger { poll?.settled = read.changeCount }
+        if case .copy = read.trigger { poll?.settled = read.generation }
         let request: ClipboardItemExchange.OfferRequest? =
             if case .request(let request) = read.trigger { request } else { nil }
-        switch outcome {
-        case .offer(let source, let lost):
-            let offered = exchange.offer(source, answering: request)
+        guard case .holds(let holding) = reading else {
+            if let request { exchange.refuseRequest(request, WireError(.clipboardAlreadyHeld)) }
+            return emit(.readEnded(trigger, .heldByFarSide))
+        }
+        switch ClipboardOfferComposer.copy(of: holding, vocabulary: clipboard.vocabulary) {
+        case .offer(let offer, let lost):
+            let offered = exchange.offer(offer, answering: request)
             emit(.readEnded(trigger, offered ? .offered(skipped: lost.count) : .superseded))
         case .empty, .suppressed:
             if let request { exchange.refuseRequest(request, WireError(.clipboardNothingToCopy)) }
@@ -318,9 +285,6 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         case .nothingOfferable:
             if let request { exchange.refuseRequest(request, WireError(.readFailed)) }
             emit(.readEnded(trigger, .unreadable))
-        case .heldByFarSide:
-            if let request { exchange.refuseRequest(request, WireError(.clipboardAlreadyHeld)) }
-            emit(.readEnded(trigger, .heldByFarSide))
         }
     }
 
@@ -334,24 +298,48 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
 
     // MARK: The far side's offer
 
-    /// Writes the far side's offer to the pasteboard, promised, within the room its pulls may still land: files
-    /// over it are left out, and an offer of nothing else is not written but held, for a raised ceiling to write.
-    /// The offer is let go once its write no longer stands — a copy over it, or a later write — or at once when
-    /// nothing of it can be written.
+    /// Publishes the far side's offer on the clipboard, promised, within the room its pulls may still land, as
+    /// ``ClipboardPromisePolicy/plan(_:offer:concealed:puller:room:vocabulary:)`` decides: files over it are left
+    /// out, and an offer of nothing else is not published but held, for a raised ceiling to publish. The offer is let
+    /// go once its publication no longer stands — a copy over it, or a later publication — or at once when nothing
+    /// of it can be published.
     private func publish(_ remote: ClipboardRemoteOffer) {
         let id = nextPublication
         nextPublication += 1
         published = Publication(remote: remote, id: id)
         let room = remote.pasteRoom
-        let outcome = publisher.publish(
-            remote.items, concealed: remote.concealed, pasteRoom: Int(clamping: room.bytes),
-            pasteCeiling: Int(clamping: room.ceiling), puller: remote, serving: remote.token,
-            onReleased: { [weak self] in self?.writeEnded(id) })
+        let ceiling = Int(clamping: room.ceiling)
+        let roomBytes = Int(clamping: room.bytes)
+        let outcome: ClipboardOfferPublishOutcome
+        switch ClipboardPromisePolicy.plan(
+            remote.items, offer: remote.token, concealed: remote.concealed, puller: remote, room: roomBytes,
+            vocabulary: clipboard.vocabulary)
+        {
+        case .tooLarge:
+            logger.log(
+                .notice, "An offer's files are over the \(ceiling, privacy: .public)-byte paste ceiling: not written")
+            outcome = .tooLarge(limitBytes: ceiling)
+        case .nothingToPublish:
+            logger.log(.notice, "An offer promises nothing a pasteboard carries: not written")
+            outcome = .nothingToWrite
+        case .publish(let publication, let filesLeftOut):
+            if !clipboard.publish(publication, released: { [weak self] in self?.publicationEnded(id) }) {
+                outcome = .writeFailed
+            } else if filesLeftOut > 0 {
+                logger.log(
+                    .notice,
+                    "An offer's \(filesLeftOut, privacy: .public) file(s) are over the \(roomBytes, privacy: .public) bytes it may still land under the \(ceiling, privacy: .public)-byte paste ceiling: written without them"
+                )
+                outcome = .writtenWithoutFiles(count: filesLeftOut, limitBytes: ceiling)
+            } else {
+                outcome = .written
+            }
+        }
         switch outcome {
         case .written:
             break
         case .writtenWithoutFiles, .tooLarge:
-            published?.cut = (room.bytes, pasteboard.changeCount)
+            published?.cut = (room.bytes, clipboard.generation)
         case .nothingToWrite, .writeFailed:
             published = nil
             exchange.release(remote)
@@ -359,18 +347,17 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         emit(.published(outcome))
     }
 
-    /// Publication `id`'s write no longer stands: its offer is let go, unless a later publication of it replaced
-    /// the write.
-    private func writeEnded(_ id: Int) {
+    /// Publication `id` no longer stands: its offer is let go, unless a later publication of it replaced it.
+    private func publicationEnded(_ id: Int) {
         guard let published, published.id == id else { return }
         self.published = nil
         exchange.release(published.remote)
     }
 
-    /// The far side's offer stopped being this end's clipboard: a write of it the pasteboard still holds is
-    /// retracted — every promise when the far side withdrew it or a paste of it was cancelled here, since nothing
-    /// more of it can be pulled, and what no paste had when the link or the setting ended it, since the far side
-    /// may hold it still. This side's own copy replacing it replaced the write already.
+    /// The far side's offer stopped being this end's clipboard: a publication of it that still stands is retracted —
+    /// every flavor when the far side withdrew it or a paste of it was cancelled here, since nothing more of it can be
+    /// pulled, and what no paste had when the link or the setting ended it, since the far side may hold it still.
+    /// This side's own copy replacing it replaced the publication already.
     private func remoteEnded(_ remote: ClipboardRemoteOffer, _ ending: ClipboardItemExchange.RemoteEnding) {
         if published?.remote === remote { published = nil }
         let withdrawal: ClipboardWithdrawal
@@ -379,9 +366,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         case .linkLost, .settingChanged: withdrawal = .unread
         case .byFarSide, .cancelledHere: withdrawal = .everyPromise
         }
-        guard let retraction = publisher.retractWrite(servingOffer: remote.token, withdrawing: withdrawal) else {
-            return
-        }
+        guard let retraction = clipboard.retract(servingOffer: remote.token, withdrawing: withdrawal) else { return }
         emit(.retracted(retraction, ending))
     }
 

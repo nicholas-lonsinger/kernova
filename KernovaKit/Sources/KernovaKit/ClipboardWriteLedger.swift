@@ -4,35 +4,10 @@ import KernovaLogging
 import KernovaSynchronization
 import KernovaWire
 
-/// What one pasteboard write of this process was made from: the far side's offer it promises. An offer of the
-/// pasteboard holding the write is built from it, never read back through the write's own promises: a promise
-/// fired in-process holds the reading thread for as long as its pull takes.
-public struct ClipboardWriteSource: Sendable {
-    /// The 16-byte token of the far side's offer the write serves, whose end retracts it.
-    public let offer: Data
-    /// The offer's items, as the far side sent them.
-    public let items: [OfferedItem]
-    /// The offer marked its content concealed.
-    public let concealed: Bool
-    /// False when the write left `public.file-url` off every item.
-    public let servingFileURLs: Bool
-    /// Pulls what the write promises.
-    public let puller: any ClipboardItemPulling
-
-    /// A write of the far side's offer `offer` of `items`, promised through `puller`.
-    public init(
-        offer: Data, items: [OfferedItem], concealed: Bool, servingFileURLs: Bool, puller: any ClipboardItemPulling
-    ) {
-        self.offer = offer
-        self.items = items
-        self.concealed = concealed
-        self.servingFileURLs = servingFileURLs
-        self.puller = puller
-    }
-}
-
 /// A write of this process standing on a pasteboard: what it serves, which types each item holds as data, and,
-/// for one that promised something, what it was made from, for as long as the write stands. It ends at the first
+/// for one that promised something, the publication it was made from, for as long as the write stands. A read of the
+/// pasteboard holding the write is built from that publication, never read back through the write's own promises: a
+/// promise fired in-process holds the reading thread for as long as its pull takes. It ends at the first
 /// poll of its pasteboard's watch to find the change count moved, or when ``end()`` comes first: its source goes,
 /// and its end runs, for one that is ``withdrawable``. While it stands, its observation of the watch holds it;
 /// everything else holds it weakly.
@@ -59,7 +34,7 @@ final class ClipboardStandingWrite {
     /// Which promised types a reader has had.
     let read = ClipboardReadPromises()
     /// What the write was made from; nil once the write ended, and for one that promised nothing.
-    private(set) var source: ClipboardWriteSource?
+    private(set) var source: ClipboardPublication?
     /// The publisher that made the write, held while it stands, so whatever must withdraw from the write can.
     private(set) var publisher: ClipboardPasteboardPublisher?
     /// Runs once, when a ``withdrawable`` write ends.
@@ -69,7 +44,7 @@ final class ClipboardStandingWrite {
     /// A write of `written` and `promised`, made from `source`, which `onEnded` hears end when it is
     /// ``withdrawable``.
     init(
-        source: ClipboardWriteSource?, by publisher: ClipboardPasteboardPublisher,
+        source: ClipboardPublication?, by publisher: ClipboardPasteboardPublisher,
         written: [[NSPasteboard.PasteboardType]], promised: [[NSPasteboard.PasteboardType]],
         onEnded: (@MainActor () -> Void)?
     ) {
@@ -207,16 +182,16 @@ public final class ClipboardWriteLedger {
             pasteboard: pasteboard, changeCount: pasteboard.changeCount, write: write, publisher: publisher)
     }
 
-    /// What the write `pasteboard` holds was made from, and the publisher that made it, while it holds a write of
-    /// this process that promised something and that nothing has replaced since.
-    public func standingWrite(
+    /// The publication the write `pasteboard` holds was made from, and the publisher that made it, while it holds a
+    /// write of this process that promised something and that nothing has replaced since.
+    func standingWrite(
         on pasteboard: any ClipboardReadPasteboard
-    ) -> (source: ClipboardWriteSource, publisher: ClipboardPasteboardPublisher)? {
+    ) -> (publication: ClipboardPublication, publisher: ClipboardPasteboardPublisher)? {
         guard let entry = entries[ObjectIdentifier(pasteboard)], entry.pasteboard === pasteboard,
-            entry.changeCount == pasteboard.changeCount, let write = entry.write, let source = write.source,
+            entry.changeCount == pasteboard.changeCount, let write = entry.write, let publication = write.source,
             let publisher = write.publisher
         else { return nil }
-        return (source, publisher)
+        return (publication, publisher)
     }
 
     /// Withdraws, whole, every item of a write of this process that a pasteboard still holds and whose file lands

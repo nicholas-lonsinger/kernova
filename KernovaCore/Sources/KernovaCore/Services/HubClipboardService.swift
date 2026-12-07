@@ -58,10 +58,12 @@ final class HubClipboardService {
     ) {
         self.sink = sink
         self.label = label
+        let stagingLabel = "host-\(stagingKey)"
         end = ClipboardEnd(
-            pasteboard: pasteboard, gate: gate, stagingLabel: "host-\(stagingKey)", stagingRoot: stagingRoot,
-            pasteCeiling: maxPasteBytes, reports: ClipboardEndReports(reporter: reporter, peerName: label),
-            logger: Self.logger)
+            clipboard: NSPasteboardClipboard(
+                pasteboard: pasteboard, stagingLabel: stagingLabel, stagingRoot: stagingRoot),
+            gate: gate, stagingLabel: stagingLabel, stagingRoot: stagingRoot, pasteCeiling: maxPasteBytes,
+            reports: ClipboardEndReports(reporter: reporter, peerName: label), logger: Self.logger)
         end.onEvent = { [weak self] in self?.heard($0) }
         end.setMayOffer(true)
     }

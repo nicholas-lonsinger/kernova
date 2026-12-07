@@ -2,14 +2,14 @@ import AppKit
 import Foundation
 import KernovaFileTree
 
-/// The one place a local gesture — a Mac copy, a guest copy, a drag onto a VM
-/// display — becomes what is offered for it, on either side of the wire.
+/// The one place the pasteboard of a local gesture — a Mac copy, a guest copy,
+/// a drag onto a VM display — is read into what it holds, on either side of the
+/// wire.
 ///
 /// A pasteboard read is cheap and main-thread-bound while resolving what it
 /// named is `stat(2)`-scaled, so the stat-ing runs off the main actor. Each
-/// caller reports the outcome on the surface owning its gesture, so nothing
-/// here is user-facing copy: an outcome names a cause and a count, never a
-/// message.
+/// caller reports what comes of it on the surface owning its gesture, so
+/// nothing here is user-facing copy: a holding names facts, never a message.
 @MainActor
 public enum ClipboardPasteboardReader {
     // MARK: - Sizing files

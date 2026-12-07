@@ -22,13 +22,29 @@ struct PasteboardFileAccessTests {
         return url
     }
 
-    /// The source of the offer reading `pasteboard` makes as `drop` or as a copy says, or nil, recorded, when it
-    /// makes none.
-    private func offer(_ pasteboard: FakePasteboard, drop: Bool) async -> ClipboardOfferSource? {
-        let outcome =
-            drop
-            ? await ClipboardPasteboardReader.readDropOffer(from: pasteboard, promises: [], sizeOf: nil)
-            : await ClipboardPasteboardReader.readOffer(from: pasteboard, publisher: .elsewhere(), sizeOf: nil)
+    /// What a drop of `pasteboard` offers.
+    private func dropOutcome(_ pasteboard: FakePasteboard) async -> ClipboardOfferComposer.Outcome {
+        ClipboardOfferComposer.drop(
+            of: await ClipboardPasteboardReader.readDrop(from: pasteboard, promises: [], sizeOf: nil),
+            vocabulary: PasteboardTypeVocabulary())
+    }
+
+    /// The offer reading `pasteboard` makes as `drop` or as a copy says, or nil, recorded, when it makes none.
+    private func offer(_ pasteboard: FakePasteboard, drop: Bool) async -> ClipboardLocalOffer? {
+        let outcome: ClipboardOfferComposer.Outcome
+        if drop {
+            outcome = await dropOutcome(pasteboard)
+        } else {
+            guard
+                case .holds(let holding) = await ClipboardPasteboardReader.readCopy(
+                    from: pasteboard, publisher: .elsewhere(), sizeOf: nil
+                ).reading
+            else {
+                Issue.record("expected the copy read, got this side's own publication")
+                return nil
+            }
+            outcome = ClipboardOfferComposer.copy(of: holding, vocabulary: PasteboardTypeVocabulary())
+        }
         guard case .offer(let source, let lost) = outcome, lost.isEmpty else {
             Issue.record("expected an offer leaving nothing out, got \(outcome)")
             return nil
@@ -41,7 +57,7 @@ struct PasteboardFileAccessTests {
     }
 
     /// The FILE `source` serves of its first item, which the caller holds its grant while it has.
-    private func servedFile(of source: ClipboardOfferSource?) async throws -> (url: URL, served: ClipboardServed) {
+    private func servedFile(of source: ClipboardLocalOffer?) async throws -> (url: URL, served: ClipboardServed) {
         let served = try await #require(source).serve(item: 0, representation: 0)
         guard case .file(let url) = served.representation else { throw NotAFile(served: served.representation) }
         return (url, served)
@@ -72,7 +88,7 @@ struct PasteboardFileAccessTests {
         let pasteboard = FakePasteboard()
         pasteboard.setFiles([locked])
 
-        let outcome = await ClipboardPasteboardReader.readDropOffer(from: pasteboard, promises: [], sizeOf: nil)
+        let outcome = await dropOutcome(pasteboard)
 
         guard case .nothingOfferable(let lost) = outcome, lost.count == 1 else {
             Issue.record("expected nothing offerable, one item left out, got \(outcome)")
@@ -136,7 +152,7 @@ struct PasteboardFileAccessTests {
 
         #expect(sandbox.bookmarksAsked == files.count)
         #expect(sandbox.logged.isEmpty)
-        #expect(sources.map { $0?.fileAccess == nil } == [true, true])
+        #expect(sources.map { ($0?.source as? PasteboardHolding)?.fileAccess == nil } == [true, true])
         #expect(files.map(sandbox.grants(of:)) == [0, 0])
         let path = files[0].resolvingSymlinksInPath().path
         for source in sources {

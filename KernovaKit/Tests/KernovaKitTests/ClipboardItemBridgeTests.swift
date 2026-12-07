@@ -21,14 +21,14 @@ struct ClipboardItemBridgeTests {
     /// Serves a destination's pulls from the source's offer, landing a file or
     /// folder as a receiver does: under the offer's name, in its staging root.
     private final class OfferPuller: ClipboardItemPulling {
-        let source: ClipboardOfferSource
+        let source: ClipboardLocalOffer
         let items: [OfferedItem]
         let stagingRoot: ProcessStagingRoot
         /// Where a serve that never ends fails the test.
         private let waits = OffTaskWaits()
 
         @MainActor
-        init(source: ClipboardOfferSource, stagingRoot: ProcessStagingRoot) {
+        init(source: ClipboardLocalOffer, stagingRoot: ProcessStagingRoot) {
             self.source = source
             self.items = source.items
             self.stagingRoot = stagingRoot
@@ -122,42 +122,66 @@ struct ClipboardItemBridgeTests {
 
     private func readOffer(
         _ pasteboard: FakePasteboard, promises: [any FilePromiseReceiving] = []
-    ) async throws -> ClipboardOfferSource {
+    ) async throws -> ClipboardLocalOffer {
         let promiseFolder = try directory("promises")
-        let outcome = await ClipboardPasteboardReader.readOffer(
-            from: pasteboard, publisher: .elsewhere(), promises: promises,
-            promiseDestination: {
-                let folder = promiseFolder.appendingPathComponent(UUID().uuidString)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                return folder
-            },
-            sizeOf: nil)
-        guard case .offer(let source, let lost) = outcome else {
-            Issue.record("expected an offer, got \(outcome)")
+        let outcome = await Self.copyOffer(
+            ClipboardPasteboardReader.readCopy(
+                from: pasteboard, publisher: .elsewhere(), promises: promises,
+                promiseDestination: {
+                    let folder = promiseFolder.appendingPathComponent(UUID().uuidString)
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    return folder
+                },
+                sizeOf: nil
+            ).reading)
+        guard case .offer(let source, let lost)? = outcome else {
+            Issue.record("expected an offer, got \(String(describing: outcome))")
             throw CancellationError()
         }
         #expect(lost.isEmpty)
         return source
     }
 
-    private func publish(
-        _ source: ClipboardOfferSource, pasteCeiling: Int = .max,
-        expecting outcome: ClipboardOfferPublishOutcome = .written
-    ) throws -> Published {
+    /// What `reading`, of a copy, offers; nil when it read this side's own publication.
+    private static func copyOffer(_ reading: ClipboardReading) -> ClipboardOfferComposer.Outcome? {
+        guard case .holds(let holding) = reading else { return nil }
+        return ClipboardOfferComposer.copy(of: holding, vocabulary: PasteboardTypeVocabulary())
+    }
+
+    /// How the far side's offer of `items` is published when its files may land at most `room` bytes.
+    private static func plan(
+        _ items: [OfferedItem], puller: any ClipboardItemPulling, room: Int = .max
+    ) -> ClipboardPromisePolicy.Plan {
+        ClipboardPromisePolicy.plan(
+            items, offer: Data(repeating: 1, count: 16), concealed: false, puller: puller, room: room,
+            vocabulary: PasteboardTypeVocabulary())
+    }
+
+    /// `source`'s offer published whole on a fresh destination.
+    private func publish(_ source: ClipboardLocalOffer) throws -> Published {
         let stagingRoot = TestStagingRoot().root
         try stagingRoot.claim()
         let destination = FakePasteboard()
         let registry = LazyClipboardProviderRegistry()
         let publisher = ClipboardPasteboardPublisher(pasteboard: destination, providerRegistry: registry)
-        #expect(
-            publisher.publish(
-                source.items, concealed: source.concealed, pasteRoom: pasteCeiling, pasteCeiling: pasteCeiling,
-                puller: OfferPuller(source: source, stagingRoot: stagingRoot),
-                serving: Data(repeating: 1, count: 16)) == outcome)
+        guard
+            case .publish(let publication, filesLeftOut: 0) = Self.plan(
+                source.items, puller: OfferPuller(source: source, stagingRoot: stagingRoot))
+        else { throw TestFailure("the offer is not published whole") }
+        let written = publisher.publish(publication, onReleased: {})
+        #expect(written)
         return Published(destination: destination, registry: registry, landing: stagingRoot.url)
     }
 
-    private func single(_ source: ClipboardOfferSource) -> [Representation] {
+    /// An INLINE representation of `uti`, its size unknown.
+    private static func inline(_ uti: String) -> Representation {
+        var representation = Representation()
+        representation.type = TypeDescriptor(appleUTI: uti)
+        representation.storage = .inline
+        return representation
+    }
+
+    private func single(_ source: ClipboardLocalOffer) -> [Representation] {
         #expect(source.items.count == 1)
         return source.items.first?.representations ?? []
     }
@@ -221,10 +245,12 @@ struct ClipboardItemBridgeTests {
     /// What a drop of `pasteboard` offers, its `promises` called in first into a fresh directory.
     private func readDropOffer(
         _ pasteboard: FakePasteboard, promises: [any FilePromiseReceiving] = []
-    ) async throws -> ClipboardOfferSource {
+    ) async throws -> ClipboardLocalOffer {
         let folder = try directory("drop-\(UUID().uuidString)")
         let called = promises.map { CalledInFilePromise.callIn($0, into: folder) }
-        let outcome = await ClipboardPasteboardReader.readDropOffer(from: pasteboard, promises: called, sizeOf: nil)
+        let outcome = ClipboardOfferComposer.drop(
+            of: await ClipboardPasteboardReader.readDrop(from: pasteboard, promises: called, sizeOf: nil),
+            vocabulary: PasteboardTypeVocabulary())
         guard case .offer(let source, _) = outcome else {
             Issue.record("expected a drop offer, got \(outcome)")
             throw CancellationError()
@@ -261,11 +287,8 @@ struct ClipboardItemBridgeTests {
 
     @Test(
         "a transient or auto-generated copy offers nothing, even concealed",
-        arguments: [
-            (ClipboardSnapshotPolicy.transientMarkerUTI, ClipboardSnapshotPolicy.SkipReason.transientSnapshot),
-            (ClipboardSnapshotPolicy.autoGeneratedMarkerUTI, .autoGeneratedSnapshot),
-        ])
-    func markedMomentaryIsSuppressed(marker: String, reason: ClipboardSnapshotPolicy.SkipReason) async {
+        arguments: [ClipboardSnapshotPolicy.transientMarkerUTI, ClipboardSnapshotPolicy.autoGeneratedMarkerUTI])
+    func markedMomentaryIsSuppressed(marker: String) async {
         // A password manager's auto-type marks its copy both concealed and transient.
         let pasteboard = FakePasteboard()
         pasteboard.setItem([
@@ -273,13 +296,13 @@ struct ClipboardItemBridgeTests {
             (type: .init(marker), data: Data()),
         ])
 
-        let outcome = await ClipboardPasteboardReader.readOffer(from: pasteboard, publisher: .elsewhere(), sizeOf: nil)
+        let outcome = Self.copyOffer(
+            await ClipboardPasteboardReader.readCopy(from: pasteboard, publisher: .elsewhere(), sizeOf: nil).reading)
 
-        guard case .suppressed(let suppressed) = outcome else {
-            Issue.record("expected suppression, got \(outcome)")
+        guard case .suppressed? = outcome else {
+            Issue.record("expected suppression, got \(String(describing: outcome))")
             return
         }
-        #expect(suppressed == reason)
     }
 
     // MARK: - Smuggled file references
@@ -327,28 +350,29 @@ struct ClipboardItemBridgeTests {
     func smuggledFileReferencesAreRefused(uti: String) {
         #expect(ClipboardSnapshotPolicy.shouldSkipBeforeReading(uti: uti))
         var item = OfferedItem()
-        item.representations = [.make(TypeDescriptor(appleUTI: uti), .inline, size: 0)]
-        #expect(!ClipboardPromisePolicy.keeps(item.representations[0]))
+        item.representations = [Self.inline(uti)]
 
-        let specs = ClipboardPasteboardPublisher.itemSpecs(
-            for: [item], concealed: false, puller: FixedPuller(bytes: Data("file:///etc/hosts".utf8)))
+        let plan = Self.plan([item], puller: FixedPuller(bytes: Data("file:///etc/hosts".utf8)))
 
-        #expect(specs.isEmpty)
+        guard case .nothingToPublish = plan else {
+            Issue.record("published \(plan)")
+            return
+        }
     }
 
     /// The bytes a destination pasteboard is served for `uti` when a peer
     /// offers `bytes` under it.
     private func served(_ bytes: Data, as uti: String) async throws -> Data? {
         var item = OfferedItem()
-        item.representations = [.make(TypeDescriptor(appleUTI: uti), .inline, size: 0)]
+        item.representations = [Self.inline(uti)]
         let destination = FakePasteboard()
         let registry = LazyClipboardProviderRegistry()
         defer { registry.releaseAllForTesting() }
+        guard case .publish(let publication, _) = Self.plan([item], puller: FixedPuller(bytes: bytes)) else {
+            throw TestFailure("\(uti) is not published")
+        }
         _ = ClipboardPasteboardPublisher(pasteboard: destination, providerRegistry: registry)
-            .publish(
-                [item], concealed: false, pasteRoom: .max, pasteCeiling: .max, puller: FixedPuller(bytes: bytes),
-                serving: Data(repeating: 1, count: 16)
-            )
+            .publish(publication, onReleased: {})
         return try await offCooperativePool { destination.invokeProvider(forType: .init(uti)) }
     }
 
@@ -428,11 +452,12 @@ struct ClipboardItemBridgeTests {
         // event-loop wait serves is `ClipboardItemPullMainThreadTests`.
         let puller = FixedPuller(bytes: Data("x".utf8))
         var item = OfferedItem()
-        item.representations = [
-            .make(TypeDescriptor(appleUTI: NSPasteboard.PasteboardType.string.rawValue), .inline, size: 0)
-        ]
-        let specs = ClipboardPasteboardPublisher.itemSpecs(
-            for: [item], concealed: false, puller: puller, eventLoopWait: { nil })
+        item.representations = [Self.inline(NSPasteboard.PasteboardType.string.rawValue)]
+        guard case .publish(let publication, _) = Self.plan([item], puller: puller) else {
+            Issue.record("the text is not published")
+            return
+        }
+        let specs = ClipboardPasteboardPublisher.itemSpecs(for: publication, eventLoopWait: { nil })
 
         #expect(specs.first?.provide(NSPasteboard.PasteboardType.string.rawValue) == nil)
         #expect(puller.starts.withLock { $0 } == 0)

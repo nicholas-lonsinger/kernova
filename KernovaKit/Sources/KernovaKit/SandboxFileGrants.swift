@@ -57,7 +57,7 @@ public final class SandboxFileGrants: Sendable {
     }
 
     /// One grant this process holds of `url`'s path, given back once: at ``release()``, or once nothing holds it.
-    public final class Grant: Sendable {
+    public final class Grant: ClipboardAccessHold {
         /// The URL the grant was taken through.
         public let url: URL
         /// The path the grant was counted under as it was taken, which its give-back is counted under too.

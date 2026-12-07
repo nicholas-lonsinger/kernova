@@ -28,3 +28,21 @@ extension TypeDescriptor {
         return type.identifier
     }
 }
+
+/// How a Mac pasteboard names the wire's types: by uniform type identifier.
+public struct PasteboardTypeVocabulary: ClipboardTypeVocabulary {
+    /// The Mac's vocabulary.
+    public init() {}
+
+    /// `type`'s pasteboard type (``TypeDescriptor/appleUTI``), unless it is one no representation crosses as bytes
+    /// (``ClipboardSnapshotPolicy/shouldSkipBeforeReading(uti:)``).
+    public func inlineName(for type: TypeDescriptor) -> String? {
+        guard let uti = type.appleUTI, !ClipboardSnapshotPolicy.shouldSkipBeforeReading(uti: uti) else { return nil }
+        return uti
+    }
+
+    /// The preferred filename extension of `type`'s pasteboard type.
+    public func filenameExtension(for type: TypeDescriptor) -> String? {
+        type.appleUTI.flatMap { UTType($0)?.preferredFilenameExtension }
+    }
+}

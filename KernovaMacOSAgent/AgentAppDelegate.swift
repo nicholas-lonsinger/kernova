@@ -132,7 +132,7 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
         let clipboard = GuestClipboard(
             stagingRoot: stagingRoot, reports: ClipboardEndReports(reporter: transfers, peerName: { Self.hostName }))
         let state = DarwinSessionState.sessionPeer()
-        clipboard.setOnConsole(state.console == .on)
+        clipboard.peer.setOnConsole(state.console == .on)
         let dragPeer = GuestDragOutRuntimePeer()
         let dragOut = GuestDragOut(peer: dragPeer, system: .live, stagingRoot: stagingRoot)
         let items = MacAgentPeer.SessionItems(
@@ -141,7 +141,7 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
             },
             owners: { calls in
                 dragPeer.calls = calls
-                return ItemFeatureOwners(clipboard: clipboard.owner(calls: calls), drag: dragOut.owner)
+                return ItemFeatureOwners(clipboard: clipboard.peer.owner(calls: calls), drag: dragOut.owner)
             })
         let peer = MacAgentPeer(
             role: .sessionPeer(items), label: Self.versionLabel, logs: logs, state: state, dialer: Self.dialer,
@@ -198,7 +198,7 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        clipboard?.stop()
+        clipboard?.peer.stop()
         dragOut?.stop()
     }
 
@@ -212,7 +212,7 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
             center.addObserver(forName: name, object: nil, queue: .main) { _ in
                 let state = DarwinSessionState.sessionPeer()
                 peer.setPeerState(state)
-                MainActor.assumeIsolated { clipboard.setOnConsole(state.console == .on) }
+                MainActor.assumeIsolated { clipboard.peer.setOnConsole(state.console == .on) }
             }
         }
     }
