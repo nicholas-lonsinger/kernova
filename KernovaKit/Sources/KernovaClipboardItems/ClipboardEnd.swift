@@ -3,6 +3,7 @@ import KernovaAgentCore
 import KernovaAgentRuntime
 import KernovaKit
 import KernovaLogging
+import KernovaSynchronization
 import KernovaTransferProgress
 import KernovaWire
 
@@ -24,6 +25,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     private let pasteboard: any ClipboardPasteboard
     private let publisher: ClipboardPasteboardPublisher
     private let exchange: ClipboardItemExchange
+    nonisolated private let inbox = MainActorInbox()
     /// Where a file promise copied here is called in when the far side pulls an offer of it: each read's in a
     /// generation of its own, so every promise one offer called in stays while that offer can serve it.
     private let promiseStaging: ClipboardFileStaging
@@ -103,7 +105,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
             pasteboard: pasteboard, providerRegistry: providerRegistry, ledger: ledger)
         exchange = ClipboardItemExchange(
             side: Role.side, gate: gate, stagingLabel: stagingLabel, stagingRoot: stagingRoot,
-            pasteCeiling: pasteCeiling, reports: reports, logger: logger)
+            pasteCeiling: pasteCeiling, reports: reports, inbox: inbox, logger: logger)
         promiseStaging = ClipboardFileStaging(label: "\(stagingLabel)-promises", root: stagingRoot)
         exchange.onRemoteOffer = { [weak self] in self?.publish($0) }
         exchange.onRemoteOfferEnded = { [weak self] in self?.remoteEnded($0, $1) }
@@ -116,6 +118,9 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         publisher.onPasteRefused = { [weak self] in self?.emit(.pasteRefused) }
     }
 
+    /// When this side offers.
+    public var gate: ClipboardOfferGate { exchange.gate }
+
     // MARK: Inputs
 
     /// Runs over `link` from now on, or over nothing: everything the connection before carried ends — the read in
@@ -126,6 +131,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         self.link = link
         exchange.setLink(link.map { Role.itemCalls($0) })
         rearmPoll()
+        emit(.linkChanged(connected: link != nil))
     }
 
     /// Offers as `gate` says from now on. A change ends what either side's offers carried: the read in flight,
@@ -157,30 +163,34 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     /// The paste ceiling may have risen: the far side's offer a lower one cut is written again, within the room it
     /// has now, while it is still this end's clipboard and nothing has written this pasteboard since.
     public func pasteCeilingChanged() {
-        guard let published, let cut = published.cut, published.remote.pasteRoom > cut.room,
+        guard let published, let cut = published.cut, published.remote.pasteRoom.bytes > cut.room,
             pasteboard.changeCount == cut.changeCount
         else { return }
         logger.log(.notice, "The paste ceiling rose: the far side's clipboard it cut is written again")
         publish(published.remote)
     }
 
-    // MARK: The connection's events
+    // MARK: The connection, from any thread
 
-    /// Hands `event`, of the connection `link` names, to this end; a pull's progress and end go to
-    /// ``pullAdvanced(_:_:)`` and ``pullEnded(_:_:)``.
-    public func handle(_ event: ItemTransferEvent, on link: Role.Link) {
-        exchange.handle(event, on: Role.itemCalls(link))
+    /// ``setLink(_:)``, in order with the events sent before and after it.
+    nonisolated public func linkChanged(_ link: Role.Link?) {
+        inbox.send { [weak self] in self?.setLink(link) }
     }
 
-    /// A pull of the far side's offer ended: handled where it arrives, on any queue.
-    nonisolated public func pullEnded(_ id: ItemPullID, _ result: ItemPullResult) {
-        exchange.pullEnded(id, result)
+    /// Hands `event`, of the connection `link` names, to this end: a pull's progress and end are handled at once,
+    /// where they arrive, so a paste waiting on a pull never needs the main actor.
+    nonisolated public func deliver(_ event: ItemTransferEvent, on link: Role.Link) {
+        exchange.deliver(event, on: Role.itemCalls(link))
     }
 
-    /// A pull of the far side's offer landed further: handled where it arrives, on any queue, in order with its
-    /// end.
-    nonisolated public func pullAdvanced(_ id: ItemPullID, _ landing: ItemLandingProgress) {
-        exchange.pullAdvanced(id, landing)
+    /// The far side's policy: ``setGate(_:)`` with `gate`, then — when `ceilingChanged` — ``pasteCeilingChanged()``,
+    /// in order with the events sent before and after it.
+    nonisolated public func policyChanged(gate: ClipboardOfferGate, ceilingChanged: Bool) {
+        inbox.send { [weak self] in
+            guard let self else { return }
+            setGate(gate)
+            if ceilingChanged { pasteCeilingChanged() }
+        }
     }
 
     /// The content of the representation of this side's offer that pull `id`'s `request` pulls
@@ -333,14 +343,14 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         published = Publication(remote: remote, id: id)
         let room = remote.pasteRoom
         let outcome = publisher.publish(
-            remote.items, concealed: remote.concealed, pasteRoom: Int(clamping: room),
-            pasteCeiling: Int(clamping: remote.pasteLimit), puller: remote, serving: remote.token,
+            remote.items, concealed: remote.concealed, pasteRoom: Int(clamping: room.bytes),
+            pasteCeiling: Int(clamping: room.ceiling), puller: remote, serving: remote.token,
             onReleased: { [weak self] in self?.writeEnded(id) })
         switch outcome {
         case .written:
             break
         case .writtenWithoutFiles, .tooLarge:
-            published?.cut = (room, pasteboard.changeCount)
+            published?.cut = (room.bytes, pasteboard.changeCount)
         case .nothingToWrite, .writeFailed:
             published = nil
             exchange.release(remote)

@@ -155,8 +155,8 @@ struct ClipboardPasteCancelTests {
             pasteCeiling: { ClipboardPasteLimit.defaultBytes },
             reports: ClipboardEndReports(reporter: reporter, peerName: { "Mac" }, revealDelay: 0, clock: clock),
             providerRegistry: LazyClipboardProviderRegistry(), ledger: ClipboardWriteLedger(), logger: Self.logger)
-        end.setLink(link)
-        end.handle(
+        end.linkChanged(link)
+        end.deliver(
             .offerReceived(
                 ItemSetHeaderValue(
                     feature: .clipboard, token: Self.token, concealed: false, count: Self.items.count, request: Data())),
@@ -179,19 +179,19 @@ struct ClipboardPasteCancelTests {
             #expect(try await first.returned() == nil)
         case .withAPullInFlight:
             let (id, _) = link.open(0)
-            end.pullAdvanced(id, ItemLandingProgress(landed: 2, declared: 4))
+            end.deliver(.pullAdvanced(.clipboard, id, ItemLandingProgress(landed: 2, declared: 4)), on: link)
             #expect(reporter.cancel(readout.operationID))
             #expect(link.cancelled == [id])
             #expect(try await first.returned() == nil)
-            end.pullEnded(id, .closed(.resetLocally(WireError(.cancelled))))
+            end.deliver(.pullEnded(.clipboard, id, .closed(.resetLocally(WireError(.cancelled)))), on: link)
         case .betweenTwoFiles:
             let (id, name) = link.open(0)
-            end.pullEnded(id, .landed(.named(name)))
+            end.deliver(.pullEnded(.clipboard, id, .landed(.named(name))), on: link)
             #expect(try await first.returned() != nil)
             #expect(reporter.cancel(readout.operationID))
         case .afterTheIdleTerminal:
             let (id, name) = link.open(0)
-            end.pullEnded(id, .landed(.named(name)))
+            end.deliver(.pullEnded(.clipboard, id, .landed(.named(name))), on: link)
             #expect(try await first.returned() != nil)
             let gap = try #require(clock.parked.first { $0.seconds == ClipboardTransferOperation.defaultIdleGap })
             let terminalRan = Locked(false)
@@ -218,7 +218,7 @@ struct ClipboardPasteCancelTests {
             let second = Self.paste(1, from: pasteboard)
             try await link.changed.wait { link.pullCount == 2 }
             let (id, name) = link.open(1)
-            end.pullEnded(id, .landed(.named(name)))
+            end.deliver(.pullEnded(.clipboard, id, .landed(.named(name))), on: link)
             #expect(try await second.returned() != nil)
         }
     }

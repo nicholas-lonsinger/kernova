@@ -3,6 +3,7 @@ import KernovaAgentCore
 import Synchronization
 import KernovaKit
 import KernovaLogging
+import KernovaSynchronization
 import KernovaTransferProgress
 import KernovaWire
 import UniformTypeIdentifiers
@@ -341,6 +342,7 @@ package final class GuestDragTake: GuestDragTaking {
     nonisolated private let delivery: GuestDragDelivery
 
     @ObservationIgnored private let transport: any GuestDragTransport
+    nonisolated private let inbox: MainActorInbox
     @ObservationIgnored private weak var display: (any GuestDragDisplay)?
     @ObservationIgnored private let readouts: TransferReadouts
     @ObservationIgnored private let holds: @MainActor () -> Bool
@@ -442,20 +444,24 @@ package final class GuestDragTake: GuestDragTaking {
     /// `transport` for `display`, which the take drives while `holds` stays
     /// true.
     ///
-    /// `onFinished` is called once, when the take's stream has closed, its
-    /// offers are released or ended, and no write is still pulling;
+    /// The take hears its delivery settle through `inbox`, the one
+    /// `transport`'s events reach the main actor through, so in order with
+    /// them. `onFinished` is called once, when the take's stream has closed,
+    /// its offers are released or ended, and no write is still pulling;
     /// `onHostSessionBegan` as its Mac session begins. Its writes report on
     /// `readouts`, and the delivery's naming deadline is `naming`, or
     /// ``GuestDragDelivery/namingDeadline`` on the readouts' clock when nil.
     /// Nothing is sent until ``begin()``.
     init(
-        transport: any GuestDragTransport, display: any GuestDragDisplay, readouts: TransferReadouts,
+        transport: any GuestDragTransport, inbox: MainActorInbox, display: any GuestDragDisplay,
+        readouts: TransferReadouts,
         naming: GuestDragDelivery.Deadline? = nil,
         holds: @escaping @MainActor () -> Bool,
         onFinished: @escaping @MainActor (GuestDragTake) -> Void,
         onHostSessionBegan: @escaping @MainActor (GuestDragTake) -> Void
     ) {
         self.transport = transport
+        self.inbox = inbox
         self.display = display
         self.readouts = readouts
         self.delivery = GuestDragDelivery(
@@ -475,7 +481,7 @@ package final class GuestDragTake: GuestDragTaking {
     /// (`ClipboardTransferReporter.gestureBegan`).
     func begin() {
         reporter.gestureBegan()
-        delivery.whenSettled { [weak self] in MainActorBridge.async { self?.deliverySettled() } }
+        delivery.whenSettled { [weak self, inbox] in inbox.send { self?.deliverySettled() } }
         transport.take(delivery: delivery) { [weak self] event in self?.handle(event) }
         holdsWatch = observeRecurring(
             track: { [weak self] in _ = self?.holds() },

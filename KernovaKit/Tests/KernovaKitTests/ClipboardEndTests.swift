@@ -31,6 +31,7 @@ struct ClipboardEndTests {
     private func openCopy(_ copied: URL, gate: ClipboardOfferGate) async throws -> (ClipboardEndPair, ItemOffer) {
         try Data("copied".utf8).write(to: copied)
         let pair = ClipboardEndPair(staging: staging.root, gate: gate)
+        try await pair.settle()
         pair.hostPasteboard.setFiles([copied])
         if gate == .everyCopy { pair.poll() } else { pair.host.offerOnCommand() }
         try await pair.settle()
@@ -76,14 +77,17 @@ struct ClipboardEndTests {
         case .served:
             break
         case .offerEndedFirst:
-            host.handle(
+            host.deliver(
                 .offerEnded(.clipboard, .local, token: offer.token, .resetLocally(WireError(.cancelled))), on: link)
+            try await drainMainQueue()
         case .linkDownFirst:
             pair.linkDown()
+            try await pair.settle()
         }
         #expect(sandbox.grants(of: copied) == 1)
 
-        host.handle(.serveEnded(.clipboard, id, PullRequest(), .landed), on: link)
+        host.deliver(.serveEnded(.clipboard, id, PullRequest(), .landed), on: link)
+        try await drainMainQueue()
 
         #expect(sandbox.grants(of: copied) == 0)
         #expect(sandbox.unheldGiveBacks.isEmpty)
@@ -95,8 +99,9 @@ struct ClipboardEndTests {
         let (pair, offer) = try await openCopy(copied, gate: .everyCopy)
         let (id, request) = Self.pull(of: offer)
         let host = pair.host
-        host.handle(
+        host.deliver(
             .serveEnded(.clipboard, id, PullRequest(), .closed(.connectionLost)), on: try #require(pair.wire).hostLink)
+        try await drainMainQueue()
 
         let served = try await offCooperativePool { host.content(id, request) }
 
@@ -142,6 +147,7 @@ struct ClipboardEndTests {
     @Test("A copied zero-byte file is offered like any other, with nothing left out")
     func zeroByteFileIsOffered() async throws {
         let pair = ClipboardEndPair(staging: staging.root, gate: .everyCopy)
+        try await pair.settle()
         let empty = scratch.url.appendingPathComponent("empty.txt")
         try Data().write(to: empty)
         pair.hostPasteboard.setFiles([empty])

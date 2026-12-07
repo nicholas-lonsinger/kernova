@@ -54,9 +54,9 @@ final class ClipboardEndPair {
     private static let typePrefix = "com.kernova.test.copy."
     private static let logger = KernovaLogger(subsystem: "app.kernova.tests", category: "ClipboardEndPair")
 
-    /// Two ends under `gate`, each allowed to offer, under `pasteCeiling`, over a fresh connection that comes up
-    /// once each side `copied` names holds that copy; holding each read's landing and each open's answer for the
-    /// test when `holdsSteps`.
+    /// Two ends under `gate`, each allowed to offer, under `pasteCeiling`, over a fresh connection that comes up —
+    /// once they ``settle()`` — after each side `copied` names holds that copy; holding each read's landing and each
+    /// open's answer for the test when `holdsSteps`.
     init(
         staging: ProcessStagingRoot, gate: ClipboardOfferGate, copied: [Side: String] = [:],
         holdsSteps: Bool = false, pasteCeiling: @escaping @Sendable () -> Int = { ClipboardPasteLimit.defaultBytes }
@@ -128,32 +128,36 @@ final class ClipboardEndPair {
         return try await offCooperativePool { board.invokeProvider(forType: type) }
     }
 
-    /// A fresh connection carries the clipboard on both ends.
+    /// A fresh connection carries the clipboard on both ends, once they ``settle()``.
     func linkUp() {
         let host = host
         let guest = guest
+        // Weak: each end holds the wire through its link.
         let wire = ClipboardWire(
             work: work, holdsOpens: holdsSteps,
-            deliver: { [weak self] side, event, wire in self?.hand(event, to: side, from: wire) },
-            // Weak: each end holds the wire through its link.
+            deliver: { [weak host, weak guest] side, event, wire in
+                switch side {
+                case .host: host?.deliver(event, on: wire.hostLink)
+                case .guest: guest?.deliver(event, on: wire.link(.guest))
+                }
+            },
             content: { [weak host, weak guest] side, id, request in
                 (side == .host ? host?.content(id, request) : guest?.content(id, request))
                     ?? .failure(WireError(.cancelled, debugDetail: "the end is gone"))
-            },
-            pullEnded: { [weak host, weak guest] side, id, result in
-                side == .host ? host?.pullEnded(id, result) : guest?.pullEnded(id, result)
             })
         self.wire = wire
-        host.setLink(wire.hostLink)
-        guest.setLink(wire.link(.guest))
+        host.linkChanged(wire.hostLink)
+        guest.linkChanged(wire.link(.guest))
+        work.mark()
     }
 
-    /// The connection ends on both ends.
+    /// The connection ends on both ends, once they ``settle()``.
     func linkDown() {
         wire?.cut()
         wire = nil
-        host.setLink(nil)
-        guest.setLink(nil)
+        host.linkChanged(nil)
+        guest.linkChanged(nil)
+        work.mark()
     }
 
     /// Suspends until nothing a step set off is still to run: no read of either pasteboard in flight but one waiting
@@ -194,14 +198,5 @@ final class ClipboardEndPair {
         events[side, default: []].append(event)
         if case .readBegan = event { readsBegun[side, default: 0] += 1 }
         work.changed.notify()
-    }
-
-    private func hand(_ event: ItemTransferEvent, to side: Side, from wire: ClipboardWire) {
-        // A cut connection's events reach no end: each left it when the connection did.
-        guard wire === self.wire else { return }
-        switch side {
-        case .host: host.handle(event, on: wire.hostLink)
-        case .guest: guest.handle(event, on: wire.link(.guest))
-        }
     }
 }

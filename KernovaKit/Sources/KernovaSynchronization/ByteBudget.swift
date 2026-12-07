@@ -21,9 +21,12 @@ public final class ByteBudget: Sendable, Equatable {
     public var held: UInt64 { spent.withLock { $0 } }
 
     /// The bytes its accounts may still charge: the limit now, less what they hold.
-    public var remaining: UInt64 {
+    public var remaining: UInt64 { standing.remaining }
+
+    /// The limit as it stands now and ``remaining`` under it, from one read of the limit.
+    public var standing: (limit: UInt64, remaining: UInt64) {
         let limit = limit
-        return spent.withLock { Self.room(under: limit, holding: $0) }
+        return (limit, spent.withLock { Self.room(under: limit, holding: $0) })
     }
 
     private static func room(under limit: UInt64, holding spent: UInt64) -> UInt64 {

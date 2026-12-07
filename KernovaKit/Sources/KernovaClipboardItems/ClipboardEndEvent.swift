@@ -72,6 +72,8 @@ public enum ClipboardReadOutcome: Sendable, Equatable {
 
 /// What a ``ClipboardEnd`` did, which its owner shows or logs; the end reports each event's ``refusal`` itself.
 public enum ClipboardEndEvent: Sendable, Equatable {
+    /// A connection carries the clipboard from now on, or — not `connected` — none does.
+    case linkChanged(connected: Bool)
     /// A read of this side's pasteboard began; its ``readEnded(_:_:)`` follows once.
     case readBegan(ClipboardOfferTrigger)
     /// A read of this side's pasteboard ended.
@@ -123,7 +125,7 @@ extension ClipboardEndEvent {
             (.copy, .transferFailed)
         case .pasteRefused:
             (.paste, .transferFailed)
-        case .readBegan, .readEnded, .notAdmitted, .published, .retracted, .served, .landed:
+        case .linkChanged, .readBegan, .readEnded, .notAdmitted, .published, .retracted, .served, .landed:
             nil
         }
     }

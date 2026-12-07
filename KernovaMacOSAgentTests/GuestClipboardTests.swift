@@ -41,10 +41,11 @@ struct GuestClipboardTests {
     }
 
     /// Opens the gate on `link`: on the console, passthrough on, the connection usable.
-    private func openGate(_ rig: Rig, _ link: RecordingLink) {
+    private func openGate(_ rig: Rig, _ link: RecordingLink) async throws {
         rig.clipboard.setOnConsole(true)
         rig.clipboard.apply(Self.policy(passthrough: true))
-        rig.clipboard.setLink(link)
+        rig.clipboard.end.linkChanged(link)
+        try await drainMainQueue()
     }
 
     /// A tick of the pasteboard's watch.
@@ -67,7 +68,7 @@ struct GuestClipboardTests {
     /// Has the host offer one item on `link` as `token` and waits for the guest pasteboard to be written.
     private func receiveHostOffer(_ rig: Rig, _ link: RecordingLink, token: Data = hostToken) async throws {
         let before = rig.pasteboard.changeCount
-        rig.clipboard.end.handle(
+        rig.clipboard.end.deliver(
             .offerReceived(ItemSetHeaderValue(feature: .clipboard, token: token, concealed: false, count: 1)),
             on: link)
         try await rig.pasteboard.changed.wait { rig.pasteboard.changeCount != before }
@@ -76,12 +77,14 @@ struct GuestClipboardTests {
     // MARK: - Gating
 
     @Test("The status reads disabled until a connection carries the clipboard, enabled while one does, disabled after")
-    func statusFollowsTheConnection() {
+    func statusFollowsTheConnection() async throws {
         let rig = rig()
         #expect(rig.clipboard.activity == .disabled)
-        rig.clipboard.setLink(RecordingLink())
+        rig.clipboard.end.linkChanged(RecordingLink())
+        try await drainMainQueue()
         #expect(rig.clipboard.activity == .enabled)
-        rig.clipboard.setLink(nil)
+        rig.clipboard.end.linkChanged(nil)
+        try await drainMainQueue()
         #expect(rig.clipboard.activity == .disabled)
     }
 
@@ -91,7 +94,7 @@ struct GuestClipboardTests {
     func policySetsThePullCeiling() async throws {
         let rig = rig()
         let link = RecordingLink(items: [Self.textItem()])
-        rig.clipboard.setLink(link)
+        rig.clipboard.end.linkChanged(link)
         let first = ClipboardPasteLimit.choices[0]
         rig.clipboard.apply(Self.policy(passthrough: false, maxPasteBytes: first))
         try await receiveHostOffer(rig, link)
@@ -141,7 +144,7 @@ struct GuestClipboardTests {
     func callInWaitEndsWithItsPullOrOffer() async throws {
         let rig = rig()
         let link = RecordingLink()
-        openGate(rig, link)
+        try await openGate(rig, link)
         let end = rig.clipboard.end
         func id(_ stream: UInt32) -> ItemPullID {
             ItemPullID(generation: ConnectionGeneration(rawValue: 1), stream: StreamID(rawValue: stream))
@@ -169,18 +172,19 @@ struct GuestClipboardTests {
         let offer = try await offered(first)
         let ended = pull(2, of: offer)
         try await first.calledIn.wait { first.callIns == 1 }
-        end.handle(.serveEnded(.clipboard, id(2), PullRequest(), .closed(.connectionLost)), on: link)
+        end.deliver(.serveEnded(.clipboard, id(2), PullRequest(), .closed(.connectionLost)), on: link)
         #expect(failure(try await ended.returned()) == .cancelled)
 
         // A pull whose end came before its content was asked for is not served at all.
-        end.handle(.serveEnded(.clipboard, id(4), PullRequest(), .closed(.connectionLost)), on: link)
+        end.deliver(.serveEnded(.clipboard, id(4), PullRequest(), .closed(.connectionLost)), on: link)
+        try await drainMainQueue()
         #expect(failure(try await pull(4, of: offer).returned()) == .cancelled)
 
         let second = HeardPromise("b.png")
         let replacing = try await offered(second)
         let withdrawn = pull(6, of: replacing)
         try await second.calledIn.wait { second.callIns == 1 }
-        end.handle(
+        end.deliver(
             .offerEnded(.clipboard, .local, token: replacing.token, .resetLocally(WireError(.cancelled))), on: link)
         #expect(failure(try await withdrawn.returned()) == .itemRepresentationUnavailable)
     }
