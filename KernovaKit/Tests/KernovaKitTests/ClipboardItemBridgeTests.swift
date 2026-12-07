@@ -132,7 +132,8 @@ struct ClipboardItemBridgeTests {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     return folder
                 },
-                sizeOf: nil))
+                sizeOf: nil
+            ).reading)
         guard case .offer(let source, let lost)? = outcome else {
             Issue.record("expected an offer, got \(String(describing: outcome))")
             throw CancellationError()
@@ -296,7 +297,7 @@ struct ClipboardItemBridgeTests {
         ])
 
         let outcome = Self.copyOffer(
-            await ClipboardPasteboardReader.readCopy(from: pasteboard, publisher: .elsewhere(), sizeOf: nil))
+            await ClipboardPasteboardReader.readCopy(from: pasteboard, publisher: .elsewhere(), sizeOf: nil).reading)
 
         guard case .suppressed? = outcome else {
             Issue.record("expected suppression, got \(String(describing: outcome))")

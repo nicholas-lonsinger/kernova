@@ -72,21 +72,24 @@ extension ClipboardPasteboardReader {
     /// A pasteboard holding a promised write of this process, as `publisher`'s ledger records it, is never read: each
     /// promise would fire its provider in this process. `publisher`'s own write is ``ClipboardReading/ownPublication``;
     /// another publisher's is held as it was published (``PasteboardHolding/relaying(_:on:)``).
+    ///
+    /// `fileAccess` is the access holding the grants the read took of the generation it read, which the holding holds
+    /// too; nil when it holds none.
     static func readCopy(
         from pasteboard: any ClipboardReadPasteboard,
         publisher: ClipboardPasteboardPublisher,
         promises: [any FilePromiseReceiving] = [],
         promiseDestination: @escaping @MainActor () throws -> URL = { throw ClipboardServeError.unavailable },
         sizeOf: (@Sendable (URL) -> Int)? = { ClipboardDirectory.estimatedByteCount(at: $0) }
-    ) async -> ClipboardReading {
+    ) async -> (reading: ClipboardReading, fileAccess: PasteboardFileAccess?) {
         if let written = publisher.ledger.standingWrite(on: pasteboard) {
-            guard written.publisher !== publisher else { return .ownPublication }
-            return .holds(PasteboardHolding.relaying(written.publication, on: pasteboard))
+            guard written.publisher !== publisher else { return (.ownPublication, nil) }
+            return (.holds(PasteboardHolding.relaying(written.publication, on: pasteboard)), nil)
         }
-        return .holds(
-            await read(
-                pasteboard, promises: promises, calledIn: [], rule: .clipboard, sizeOf: sizeOf,
-                promiseDestination: promiseDestination))
+        let copy = await read(
+            pasteboard, promises: promises, calledIn: [], rule: .clipboard, sizeOf: sizeOf,
+            promiseDestination: promiseDestination)
+        return (.holds(copy.holding), copy.fileAccess)
     }
 
     /// What a drop of `pasteboard` holds: each pasteboard item the files and folders it names on disk, or the files
@@ -102,7 +105,7 @@ extension ClipboardPasteboardReader {
     ) async -> ClipboardHolding {
         await read(pasteboard, promises: promises.map(\.receiver), calledIn: promises, rule: .drop, sizeOf: sizeOf) {
             throw ClipboardServeError.unavailable
-        }
+        }.holding
     }
 
     /// Which pasteboard items a read holds, and how.
@@ -117,7 +120,7 @@ extension ClipboardPasteboardReader {
         _ pasteboard: any ClipboardReadPasteboard, promises: [any FilePromiseReceiving],
         calledIn: [CalledInFilePromise], rule: Rule, sizeOf: (@Sendable (URL) -> Int)?,
         promiseDestination: @escaping @MainActor () throws -> URL
-    ) async -> ClipboardHolding {
+    ) async -> (holding: ClipboardHolding, fileAccess: PasteboardFileAccess?) {
         let pasteboardItems = pasteboard.items
         let changeCount = pasteboard.changeCount
         let grants = pasteboard.fileGrants
@@ -125,7 +128,7 @@ extension ClipboardPasteboardReader {
         guard glance.mayOfferSomething else {
             let nothing = PasteboardHolding(
                 origins: [], readFrom: pasteboard, at: changeCount, servingFrom: pasteboard, fileGrants: grants)
-            return ClipboardHolding(glance: glance, items: [], source: nothing)
+            return (ClipboardHolding(glance: glance, items: [], source: nothing), nil)
         }
 
         var pending: [PendingItem] = []
@@ -178,7 +181,7 @@ extension ClipboardPasteboardReader {
         let holding = PasteboardHolding(
             origins: origins, readFrom: pasteboard, at: changeCount, servingFrom: pasteboard, promises: promises,
             promiseDestination: promiseDestination, fileAccess: fileAccess, fileGrants: grants)
-        return ClipboardHolding(glance: glance, items: items, source: holding)
+        return (ClipboardHolding(glance: glance, items: items, source: holding), fileAccess)
     }
 
     /// The types of an item, of `types`, held INLINE: every type but a marker, a file reference — a file promise's own

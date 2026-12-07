@@ -64,7 +64,8 @@ struct ClipboardPasteboardReaderTests {
         #expect(pasteboard.setItem(Self.photosCopy(naming: try unreadableFile("derivative.jpeg"))))
         guard
             case .holds(let holding) = await ClipboardPasteboardReader.readCopy(
-                from: pasteboard, publisher: .elsewhere(), sizeOf: nil),
+                from: pasteboard, publisher: .elsewhere(), sizeOf: nil
+            ).reading,
             case .offer(let source, let lost) = ClipboardOfferComposer.copy(
                 of: holding, vocabulary: PasteboardTypeVocabulary())
         else { throw TestFailure("no offer") }

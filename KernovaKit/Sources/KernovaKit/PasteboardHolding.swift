@@ -92,7 +92,7 @@ final class PasteboardHolding: ClipboardHoldingSource {
 
     /// Runs `handler` once, at the first poll of the pasteboard this holding was read from to find it no longer
     /// holds what it was read from (``standsOnItsPasteboard``) — in the watch's
-    /// ``ClipboardPasteboardWatch/Turn/standingWrites`` turn, so before anything reads what replaced it — or at
+    /// ``ClipboardPasteboardWatch/Turn/standingWrites`` turn, so before any read that poll starts — or at
     /// once when it already does not. The holding watches that pasteboard only while it lives and something waits.
     func whenMovedOn(_ handler: @escaping @MainActor () -> Void) {
         guard standsOnItsPasteboard else { return handler() }

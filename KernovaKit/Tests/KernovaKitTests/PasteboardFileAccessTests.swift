@@ -37,7 +37,8 @@ struct PasteboardFileAccessTests {
         } else {
             guard
                 case .holds(let holding) = await ClipboardPasteboardReader.readCopy(
-                    from: pasteboard, publisher: .elsewhere(), sizeOf: nil)
+                    from: pasteboard, publisher: .elsewhere(), sizeOf: nil
+                ).reading
             else {
                 Issue.record("expected the copy read, got this side's own publication")
                 return nil
