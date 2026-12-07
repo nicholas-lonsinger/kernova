@@ -38,10 +38,6 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     private var poll: Poll?
     private var read: Read?
     private var nextRead = 0
-    /// The offer this end composed last, sent or not, while the clipboard holds what it was read from: a later read
-    /// of the same copy — a command, or one after the connection returns — may reach its files only through what its
-    /// source holds (``ClipboardHolding/source``).
-    private var lastOffer: ClipboardLocalOffer?
     /// The far side's offer this end published, or held back over the paste ceiling, while it is this end's
     /// clipboard.
     private var published: Publication?
@@ -258,17 +254,9 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         }
     }
 
-    /// Read `id` landed with `reading`, composed into what it offers, which is kept as the last offer whether or not
-    /// it is sent (``keepAsLast(_:)``). One the clipboard outran is dropped: the poll reads what replaced it, and a
-    /// command or request, which offers the clipboard as it stands, reads again.
+    /// Read `id` landed with `reading`. One the clipboard outran is dropped: the poll reads what replaced it, and
+    /// a command or request, which offers the clipboard as it stands, reads again.
     private func landed(_ reading: ClipboardReading, of id: Int) {
-        let composed: ClipboardOfferComposer.Outcome? =
-            if case .holds(let holding) = reading {
-                ClipboardOfferComposer.copy(of: holding, vocabulary: clipboard.vocabulary)
-            } else {
-                nil
-            }
-        if case .offer(let offer, _)? = composed { keepAsLast(offer) }
         guard let read, read.id == id else { return }
         self.read = nil
         let trigger = read.trigger.reported
@@ -280,11 +268,11 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         if case .copy = read.trigger { poll?.settled = read.generation }
         let request: ClipboardItemExchange.OfferRequest? =
             if case .request(let request) = read.trigger { request } else { nil }
-        guard let composed else {
+        guard case .holds(let holding) = reading else {
             if let request { exchange.refuseRequest(request, WireError(.clipboardAlreadyHeld)) }
             return emit(.readEnded(trigger, .heldByFarSide))
         }
-        switch composed {
+        switch ClipboardOfferComposer.copy(of: holding, vocabulary: clipboard.vocabulary) {
         case .offer(let offer, let lost):
             let offered = exchange.offer(offer, answering: request)
             emit(.readEnded(trigger, offered ? .offered(skipped: lost.count) : .superseded))
@@ -297,16 +285,6 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         case .nothingOfferable:
             if let request { exchange.refuseRequest(request, WireError(.readFailed)) }
             emit(.readEnded(trigger, .unreadable))
-        }
-    }
-
-    /// Keeps `offer` as ``lastOffer`` in place of the one before, until the clipboard moves on from what it was read
-    /// from — at once when it has already.
-    private func keepAsLast(_ offer: ClipboardLocalOffer) {
-        lastOffer = offer
-        offer.whenMovedOn { [weak self, weak offer] in
-            guard let self, let offer, self.lastOffer === offer else { return }
-            self.lastOffer = nil
         }
     }
 

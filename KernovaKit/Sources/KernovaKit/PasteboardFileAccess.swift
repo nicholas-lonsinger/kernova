@@ -9,10 +9,11 @@ import KernovaLogging
 /// Only the first read of an item's `public.file-url` in a generation takes a grant: a later one takes none, even once
 /// that grant is given back (docs/research/2026-11-18-pasteboard-file-grants.md). So every read of a generation
 /// shares this one access while it lives, and whatever reaches a file by its path holds the access as long as it
-/// does. An item's grant is held until a bookmark of its file is made, which reaches the file from then on wherever
-/// it moves, for every later read of the generation too: a copy's read bookmarks each file it can, once whichever
-/// reads ask, and a drop's none. A grant is given back by path, so one whose path's folder is gone stays with the
-/// process when let go.
+/// does; a clipboard's reads keep it while the pasteboard stands at the generation (``keepWhileStanding(_:at:)``).
+/// An item's grant is held until a bookmark of its file is made, which reaches the file from then on wherever it
+/// moves, for every later read of the generation too: a copy's read bookmarks each file it can, once whichever reads
+/// ask, and a drop's none. A grant is given back by path, so one whose path's folder is gone stays with the process
+/// when let go.
 @MainActor
 public final class PasteboardFileAccess {
     /// What this process read of one pasteboard generation.
@@ -25,6 +26,9 @@ public final class PasteboardFileAccess {
         var bookmarks: [Int: Bookmarking] = [:]
         /// The access holding the generation's grants, while anything holds it.
         weak var access: PasteboardFileAccess?
+        /// The access kept while the pasteboard stands at the generation, and the watch that lets it go
+        /// (``PasteboardFileAccess/keepWhileStanding(_:at:)``).
+        var kept: (access: PasteboardFileAccess, watch: ClipboardPasteboardWatch.Observation)?
 
         init(pasteboard: any ClipboardReadPasteboard, changeCount: Int) {
             self.pasteboard = pasteboard
@@ -78,6 +82,24 @@ public final class PasteboardFileAccess {
         let access = PasteboardFileAccess(generation: generation, grants: pasteboard.fileGrants)
         generation.access = access
         return access
+    }
+
+    /// Keeps the access the reads of `pasteboard`'s generation `changeCount` share, while it holds a grant, until a
+    /// poll of the pasteboard finds it moved on from that generation — in the watch's
+    /// ``ClipboardPasteboardWatch/Turn/standingWrites`` turn, so before anything reads what replaced it: a later read
+    /// of the generation reaches a file no bookmark reaches only through what was kept. One keep per generation,
+    /// whichever reads ask; nothing once the pasteboard has moved on.
+    static func keepWhileStanding(_ pasteboard: any ClipboardReadPasteboard, at changeCount: Int) {
+        guard let generation = generations[ObjectIdentifier(pasteboard)], generation.pasteboard === pasteboard,
+            generation.changeCount == changeCount, pasteboard.changeCount == changeCount, generation.kept == nil,
+            let access = generation.access, access.holdsGrants
+        else { return }
+        let watch = ClipboardPasteboardWatch.observe(pasteboard, in: .standingWrites) { [weak generation] in
+            guard let generation, generation.pasteboard?.changeCount != generation.changeCount else { return }
+            generation.kept?.watch.cancel()
+            generation.kept = nil
+        }
+        generation.kept = (access, watch)
     }
 
     /// The `public.file-url` of `item`, the generation's item `index`, read now. The generation's first read of

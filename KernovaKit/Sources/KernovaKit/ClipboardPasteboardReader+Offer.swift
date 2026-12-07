@@ -166,8 +166,6 @@ extension ClipboardPasteboardReader {
             }
 
             if rule == .clipboard { pending = await bookmarkingFiles(of: pending, in: access) }
-            // The holding holds the grant of each file it reaches by its path: a drop's every one, a copy's each it
-            // couldn't bookmark.
             fileAccess = access.holdsGrants ? access : nil
         }
         let (items, origins) = await Task.detached {

@@ -46,8 +46,9 @@ final class PasteboardHolding: ClipboardHoldingSource {
         case upstream(any ClipboardItemPulling, item: Int, representation: Int, Representation.Storage)
     }
 
-    /// The grants of access to the files the holding reaches by their paths, held while it lives: a drop's every
-    /// file, a copy's each it couldn't bookmark. Nil when it reaches none.
+    /// The access holding the grants the read took and still held as it ended — a drop's of every file it named, a
+    /// copy's of each file it did not bookmark, whether the holding reaches that file by its path or counts it lost —
+    /// held while the holding lives. Nil when the read held none.
     let fileAccess: PasteboardFileAccess?
     /// What starts the grant each serve of a bookmarked file or folder is read under.
     private let fileGrants: SandboxFileGrants

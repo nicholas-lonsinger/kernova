@@ -78,8 +78,7 @@ public struct ClipboardHolding {
     /// (``ClipboardGlance/mayOfferSomething``), when nothing more of it is read.
     public let items: [ClipboardHeldItem]
     /// Serves what the items hold, while the clipboard holds what was read. It holds what serving them needs for as
-    /// long as it lives — on the Mac, the grants of access to files the read took, which a later read of the same
-    /// copy takes none of.
+    /// long as it lives: on the Mac, the grants of access to files the read took.
     public let source: any ClipboardHoldingSource
 
     /// A holding of `items`, seen as `glance`, served by `source`.
