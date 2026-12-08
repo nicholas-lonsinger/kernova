@@ -12,8 +12,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 # shellcheck source=lib/tool-cache.sh
 . "$root/Tools/lib/tool-cache.sh"
 
-version=v0.1.0
-checksum=fff7c71896b446e79aaa1bf6cfda763b6f8ae5d2f5717246302bf5164e042b00
+version=v0.2.0
+checksum=5bb45ef1cb3042719b659b4ed451d1ac0996be1e6f483ba9bd35ddbd65d11d73
 url="https://github.com/nicholas-lonsinger/swiffery/releases/download/$version/swiffery-$version-macos-universal.tar.gz"
 
 build_swiffery() {
