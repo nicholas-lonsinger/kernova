@@ -1,11 +1,13 @@
-# The machine's tool cache: what this repository's scripts build from pinned
-# sources or from the checkout — its tools, and the Linux guest agent — each
-# installed whole into an entry named by a hash of everything that determines
-# it, so a build whose inputs are unchanged runs once per machine, whatever
-# the checkout, and CI caches an entry under its name. Sourced, never run:
+# The machine's tool cache: the tools and the Linux guest agent this
+# repository's scripts build from pinned sources or from the checkout, or
+# download pinned by SHA-256 — each installed whole into an entry named by a
+# hash of everything that determines it, so an install whose inputs are
+# unchanged runs once per machine, whatever the checkout, and CI caches an
+# entry under its name. Sourced, never run:
 #
 #     . "$root/Tools/lib/tool-cache.sh"
-#     inputs=(swift-protobuf "$revision" -- Tools/install-protoc.sh)
+#     toolchain=$(tool_toolchain)
+#     inputs=(swift-protobuf "$revision" "$toolchain" -- Tools/install-protoc.sh)
 #     dir=$(tool_dir "${inputs[@]}")                                # where it is or would be
 #     dir=$(tool_install build_protoc verify_protoc "${inputs[@]}")  # installed
 #
@@ -39,12 +41,10 @@ tool_cache_root() {
 
 # tool_dir <name> [<value>...] -- [<path>...] — the entry <name> installs
 # into: <name>-<16 hex digits> under the cache root, the digits hashing
-# <name>, each <value>, each <path> — a file, or every file under a directory,
-# named relative to the repository root and read for its content, through
-# symbolic links — and the Swift toolchain `swift` resolves in the repository
-# root, where every tool here builds: a swiftly proxy on PATH picks its
-# toolchain by directory. A build with another toolchain names it among its
-# own inputs.
+# <name>, each <value> and each <path> — a file, or every file under a
+# directory, named relative to the repository root and read for its content,
+# through symbolic links — and nothing else: a toolchain an entry is built
+# with is one of its values.
 tool_dir() {
     local root key
     root=$(tool_cache_root) || return
@@ -81,20 +81,26 @@ tool_key() (
                 { print "file " substr($0, 67) " " substr($0, 1, 64) }' <<<"$hashes")$'\n' || exit
         fi
     fi
-    manifest+="toolchain $(tool_toolchain)"$'\n' || exit
     printf '%s' "$manifest" | "${tool_sha256[@]}" | cut -c 1-16
 )
 
-# The toolchain a build here uses — its compiler, the triple it targets less
-# the OS version, and where it is installed, because an executable SwiftPM
-# links for Linux loads the Swift runtime through an rpath to the toolchain's
-# own directory — and on macOS the SDK it builds against.
-tool_toolchain() {
-    swift -print-target-info | grep -E '"(compilerVersion|unversionedTriple|runtimeResourcePath)"' || return
-    if [ "$(uname -s)" = Darwin ]; then
-        xcrun --sdk macosx --show-sdk-build-version || return
+# tool_toolchain — a value naming the Swift toolchain `swift` resolves in the
+# repository root, where a swiftly proxy on PATH picks its toolchain by
+# directory: its compiler, the triple it targets less the OS version, and where
+# it is installed, because an executable SwiftPM links for Linux loads the
+# Swift runtime through an rpath to the toolchain's own directory — and on
+# macOS the SDK it builds against.
+tool_toolchain() (
+    set -o pipefail
+    cd "$tool_cache_repo" || exit
+    if ! swift -print-target-info | grep -E '"(compilerVersion|unversionedTriple|runtimeResourcePath)"'; then
+        echo 'tool_toolchain: swift -print-target-info names no compiler, triple and runtime path' >&2
+        exit 1
     fi
-}
+    if [ "$(uname -s)" = Darwin ]; then
+        xcrun --sdk macosx --show-sdk-build-version || exit
+    fi
+)
 
 if command -v sha256sum >/dev/null 2>&1; then
     tool_sha256=(sha256sum)
@@ -107,9 +113,8 @@ fi
 # directory. `<build> <entry> <work>` writes the tool's files into <entry>
 # and may use <work>, both empty directories removed afterwards; `<verify>
 # <entry>` succeeds only when the files there run. Both run in the repository
-# root, where the entry's toolchain is read. Fails, installing nothing, when
-# either fails, when the entry's inputs changed while it built, or when it is
-# interrupted.
+# root. Fails, installing nothing, when either fails, when the entry's inputs
+# changed while it built, or when it is interrupted.
 tool_install() (
     set -eo pipefail
     build=$1 verify=$2

@@ -25,7 +25,8 @@ if [ -z "$revision" ]; then
     echo "install-protoc.sh: $resolved pins no swift-protobuf revision" >&2
     exit 1
 fi
-inputs=(swift-protobuf "$revision" -- Tools/install-protoc.sh)
+toolchain=$(tool_toolchain)
+inputs=(swift-protobuf "$revision" "$toolchain" -- Tools/install-protoc.sh)
 
 build_protoc() {
     local entry=$1 source=$2/swift-protobuf product built build_log

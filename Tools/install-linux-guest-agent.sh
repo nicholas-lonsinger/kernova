@@ -11,12 +11,13 @@
 # Usage: Tools/install-linux-guest-agent.sh [--path]
 #   --path  print the agent's path, building nothing
 #
-# Beside what tool_dir hashes for every entry, the entry's name hashes files,
-# read from disk so an uncommitted or untracked edit is built, so finding an
-# entry needs no swift.org toolchain: the directory of each of agent_targets,
-# the package's manifest and the tracked pins; this script and the libraries it
-# sources, one of which pins the SDK; .swift-version, which pins the
-# toolchain; and the flags as run, with the checkout's path written `.`.
+# The entry's name hashes the toolchain `swift` resolves in the repository
+# root (tool_toolchain), the flags as run, with the checkout's path written
+# `.`, and files, read from disk so an uncommitted or untracked edit is built,
+# so finding an entry needs no swift.org toolchain: the directory of each of
+# agent_targets, the package's manifest and the tracked pins; this script and
+# the libraries it sources, one of which pins the SDK; and .swift-version,
+# which pins the toolchain the build uses.
 #
 # Each set of inputs gives one agent because it is built once and copied, not
 # because two builds agree: an -O build passes withoutActuallyEscaping's escape
@@ -86,7 +87,8 @@ paths=("Tools/${BASH_SOURCE[0]##*/}" Tools/lib/tool-cache.sh Tools/lib/linux-swi
     Tools/lib/package-pins.sh Tools/lib/linux-agent.sh .swift-version KernovaKit/Package.swift
     Kernova.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved)
 for target in "${agent_targets[@]}"; do paths+=("KernovaKit/Sources/$target"); done
-values=()
+toolchain=$(tool_toolchain)
+values=("$toolchain")
 for flag in "${flags[@]}"; do values+=("flag ${flag//"$repo"/.}"); done
 inputs=(kernova-agent "${values[@]}" -- "${paths[@]}")
 
