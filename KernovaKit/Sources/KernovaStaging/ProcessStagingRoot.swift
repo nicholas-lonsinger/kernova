@@ -67,6 +67,14 @@ public final class ProcessStagingRoot: Sendable {
         retirement?.processEnding(url)
     }
 
+    /// This process is ending, and nothing outside the staging names a file in it: ``url`` and everything under it
+    /// go now. A process that ends any other way leaves its root to the next launch's
+    /// ``reclaimAbandonedRoots(then:)``.
+    public func remove() {
+        assert(retirement == nil, "a root whose files something outside it names goes through processEnding()")
+        Self.discard(url)
+    }
+
     /// Removes `url` outright, whatever its depth or modes. Nothing is left to notice the failure but the log:
     /// every caller is already giving the content up.
     package static func discard(_ url: URL) {

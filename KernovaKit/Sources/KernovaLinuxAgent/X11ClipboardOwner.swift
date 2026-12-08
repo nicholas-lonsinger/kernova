@@ -103,14 +103,18 @@ final class X11ClipboardOwner: Sendable {
         }
     }
 
-    /// Gives the display's CLIPBOARD up and closes the connection, once an input before it is done, then calls
-    /// `completion`; at once with no connection.
+    /// For a process ending: gives the display's CLIPBOARD up and closes the connection, once an input before it is
+    /// done, then removes what the clipboard staged, whose files nothing outside the process names, and calls
+    /// `completion`; at once with no connection, which staged nothing.
     func close(then completion: @escaping @Sendable () -> Void) {
         queue.async { [self] in
             guard case .live(let clipboard, _, _) = state.withLock({ $0.clipboard }) else { return completion() }
             Task { @MainActor in
                 await clipboard.close()
-                completion()
+                queue.async { [self] in
+                    stagingRoot.remove()
+                    completion()
+                }
             }
         }
     }
