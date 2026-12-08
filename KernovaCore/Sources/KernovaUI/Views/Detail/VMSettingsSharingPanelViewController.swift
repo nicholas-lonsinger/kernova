@@ -421,6 +421,14 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         installReminderOverrideCaption?.refresh()
     }
 
+    /// The offers of the share controls on screen: Add always, and a Remove or
+    /// read-only switch only beside a share.
+    private var shownShareOffers: [VMCapabilityCatalog.SharedDirectoriesOffer] {
+        let edits: [SharedDirectoryListEdit] =
+            currentSharedDirectories.isEmpty ? [.add] : [.add, .change, .remove]
+        return edits.map(sharesOffer)
+    }
+
     /// Whether a control the first-or-last-share rule disables is on screen.
     private var showsSharingDeviceRule: Bool {
         shownShareOffers.contains(.changesSharingDevice)
