@@ -283,7 +283,7 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         case .linux:
             [
                 .body(
-                    "Shares text and images between this Mac and the guest, each up to 16,776,000 bytes. Files don't cross."
+                    "Shares text and images between this Mac and the guest, each up to 16 MB. Files don't cross."
                 ),
                 .body(
                     "Needs a GNOME desktop, and the session agent installed for the user logged in to it at the guest's screen."
