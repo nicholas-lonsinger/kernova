@@ -5,21 +5,23 @@ import UniformTypeIdentifiers
 
 extension TypeDescriptor {
     /// The descriptor of a pasteboard type: its UTI as the native name, and its
-    /// MIME type when one names it: `text/plain` for UTF-8 plain text alone, and
-    /// otherwise the type's preferred one.
+    /// MIME type when one names it: `text/plain` for UTF-8 plain text, and for
+    /// any other type its preferred one, but none that would read as
+    /// `text/plain`.
     ///
     /// A dynamic (`dyn.*`) identifier travels as it is, so a legacy pasteboard
     /// type round-trips exactly between two Macs.
     public init(appleUTI uti: String) {
         self.init()
         native = [NativeTypeNamespace.appleUTI.qualified(uti)]
-        if uti == Self.utf8PlainText {
+        guard uti != Self.utf8PlainText else {
             mime = Self.plainTextMIME
-        } else if !Self.otherPlainText.contains(uti) {
-            // The wire's MIME type carries no parameters.
-            let preferred = UTType(uti)?.preferredMIMEType ?? ""
-            mime = preferred.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased()
+            return
         }
+        // The wire's MIME type carries no parameters.
+        let preferred = UTType(uti)?.preferredMIMEType ?? ""
+        let stripped = preferred.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased()
+        mime = stripped == Self.plainTextMIME ? "" : stripped
     }
 
     /// The pasteboard type this descriptor names on a Mac: its first Apple UTI,
@@ -36,14 +38,10 @@ extension TypeDescriptor {
     }
 
     // The wire's `text/plain` is UTF-8 text, and AppKit's string type (`NSPasteboard.PasteboardType.string`) is
-    // `public.utf8-plain-text`; `UTType` maps `text/plain` to `public.plain-text`, and gives the UTF-16 types
-    // `text/plain` too, with a charset the wire drops.
+    // `public.utf8-plain-text`; `UTType` gives `text/plain` to `public.plain-text` and, with a charset the wire
+    // drops, to `public.utf16-plain-text`, and maps `text/plain` back to `public.plain-text`.
     private static let plainTextMIME = "text/plain"
     private static let utf8PlainText = "public.utf8-plain-text"
-    /// The Mac's other plain-text types, which no MIME type names.
-    private static let otherPlainText: Set<String> = [
-        "public.utf16-plain-text", "public.utf16-external-plain-text", "public.plain-text",
-    ]
 }
 
 /// How a Mac pasteboard names the wire's types: by uniform type identifier.
