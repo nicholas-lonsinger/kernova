@@ -1,0 +1,113 @@
+#if canImport(Darwin) || os(Linux)
+import KernovaClipboardItems
+import KernovaWire
+
+/// How an X11 clipboard names the wire's types: a closed table, UTF-8 text the only text. `STRING`, `TEXT`,
+/// `COMPOUND_TEXT` and `text/plain` without a charset are never offered or asked for, so no owner is asked for Latin-1.
+public struct X11TypeVocabulary: ClipboardTypeVocabulary {
+    /// Each wire type an X11 clipboard carries, in the order a read offers them, and the targets it is offered as
+    /// when publishing, the first of them the owner lists asked for when reading.
+    static let table: [(mime: String, targets: [String])] = [
+        ("text/html", ["text/html"]),
+        ("text/rtf", ["text/rtf"]),
+        ("text/plain", ["UTF8_STRING", "text/plain;charset=utf-8"]),
+        ("image/png", ["image/png"]),
+        ("image/tiff", ["image/tiff"]),
+        ("image/jpeg", ["image/jpeg"]),
+        ("image/gif", ["image/gif"]),
+        ("image/webp", ["image/webp"]),
+        ("image/bmp", ["image/bmp"]),
+        ("image/svg+xml", ["image/svg+xml"]),
+    ]
+
+    /// The wire type whose holding is emptied when it is all the holding has and its bytes are none: GNOME clears
+    /// the clipboard, at a screen lock among other times, by owning it with an empty text.
+    static let plainText = "text/plain"
+
+    public init() {}
+
+    public var carriesFiles: Bool { false }
+
+    /// A selection is one owner's one set of targets.
+    public var carriesSeveralItems: Bool { false }
+
+    /// The type's MIME type when the table has it.
+    public func inlineName(for type: TypeDescriptor) -> String? {
+        Self.table.contains { $0.mime == type.mime } ? type.mime : nil
+    }
+
+    public func filenameExtension(for type: TypeDescriptor) -> String? {
+        nil
+    }
+}
+
+/// The atoms this client names, interned in the order of ``names``.
+public struct X11Atoms: Hashable, Sendable {
+    public let clipboard: X11Atom
+    public let targets: X11Atom
+    public let timestamp: X11Atom
+    public let incr: X11Atom
+    /// The property every conversion of this client's is written to, and its timestamps are taken with.
+    public let property: X11Atom
+    /// ``X11TypeVocabulary``'s table, each target its atom.
+    public let vocabulary: [X11VocabularyEntry]
+
+    /// The names to intern, the vocabulary's targets last.
+    public static let names = ["CLIPBOARD", "TARGETS", "TIMESTAMP", "INCR", "KERNOVA_SELECTION"] + vocabularyNames
+
+    private static let vocabularyNames = X11TypeVocabulary.table.flatMap(\.targets)
+
+    /// The atoms `interned` names, one for each of ``names`` in order; nil when the count is not theirs.
+    public init?(interned: [X11Atom]) {
+        guard interned.count == Self.names.count else { return nil }
+        clipboard = interned[0]
+        targets = interned[1]
+        timestamp = interned[2]
+        incr = interned[3]
+        property = interned[4]
+        var next = 5
+        vocabulary = X11TypeVocabulary.table.map { entry in
+            defer { next += entry.targets.count }
+            return X11VocabularyEntry(mime: entry.mime, targets: Array(interned[next..<next + entry.targets.count]))
+        }
+    }
+
+    /// The targets the wire type `mime` is offered as; none when the table does not carry it.
+    func targets(offering mime: String) -> [X11Atom] {
+        vocabulary.first { $0.mime == mime }?.targets ?? []
+    }
+}
+
+/// One row of ``X11TypeVocabulary``'s table, by atom.
+public struct X11VocabularyEntry: Hashable, Sendable {
+    public let mime: String
+    public let targets: [X11Atom]
+}
+
+/// What the connection's setup gave the selection engine.
+public struct X11Setup: Hashable, Sendable {
+    public let root: X11Window
+    public let resourceBase: UInt32
+    public let resourceMask: UInt32
+    /// The longest request the server takes, in bytes, with BIG-REQUESTS enabled.
+    public let maximumRequestBytes: Int
+    /// XFIXES' major opcode.
+    public let xfixes: UInt8
+    public let atoms: X11Atoms
+    /// The requests the connection sent before the engine's first.
+    public let requestsSent: UInt64
+
+    public init(
+        root: X11Window, resourceBase: UInt32, resourceMask: UInt32, maximumRequestBytes: Int, xfixes: UInt8,
+        atoms: X11Atoms, requestsSent: UInt64
+    ) {
+        self.root = root
+        self.resourceBase = resourceBase
+        self.resourceMask = resourceMask
+        self.maximumRequestBytes = maximumRequestBytes
+        self.xfixes = xfixes
+        self.atoms = atoms
+        self.requestsSent = requestsSent
+    }
+}
+#endif
