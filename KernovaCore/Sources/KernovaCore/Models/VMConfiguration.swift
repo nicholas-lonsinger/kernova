@@ -814,19 +814,10 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
 
     // MARK: - Clipboard
 
-    /// Whether the clipboard is shared: the flag on, for a guest whose agent
-    /// offers clipboard sharing (``VMGuestOS/guestAgentSettings``). On any other
-    /// guest the stored flag has no effect. Every surface that offers the
-    /// clipboard reads this, or reads the flag behind a gate on the same list:
-    /// a key's `applies`, or admission for the clipboard commands.
-    package var sharesClipboard: Bool {
-        clipboardSharingEnabled && guestOS.guestAgentSettings.contains(.clipboard)
-    }
-
     /// Whether passthrough actually runs: the flag alone leaves it inert,
     /// because it rides on the clipboard sharing that carries it.
     var clipboardPassthroughIsEffective: Bool {
-        sharesClipboard && clipboardPassthroughEnabled
+        clipboardSharingEnabled && clipboardPassthroughEnabled
     }
 
     // MARK: - Removable Media

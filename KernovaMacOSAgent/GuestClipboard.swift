@@ -6,15 +6,12 @@ import KernovaPasteboard
 import KernovaStaging
 
 /// The macOS guest's clipboard: the agents' ``SessionPeerClipboard`` over the guest's pasteboard, and what its end
-/// does shown as ``activity`` and its retractions logged. The end reports its refusals and its pastes' readouts on the
-/// agent's transfer reporter.
+/// does shown as ``activity``. The end reports its refusals and its pastes' readouts on the agent's transfer reporter.
 @MainActor
 final class GuestClipboard {
     /// The logger a clipboard logs through unless it is built with another.
     nonisolated static let defaultLogger = KernovaLogger(
         subsystem: "app.kernova.macosagent", category: "GuestClipboard")
-
-    private let logger: KernovaLogger
 
     /// The guest's clipboard over the session peer's CLIPBOARD items.
     let peer: SessionPeerClipboard
@@ -28,13 +25,12 @@ final class GuestClipboard {
         pasteboard: any ClipboardPasteboard, stagingRoot: ProcessStagingRoot, reports: ClipboardEndReports,
         logger: KernovaLogger = GuestClipboard.defaultLogger
     ) {
-        self.logger = logger
         // Its own provider registry: the providers it holds are the guest pasteboard's alone.
         let clipboard = NSPasteboardClipboard(
             pasteboard: pasteboard, stagingLabel: SessionPeerClipboard.stagingLabel, stagingRoot: stagingRoot,
             providerRegistry: LazyClipboardProviderRegistry())
         peer = SessionPeerClipboard(clipboard: clipboard, stagingRoot: stagingRoot, reports: reports, logger: logger)
-        peer.end.onEvent = { [weak self] in self?.heard($0) }
+        peer.onEvent = { [weak self] in self?.heard($0) }
     }
 
     /// The general pasteboard's clipboard.
@@ -58,10 +54,7 @@ final class GuestClipboard {
             activity = .sentToHost
         case .landed:
             activity = .receivedFromHost
-        case .retracted(let retraction, let ending):
-            guard let line = ClipboardRetractionLog.line(retraction, on: .guest, because: ending) else { return }
-            logger.log(.notice, "\(line, privacy: .public)")
-        case .readBegan, .readEnded, .notAdmitted, .published, .requestRefused, .pasteRefused:
+        case .readBegan, .readEnded, .notAdmitted, .published, .retracted, .requestRefused, .pasteRefused:
             break
         }
     }

@@ -27,8 +27,7 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
     /// The install reminder lives in host state and the remembered accessories
     /// in `usb-accessories.json`, neither of which a snapshot holds.
     var keptThroughEphemeralRevert: [String] {
-        var kept: [String] = []
-        if agentSettings.contains(.installReminder) { kept.append(Self.installReminderTitle) }
+        var kept = [Self.installReminderTitle]
         if case .success(let pairings) = pairingsRead, !pairings.isEmpty { kept.append(Self.usbPairingsTitle) }
         return kept
     }
@@ -59,11 +58,7 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         lockRegistry.removeAll()
         sharesLockRegistry.removeAll()
 
-        var sections = [buildSharedDirectoriesSection()]
-        let settings = agentSettings
-        if !settings.isEmpty { sections.append(buildGuestAgentSection(settings)) }
-        sections.append(buildUSBPairingsSection())
-        for section in sections {
+        for section in [buildSharedDirectoriesSection(), buildGuestAgentSection(), buildUSBPairingsSection()] {
             addGroupedFormFullWidth(section, to: panelStack)
         }
         armPairingLoop()
@@ -261,11 +256,6 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
 
     // MARK: Guest Agent
 
-    /// The guest-agent settings this VM's guest offers, in section order.
-    private var agentSettings: [GuestAgentSetting] {
-        instance.configuration.guestOS.guestAgentSettings
-    }
-
     /// The Guest Agent header's info for `guestOS`: the prerequisite every row
     /// in the section shares.
     static func agentDependencyInfo(for guestOS: VMGuestOS) -> [InfoPopoverParagraph] {
@@ -279,8 +269,28 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         case .linux:
             [
                 .body(
-                    "Drag and drop needs the Kernova session agent installed for the user logged in to the desktop at the guest's screen; the system service alone doesn't take drops. Log forwarding needs either one. Kernova offers to install or update them from the Virtual Machine menu."
+                    "Clipboard sharing and drag and drop need the Kernova session agent installed for the user logged in to the desktop at the guest's screen; the system service alone doesn't share the clipboard or take drops. Log forwarding needs either one. Kernova offers to install or update them from the Virtual Machine menu."
                 )
+            ]
+        }
+    }
+
+    /// The "Clipboard sharing" row's info for `guestOS`.
+    static func clipboardSharingInfo(for guestOS: VMGuestOS) -> [InfoPopoverParagraph] {
+        switch guestOS {
+        case .macOS:
+            [.body("Shares the clipboard between this Mac and the guest.")]
+        case .linux:
+            [
+                .body(
+                    "Shares text and images between this Mac and the guest, each up to 16,776,000 bytes. Files don't cross."
+                ),
+                .body(
+                    "Needs a GNOME desktop, and the session agent installed for the user logged in to it at the guest's screen."
+                ),
+                .body(
+                    "In a Wayland session, sharing starts the guest's X11 compatibility server, Xwayland, if it isn't already running, and it keeps running until that user logs out, even after sharing is turned off."
+                ),
             ]
         }
     }
@@ -337,53 +347,42 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         ),
     ]
 
-    /// The Guest Agent group: a row for each of `settings`.
-    private func buildGuestAgentSection(_ settings: [GuestAgentSetting]) -> NSView {
+    /// The Guest Agent group: a row for each setting the guest agent carries.
+    private func buildGuestAgentSection() -> NSView {
         let guestOS = instance.configuration.guestOS
-        // Not lockable — every toggle here takes effect live. Each switch is made where its row is placed,
-        // so the section owns only the controls it shows.
-        let rows: [NSView] = settings.map { setting in
-            switch setting {
-            case .forwardLogs:
-                logForwardingSwitch = makeGroupedFormSwitch(target: self, action: #selector(logForwardingToggled))
-                return makeGroupedFormCardRow(
-                    "Forward guest logs", control: logForwardingSwitch, info: Self.logForwardingInfo(for: guestOS))
-            case .clipboard:
-                clipboardSwitch = makeGroupedFormSwitch(target: self, action: #selector(clipboardToggled))
-                clipboardPassthroughSwitch = makeGroupedFormSwitch(
-                    target: self, action: #selector(clipboardPassthroughToggled))
-                // Passthrough rides on sharing — it goes inert when sharing is off —
-                // so it nests as a sub-option rather than an equal sibling toggle.
-                return makeGroupedFormSubOptionGroup(
-                    primary: makeGroupedFormCardRow(
-                        "Clipboard sharing", control: clipboardSwitch,
-                        info: [
-                            .body("Shares the clipboard between this Mac and the guest.")
-                        ]),
-                    subOption: makeGroupedFormCardRow(
-                        "Automatic clipboard passthrough", control: clipboardPassthroughSwitch,
-                        info: Self.passthroughInfoParagraphs))
-            case .dropFiles:
-                dropFilesSwitch = makeGroupedFormSwitch(target: self, action: #selector(dropFilesToggled))
-                return makeGroupedFormCardRow(
-                    "Drag and drop files", control: dropFilesSwitch, info: Self.dropFilesInfo(for: guestOS))
-            case .installReminder:
-                installReminderSwitch = makeGroupedFormSwitch(target: self, action: #selector(installReminderToggled))
-                let overrideCaption = GroupedFormStateNote(
-                    Self.installPromptDisabledCaption,
-                    shownWhen: { [weak self] in self?.viewModel.agentInstallPromptDisabled ?? false })
-                installReminderOverrideCaption = overrideCaption
-                return GroupedFormNotedRow(
-                    makeGroupedFormCardRow(
-                        Self.installReminderTitle, control: installReminderSwitch,
-                        info: [
-                            .body(
-                                "Surfaces the install icon in the sidebar while no guest agent has connected. Turn off to suppress the nudge for this VM. The agent\u{2019}s other indicators (Guest agent update available, Guest agent can\u{2019}t update in place, Guest agent disconnected) are not affected."
-                            )
-                        ]),
-                    notes: [overrideCaption])
-            }
-        }
+        // Not lockable — every toggle here takes effect live.
+        logForwardingSwitch = makeGroupedFormSwitch(target: self, action: #selector(logForwardingToggled))
+        clipboardSwitch = makeGroupedFormSwitch(target: self, action: #selector(clipboardToggled))
+        clipboardPassthroughSwitch = makeGroupedFormSwitch(target: self, action: #selector(clipboardPassthroughToggled))
+        dropFilesSwitch = makeGroupedFormSwitch(target: self, action: #selector(dropFilesToggled))
+        installReminderSwitch = makeGroupedFormSwitch(target: self, action: #selector(installReminderToggled))
+        let overrideCaption = GroupedFormStateNote(
+            Self.installPromptDisabledCaption,
+            shownWhen: { [weak self] in self?.viewModel.agentInstallPromptDisabled ?? false })
+        installReminderOverrideCaption = overrideCaption
+        let rows: [NSView] = [
+            makeGroupedFormCardRow(
+                "Forward guest logs", control: logForwardingSwitch, info: Self.logForwardingInfo(for: guestOS)),
+            // Passthrough rides on sharing — it goes inert when sharing is off —
+            // so it nests as a sub-option rather than an equal sibling toggle.
+            makeGroupedFormSubOptionGroup(
+                primary: makeGroupedFormCardRow(
+                    "Clipboard sharing", control: clipboardSwitch, info: Self.clipboardSharingInfo(for: guestOS)),
+                subOption: makeGroupedFormCardRow(
+                    "Automatic clipboard passthrough", control: clipboardPassthroughSwitch,
+                    info: Self.passthroughInfoParagraphs)),
+            makeGroupedFormCardRow(
+                "Drag and drop files", control: dropFilesSwitch, info: Self.dropFilesInfo(for: guestOS)),
+            GroupedFormNotedRow(
+                makeGroupedFormCardRow(
+                    Self.installReminderTitle, control: installReminderSwitch,
+                    info: [
+                        .body(
+                            "Surfaces the install icon in the sidebar while no guest agent has connected. Turn off to suppress the nudge for this VM. The agent\u{2019}s other indicators (Guest agent update available, Guest agent can\u{2019}t update in place, Guest agent disconnected) are not affected."
+                        )
+                    ]),
+                notes: [overrideCaption]),
+        ]
         return makeGroupedFormSection([
             lockRegistry.makeHeader("Guest Agent", paragraphs: Self.agentDependencyInfo(for: guestOS)),
             makeGroupedFormCard(rows: rows),
@@ -392,50 +391,34 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
 
     /// Refreshes the agent rows on screen.
     private func refreshGuestAgent() {
-        for setting in agentSettings {
-            switch setting {
-            case .forwardLogs:
-                let forwardsLogs = instance.configuration.agentLogForwardingEnabled
-                logForwardingSwitch.state = forwardsLogs ? .on : .off
-                applyGroupedFormRowEnabled(
-                    isAvailable(VMConfigurationKeyRegistry.agentLogForwarding, writing: String(!forwardsLogs)),
-                    control: logForwardingSwitch)
-            case .clipboard:
-                let shares = instance.configuration.clipboardSharingEnabled
-                clipboardSwitch.state = shares ? .on : .off
-                applyGroupedFormRowEnabled(
-                    isAvailable(VMConfigurationKeyRegistry.clipboardSharing, writing: String(!shares)),
-                    control: clipboardSwitch)
-                let passthroughOn = instance.configuration.clipboardPassthroughEnabled
-                clipboardPassthroughSwitch.state = passthroughOn ? .on : .off
-                applyGroupedFormRowEnabled(
-                    isAvailable(VMConfigurationKeyRegistry.clipboardPassthrough, writing: String(!passthroughOn)),
-                    control: clipboardPassthroughSwitch)
-            case .dropFiles:
-                let dropsFiles = instance.configuration.dropFilesEnabled
-                dropFilesSwitch.state = dropsFiles ? .on : .off
-                applyGroupedFormRowEnabled(
-                    isAvailable(VMConfigurationKeyRegistry.dropFiles, writing: String(!dropsFiles)),
-                    control: dropFilesSwitch)
-            case .installReminder:
-                // The switch shows this VM's own choice, which the key refuses to
-                // move while the reminder is off for every VM.
-                let reminds = !instance.hostState.agentInstallNudgeDismissed
-                installReminderSwitch.state = reminds ? .on : .off
-                applyGroupedFormRowEnabled(
-                    isAvailable(VMConfigurationKeyRegistry.agentInstallReminder, writing: String(!reminds)),
-                    control: installReminderSwitch)
-                installReminderOverrideCaption?.refresh()
-            }
-        }
-    }
-
-    /// The offers of the share controls on screen: Add always, and a Remove or
-    /// read-only switch only beside a share.
-    private var shownShareOffers: [VMCapabilityCatalog.SharedDirectoriesOffer] {
-        let edits: [SharedDirectoryListEdit] =
-            currentSharedDirectories.isEmpty ? [.add] : [.add, .change, .remove]
-        return edits.map(sharesOffer)
+        let forwardsLogs = instance.configuration.agentLogForwardingEnabled
+        logForwardingSwitch.state = forwardsLogs ? .on : .off
+        applyGroupedFormRowEnabled(
+            isAvailable(VMConfigurationKeyRegistry.agentLogForwarding, writing: String(!forwardsLogs)),
+            control: logForwardingSwitch)
+        let shares = instance.configuration.clipboardSharingEnabled
+        clipboardSwitch.state = shares ? .on : .off
+        applyGroupedFormRowEnabled(
+            isAvailable(VMConfigurationKeyRegistry.clipboardSharing, writing: String(!shares)),
+            control: clipboardSwitch)
+        let passthroughOn = instance.configuration.clipboardPassthroughEnabled
+        clipboardPassthroughSwitch.state = passthroughOn ? .on : .off
+        applyGroupedFormRowEnabled(
+            isAvailable(VMConfigurationKeyRegistry.clipboardPassthrough, writing: String(!passthroughOn)),
+            control: clipboardPassthroughSwitch)
+        let dropsFiles = instance.configuration.dropFilesEnabled
+        dropFilesSwitch.state = dropsFiles ? .on : .off
+        applyGroupedFormRowEnabled(
+            isAvailable(VMConfigurationKeyRegistry.dropFiles, writing: String(!dropsFiles)),
+            control: dropFilesSwitch)
+        // The switch shows this VM's own choice, which the key refuses to
+        // move while the reminder is off for every VM.
+        let reminds = !instance.hostState.agentInstallNudgeDismissed
+        installReminderSwitch.state = reminds ? .on : .off
+        applyGroupedFormRowEnabled(
+            isAvailable(VMConfigurationKeyRegistry.agentInstallReminder, writing: String(!reminds)),
+            control: installReminderSwitch)
+        installReminderOverrideCaption?.refresh()
     }
 
     /// Whether a control the first-or-last-share rule disables is on screen.

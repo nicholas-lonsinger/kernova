@@ -1982,7 +1982,7 @@ public nonisolated struct Kernova_V2_TypeDescriptor: Sendable {
   // methods supported on all messages.
 
   /// The canonical MIME type: lowercase, without parameters ("image/png").
-  /// Empty when no MIME type names it.
+  /// Empty when no MIME type names it. "text/plain" names UTF-8 text.
   public var mime: String = String()
 
   /// The native type names the sender's OS gave it, each prefixed with its

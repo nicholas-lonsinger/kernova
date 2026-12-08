@@ -1,20 +1,6 @@
 import Foundation
 import KernovaCommandModel
 
-/// One row of the Guest Agent settings section: a setting that rides the
-/// Kernova guest agent.
-package enum GuestAgentSetting: Sendable, Equatable {
-    /// "Forward guest logs": `agentLogForwardingEnabled`.
-    case forwardLogs
-    /// "Clipboard sharing" and its passthrough: `clipboardSharingEnabled` and
-    /// `clipboardPassthroughEnabled`.
-    case clipboard
-    /// "Drag and drop files": `dropFilesEnabled`.
-    case dropFiles
-    /// "Show install reminder": the host state's install nudge.
-    case installReminder
-}
-
 extension VMGuestOS {
     package var iconName: String {
         switch self {
@@ -62,16 +48,6 @@ extension VMGuestOS {
         switch self {
         case .macOS: true
         case .linux: false
-        }
-    }
-
-    /// The guest-agent settings this guest's agent offers, in the order the
-    /// Guest Agent section shows them. Each setting's keys apply exactly where
-    /// it is listed.
-    package var guestAgentSettings: [GuestAgentSetting] {
-        switch self {
-        case .macOS: [.forwardLogs, .clipboard, .dropFiles, .installReminder]
-        case .linux: [.forwardLogs, .dropFiles, .installReminder]
         }
     }
 

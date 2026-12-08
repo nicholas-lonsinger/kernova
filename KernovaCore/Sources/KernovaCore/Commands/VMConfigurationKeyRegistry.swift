@@ -706,7 +706,6 @@ package enum VMConfigurationKeyRegistry {
         name: "clipboard.sharing",
         summary: "Share the clipboard with the guest: true or false.",
         gate: .live,
-        applies: { $0.guestAgentSettings.contains(.clipboard) },
         codec: .boolean,
         read: \.clipboardSharingEnabled,
         write: { enabled, config, _ in config.clipboardSharingEnabled = enabled })
@@ -716,7 +715,6 @@ package enum VMConfigurationKeyRegistry {
         summary:
             "Share one clipboard both ways, with no copy command, which needs sharing on.",
         gate: .live,
-        applies: { $0.guestAgentSettings.contains(.clipboard) },
         codec: .boolean,
         read: \.clipboardPassthroughEnabled,
         write: { enabled, config, _ in config.clipboardPassthroughEnabled = enabled },
@@ -733,7 +731,6 @@ package enum VMConfigurationKeyRegistry {
         summary:
             "Drag files onto the display into the guest, and out of a macOS guest onto this Mac: true or false.",
         gate: .live,
-        applies: { $0.guestAgentSettings.contains(.dropFiles) },
         codec: .boolean,
         read: \.dropFilesEnabled,
         write: { enabled, config, _ in config.dropFilesEnabled = enabled })
@@ -742,7 +739,6 @@ package enum VMConfigurationKeyRegistry {
         name: "agent.logForwarding",
         summary: "Forward the guest agent's log records to this Mac: true or false.",
         gate: .live,
-        applies: { $0.guestAgentSettings.contains(.forwardLogs) },
         codec: .boolean,
         read: \.agentLogForwardingEnabled,
         write: { enabled, config, _ in config.agentLogForwardingEnabled = enabled })
@@ -750,7 +746,6 @@ package enum VMConfigurationKeyRegistry {
     package static let agentInstallReminder = VMConfigurationKey(
         name: "agent.installReminder",
         summary: "Remind in the sidebar while the guest agent has not connected: true or false.",
-        applies: { $0.guestAgentSettings.contains(.installReminder) },
         codec: .boolean,
         readHostState: { !$0.agentInstallNudgeDismissed },
         changeHostState: { reminds, _ in { $0.agentInstallNudgeDismissed = !reminds } },

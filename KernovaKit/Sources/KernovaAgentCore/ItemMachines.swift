@@ -86,6 +86,11 @@ struct ItemMachines: Sendable {
     private var clipboard: ClipboardOffers
     private var drop: DropOffers
     private var drag: DragOffers
+    /// What this side serves, before its role and ITEM_TRANSFER decide what it advertises.
+    private var served: ItemFeatureAvailability
+    private let role: PeerRole
+    /// A feature's advert changed since the last ``takeOutputs()``.
+    private var advertChanged = false
 
     /// The machines of one connection for a side of `role` serving `availability`.
     init(_ availability: ItemFeatureAvailability, role: PeerRole, generation: ConnectionGeneration) {
@@ -94,6 +99,21 @@ struct ItemMachines: Sendable {
         clipboard = ClipboardOffers(availability: advertised.clipboard)
         drop = DropOffers(availability: advertised.drop)
         drag = DragOffers(availability: advertised.drag, generation: generation)
+        served = availability
+        self.role = role
+    }
+
+    /// This side serves `feature`, one of `ItemFeatureAvailability.offering`, as `availability` says from now on.
+    mutating func setAvailability(_ availability: Availability<NoParams>, of feature: FeatureID) {
+        served[offering: feature] = availability
+        let advertised = served.advertised(by: role)
+        switch feature {
+        case .clipboard: clipboard.availability = advertised.clipboard
+        case .drop: drop.availability = advertised.drop
+        case .drag: drag.availability = advertised.drag
+        default: return assertionFailure("\(feature) offers no items")
+        }
+        advertChanged = true
     }
 
     /// Each machine's advert, by feature.
@@ -205,10 +225,14 @@ struct ItemMachines: Sendable {
         transfer.handle(input: input, connection: &connection)
     }
 
-    /// Everything the machines emitted since the last call, each in its emission order.
-    mutating func takeOutputs() -> (items: [ItemTransferOutput], drag: [DragTakeEvent], diagnostics: [Diagnostic]) {
+    /// Everything the machines emitted since the last call, each in its emission order, and whether a feature's
+    /// advert changed.
+    mutating func takeOutputs() -> (
+        items: [ItemTransferOutput], drag: [DragTakeEvent], diagnostics: [Diagnostic], advertChanged: Bool
+    ) {
         let items = transfer.takeOutputs()
         let drag = drag.takeOutputs()
-        return (items.outputs, drag.events, items.diagnostics + drag.diagnostics)
+        defer { advertChanged = false }
+        return (items.outputs, drag.events, items.diagnostics + drag.diagnostics, advertChanged)
     }
 }

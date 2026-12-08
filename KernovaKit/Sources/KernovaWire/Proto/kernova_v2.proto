@@ -702,7 +702,7 @@ message ItemTransferCapability {
 // What a representation's bytes are, in each vocabulary that names them.
 message TypeDescriptor {
   // The canonical MIME type: lowercase, without parameters ("image/png").
-  // Empty when no MIME type names it.
+  // Empty when no MIME type names it. "text/plain" names UTF-8 text.
   string mime = 1;
   // The native type names the sender's OS gave it, each prefixed with its
   // vocabulary's namespace: "apple-uti/public.png", "win-cf/PNG".

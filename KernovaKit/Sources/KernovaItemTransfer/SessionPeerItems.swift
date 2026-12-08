@@ -184,6 +184,11 @@ public final class PeerItemCalls: Sendable {
         bound?.answerDragTake(id, answer)
     }
 
+    /// ``PeerAgentRuntime/reportAvailability(_:of:)``.
+    public func report(_ availability: Availability<NoParams>, of feature: FeatureID) {
+        bound?.reportAvailability(availability, of: feature)
+    }
+
     /// The pull the peer's item sink lands, as
     /// ``ItemSinkAdapter/order(token:item:representation:byteCeiling:landing:budget:)`` builds it.
     public func order(

@@ -114,7 +114,7 @@ struct VMConfigurationKeyRegistryTests {
             return key.descriptor.editableWhileRunning
         }
         #expect(try listing("cpus") == ["macOS": false, "linux": false])
-        #expect(try listing("clipboard.sharing") == ["macOS": true])
+        #expect(try listing("input.devices") == ["macOS": false])
         #expect(try listing("network.mode") == ["macOS": true, "linux": true])
         #expect(try listing("ephemeral") == ["macOS": true, "linux": true])
         #expect(try listing("dropFiles") == ["macOS": true, "linux": true])

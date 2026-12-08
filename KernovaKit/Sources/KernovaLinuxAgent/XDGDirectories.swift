@@ -6,12 +6,24 @@ import Foundation
 
 /// The user's freedesktop.org directories, from the environment and the files it names.
 enum XDGDirectories {
-    /// `${XDG_CONFIG_HOME:-$HOME/.config}`; nil with neither set. A relative `XDG_CONFIG_HOME` is ignored, as
-    /// the XDG Base Directory specification says.
+    /// `${XDG_CONFIG_HOME:-$HOME/.config}`; nil with neither set.
     static func configHome(environment: [String: String]) -> String? {
-        if let config = environment["XDG_CONFIG_HOME"], config.hasPrefix("/") { return config }
+        baseDirectory("XDG_CONFIG_HOME", underHome: ".config", environment)
+    }
+
+    /// `${XDG_CACHE_HOME:-$HOME/.cache}`; nil with neither set.
+    static func cacheHome(environment: [String: String]) -> String? {
+        baseDirectory("XDG_CACHE_HOME", underHome: ".cache", environment)
+    }
+
+    /// The base directory `variable` names, or else `name` in the home directory; nil with neither set. A relative
+    /// value of either is ignored, as the XDG Base Directory specification says.
+    private static func baseDirectory(
+        _ variable: String, underHome name: String, _ environment: [String: String]
+    ) -> String? {
+        if let directory = environment[variable], directory.hasPrefix("/") { return directory }
         guard let home = environment["HOME"], home.hasPrefix("/") else { return nil }
-        return home + "/.config"
+        return home + "/" + name
     }
 
     /// The download directory, as `xdg-user-dir DOWNLOAD` answers it: the `XDG_DOWNLOAD_DIR` that

@@ -171,6 +171,7 @@ package struct GuestAgentPresentation: Equatable, Sendable {
         case .disabledByPolicy: "Turned off in Settings."
         case .versionMismatch, .protocolMismatch: "The agent is out of date."
         case .notImplemented: "This agent doesn't offer it."
+        case .missingOsComponent: "The guest's desktop doesn't provide it."
         default: "Unavailable."
         }
     }
