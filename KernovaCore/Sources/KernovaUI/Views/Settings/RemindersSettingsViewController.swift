@@ -290,7 +290,7 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
     }
 
     /// Rebuilds the per-VM section from `viewModel.instances`: one switch row per
-    /// VM the reminder applies to, or an empty-state caption when none does.
+    /// VM, or an empty-state caption when there is none.
     private func rebuildVMRows() {
         for view in vmSection.arrangedSubviews {
             vmSection.removeArrangedSubview(view)
@@ -298,9 +298,7 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
         }
         vmSwitches.removeAll()
 
-        let reminded = viewModel.instances.filter {
-            VMConfigurationKeyRegistry.agentInstallReminder.applies($0.configuration)
-        }
+        let reminded = viewModel.instances
         guard !reminded.isEmpty else {
             let empty = makeGroupedFormContentText("No virtual machines yet.")
             addGroupedFormFullWidth(empty, to: vmSection)
