@@ -378,7 +378,7 @@ package final class VMInstance {
                 maxPasteBytes: UInt64(clamping: maxPasteBytes),
                 passthrough: configuration.clipboardPassthroughIsEffective
             )
-            .policy(enabled: configuration.sharesClipboard),
+            .policy(enabled: configuration.clipboardSharingEnabled),
             FeaturePolicyValue(feature: .drop, enabled: configuration.dropFilesEnabled),
             FeaturePolicyValue(feature: .drag, enabled: configuration.dropFilesEnabled),
         ])

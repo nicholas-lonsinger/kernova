@@ -5,19 +5,25 @@ import KernovaWire
 /// How an X11 clipboard names the wire's types: a closed table, UTF-8 text the only text. `STRING`, `TEXT`,
 /// `COMPOUND_TEXT` and `text/plain` without a charset are never offered or asked for, so no owner is asked for Latin-1.
 public struct X11TypeVocabulary: ClipboardTypeVocabulary {
-    /// Each wire type an X11 clipboard carries, in the order a read offers them, and the targets it is offered as
-    /// when publishing, the first of them the owner lists asked for when reading.
-    static let table: [(mime: String, targets: [String])] = [
-        ("text/html", ["text/html"]),
-        ("text/rtf", ["text/rtf"]),
-        ("text/plain", ["UTF8_STRING", "text/plain;charset=utf-8"]),
-        ("image/png", ["image/png"]),
-        ("image/tiff", ["image/tiff"]),
-        ("image/jpeg", ["image/jpeg"]),
-        ("image/gif", ["image/gif"]),
-        ("image/webp", ["image/webp"]),
-        ("image/bmp", ["image/bmp"]),
-        ("image/svg+xml", ["image/svg+xml"]),
+    /// Each content an X11 clipboard carries, in the order a read offers them: its wire types, each with the targets
+    /// it is offered as when publishing. A read takes one wire type of each content, the first with a target the
+    /// owner lists, and asks for the first of its targets the owner lists.
+    ///
+    /// The image types are one content: an owner lists every encoding its image library writes, all of one picture,
+    /// and one it lists can answer with no bytes (observed: Firefox on Ubuntu 26.04.1 answered `image/tiff` so).
+    static let table: [[(mime: String, targets: [String])]] = [
+        [("text/html", ["text/html"])],
+        [("text/rtf", ["text/rtf"])],
+        [("text/plain", ["UTF8_STRING", "text/plain;charset=utf-8"])],
+        [
+            ("image/png", ["image/png"]),
+            ("image/tiff", ["image/tiff"]),
+            ("image/jpeg", ["image/jpeg"]),
+            ("image/gif", ["image/gif"]),
+            ("image/webp", ["image/webp"]),
+            ("image/bmp", ["image/bmp"]),
+            ("image/svg+xml", ["image/svg+xml"]),
+        ],
     ]
 
     /// The wire type whose holding is emptied when it is all the holding has and its bytes are none: GNOME clears
@@ -33,7 +39,7 @@ public struct X11TypeVocabulary: ClipboardTypeVocabulary {
 
     /// The type's MIME type when the table has it.
     public func inlineName(for type: TypeDescriptor) -> String? {
-        Self.table.contains { $0.mime == type.mime } ? type.mime : nil
+        Self.table.joined().contains { $0.mime == type.mime } ? type.mime : nil
     }
 
     public func filenameExtension(for type: TypeDescriptor) -> String? {
@@ -50,12 +56,12 @@ public struct X11Atoms: Hashable, Sendable {
     /// The property every conversion of this client's is written to, and its timestamps are taken with.
     public let property: X11Atom
     /// ``X11TypeVocabulary``'s table, each target its atom.
-    public let vocabulary: [X11VocabularyEntry]
+    public let vocabulary: [[X11VocabularyEntry]]
 
     /// The names to intern, the vocabulary's targets last.
     public static let names = ["CLIPBOARD", "TARGETS", "TIMESTAMP", "INCR", "KERNOVA_SELECTION"] + vocabularyNames
 
-    private static let vocabularyNames = X11TypeVocabulary.table.flatMap(\.targets)
+    private static let vocabularyNames = X11TypeVocabulary.table.joined().flatMap(\.targets)
 
     /// The atoms `interned` names, one for each of ``names`` in order; nil when the count is not theirs.
     public init?(interned: [X11Atom]) {
@@ -66,15 +72,17 @@ public struct X11Atoms: Hashable, Sendable {
         incr = interned[3]
         property = interned[4]
         var next = 5
-        vocabulary = X11TypeVocabulary.table.map { entry in
-            defer { next += entry.targets.count }
-            return X11VocabularyEntry(mime: entry.mime, targets: Array(interned[next..<next + entry.targets.count]))
+        vocabulary = X11TypeVocabulary.table.map { content in
+            content.map { entry in
+                defer { next += entry.targets.count }
+                return X11VocabularyEntry(mime: entry.mime, targets: Array(interned[next..<next + entry.targets.count]))
+            }
         }
     }
 
     /// The targets the wire type `mime` is offered as; none when the table does not carry it.
     func targets(offering mime: String) -> [X11Atom] {
-        vocabulary.first { $0.mime == mime }?.targets ?? []
+        vocabulary.joined().first { $0.mime == mime }?.targets ?? []
     }
 }
 

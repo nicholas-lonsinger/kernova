@@ -136,8 +136,6 @@ struct VMAdmissionTests {
         (.pendingSetup, .cancel(.guestSetup), "IIIIIIR"),
         (.linuxPendingSetup, .start(recovery: false), "AAAAIIR"),
         (.linuxPendingSetup, .operation(.bringUp(.settingUp(.linuxImageDownload))), "AAAIIIR"),
-        // The clipboard is carried by the guest agent of macOS alone.
-        (.linux, .affordance(.clipboard), "IIIIIIR"),
         (.noUSB, .edit(.pairingRules), "UUUUUUR"),
         (.noUSB, .operation(.attachingUSB(registryID: 7)), "UUUUUUR"),
         (.noUSB, .operation(.detachingUSB(deviceID: session)), "UUUUUUR"),

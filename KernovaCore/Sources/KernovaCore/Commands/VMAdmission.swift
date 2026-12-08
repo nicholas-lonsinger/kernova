@@ -703,7 +703,7 @@ package enum VMAdmission {
             admitted = hasSession && lifecycle.hasActiveDisplay
         case .clipboard:
             // A paused guest answers nothing until it resumes.
-            admitted = facts.guestOS.guestAgentSettings.contains(.clipboard) && lifecycle.guestRuns
+            admitted = lifecycle.guestRuns
         case .guestAgentStatus:
             admitted = hasSession && facts.reachesGuestAgent
         case .guestAgentDisk:

@@ -13,7 +13,7 @@ import KernovaStaging
 import KernovaSynchronization
 import KernovaWire
 
-/// One end's clipboard over CLIPBOARD items, the same at the host and the macOS guest agent, over whichever
+/// One end's clipboard over CLIPBOARD items, the same at the host and every guest agent, over whichever
 /// connection can use the feature now. Its current clipboard is one of: this side's offer, the far side's offer
 /// it published, or nothing — never two at once.
 ///

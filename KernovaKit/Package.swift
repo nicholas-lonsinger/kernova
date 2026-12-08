@@ -136,7 +136,8 @@ var targets: [Target] = [
         dependencies: [
             "KernovaAgentInstall", "KernovaPlatformLinux", "KernovaAgentRuntime", "KernovaAgentCore", "KernovaDBus",
             "KernovaDigest", "KernovaLogging", "KernovaSynchronization", "KernovaWire", "KernovaConsole",
-            "KernovaItemTransfer", "KernovaFileTree", "CKernovaAgentVersion",
+            "KernovaItemTransfer", "KernovaFileTree", "KernovaX11Clipboard", "KernovaClipboardItems", "KernovaStaging",
+            "KernovaTransferProgress", "CKernovaAgentVersion",
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -227,7 +228,7 @@ var targets: [Target] = [
         dependencies: ["KernovaAgentCore", "KernovaWire", "KernovaLogging", "KernovaSynchronization", "CKernovaShims"],
         swiftSettings: sharedSwiftSettings
     ),
-    // The clipboard over the agent connection's items, the same at the host and the macOS guest agent: the seam to a
+    // The clipboard over the agent connection's items, the same at the host and every guest agent: the seam to a
     // platform's clipboard (`PlatformClipboard`), what a copy offers and how the far side's offer is published, the
     // end, and the pulls that land the far side's representations. Its sources, like `KernovaStaging`'s, compile
     // only for Darwin and Linux.

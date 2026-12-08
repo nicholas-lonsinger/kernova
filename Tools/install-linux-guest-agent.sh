@@ -53,10 +53,10 @@ swift_version="$(pinned_swift_version)"
 # manifest is hashed too, so an edit to it that changes them misses the cache,
 # and that build fails until this list names them.
 agent_targets=(
-    CKernovaAgentVersion CKernovaShims KernovaAgentCore KernovaAgentInstall KernovaAgentRuntime KernovaConsole
-    KernovaContainer KernovaContainerPipeline KernovaDBus KernovaDigest KernovaFileTree KernovaItemTransfer
-    KernovaLinuxAgent KernovaLogging KernovaPlatformLinux KernovaPlatformPOSIX KernovaSynchronization
-    KernovaTreeTransfer KernovaWire
+    CKernovaAgentVersion CKernovaShims KernovaAgentCore KernovaAgentInstall KernovaAgentRuntime KernovaClipboardItems
+    KernovaConsole KernovaContainer KernovaContainerPipeline KernovaDBus KernovaDigest KernovaFileTree
+    KernovaItemTransfer KernovaLinuxAgent KernovaLogging KernovaPlatformLinux KernovaPlatformPOSIX KernovaStaging
+    KernovaSynchronization KernovaTransferProgress KernovaTreeTransfer KernovaWire KernovaX11Clipboard
 )
 
 scratch="$repo/KernovaKit/.build/swiftly"

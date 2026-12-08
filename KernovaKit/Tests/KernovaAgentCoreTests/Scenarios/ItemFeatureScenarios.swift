@@ -15,7 +15,7 @@ enum ItemFeatureScenarios {
         clipboardReplaces, clipboardReleasesFarSide, replacedMidPull, wrongRoleOffers, offerRequestAnswered,
         offerRequestRefused, dragTaken,
         dragRefused, dragTakenOnce, dragWithdrawnWhileAsked, dragHandshake, dragStepsAtOnce, dragCalledOff,
-        systemPeerServesNone, policyOff,
+        systemPeerServesNone, policyOff, ownerWithdraws,
     ]
 
     static func options(_ options: inout SimOptions) {
@@ -512,5 +512,34 @@ enum ItemFeatureScenarios {
                         }, "\(side)'s offers ended: \(ended)")
             }
             return failures
+        })
+
+    static let ownerWithdraws = Scenario(
+        name:
+            "clipboard: a peer whose owner reports CLIPBOARD absent mid-connection advertises that absence to the host, and the host's open clipboard offer ends CAPABILITY_WITHDRAWN",
+        seeds: 20, end: .sec(3), options: options,
+        script: { world in
+            world.addPeer(.session())
+            world.at(.ms(500)) { world in world.offerItems(SimItems.offer(1, [[file]]), from: .host) }
+            world.at(in: .ms(1_000) ... .ms(1_500)) { world in
+                guard let link = world.links.first else { return world.checker.fail("no link") }
+                world.peerInput(
+                    .itemFeature(.clipboard, .absent(.missingOsComponent, debugDetail: "no X11 display")), link: link,
+                    after: 0)
+            }
+        },
+        expect: { world in
+            let clipboard = world.hub.connected.first?.status[.clipboard]
+            let ended = items(world, .host)?.offersEnded.filter { $0.origin == .local } ?? []
+            let withdrawn = ended.allSatisfy {
+                switch $0.closure {
+                case .resetLocally(let error), .resetByPeer(let error): error.code == .capabilityWithdrawn
+                default: false
+                }
+            }
+            return expectThat(
+                clipboard.map { if case .absent(.missingOsComponent, _) = $0 { true } else { false } } == true,
+                "the host's CLIPBOARD: \(String(describing: clipboard))")
+                + expectThat(ended.count == 1 && withdrawn, "the host's offer ended: \(ended)")
         })
 }

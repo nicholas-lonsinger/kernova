@@ -23,7 +23,7 @@ package enum DisplayDropAvailability {
 /// Why Copy Guest Clipboard to Mac and Copy Mac Clipboard to Guest can't be
 /// invoked on a VM, where its settings or its guest agent are why.
 package enum ClipboardCommandsGap: Equatable, Sendable {
-    /// Automatic clipboard passthrough is on.
+    /// An agent carries the clipboard, and automatic clipboard passthrough is on.
     case passthroughOn
     /// No agent carries the clipboard: `DISABLED_BY_POLICY` while clipboard
     /// sharing is off in the VM's settings, and otherwise why no agent at the
@@ -34,6 +34,9 @@ package enum ClipboardCommandsGap: Equatable, Sendable {
     package var reason: String {
         switch self {
         case .passthroughOn: "Unavailable while automatic clipboard passthrough is on."
+        // A session agent tries the desktop's clipboard once per process, and each login starts a new one.
+        case .notCarried(.missingOsComponent):
+            "The guest agent can't use the guest desktop's clipboard. Log out of the guest and back in to try again."
         case .notCarried(let absence): GuestAgentPresentation.consoleReason(absence)
         }
     }
@@ -51,14 +54,18 @@ package struct NetworkAttachmentNotice: Equatable, Sendable {
 /// What every surface that shows a VM reads of it.
 extension VMInstance {
     /// Why the clipboard commands can't be invoked as far as the VM's settings
-    /// and its guest agent decide, or `nil` when they take them. A surface says
-    /// it through ``VMCapabilityCatalog/clipboardCommandsGap(on:)``, which
-    /// leaves out the VM's state.
+    /// and its guest agent decide, or `nil` when they take them: the first of
+    /// what a copy needs that is missing — sharing on, an agent carrying the
+    /// clipboard, then the commands as the way it crosses. A surface says it
+    /// through ``VMCapabilityCatalog/clipboardCommandsGap(on:)``, which leaves
+    /// out the VM's state.
     package var clipboardCommandsGap: ClipboardCommandsGap? {
         guard configuration.clipboardSharingEnabled else { return .notCarried(.disabledByPolicy) }
+        guard hubClipboard.isConnected else {
+            return .notCarried(agentHubSnapshot.features.consoleAbsence(of: .clipboard))
+        }
         guard hubClipboard.gate == .onCommand else { return .passthroughOn }
-        guard !hubClipboard.isConnected else { return nil }
-        return .notCarried(agentHubSnapshot.features.consoleAbsence(of: .clipboard))
+        return nil
     }
 
     /// Whether files dragged onto this VM's display can be sent to the guest.

@@ -198,18 +198,15 @@ package enum VMOverviewSummary {
         return count > 0 ? "\(count)" : nil
     }
 
-    /// The live switches `category`'s card carries for a `guestOS` guest, in
-    /// card order.
-    package static func toggleKinds(
-        for category: VMSettingsCategory, guestOS: VMGuestOS
-    ) -> [VMOverviewToggle] {
+    /// The live switches `category`'s card carries, in card order.
+    package static func toggleKinds(for category: VMSettingsCategory) -> [VMOverviewToggle] {
         switch category {
         case .general:
             [.autoStart, .ephemeralMode]
         case .sharing:
             // Passthrough is a panel setting: its enable confirms in a sheet,
             // which is more weight than a card switch carries.
-            [.clipboardSharing, .dropFiles].filter { $0.key.applies(to: guestOS) }
+            [.clipboardSharing, .dropFiles]
         case .system, .storage, .network, .snapshots:
             []
         }
@@ -222,7 +219,7 @@ package enum VMOverviewSummary {
         for category: VMSettingsCategory, instance: VMInstance,
         capabilities: VMCapabilityCatalog
     ) -> [ToggleState] {
-        toggleKinds(for: category, guestOS: instance.configuration.guestOS).map { toggle in
+        toggleKinds(for: category).map { toggle in
             let isOn = toggle.key.read(instance.settings) == String(true)
             return ToggleState(
                 toggle: toggle, isOn: isOn,
@@ -260,7 +257,6 @@ package enum VMOverviewSummary {
                 case 1: "1 shared folder"
                 default: "\(count) shared folders"
                 }
-            guard VMConfigurationKeyRegistry.clipboardPassthrough.applies(config) else { return folders }
             // Turning sharing off leaves the stored flag set, so the line
             // states what is running, as the panel dims the switch that isn't.
             let passthrough = config.clipboardPassthroughIsEffective ? "on" : "off"

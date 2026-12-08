@@ -314,7 +314,7 @@ final class VMToolbarManager: NSObject {
         _ = instance.displayMode
         _ = instance.detailPaneMode
         _ = instance.startAction
-        _ = instance.configuration.sharesClipboard
+        _ = instance.configuration.clipboardSharingEnabled
     }
 
     func updateToolbarItems(in toolbar: NSToolbar) {
@@ -494,7 +494,7 @@ final class VMToolbarManager: NSObject {
                         _ = observed.clipboardTransferReport
                         // Read too, so flipping the toggle mid-transfer clears the bar instead of leaving it on a
                         // button the same flip disabled.
-                        _ = observed.configuration.sharesClipboard
+                        _ = observed.configuration.clipboardSharingEnabled
                     },
                     apply: { [weak self] in self?.refreshClipboardTransferBars() })
         }
@@ -511,7 +511,7 @@ final class VMToolbarManager: NSObject {
         var running: ClipboardProgressSnapshot?
         // The bars ride buttons the clipboard toggle disables, so they say nothing while it is off — including
         // about a drop or a drag out, which run regardless and show on the menu bar status item.
-        if clipboardObservedInstance?.configuration.sharesClipboard == true,
+        if clipboardObservedInstance?.configuration.clipboardSharingEnabled == true,
             case .running(let snapshot, _) = clipboardObservedInstance?.clipboardTransferReport
         {
             running = snapshot

@@ -404,7 +404,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     private mutating func resolved(_ resolution: Resolution, targets: [X11Atom], _ outputs: inout [Output]) {
         self.resolution = nil
-        let known = Set(setup.atoms.vocabulary.flatMap(\.targets))
+        let known = Set(setup.atoms.vocabulary.joined().flatMap(\.targets))
         var seen: Set<X11Atom> = []
         let holder = Holder(
             owner: resolution.owner, time: resolution.time, stamp: resolution.stamp,
@@ -610,10 +610,13 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     // MARK: Reading and serving
 
-    /// The flavors the vocabulary reads `holder` as, in its table's order, each from the first target listed.
+    /// The flavors the vocabulary reads `holder` as, in its table's order: of each content, the first wire type with a
+    /// target listed, from the first target listed.
     private func flavors(of holder: Holder) -> [Flavor] {
-        setup.atoms.vocabulary.compactMap { entry in
-            entry.targets.first(where: holder.targets.contains).map { Flavor(mime: entry.mime, target: $0) }
+        setup.atoms.vocabulary.compactMap { content in
+            content.lazy.compactMap { entry in
+                entry.targets.first(where: holder.targets.contains).map { Flavor(mime: entry.mime, target: $0) }
+            }.first
         }
     }
 

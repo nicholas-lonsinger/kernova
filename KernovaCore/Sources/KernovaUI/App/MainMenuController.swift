@@ -462,8 +462,7 @@ final class MainMenuController: NSObject, NSMenuDelegate {
             return false
         }
         let key = VMConfigurationKeyRegistry.clipboardPassthrough
-        // A guest the key does not apply to has no passthrough to show as on.
-        let isOn = key.applies(instance.configuration) && instance.configuration.clipboardPassthroughEnabled
+        let isOn = instance.configuration.clipboardPassthroughEnabled
         menuItem.state = isOn ? .on : .off
         return viewModel.capabilities.isAvailable(key, writing: String(!isOn), on: instance)
     }

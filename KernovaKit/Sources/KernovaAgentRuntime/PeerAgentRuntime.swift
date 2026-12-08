@@ -60,6 +60,8 @@ public final class PeerAgentRuntime: Sendable {
         var peerState: PeerSessionState?
         var power: Availability<PowerOffer>
         var update: Availability<UpdateOffer>
+        /// Each item feature's availability its owner last reported, over what the item adapters serve.
+        var itemFeatures: [FeatureID: Availability<NoParams>] = [:]
         var timer = TimerSlot()
         var closeCompletions: [@Sendable () -> Void] = []
         var items = ItemRequests<ConnectionGeneration>()
@@ -213,6 +215,12 @@ public final class PeerAgentRuntime: Sendable {
         queue.async { [self] in state.withLock { $0.driver }?.handle(.dragTake(id, answer)) }
     }
 
+    /// Advertises `feature`, a feature that offers items, as `availability` says, on the current connection and every
+    /// later one, in place of what the item adapters serve.
+    public func reportAvailability(_ availability: Availability<NoParams>, of feature: FeatureID) {
+        report(.itemFeature(feature, availability))
+    }
+
     private static var connectionEnded: WireError { ItemRequests<ConnectionGeneration>.connectionEnded }
 
     /// Sends the current connection the command `command` builds around a fresh request id, and calls
@@ -274,16 +282,21 @@ public final class PeerAgentRuntime: Sendable {
             step { agent, now in generation = agent.dialSucceeded(now: now) }
             guard let generation else { return stream.shutdown() }
             let ledger = ledger.withLock { $0 }
-            var configuration = state.withLock { state in
+            let (unledgered, itemFeatures) = state.withLock { state in
                 // The schedule connects nothing while parked, which is exactly while there is no state.
-                PeerConfiguration(
-                    claim: claim, state: state.peerState ?? PeerSessionState(), power: state.power,
-                    logs: registry.logs == nil
-                        ? .absent(.notImplemented, debugDetail: "no log forwarding") : .available(NoParams()),
-                    update: state.update)
+                (
+                    PeerConfiguration(
+                        claim: claim, state: state.peerState ?? PeerSessionState(), power: state.power,
+                        logs: registry.logs == nil
+                            ? .absent(.notImplemented, debugDetail: "no log forwarding") : .available(NoParams()),
+                        update: state.update),
+                    state.itemFeatures
+                )
             }
+            var configuration = unledgered
             configuration.powerLedger = ledger
             configuration.items = ItemAdapters.availability(registry.items)
+            for (feature, availability) in itemFeatures { configuration.items[offering: feature] = availability }
             let driver = ConnectionDriver(
                 endpoint: PeerEndpoint(configuration, generation: generation, now: scheduler.now), stream: stream,
                 scheduler: scheduler, logger: logger, handlers: driverHandlers(generation))
@@ -382,6 +395,7 @@ public final class PeerAgentRuntime: Sendable {
                 switch input {
                 case .power(.availability(let availability)): state.power = availability
                 case .update(.availability(let availability)): state.update = availability
+                case .itemFeature(let feature, let availability): state.itemFeatures[feature] = availability
                 case .power, .update, .logs, .items, .dragTake, .itemCommand, .peerState: break
                 }
                 return state.driver

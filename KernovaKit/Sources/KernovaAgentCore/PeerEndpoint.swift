@@ -55,6 +55,10 @@ public enum PeerInput: Sendable, Equatable {
     case logs(LogInput)
     /// The installer's report.
     case update(UpdateInput)
+    /// The availability the owner of CLIPBOARD, DROP or DRAG reports of it from now on, in place of the one this side
+    /// served it with. What is advertised still follows ``ItemFeatureAvailability``'s rule for the role and
+    /// ITEM_TRANSFER.
+    case itemFeature(FeatureID, Availability<NoParams>)
     /// The item source's answer or the item sink's report; one naming another generation is dropped.
     case items(ItemTransferInput)
     /// The answer to a take of this side's drag; one to a take already ended is dropped.
@@ -125,8 +129,8 @@ package struct PeerMachines: RoleMachines {
         }
     }
 
-    /// Carries out the session state or an adapter's report; leaves item commands, item answers and drag answers to
-    /// the endpoint.
+    /// Carries out the session state or an adapter's report; leaves item features' reports, item commands, item
+    /// answers and drag answers to the endpoint.
     package mutating func handle(_ input: PeerInput, connection: inout Connection, now: CoreInstant) -> SharedInput? {
         switch input {
         case .peerState(let state):
@@ -137,6 +141,8 @@ package struct PeerMachines: RoleMachines {
             logs.handle(input: input, connection: &connection)
         case .update(let input):
             update.handle(input: input, connection: &connection)
+        case .itemFeature(let feature, let availability):
+            return .itemFeature(feature, availability)
         case .items(let input):
             return .items(input)
         case .dragTake(let id, let answer):

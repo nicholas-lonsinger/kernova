@@ -15,7 +15,7 @@ import KernovaWire
 
 /// A guest agent's clipboard over its session peer's CLIPBOARD items: a ``ClipboardEnd`` over the OS's clipboard,
 /// offering only while the session owns the console, and fed the host's policy — whether it offers at every copy or
-/// only at the host's request, and the paste ceiling.
+/// only at the host's request, and the paste ceiling. It logs each retraction of the host's clipboard.
 @MainActor
 public final class SessionPeerClipboard {
     /// The label of the clipboard staging an agent's end lands in, and its clipboard calls its own copies in under.
@@ -23,6 +23,9 @@ public final class SessionPeerClipboard {
 
     /// The guest's clipboard end.
     public let end: ClipboardEnd<ClipboardGuest>
+
+    /// Hears what the end does, each retraction once it is logged.
+    public var onEvent: ((ClipboardEndEvent) -> Void)?
 
     /// The paste ceiling the host's policy sets: what the end's publishes and pulls read, from any thread.
     private let pasteCeiling: Locked<Int>
@@ -41,6 +44,16 @@ public final class SessionPeerClipboard {
         end = ClipboardEnd(
             clipboard: clipboard, gate: .onCommand, stagingLabel: Self.stagingLabel, stagingRoot: stagingRoot,
             pasteCeiling: { ceiling.withLock { $0 } }, reports: reports, logger: logger)
+        end.onEvent = { [weak self] in self?.heard($0) }
+    }
+
+    private func heard(_ event: ClipboardEndEvent) {
+        if case .retracted(let retraction, let ending) = event,
+            let line = ClipboardRetractionLog.line(retraction, on: .guest, because: ending)
+        {
+            logger.log(.notice, "\(line, privacy: .public)")
+        }
+        onEvent?(event)
     }
 
     /// CLIPBOARD's owner on the session peer's connection, calling into it through `calls`.

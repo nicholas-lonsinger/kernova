@@ -24,6 +24,7 @@ import KernovaFileTree
 import KernovaItemTransfer
 import KernovaLogging
 import KernovaPlatformLinux
+import KernovaStaging
 import KernovaSynchronization
 
 /// The process: parses the command, then runs a peer until it stops for good, or answers and exits.
@@ -46,6 +47,7 @@ enum AgentShell {
 
     private struct Held: Sendable {
         var runtime: PeerAgentRuntime?
+        var clipboard: X11ClipboardOwner?
         var bus: DBusBusConnection?
         var watcher: LogindPeerStateWatcher?
         var termination: (any DispatchSourceSignal)?
@@ -99,7 +101,7 @@ enum AgentShell {
     /// Runs the peer for `role`: reads its identity, then holds a connection to the host through
     /// `PeerAgentRuntime` for as long as logind gives it a session to serve, forwarding its own records
     /// when the host's policy turns LOGS on, and, as the session peer, landing what the host drops in the
-    /// user's download directory and showing it in the file manager.
+    /// user's download directory and showing it in the file manager, and sharing a GNOME desktop's clipboard.
     private static func runPeer(_ role: PeerRole, label: String) -> Never {
         // First, so every record the process makes reaches the ring, the start notice included.
         let logs = LogForwarding()
@@ -131,10 +133,13 @@ enum AgentShell {
         held.withLock { $0.bus = bus }
         let logind = Logind(connection: bus)
         let update = updateInstaller(scope: claim.scope, label: label)
+        let environment = ProcessInfo.processInfo.environment
+        let clipboard = role == .sessionPeer ? clipboardOwner(environment) : nil
+        held.withLock { $0.clipboard = clipboard }
         // Dials nothing until the watcher's first state.
         let runtime = PeerAgentRuntime(
             claim: claim, state: nil, logs: logs, update: update,
-            items: role == .sessionPeer ? sessionItems(ProcessInfo.processInfo.environment) : nil, dialer: dialer,
+            items: role == .sessionPeer ? sessionItems(environment, clipboard: clipboard) : nil, dialer: dialer,
             scheduler: SystemScheduler(), logger: logger,
             handlers: PeerAgentRuntime.Handlers(
                 event: { event in
@@ -156,6 +161,7 @@ enum AgentShell {
             case .success(let state):
                 logState(state, role: role)
                 runtime.setPeerState(state)
+                clipboard?.consoleChanged(state?.console == .on)
             case .failure(let error):
                 // A change that would reread may never come — a headless guest's seat0 can stay as it is — so
                 // rather than report a state it could not read, the process exits and its unit's restart reads again.
@@ -175,12 +181,51 @@ enum AgentShell {
     }
 
     /// What the session peer serves of the item features: DROP, landing each drop in the download directory
-    /// `environment`'s user directories name as it arrives, and showing what landed in the file manager.
-    private static func sessionItems(_ environment: [String: String]) -> SessionPeerItems {
+    /// `environment`'s user directories name as it arrives, and showing what landed in the file manager; and CLIPBOARD
+    /// where `clipboard` owns it.
+    private static func sessionItems(
+        _ environment: [String: String], clipboard: X11ClipboardOwner?
+    ) -> SessionPeerItems {
         SessionPeerItems(
             fileSystem: POSIXTreeFileSystem(), subsystem: "app.kernova.agent",
             dropFolder: { XDGDirectories.download(environment: environment) },
-            dropLanded: { drop in revealQueue.async { reveal(drop) } })
+            dropLanded: { drop in revealQueue.async { reveal(drop) } },
+            owners: { calls in ItemFeatureOwners(clipboard: clipboard?.owner(calls: calls)) })
+    }
+
+    /// CLIPBOARD's owner where `environment` names a GNOME desktop, its X11 display and that display's authority
+    /// file, and a cache directory to stage the host's clipboard in, whose staging an exited peer left it reclaims;
+    /// nil elsewhere, which leaves CLIPBOARD absent. One record says which.
+    private static func clipboardOwner(_ environment: [String: String]) -> X11ClipboardOwner? {
+        let desktops = environment["XDG_CURRENT_DESKTOP"] ?? ""
+        // KWin and wlroots refuse an unfocused X11 client a Wayland application's copy, which Mutter serves it
+        // (docs/research/2026-12-06-linux-background-clipboard.md).
+        guard desktops.split(separator: ":").contains("GNOME") else {
+            return clipboardUnavailable("XDG_CURRENT_DESKTOP '\(desktops)' names no GNOME desktop")
+        }
+        guard let display = environment["DISPLAY"], !display.isEmpty else {
+            return clipboardUnavailable("DISPLAY is not set")
+        }
+        guard let authority = environment["XAUTHORITY"], !authority.isEmpty else {
+            return clipboardUnavailable("XAUTHORITY is not set")
+        }
+        guard let cache = XDGDirectories.cacheHome(environment: environment) else {
+            return clipboardUnavailable("neither XDG_CACHE_HOME nor HOME is set")
+        }
+        let stagingRoot = ProcessStagingRoot(
+            parent: URL(fileURLWithPath: cache + "/kernova-agent/clipboard-staging", isDirectory: true))
+        stagingRoot.reclaimAbandonedRoots()
+        logger.log(
+            .notice,
+            "Clipboard sharing connects to X11 display \(display, privacy: .public) once the host turns it on")
+        return X11ClipboardOwner(
+            display: display, authority: authority, stagingRoot: stagingRoot,
+            connectionLost: { end(failing: "The session peer's X11 connection ended") })
+    }
+
+    private static func clipboardUnavailable(_ reason: String) -> X11ClipboardOwner? {
+        logger.log(.notice, "Clipboard sharing is unavailable: \(reason, privacy: .public)")
+        return nil
     }
 
     /// Where a drop's reveal runs: its call waits on the file manager, which the bus may first have to start.
@@ -297,10 +342,15 @@ enum AgentShell {
     }
 
     /// Ends the process with `status`: once it holds a runtime, through its close, which closes the connection
-    /// with `SHUTTING_DOWN` and removes what a pull landed and did not publish; at once before.
+    /// with `SHUTTING_DOWN` and removes what a pull landed and did not publish, then the clipboard's, which gives up
+    /// what it published on the X11 display; at once before.
     private static func end(_ status: Int32) {
-        guard let runtime = held.withLock({ $0.runtime }) else { exit(status) }
-        runtime.close { exit(status) }
+        let (runtime, clipboard) = held.withLock { ($0.runtime, $0.clipboard) }
+        guard let runtime else { exit(status) }
+        runtime.close {
+            guard let clipboard else { exit(status) }
+            clipboard.close { exit(status) }
+        }
     }
 
     /// Logs `message` as an error, then ends the process with status 1.

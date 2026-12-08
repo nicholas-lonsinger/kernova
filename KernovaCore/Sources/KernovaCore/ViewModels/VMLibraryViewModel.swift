@@ -1858,8 +1858,7 @@ package final class VMLibraryViewModel {
         duplicateMachineIDQuestionDismissed = false
         ephemeralSettingsBannerDismissed = false
         agentInstallPromptDisabled = false
-        let key = VMConfigurationKeyRegistry.agentInstallReminder
-        for instance in instances where key.applies(instance.configuration) {
+        for instance in instances {
             setAgentInstallNudgeDismissed(false, for: instance)
         }
     }

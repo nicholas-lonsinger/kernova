@@ -183,7 +183,8 @@ struct ClipboardOffers: Sendable {
     /// CLIPBOARD.
     static let feature = FeatureID.clipboard
 
-    private let availability: Availability<NoParams>
+    /// What it advertises.
+    var availability: Availability<NoParams>
 
     /// A machine advertising `availability`.
     init(availability: Availability<NoParams>) {
@@ -242,7 +243,8 @@ struct DropOffers: Sendable {
     /// DROP.
     static let feature = FeatureID.drop
 
-    private let availability: Availability<NoParams>
+    /// What it advertises.
+    var availability: Availability<NoParams>
 
     /// A machine advertising `availability`.
     init(availability: Availability<NoParams>) {
@@ -314,7 +316,8 @@ struct DragOffers: Sendable {
         var end: Data?
     }
 
-    private let availability: Availability<NoParams>
+    /// What it advertises.
+    var availability: Availability<NoParams>
     private let generation: ConnectionGeneration
     /// Peer: takes its owner was asked about and has not ended.
     private var asked: [Take] = []

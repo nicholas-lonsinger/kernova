@@ -49,8 +49,7 @@ final class VMSettingsOverviewViewController: NSViewController {
     private func makeCard(for category: VMSettingsCategory, instance: VMInstance)
         -> VMOverviewCardView
     {
-        let toggles = VMOverviewSummary.toggleKinds(
-            for: category, guestOS: instance.configuration.guestOS)
+        let toggles = VMOverviewSummary.toggleKinds(for: category)
         let card = VMOverviewCardView(category: category, toggles: toggles)
         card.onShow = { [weak self] in self?.onShow?(category) }
         card.onToggle = { [weak self] toggle, isOn in self?.onToggle?(toggle, isOn) }

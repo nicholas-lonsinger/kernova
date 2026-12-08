@@ -109,6 +109,8 @@ package enum SharedInput: Sendable {
     case items(ItemTransferInput)
     /// The answer to a take of this side's drag.
     case dragTake(DragTakeID, DragTakeAnswer)
+    /// An item feature's owner reports the feature's availability from now on.
+    case itemFeature(FeatureID, Availability<NoParams>)
     /// The policy changed: every machine hears it, then that usability may have changed.
     case policyChanged
 }
@@ -283,6 +285,8 @@ package struct Endpoint<Role: RoleMachines>: Sendable {
             items.handle(input, connection: &connection)
         case .dragTake(let id, let answer):
             items.answer(id, answer, connection: &connection)
+        case .itemFeature(let feature, let availability):
+            items.setAvailability(availability, of: feature)
         case .policyChanged:
             policyChanged()
         }
@@ -418,6 +422,6 @@ package struct Endpoint<Role: RoleMachines>: Sendable {
         for event in outputs.drag { events.append(.dragTake(event)) }
         for event in machines.flatMap({ $0.events }) { emit(event) }
         for diagnostic in outputs.diagnostics + machines.flatMap({ $0.diagnostics }) { connection.diagnose(diagnostic) }
-        return power.advertChanged || logs.advertChanged || update.advertChanged
+        return power.advertChanged || logs.advertChanged || update.advertChanged || outputs.advertChanged
     }
 }
