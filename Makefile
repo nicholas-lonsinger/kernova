@@ -119,7 +119,7 @@ format: ## Rewrite Swift sources in place via swift-format
 lint: ## Run Tools/lint.sh: shellcheck, the checks, swift-format --strict and the prune-worktrees fixture test; a passing run is recorded for `make attest`
 	@Tools/attest.sh record lint
 
-dead-code: ## List the code nothing uses, then the code only tests use, with the Periphery on PATH (builds the app first; minutes)
+dead-code: ## Report the code nothing needs, with swiffery over the app's macOS build and KernovaKit's Linux build in Apple's container (builds both first; minutes)
 	@Tools/build-lock.sh Tools/dead-code.sh
 
 prune-worktrees: ## Remove the worktrees under .claude/worktrees whose work is merged, and the Launch Services records of builds that are gone; Tools/prune-worktrees.sh -n prints what it would do

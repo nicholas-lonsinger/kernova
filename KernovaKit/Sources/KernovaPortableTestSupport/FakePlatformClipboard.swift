@@ -3,7 +3,6 @@ import Foundation
 import KernovaClipboardItems
 import KernovaWire
 
-// periphery:ignore - used by the Linux-only test targets, which the dead-code scan does not build
 /// A platform clipboard a test drives through the seam alone: what another program copies there, as facts and the
 /// routes serving them; when the platform's change notice comes; and when a consumer asks for a flavor of the
 /// publication standing there. Everything Kernova decides about a clipboard runs for real on the other side of it.
@@ -224,7 +223,6 @@ public final class FakePlatformClipboard: PlatformClipboard {
     }
 }
 
-// periphery:ignore - used by the Linux-only test targets, which the dead-code scan does not build
 /// Names each wire type's flavor by its MIME type, and gives no type a filename extension, on a clipboard that holds
 /// files and several items as the Mac's does.
 public struct MIMEClipboardVocabulary: ClipboardTypeVocabulary {

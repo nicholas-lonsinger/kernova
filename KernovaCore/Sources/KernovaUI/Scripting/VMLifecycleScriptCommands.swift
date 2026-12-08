@@ -14,7 +14,7 @@ enum VMScriptStopMethod: CaseIterable {
     case anyway
     case force
 
-    // periphery:ignore - never called: an exhaustive switch, so a disposition added stops compiling here
+    // swiffery:ignore - never called: an exhaustive switch, so a disposition added stops compiling here
     /// The way of stopping `disposition` names. Exhaustive, so a new
     /// disposition has to be given a term before it compiles.
     init(_ disposition: StopDisposition) {
@@ -69,7 +69,7 @@ enum VMScriptCloneOutcome: CaseIterable {
     case newMachine
     case exactCopy
 
-    // periphery:ignore - never called: an exhaustive switch, so an outcome added stops compiling here
+    // swiffery:ignore - never called: an exhaustive switch, so an outcome added stops compiling here
     /// The term `outcome` is named by. Exhaustive, so a new outcome has to be
     /// given a term before it compiles.
     init(_ outcome: CloneOutcome) {

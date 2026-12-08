@@ -1732,7 +1732,7 @@ package final class VMActivity {
     /// starts one somebody has already started here.
     @ObservationIgnored private(set) var hasBegunSession = false
 
-    // periphery:ignore:parameters bringUp - an access token: its type admits the caller
+    // swiffery:ignore:parameters bringUp - an access token: its type admits the caller
     /// Installs the context `make` opens as the session context of the
     /// bring-up holding the VM, ending whatever attempt that bring-up had open
     /// first — so an attempt's pipes and security scopes are always released
@@ -1802,7 +1802,7 @@ package final class VMActivity {
 
     fileprivate var operationSessionEnd: VMSessionEnd? { lifecycle.sessionEnd }
 
-    // periphery:ignore:parameters bringUp - an access token: its type admits the caller
+    // swiffery:ignore:parameters bringUp - an access token: its type admits the caller
     /// Sends the bring-up's session a stop, marked on the session
     /// (``VMSessionStop/byOperation(_:)``), and waits for it to answer:
     /// returns once the session has ended — the stop completed, or the
