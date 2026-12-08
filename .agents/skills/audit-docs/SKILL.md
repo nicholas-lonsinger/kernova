@@ -15,12 +15,13 @@ contradicts.
 
 ## Process
 
-Each file is audited by a subagent on a model at least as capable as the one
-that will read the docs — question 1 below is judged by the auditor, and a
-weaker judge keeps whatever it finds hard. The subagent gets one file, or a
-batch of small files that share a subject, and a full context. The report
-goes to a file outside the repository, where nothing commits it; the
-terminal gets the headline.
+The auditor is a model at least as capable as the one that will read the
+docs — question 1 below is judged by the auditor, and a weaker judge keeps
+whatever it finds hard. An audit of several files, or of one long file, goes
+to subagents, each with one file or a batch of small files that share a
+subject, so every file is judged in a full context; a single short file is
+audited in the session that was asked. The report goes to a file outside the
+repository, where nothing commits it; the terminal gets the headline.
 
 The audit pass edits nothing it audits. The review is a walkthrough: present
 the headline defects first and take them one at a time with the maintainer,
@@ -267,9 +268,9 @@ or moot a verdict, and each such verdict is re-checked.
   trailing clause after a fact the comment states itself, never by section
   number.
 - **Coverage of the doc rules:** AGENTS.md's routing tests, including the
-  rule that a section mirroring another layer is deleted whole; lint owns
-  the line cap and link resolution. A doc's read-trigger is its `docs/README.md`
-  row, and the row must match the file's opener.
+  rule that a section mirroring another layer is deleted whole. A doc's
+  read-trigger is its `docs/README.md` row, and the row must match the
+  file's opener.
 - **Self-consistency:** does AGENTS.md obey its own routing tests and layer
   table? Apply them to AGENTS.md as strictly as to any other file.
 
@@ -291,8 +292,8 @@ possible, the tests above decide, and when they genuinely tie the verdict is
 soften a verdict because the rule is well-written, recently added, or was
 violated somewhere.
 
-After each section's table, the proposed final text of that section, checked
-against the line cap lint enforces. After each file's tables: the
+After each section's table, the proposed final text of that section. After
+each file's tables: the
 maintainer's-call list (preferences, each with one recommendation); the
 incidental findings — code defects, mechanism gaps, violations in other files
 — each with its location and its triage under AGENTS.md's categories; the
