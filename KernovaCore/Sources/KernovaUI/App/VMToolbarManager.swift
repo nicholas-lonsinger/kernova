@@ -539,11 +539,7 @@ final class VMToolbarManager: NSObject {
             }
         }
 
-        guard
-            let item = transfersWindow?.toolbar?.items.first(where: {
-                $0.itemIdentifier == configuration.transfersID
-            })
-        else { return }
+        guard let item = transfersItem else { return }
         let refusalHeadline = report.refusal.flatMap { refusal in
             transfersInstance.flatMap { ClipboardTransferWording.wording(for: refusal, vmName: $0.name)?.headline }
         }
@@ -564,13 +560,19 @@ final class VMToolbarManager: NSObject {
         item.badge = look.marksRefusal ? .text("!") : nil
     }
 
-    /// Opens the popover listing the VM's transfers, or closes it when it is up.
-    @objc private func transfersTapped(_ sender: NSToolbarItem) {
+    /// The Transfers item in the window's toolbar, or `nil` when the user removed it.
+    private var transfersItem: NSToolbarItem? {
+        transfersWindow?.toolbar?.items.first { $0.itemIdentifier == configuration.transfersID }
+    }
+
+    /// Opens the popover listing the VM's transfers from the Transfers item, whatever sent the action, or closes it
+    /// when it is up.
+    @objc private func transfersTapped(_ sender: Any?) {
         if transfersPopover.isShown {
             transfersPopover.close()
             return
         }
-        guard let instance = transfersInstance, let window = transfersWindow else { return }
+        guard let instance = transfersInstance, let window = transfersWindow, let item = transfersItem else { return }
         let content = VMTransfersViewController(
             onCancel: { [weak instance] id in
                 guard let instance, !AppClipboardReadout.cancel(id, in: [instance]) else { return }
@@ -579,7 +581,7 @@ final class VMToolbarManager: NSObject {
             onClear: { [weak instance] refusal in instance?.dismissClipboardRefusal(refusal) })
         content.show(instance.clipboardTransferReport, vmName: instance.name)
         transfersContent = content
-        transfersPopover.show(content: content, from: sender, in: window)
+        transfersPopover.show(content: content, from: item, in: window)
     }
 
     private func updateSettingsToggleItem(in toolbar: NSToolbar, instance: VMInstance?) {

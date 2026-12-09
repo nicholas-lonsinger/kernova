@@ -53,6 +53,8 @@ final class VMTransfersViewController: NSViewController {
             rows.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             container.widthAnchor.constraint(equalToConstant: CalloutStyle.width),
         ])
+        container.setAccessibilityElement(true)
+        container.setAccessibilityRole(.group)
         container.setAccessibilityLabel("Transfers")
         view = container
     }
