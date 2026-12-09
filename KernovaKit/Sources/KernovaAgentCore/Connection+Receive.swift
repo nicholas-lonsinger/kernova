@@ -361,6 +361,7 @@ extension Connection {
         record.wasWritable = sendPredicate(record)
         insert(record)
         emit(.opened(id, descriptor.kind, body: body), owner: descriptor.owner)
+        if descriptor.endsAtOpen { end(id, body: Data()) }
     }
 
     /// Answers a refused OPEN with RESET; the stream counts as closed at once and

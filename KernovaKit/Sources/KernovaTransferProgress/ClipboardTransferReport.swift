@@ -84,6 +84,10 @@ public enum ClipboardTransferFailure: Equatable, Sendable {
     case nothingToCopy
     /// A copy was written without its `count` files: with them, the copy is over the transfer ceiling `limitBytes`.
     case filesLeftOut(count: Int, limitBytes: Int)
+    /// Something on the receiving side asked its clipboard for the copy, and the clipboard did not take the bytes, so
+    /// the asker got nothing: over `limitBytes`, the most it takes, when that is why; nil when the receiving side does
+    /// not know why.
+    case askRefused(limitBytes: Int?)
 }
 
 /// What a drop's or a drag out's items came to once some of them failed, all of it observed: how many items came to

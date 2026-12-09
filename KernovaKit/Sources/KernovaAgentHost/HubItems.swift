@@ -8,8 +8,9 @@ import KernovaAgentCore
 import KernovaAgentRuntime
 import KernovaWire
 
-/// An item event of one peer's connection, as the hub hands it on under console authority: a peer's offer
-/// only from its feature's console peer, and every other event only about what the owner holds open there.
+/// An item event of one peer's connection, as the hub hands it on under console authority: a peer's offer, and its
+/// clipboard refusal, only from its feature's console peer, and every other event only about what the owner holds
+/// open there.
 /// When the hub ends an item itself, its event closes `.resetLocally`: an offer `FEATURE_UNAVAILABLE`, with
 /// why, while no peer is its feature's console peer, and every other end `CANCELLED`.
 public enum HubItemEvent: Sendable, Equatable {
@@ -88,6 +89,8 @@ extension AgentHubState {
         case .offerRequested, .requestEnded(.remote, _, _):
             // A peer's request: the connection refuses a peer opening one before it reaches here.
             return (false, nil)
+        case .clipboardRefused:
+            return (consolePeer(for: .clipboard) == handle, nil)
         case .pullAdvanced(_, let id, _):
             return (entry.peer != nil && pulls[handle]?.contains { $0.id == id } == true, nil)
         case .pullEnded(_, let id, _):
@@ -131,9 +134,9 @@ extension AgentHubState {
     /// Records what `reply`, the answer of `handle`'s connection to `pending`, opened there.
     mutating func opened(_ pending: ItemRequests<PeerHandle>.Pending, _ reply: ItemReply, on handle: PeerHandle) {
         switch (pending.command, reply) {
-        case (.offer(_, let offer, let feature), .offered(nil)):
+        case (.offer(_, let offer, let feature), .opened(nil)):
             connections[handle]?.items.hostOffers.append(HubOpenItems.Offer(token: offer.token, feature: feature))
-        case (.requestClipboardOffer(_, let token), .offered(nil)):
+        case (.requestClipboardOffer(_, let token), .opened(nil)):
             connections[handle]?.items.hostRequests.append(token)
         case (.pull, .pulled(.success(let id))):
             guard let feature = pending.feature else { break }

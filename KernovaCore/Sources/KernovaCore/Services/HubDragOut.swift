@@ -192,8 +192,9 @@ package final class HubDragOut {
         case .pullAdvanced:
             // Heard on the hub's queue.
             break
-        case .offerEnded(_, .local, _, _), .serveAdvanced, .serveEnded, .offerRequested, .requestEnded:
-            // The host offers no drag, and a request is CLIPBOARD's.
+        case .offerEnded(_, .local, _, _), .serveAdvanced, .serveEnded, .offerRequested, .requestEnded,
+            .clipboardRefused:
+            // The host offers no drag, and a request and a refusal are CLIPBOARD's.
             break
         }
     }

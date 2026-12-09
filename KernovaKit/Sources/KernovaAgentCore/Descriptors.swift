@@ -27,7 +27,7 @@ package enum StreamDirection: Sendable, Equatable {
 /// Which machine of an endpoint serves a kind. Every item-set offer kind, whichever feature's, belongs to
 /// the offer registry the item-transfer machine keeps.
 package enum KindOwner: Sendable, Equatable {
-    case power, update, logs, itemTransfer, itemOffer, dragTake
+    case power, update, logs, itemTransfer, itemOffer, dragTake, clipboardRefusal
     #if DEBUG
     /// The simulation's bulk kinds, served by an endpoint's test sink.
     case testBulk
@@ -53,6 +53,9 @@ package enum KindOwner: Sendable, Equatable {
         case .dragTake:
             guard let take = try? Kernova_V2_DragTake(serializedBytes: body), take.token.count == 16 else { return nil }
             return .dragTake(token: take.token)
+        case .clipboardRefusal:
+            return (try? Kernova_V2_ClipboardRefusal(serializedBytes: body)).flatMap(ClipboardRefusalValue.init)
+                .map(OpenBody.clipboardRefusal)
         #if DEBUG
         case .testBulk:
             return .testBulk
@@ -71,6 +74,7 @@ package enum OpenBody: Sendable, Equatable {
     case itemSet(Kernova_V2_ItemSetHeader)
     /// The 16-byte token of the drag offer a take names.
     case dragTake(token: Data)
+    case clipboardRefusal(ClipboardRefusalValue)
     #if DEBUG
     case testBulk
     #endif
@@ -96,6 +100,10 @@ package struct StreamKindDescriptor: Sendable {
     /// The opener's END answers the acceptor's: one the acceptor receives before its own END was handed out
     /// is a violation, which the connection resets `STREAM_PROTOCOL_ERROR`.
     package var acceptorEndsFirst: Bool
+    /// The OPEN is all the kind says: each side ENDs it, empty, as it opens — the opener with its OPEN, the acceptor
+    /// as it accepts — and the connection queues both ENDs itself, so no machine ends a stream of the kind. Such a
+    /// kind carries nothing either way.
+    package var endsAtOpen: Bool
     /// An OPEN of the kind takes a token from the acceptor's OPEN bucket. An item pull's does not: its opener
     /// cannot see when that bucket refills, and the 64-stream limit and credit already bound what a pull asks.
     package var spendsOpenBucket: Bool
@@ -106,9 +114,12 @@ package struct StreamKindDescriptor: Sendable {
     package init(
         kind: StreamKind, feature: FeatureID?, owner: KindOwner?, openerRole: OpenerRole,
         openerToAcceptor: StreamDirection, acceptorToOpener: StreamDirection, maxPerConnection: Int?,
-        duplicateCode: ErrorCode = .streamProtocolError, acceptorEndsFirst: Bool = false,
+        duplicateCode: ErrorCode = .streamProtocolError, acceptorEndsFirst: Bool = false, endsAtOpen: Bool = false,
         spendsOpenBucket: Bool = true
     ) {
+        precondition(
+            !endsAtOpen || (openerToAcceptor == .nothing && acceptorToOpener == .nothing && !acceptorEndsFirst),
+            "a kind that ends at its OPEN carries nothing and has no END order")
         self.kind = kind
         self.feature = feature
         self.owner = owner
@@ -118,6 +129,7 @@ package struct StreamKindDescriptor: Sendable {
         self.maxPerConnection = maxPerConnection
         self.duplicateCode = duplicateCode
         self.acceptorEndsFirst = acceptorEndsFirst
+        self.endsAtOpen = endsAtOpen
         self.spendsOpenBucket = spendsOpenBucket
     }
 
@@ -148,6 +160,9 @@ package struct StreamKindDescriptor: Sendable {
         StreamKindDescriptor(
             kind: .dragTake, feature: .drag, owner: .dragTake, openerRole: .host, openerToAcceptor: .messages,
             acceptorToOpener: .messages, maxPerConnection: nil, acceptorEndsFirst: true),
+        StreamKindDescriptor(
+            kind: .clipboardRefusal, feature: .clipboard, owner: .clipboardRefusal, openerRole: .peer,
+            openerToAcceptor: .nothing, acceptorToOpener: .nothing, maxPerConnection: nil, endsAtOpen: true),
     ]
 
     /// An item-set kind: an `ItemSetHeader` OPEN followed by `Item` messages — none on a kind whose opener sends

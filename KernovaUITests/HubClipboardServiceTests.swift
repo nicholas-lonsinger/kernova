@@ -77,7 +77,7 @@ struct HubClipboardServiceTests {
     @discardableResult
     private func acceptLastOffer(_ probe: AgentHubProbe) async throws -> ItemOffer {
         let (id, offer) = try #require(offers(probe).last)
-        probe.deliver(.itemReply(id, .offered(nil)), fromConnection: 0)
+        probe.deliver(.itemReply(id, .opened(nil)), fromConnection: 0)
         try await probe.settle()
         return offer
     }

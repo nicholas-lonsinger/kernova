@@ -35,8 +35,8 @@ public final class ClipboardWireWork: Sendable {
 /// call's answer — and reaches the far side only when the test delivers it, one message at a time, in order. A
 /// side's clipboard offer, once it opens, releases every offer of the far side's it holds and withdraws its own
 /// previous one `ITEM_OFFER_REPLACED`; only the host opens a request, which is no offer, and which ends as
-/// ``ItemCommand/requestClipboardOffer(_:token:)`` says; a call naming a token its side does not hold changes
-/// nothing. Once ``cut()``, it carries nothing more.
+/// ``ItemCommand/requestClipboardOffer(_:token:)`` says; only the guest tells a refusal; a call naming a token its
+/// side does not hold changes nothing. Once ``cut()``, it carries nothing more.
 ///
 /// An offer's open is answered at once, or — on a wire that holds opens — only when the test answers it
 /// (``answerOldestOpen(of:)``): the far side may hear the offer first, as on a real connection, where the answer
@@ -60,6 +60,8 @@ public final class ClipboardWire: Sendable {
         case released(token: Data)
         /// The far side refused this side's offer or request.
         case refused(token: Data, error: WireError)
+        /// The guest told the host what its clipboard did not do.
+        case toldRefusal(ClipboardRefusalValue)
     }
 
     /// One side's open offer.
@@ -129,6 +131,9 @@ public final class ClipboardWire: Sendable {
 
     /// The host's link, which can also ask the guest for its clipboard.
     public var hostLink: HostLink { HostLink(items: link(.host)) }
+
+    /// The guest's link, which can also tell the host a refusal.
+    public var guestLink: GuestLink { GuestLink(items: link(.guest)) }
 
     // MARK: What the test sees
 
@@ -237,6 +242,8 @@ public final class ClipboardWire: Sendable {
                 }
                 guard side == .host, state.localRequests.removeValue(forKey: token) != nil else { return (message, []) }
                 return (message, [.requestEnded(.local, token: token, .resetByPeer(error))])
+            case .toldRefusal(let refusal):
+                return (message, [.clipboardRefused(refusal)])
             }
         }
         hand(events, to: side)
@@ -311,6 +318,18 @@ public final class ClipboardWire: Sendable {
             return nil
         }
         completion(refusal)
+        work.mark()
+    }
+
+    fileprivate func tellRefusal(
+        _ refusal: ClipboardRefusalValue, _ completion: @escaping @Sendable (WireError?) -> Void
+    ) {
+        let refused = state.withLock { state -> WireError? in
+            guard !state.cut else { return WireError(.cancelled, debugDetail: "the connection ended") }
+            state.queues[.host]?.append(.toldRefusal(refusal))
+            return nil
+        }
+        completion(refused)
         work.mark()
     }
 
@@ -463,6 +482,46 @@ public final class ClipboardWire: Sendable {
 
         public func requestOffer(_ token: Data, _ completion: @escaping @Sendable (WireError?) -> Void) {
             items.wire.requestOffer(token, completion)
+        }
+
+        public func offerItems(_ offer: ItemOffer, _ completion: @escaping @Sendable (WireError?) -> Void) {
+            items.offerItems(offer, completion)
+        }
+
+        public func withdrawOffer(_ token: Data, code: ErrorCode) { items.withdrawOffer(token, code: code) }
+        public func releaseOffer(_ token: Data) { items.releaseOffer(token) }
+        public func refuseOffer(_ token: Data, _ error: WireError) { items.refuseOffer(token, error) }
+
+        public func readItem(_ token: Data, item: UInt32, _ completion: @escaping @Sendable (OfferedItem?) -> Void) {
+            items.readItem(token, item: item, completion)
+        }
+
+        public func pullItem(
+            _ order: ItemPullOrder, _ completion: @escaping @Sendable (Result<ItemPullID, WireError>) -> Void
+        ) {
+            items.pullItem(order, completion)
+        }
+
+        public func cancelPull(_ id: ItemPullID) { items.cancelPull(id) }
+
+        public func order(
+            token: Data, item: UInt32, representation: UInt32, byteCeiling: UInt64, landing: ItemLanding,
+            budget: ByteBudget?
+        ) throws(WireError) -> ItemPullOrder {
+            try items.order(
+                token: token, item: item, representation: representation, byteCeiling: byteCeiling, landing: landing,
+                budget: budget)
+        }
+    }
+
+    /// The guest's calls into the wire: its item calls, and its refusals told to the host.
+    public struct GuestLink: ClipboardGuestItemLink {
+        let items: Link
+
+        public func tellRefusal(
+            _ refusal: ClipboardRefusalValue, _ completion: @escaping @Sendable (WireError?) -> Void
+        ) {
+            items.wire.tellRefusal(refusal, completion)
         }
 
         public func offerItems(_ offer: ItemOffer, _ completion: @escaping @Sendable (WireError?) -> Void) {

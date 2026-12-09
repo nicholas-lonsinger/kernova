@@ -166,7 +166,17 @@ public final class PeerAgentRuntime: Sendable {
         _ offer: ItemOffer, feature: FeatureID, _ completion: @escaping @Sendable (WireError?) -> Void
     ) {
         awaitReply(
-            { .offer($0, offer, feature: feature) }, { if case .offered(let refusal) = $0 { refusal } else { nil } },
+            { .offer($0, offer, feature: feature) }, { if case .opened(let refusal) = $0 { refusal } else { nil } },
+            unanswered: Self.connectionEnded, completion)
+    }
+
+    /// Tells the host what this side's clipboard did not do, and calls `completion` once, on the runtime's queue, with
+    /// nil once the telling opened or why it did not.
+    public func tellClipboardRefusal(
+        _ refusal: ClipboardRefusalValue, _ completion: @escaping @Sendable (WireError?) -> Void
+    ) {
+        awaitReply(
+            { .tellClipboardRefusal($0, refusal) }, { if case .opened(let error) = $0 { error } else { nil } },
             unanswered: Self.connectionEnded, completion)
     }
 

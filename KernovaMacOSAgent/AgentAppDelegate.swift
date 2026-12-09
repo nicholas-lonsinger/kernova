@@ -52,7 +52,7 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
     /// payloads with.
     private static var versionLabel: String { "\(version) (\(buildNumber))" }
 
-    /// What the agent's transfer readouts and refusals call the machine on the other end.
+    /// What the agent's transfer readouts call the machine on the other end.
     private static let hostName = "Mac"
 
     /// The peers' dialer: `UnansweredDialer` in a build `Config/Targets/KernovaMacOSAgent.xcconfig` gives the
@@ -128,7 +128,7 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
         let stagingRoot = ClipboardFileStaging.processRoot
         stagingRoot.reclaimAbandonedRoots()
 
-        // The one reporter the clipboard reports on, which the status item shows.
+        // The one reporter the clipboard's pastes report on, which the status item shows.
         let transfers = ClipboardTransferReporter()
         let clipboard = GuestClipboard(
             stagingRoot: stagingRoot, reports: ClipboardEndReports(reporter: transfers, peerName: { Self.hostName }))

@@ -31,37 +31,26 @@ enum AgentMenuText {
         }
     }
 
-    /// The line for a transfer that did not deliver what its gesture asked for, as this guest saw it; nil for one
-    /// that did, and for a drop or a drag out, which the Mac reports.
+    /// The line for a paste here of the host's clipboard that did not finish, as this guest saw it; nil for every
+    /// other transfer, and for one that finished: the Mac reports those, and every refusal this guest's clipboard
+    /// raises.
     ///
     /// A paste that stops partway says it didn't finish, not that nothing arrived: what landed before stays.
     static func refusalLine(_ finish: ClipboardTransferFinish) -> String? {
         guard let failure = finish.failure else { return nil }
         switch finish.gesture {
-        case .forward:
-            return forwardLine(failure)
-        case .copy, .paste:
+        case .paste:
             return "Clipboard: \(pasteDetail(failure))"
-        case .drop, .dragOut:
+        case .copy, .forward, .drop, .dragOut:
             return nil
         }
     }
 
-    /// What became of a copy made here, offered to the host.
-    private static func forwardLine(_ failure: ClipboardTransferFailure) -> String {
-        guard case .itemsSkipped(let skipped) = failure else {
-            return "Clipboard: nothing in that copy could be shared"
-        }
-        return "Clipboard: shared with host — \(skipped) item\(skipped == 1 ? "" : "s") not in full"
-    }
-
-    /// Why the host's clipboard was not written here whole, or a paste of it did not finish.
+    /// Why a paste of the host's clipboard did not finish.
     private static func pasteDetail(_ failure: ClipboardTransferFailure) -> String {
         switch failure {
         case .tooLarge(let limitBytes):
             return "too large to paste — over the \(ClipboardPasteLimit.displayLimit(limitBytes)) transfer limit"
-        case .filesLeftOut(_, let limitBytes):
-            return "files left out — over the \(ClipboardPasteLimit.displayLimit(limitBytes)) transfer limit"
         case .diskFull:
             return "not enough disk space to paste"
         case .interrupted:
@@ -77,7 +66,7 @@ enum AgentMenuText {
         case .itemFailed(.refused), .itemFailed(.unwritable(nil)):
             return "what was copied couldn't be saved here, so the paste didn't finish"
         case .itemFailed(.failed), .transferFailed, .shortfall, .itemsSkipped, .itemsUnreadable, .sendFailed,
-            .dropStopped, .nothingToCopy:
+            .dropStopped, .nothingToCopy, .filesLeftOut, .askRefused:
             return "paste failed"
         }
     }

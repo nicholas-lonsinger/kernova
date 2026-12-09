@@ -7,9 +7,9 @@ import KernovaSynchronization
 import KernovaTestSupport
 import KernovaWire
 
-/// The calls a connection is asked to make, each completed at once: offers open, and each item read is
+/// The calls a connection is asked to make, each completed at once: offers and refusals open, and each item read is
 /// `items`' entry. A pull is ordered through `sink` and opened, or with no sink refused `WRITE_FAILED`.
-final class RecordingLink: ClipboardItemLink {
+final class RecordingLink: ClipboardGuestItemLink {
     private struct Calls {
         var offers: [ItemOffer] = []
         var ceilings: [UInt64] = []
@@ -33,6 +33,10 @@ final class RecordingLink: ClipboardItemLink {
     func offerItems(_ offer: ItemOffer, _ completion: @escaping @Sendable (WireError?) -> Void) {
         calls.withLock { $0.offers.append(offer) }
         changed.notify()
+        completion(nil)
+    }
+
+    func tellRefusal(_ refusal: ClipboardRefusalValue, _ completion: @escaping @Sendable (WireError?) -> Void) {
         completion(nil)
     }
 

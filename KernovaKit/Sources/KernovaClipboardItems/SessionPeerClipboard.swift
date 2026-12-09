@@ -15,7 +15,8 @@ import KernovaWire
 
 /// A guest agent's clipboard over its session peer's CLIPBOARD items: a ``ClipboardEnd`` over the OS's clipboard,
 /// offering only while the session owns the console, and fed the host's policy — whether it offers at every copy or
-/// only at the host's request, and the paste ceiling. It logs each retraction of the host's clipboard.
+/// only at the host's request, and the paste ceiling. It tells the host each refusal its end raises, and logs each
+/// retraction of the host's clipboard.
 @MainActor
 public final class SessionPeerClipboard {
     /// The label of the clipboard staging an agent's end lands in, and its clipboard calls its own copies in under.
@@ -31,8 +32,8 @@ public final class SessionPeerClipboard {
     private let pasteCeiling: Locked<Int>
     private let logger: KernovaLogger
 
-    /// A clipboard over `clipboard`, landing the host's representations under `stagingRoot`, reporting as `reports`
-    /// says and logging through `logger`. A paste lands no more than `pasteCeiling` bytes, and a copy is offered only
+    /// A clipboard over `clipboard`, landing the host's representations under `stagingRoot`, reporting its pastes'
+    /// pulls as `reports` says and logging through `logger`. A paste lands no more than `pasteCeiling` bytes, and a copy is offered only
     /// at the host's request, until the host's policy says otherwise.
     public init(
         clipboard: any PlatformClipboard, stagingRoot: ProcessStagingRoot, reports: ClipboardEndReports,
@@ -93,8 +94,12 @@ public final class SessionPeerClipboard {
 }
 
 /// CLIPBOARD's calls through the session peer's connection.
-struct AgentClipboardLink: ClipboardItemLink {
+struct AgentClipboardLink: ClipboardGuestItemLink {
     let calls: PeerItemCalls
+
+    func tellRefusal(_ refusal: ClipboardRefusalValue, _ completion: @escaping @Sendable (WireError?) -> Void) {
+        calls.tellClipboardRefusal(refusal, completion)
+    }
 
     func offerItems(_ offer: ItemOffer, _ completion: @escaping @Sendable (WireError?) -> Void) {
         calls.offerItems(offer, feature: .clipboard, completion)

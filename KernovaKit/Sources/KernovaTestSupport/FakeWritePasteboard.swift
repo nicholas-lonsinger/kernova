@@ -6,7 +6,7 @@ import KernovaSynchronization
 /// In-memory `ClipboardWritePasteboard` recording every promised write, with a
 /// seam that fires a promise's provider the way the OS does.
 ///
-/// A test fires a promise when it chooses rather than when a paste asks; it
+/// A test fires a promise when it chooses rather than when a consumer asks; it
 /// stands in for the write half on either end of the wire.
 ///
 /// Thread-safe: ``invokeProvider(forType:itemIndex:)`` blocks its calling thread

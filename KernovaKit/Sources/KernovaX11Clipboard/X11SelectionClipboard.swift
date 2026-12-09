@@ -20,7 +20,7 @@ import KernovaWire
 @MainActor
 public final class X11SelectionClipboard: PlatformClipboard {
     public let vocabulary: any ClipboardTypeVocabulary = X11TypeVocabulary()
-    public var onPasteRefused: (@MainActor () -> Void)?
+    public var onAskRefused: (@MainActor (_ limitBytes: Int?) -> Void)?
 
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "X11Clipboard")
 
@@ -225,9 +225,9 @@ public final class X11SelectionClipboard: PlatformClipboard {
                     [weak self] bytes in
                     inbox.send { self?.pulled(id, bytes) }
                 }
-            case .pasteRefused:
-                Self.logger.log(.notice, "A paste's bytes are more than one X11 request carries: refused")
-                onPasteRefused?()
+            case .askRefused(let limitBytes):
+                Self.logger.log(.notice, "A consumer asked for more bytes than one X11 request carries: refused")
+                onAskRefused?(limitBytes)
             }
         }
     }

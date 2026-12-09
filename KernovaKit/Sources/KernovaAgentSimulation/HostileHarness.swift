@@ -281,7 +281,7 @@ package final class HostileRun {
 
     /// Offers `offer` as the local side's offer of `feature`; nil when opened.
     package func offerItems(_ offer: ItemOffer, feature: FeatureID = .clipboard) -> WireError? {
-        guard case .offered(let refusal) = ask({ .offer($0, offer, feature: feature) }) else {
+        guard case .opened(let refusal) = ask({ .offer($0, offer, feature: feature) }) else {
             return WireError(.internal, debugDetail: "no answer")
         }
         return refusal

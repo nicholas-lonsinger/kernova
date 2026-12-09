@@ -179,6 +179,7 @@ public nonisolated enum Kernova_V2_FeatureId: SwiftProtobuf.Enum, Swift.CaseIter
 /// | CLIPBOARD_OFFER_BY_HOST | CLIPBOARD | host | ItemSetHeader | Item msgs | nothing              | empty          | empty         |
 /// | CLIPBOARD_OFFER_BY_PEER | CLIPBOARD | peer | ItemSetHeader | Item msgs | nothing              | empty          | empty         |
 /// | CLIPBOARD_OFFER_REQUEST | CLIPBOARD | host | ItemSetHeader | nothing   | nothing              | empty, at once | empty         |
+/// | CLIPBOARD_REFUSAL | CLIPBOARD | peer | ClipboardRefusal | nothing    | nothing              | empty, at once | empty         |
 /// | DROP_OFFER    | DROP    | host   | ItemSetHeader | Item msgs         | nothing              | empty          | empty         |
 /// | DRAG_OFFER    | DRAG    | peer   | ItemSetHeader | Item msgs         | nothing              | empty          | empty         |
 /// | DRAG_TAKE     | DRAG    | host   | DragTake     | DragTakeControl msgs | DragTakeReport msgs | empty        | DragTakeOutcome |
@@ -193,6 +194,8 @@ public nonisolated enum Kernova_V2_FeatureId: SwiftProtobuf.Enum, Swift.CaseIter
 /// `ItemSetHeader.request`, then ENDs the request, or RESETs the request to say
 /// why it offers nothing. A request is no clipboard offer: it withdraws none,
 /// and no clipboard offer withdraws it.
+/// CLIPBOARD_REFUSAL tells the host what the peer's clipboard did not do; the
+/// acceptor ENDs it once it has read the OPEN.
 /// A stream code a receiver does not expect on a stream RESET (a connection
 /// code, another feature's code, an unrecognized value) reads as
 /// ERROR_CODE_STREAM_PROTOCOL_ERROR.
@@ -216,6 +219,7 @@ public nonisolated enum Kernova_V2_StreamKind: SwiftProtobuf.Enum, Swift.CaseIte
   case dragTake // = 1005
   case clipboardOfferByPeer // = 1006
   case clipboardOfferRequest // = 1007
+  case clipboardRefusal // = 1008
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -236,6 +240,7 @@ public nonisolated enum Kernova_V2_StreamKind: SwiftProtobuf.Enum, Swift.CaseIte
     case 1005: self = .dragTake
     case 1006: self = .clipboardOfferByPeer
     case 1007: self = .clipboardOfferRequest
+    case 1008: self = .clipboardRefusal
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -254,6 +259,7 @@ public nonisolated enum Kernova_V2_StreamKind: SwiftProtobuf.Enum, Swift.CaseIte
     case .dragTake: return 1005
     case .clipboardOfferByPeer: return 1006
     case .clipboardOfferRequest: return 1007
+    case .clipboardRefusal: return 1008
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -272,6 +278,7 @@ public nonisolated enum Kernova_V2_StreamKind: SwiftProtobuf.Enum, Swift.CaseIte
     .dragTake,
     .clipboardOfferByPeer,
     .clipboardOfferRequest,
+    .clipboardRefusal,
   ]
 
 }
@@ -2519,6 +2526,99 @@ public nonisolated struct Kernova_V2_ClipboardPolicy: Sendable {
   public init() {}
 }
 
+/// OPEN body of CLIPBOARD_REFUSAL: something the peer's clipboard did not do,
+/// which the host words and shows. A failure of a pull is none: the pull's own
+/// ending carries it.
+public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var kind: Kernova_V2_ClipboardRefusal.Kind = .unspecified
+
+  /// COPY_ITEMS_SKIPPED and OFFER_FILES_LEFT_OUT: at least 1, else the OPEN is
+  /// reset MALFORMED_MESSAGE. 0 on every other kind.
+  public var count: UInt32 = 0
+
+  /// OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes.
+  /// OFFER_ASK_REFUSED: the most bytes the peer's clipboard takes, when that is
+  /// why it did not take them; 0 when the peer does not know why. 0 on every
+  /// other kind.
+  public var limit: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum Kind: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+
+    /// fallback: the OPEN is reset MALFORMED_MESSAGE
+    case unspecified // = 0
+
+    /// the peer offered its clipboard without `count` items, each naming a file that is gone or that it could not read
+    case copyItemsSkipped // = 1
+
+    /// its clipboard named files, none of which it could read, and held nothing else: it offered nothing
+    case copyUnreadable // = 2
+
+    /// it published the host's offer without its `count` files: with them it is over `limit`, its paste ceiling
+    case offerFilesLeftOut // = 3
+
+    /// it published nothing of the host's offer, whose files are over `limit`, its paste ceiling
+    case offerTooLarge // = 4
+
+    /// its clipboard did not take the host's offer
+    case offerNotPublished // = 5
+
+    /// something in the peer asked its clipboard for the host's published offer, and the clipboard did not take the bytes: the asker got nothing
+    case offerAskRefused // = 6
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .unspecified
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .unspecified
+      case 1: self = .copyItemsSkipped
+      case 2: self = .copyUnreadable
+      case 3: self = .offerFilesLeftOut
+      case 4: self = .offerTooLarge
+      case 5: self = .offerNotPublished
+      case 6: self = .offerAskRefused
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .unspecified: return 0
+      case .copyItemsSkipped: return 1
+      case .copyUnreadable: return 2
+      case .offerFilesLeftOut: return 3
+      case .offerTooLarge: return 4
+      case .offerNotPublished: return 5
+      case .offerAskRefused: return 6
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Kernova_V2_ClipboardRefusal.Kind] = [
+      .unspecified,
+      .copyItemsSkipped,
+      .copyUnreadable,
+      .offerFilesLeftOut,
+      .offerTooLarge,
+      .offerNotPublished,
+      .offerAskRefused,
+    ]
+
+  }
+
+  public init() {}
+}
+
 /// FeatureAdvert.params for DROP, both sides.
 public nonisolated struct Kernova_V2_DropCapability: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -2913,7 +3013,7 @@ nonisolated extension Kernova_V2_FeatureId: SwiftProtobuf._ProtoNameProviding {
 }
 
 nonisolated extension Kernova_V2_StreamKind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STREAM_KIND_UNSPECIFIED\0\u{2}d\u{1}STREAM_KIND_POWER_REQUEST\0\u{2}d\u{1}STREAM_KIND_UPDATE_PULL\0\u{2}d\u{1}STREAM_KIND_LOG_FORWARD\0\u{2}|\u{a}STREAM_KIND_CLIPBOARD_OFFER_BY_HOST\0\u{1}STREAM_KIND_ITEM_PULL_BY_HOST\0\u{1}STREAM_KIND_ITEM_PULL_BY_PEER\0\u{1}STREAM_KIND_DROP_OFFER\0\u{1}STREAM_KIND_DRAG_OFFER\0\u{1}STREAM_KIND_DRAG_TAKE\0\u{1}STREAM_KIND_CLIPBOARD_OFFER_BY_PEER\0\u{1}STREAM_KIND_CLIPBOARD_OFFER_REQUEST\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STREAM_KIND_UNSPECIFIED\0\u{2}d\u{1}STREAM_KIND_POWER_REQUEST\0\u{2}d\u{1}STREAM_KIND_UPDATE_PULL\0\u{2}d\u{1}STREAM_KIND_LOG_FORWARD\0\u{2}|\u{a}STREAM_KIND_CLIPBOARD_OFFER_BY_HOST\0\u{1}STREAM_KIND_ITEM_PULL_BY_HOST\0\u{1}STREAM_KIND_ITEM_PULL_BY_PEER\0\u{1}STREAM_KIND_DROP_OFFER\0\u{1}STREAM_KIND_DRAG_OFFER\0\u{1}STREAM_KIND_DRAG_TAKE\0\u{1}STREAM_KIND_CLIPBOARD_OFFER_BY_PEER\0\u{1}STREAM_KIND_CLIPBOARD_OFFER_REQUEST\0\u{1}STREAM_KIND_CLIPBOARD_REFUSAL\0")
 }
 
 nonisolated extension Kernova_V2_ErrorCode: SwiftProtobuf._ProtoNameProviding {
@@ -4929,6 +5029,50 @@ nonisolated extension Kernova_V2_ClipboardPolicy: SwiftProtobuf.Message, SwiftPr
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
+}
+
+nonisolated extension Kernova_V2_ClipboardRefusal: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ClipboardRefusal"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}count\0\u{1}limit\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.kind) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.count) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.limit) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.kind != .unspecified {
+      try visitor.visitSingularEnumField(value: self.kind, fieldNumber: 1)
+    }
+    if self.count != 0 {
+      try visitor.visitSingularUInt32Field(value: self.count, fieldNumber: 2)
+    }
+    if self.limit != 0 {
+      try visitor.visitSingularUInt64Field(value: self.limit, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kernova_V2_ClipboardRefusal, rhs: Kernova_V2_ClipboardRefusal) -> Bool {
+    if lhs.kind != rhs.kind {return false}
+    if lhs.count != rhs.count {return false}
+    if lhs.limit != rhs.limit {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kernova_V2_ClipboardRefusal.Kind: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0KIND_UNSPECIFIED\0\u{1}KIND_COPY_ITEMS_SKIPPED\0\u{1}KIND_COPY_UNREADABLE\0\u{1}KIND_OFFER_FILES_LEFT_OUT\0\u{1}KIND_OFFER_TOO_LARGE\0\u{1}KIND_OFFER_NOT_PUBLISHED\0\u{1}KIND_OFFER_ASK_REFUSED\0")
 }
 
 nonisolated extension Kernova_V2_DropCapability: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

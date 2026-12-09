@@ -143,6 +143,14 @@ public final class PeerItemCalls: Sendable {
         runtime.offerItems(offer, feature: feature, completion)
     }
 
+    /// ``PeerAgentRuntime/tellClipboardRefusal(_:_:)``.
+    public func tellClipboardRefusal(
+        _ refusal: ClipboardRefusalValue, _ completion: @escaping @Sendable (WireError?) -> Void
+    ) {
+        guard let runtime = bound else { return completion(WireError(.internal, debugDetail: "no runtime")) }
+        runtime.tellClipboardRefusal(refusal, completion)
+    }
+
     /// ``PeerAgentRuntime/withdrawOffer(_:code:)``.
     public func withdrawOffer(_ token: Data, code: ErrorCode = .cancelled) {
         bound?.withdrawOffer(token, code: code)

@@ -1,6 +1,8 @@
 #if canImport(Darwin) || os(Linux)
 import KernovaAgentCore
+import KernovaLogging
 import KernovaTransferProgress
+import KernovaWire
 
 /// When a side offers its clipboard to the other: the one thing the clipboard setting gates. Everything after an
 /// offer is the same either way, and so is its end: a later copy on the side that offered withdraws it.
@@ -20,6 +22,11 @@ public protocol ClipboardEndRole {
     static var side: ClipboardItemExchange.Side { get }
     /// `link`'s item calls, the ones every end makes.
     static func itemCalls(_ link: Link) -> any ClipboardItemLink
+    /// Raises `refusal`, which this end's own clipboard raised, where the Mac names it: the host on `reports`, a
+    /// guest by telling the host over `link`, the connection now, logging through `logger` what became of it.
+    @MainActor
+    static func raise(
+        _ refusal: ClipboardRefusalValue, over link: Link?, reports: ClipboardEndReports, logger: KernovaLogger)
 }
 
 /// The host's end, whose user's commands offer the Mac's clipboard and ask for the guest's.
@@ -30,16 +37,45 @@ public enum ClipboardHost: ClipboardEndRole {
     public static var side: ClipboardItemExchange.Side { .host }
     /// `link` itself.
     public static func itemCalls(_ link: any ClipboardHostItemLink) -> any ClipboardItemLink { link }
+
+    /// Reports `refusal` on `reports`, as raised here.
+    @MainActor
+    public static func raise(
+        _ refusal: ClipboardRefusalValue, over link: Link?, reports: ClipboardEndReports, logger: KernovaLogger
+    ) {
+        reports.record(refusal.reported(raisedBy: .host))
+    }
 }
 
-/// A guest agent's end, which has no command of its own: it answers the host's request for its clipboard.
+/// A guest agent's end, which has no command of its own: it answers the host's request for its clipboard, and tells
+/// the host each refusal it raises.
 public enum ClipboardGuest: ClipboardEndRole {
-    /// A link of the item calls alone.
-    public typealias Link = any ClipboardItemLink
+    /// A link that can tell the host what this side's clipboard did not do.
+    public typealias Link = any ClipboardGuestItemLink
     /// ``ClipboardItemExchange/Side/guest``.
     public static var side: ClipboardItemExchange.Side { .guest }
     /// `link` itself.
-    public static func itemCalls(_ link: any ClipboardItemLink) -> any ClipboardItemLink { link }
+    public static func itemCalls(_ link: any ClipboardGuestItemLink) -> any ClipboardItemLink { link }
+
+    /// Tells the host `refusal` over `link`, and logs whether it was told; with no link, nothing is told.
+    @MainActor
+    public static func raise(
+        _ refusal: ClipboardRefusalValue, over link: Link?, reports: ClipboardEndReports, logger: KernovaLogger
+    ) {
+        let named = String(describing: refusal)
+        guard let link else {
+            return logger.log(
+                .notice, "The clipboard raised \(named, privacy: .public) with no connection to the host: not told")
+        }
+        link.tellRefusal(refusal) { error in
+            guard let error else {
+                return logger.log(.notice, "Opened a refusal to the host: \(named, privacy: .public)")
+            }
+            logger.log(
+                .notice,
+                "The host was not told \(named, privacy: .public): \(String(describing: error), privacy: .public)")
+        }
+    }
 }
 
 /// What started a read of a side's clipboard to offer it.
@@ -70,7 +106,8 @@ public enum ClipboardReadOutcome: Sendable, Equatable {
     case superseded
 }
 
-/// What a ``ClipboardEnd`` did, which its owner shows or logs; the end reports each event's ``refusal`` itself.
+/// What a ``ClipboardEnd`` did, which its owner shows or logs; the end raises each event's ``refusal`` and reports
+/// its ``hostReport`` itself.
 public enum ClipboardEndEvent: Sendable, Equatable {
     /// A connection carries the clipboard from now on, or — not `connected` — none does.
     case linkChanged(connected: Bool)
@@ -91,42 +128,82 @@ public enum ClipboardEndEvent: Sendable, Equatable {
     case served
     /// A pull of the far side's offer landed here.
     case landed
-    /// The platform refused a paste's bytes of this side's publication of the far side's offer.
-    case pasteRefused
+    /// Something on this side asked for this side's publication of the far side's offer, and the platform did not take
+    /// the bytes: over `limitBytes`, the most it takes, when that is why.
+    case askRefused(limitBytes: Int?)
+    /// The host: the guest told it a refusal the guest's end raised.
+    case refusalTold(ClipboardRefusalValue)
 }
 
 extension ClipboardEndEvent {
-    /// The refusal this event reports, the gesture it ended and why; nil for one that reports none.
+    /// The refusal this end raised with this event, one either end can raise; nil for an event that raises none.
     ///
-    /// This side's clipboard is offered as `.forward` whether a copy or a command offered it; the far side's
-    /// arrives as `.copy` whether passthrough or a command brought it. A read that finds nothing an offer
-    /// carries says so only to the command that asked for it, so only the host reports it: a guest has no command,
-    /// and the host hears its own request's answer as ``requestRefused(_:)``. A failed pull ends its paste's
-    /// readout failed, which reports it; a retraction is logged, never reported.
-    var refusal: (gesture: ClipboardTransferGesture, failure: ClipboardTransferFailure)? {
+    /// A read that finds nothing an offer carries raises none: it says so only to the command that asked for it
+    /// (``hostReport``). Neither does a read unreadable that answers the host's request, whose `READ_FAILED` answer
+    /// tells the host (``requestRefused(_:)``). A failed pull ends its paste's readout failed, which reports it; a
+    /// retraction is logged, never reported.
+    var refusal: ClipboardRefusalValue? {
         switch self {
         case .readEnded(_, .offered(let skipped)) where skipped > 0:
-            (.forward, .itemsSkipped(count: skipped))
-        case .readEnded(_, .unreadable):
-            (.forward, .itemsUnreadable)
+            .copyItemsSkipped(count: skipped)
+        case .readEnded(.copy, .unreadable), .readEnded(.command, .unreadable):
+            .copyUnreadable
+        case .published(.writtenWithoutFiles(let count, let limitBytes)):
+            .offerFilesLeftOut(count: count, limitBytes: limitBytes)
+        case .published(.tooLarge(let limitBytes)):
+            .offerTooLarge(limitBytes: limitBytes)
+        case .published(.writeFailed):
+            .offerNotPublished
+        case .askRefused(let limitBytes):
+            .offerAskRefused(limitBytes: limitBytes)
+        case .linkChanged, .readBegan, .readEnded, .notAdmitted, .published, .retracted, .requestRefused, .served,
+            .landed, .refusalTold:
+            nil
+        }
+    }
+
+    /// What the host reports of this event besides a ``refusal``, the gesture it ended and why: its commands'
+    /// refusals, which only the host raises — a guest has no command, and the host hears its own request's answer
+    /// as ``requestRefused(_:)`` — and each refusal the guest told it. Nil for an event that carries none.
+    var hostReport: (gesture: ClipboardTransferGesture, failure: ClipboardTransferFailure)? {
+        switch self {
         case .readEnded(.command, .nothingToCopy), .readEnded(.command, .nothingCarriable):
             (.forward, .nothingToCopy)
-        case .published(.writtenWithoutFiles(let count, let limitBytes)):
-            (.copy, .filesLeftOut(count: count, limitBytes: limitBytes))
-        case .published(.tooLarge(let limitBytes)):
-            (.copy, .tooLarge(limitBytes: limitBytes))
-        case .published(.writeFailed):
-            (.copy, .transferFailed)
         case .requestRefused(.nothingToCopy):
             (.copy, .nothingToCopy)
         case .requestRefused(.unreadable):
             (.copy, .itemsUnreadable)
         case .requestRefused(.failed):
             (.copy, .transferFailed)
-        case .pasteRefused:
-            (.paste, .transferFailed)
-        case .linkChanged, .readBegan, .readEnded, .notAdmitted, .published, .retracted, .served, .landed:
+        case .refusalTold(let refusal):
+            refusal.reported(raisedBy: .guest)
+        case .linkChanged, .readBegan, .readEnded, .notAdmitted, .published, .retracted, .served, .landed,
+            .askRefused:
             nil
+        }
+    }
+}
+
+extension ClipboardRefusalValue {
+    /// How the host reports this refusal, raised by `side`'s end: the gesture it ended, in the host's frame — this
+    /// Mac's clipboard offered to the guest is `.forward`, the guest's written here `.copy` — and why.
+    func reported(
+        raisedBy side: ClipboardItemExchange.Side
+    ) -> (gesture: ClipboardTransferGesture, failure: ClipboardTransferFailure) {
+        // The raising side's own copy, and the far side's copy it published.
+        let (ownCopy, farCopy): (ClipboardTransferGesture, ClipboardTransferGesture) =
+            switch side {
+            case .host: (.forward, .copy)
+            case .guest: (.copy, .forward)
+            }
+        return switch self {
+        case .copyItemsSkipped(let count): (ownCopy, .itemsSkipped(count: count))
+        case .copyUnreadable: (ownCopy, .itemsUnreadable)
+        case .offerFilesLeftOut(let count, let limitBytes):
+            (farCopy, .filesLeftOut(count: count, limitBytes: limitBytes))
+        case .offerTooLarge(let limitBytes): (farCopy, .tooLarge(limitBytes: limitBytes))
+        case .offerNotPublished: (farCopy, .transferFailed)
+        case .offerAskRefused(let limitBytes): (farCopy, .askRefused(limitBytes: limitBytes))
         }
     }
 }

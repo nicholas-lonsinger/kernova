@@ -109,6 +109,8 @@ public final class ClipboardItemExchange {
     /// The host: nothing the far side offered for this end's request was taken, and why; an answer naming only
     /// what this end's clipboard holds already (`CLIPBOARD_ALREADY_HELD`) ends it unheard.
     var onRequestRefused: ((RequestRefusal) -> Void)?
+    /// The host: hears each refusal the guest tells it, told from the guest's side.
+    var onRefusalTold: ((ClipboardRefusalValue) -> Void)?
 
     /// The far side's offer this end published, while it is this end's clipboard.
     private var remote: ClipboardRemoteOffer?
@@ -491,7 +493,7 @@ public final class ClipboardItemExchange {
             pulls.advanced(id, landing)
         case .serveAdvanced:
             break
-        case .offerRequested, .requestEnded, .offerReceived, .offerEnded, .serveEnded:
+        case .offerRequested, .requestEnded, .offerReceived, .offerEnded, .serveEnded, .clipboardRefused:
             inbox.send { [weak self] in self?.handle(event, on: link) }
         }
     }
@@ -516,6 +518,8 @@ public final class ClipboardItemExchange {
             self.remote = nil
             remote.close(.interrupted)
             onRemoteOfferEnded?(remote, Self.ending(closure))
+        case .clipboardRefused(let refusal):
+            onRefusalTold?(refusal)
         case .pullEnded, .pullAdvanced, .serveAdvanced, .serveEnded:
             break
         }
@@ -739,7 +743,8 @@ public final class ClipboardServeWaits: Sendable {
             for wait in waits {
                 wait.answer(.init(.failure(WireError(.itemRepresentationUnavailable, debugDetail: "the offer ended"))))
             }
-        case .offerReceived, .offerEnded, .offerRequested, .requestEnded, .pullAdvanced, .pullEnded, .serveAdvanced:
+        case .offerReceived, .offerEnded, .offerRequested, .requestEnded, .pullAdvanced, .pullEnded, .serveAdvanced,
+            .clipboardRefused:
             break
         }
     }

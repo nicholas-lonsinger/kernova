@@ -105,6 +105,7 @@ enum FeatureId {
 // | CLIPBOARD_OFFER_BY_HOST | CLIPBOARD | host | ItemSetHeader | Item msgs | nothing              | empty          | empty         |
 // | CLIPBOARD_OFFER_BY_PEER | CLIPBOARD | peer | ItemSetHeader | Item msgs | nothing              | empty          | empty         |
 // | CLIPBOARD_OFFER_REQUEST | CLIPBOARD | host | ItemSetHeader | nothing   | nothing              | empty, at once | empty         |
+// | CLIPBOARD_REFUSAL | CLIPBOARD | peer | ClipboardRefusal | nothing    | nothing              | empty, at once | empty         |
 // | DROP_OFFER    | DROP    | host   | ItemSetHeader | Item msgs         | nothing              | empty          | empty         |
 // | DRAG_OFFER    | DRAG    | peer   | ItemSetHeader | Item msgs         | nothing              | empty          | empty         |
 // | DRAG_TAKE     | DRAG    | host   | DragTake     | DragTakeControl msgs | DragTakeReport msgs | empty        | DragTakeOutcome |
@@ -119,6 +120,8 @@ enum FeatureId {
 // `ItemSetHeader.request`, then ENDs the request, or RESETs the request to say
 // why it offers nothing. A request is no clipboard offer: it withdraws none,
 // and no clipboard offer withdraws it.
+// CLIPBOARD_REFUSAL tells the host what the peer's clipboard did not do; the
+// acceptor ENDs it once it has read the OPEN.
 // A stream code a receiver does not expect on a stream RESET (a connection
 // code, another feature's code, an unrecognized value) reads as
 // ERROR_CODE_STREAM_PROTOCOL_ERROR.
@@ -141,7 +144,8 @@ enum StreamKind {
   STREAM_KIND_DRAG_TAKE = 1005;
   STREAM_KIND_CLIPBOARD_OFFER_BY_PEER = 1006;
   STREAM_KIND_CLIPBOARD_OFFER_REQUEST = 1007;
-  reserved 1008 to 1099;
+  STREAM_KIND_CLIPBOARD_REFUSAL = 1008;
+  reserved 1009 to 1099;
   reserved 1100 to 1199;            // exec
   // The simulation's test kinds (KernovaAgentSimulation). No shipping
   // endpoint opens or serves one.
@@ -932,6 +936,30 @@ message ClipboardPolicy {
   // clipboard already holds: only a copy made after. A change ends every
   // clipboard offer and request either side has open.
   bool passthrough = 2;
+}
+
+// OPEN body of CLIPBOARD_REFUSAL: something the peer's clipboard did not do,
+// which the host words and shows. A failure of a pull is none: the pull's own
+// ending carries it.
+message ClipboardRefusal {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;           // fallback: the OPEN is reset MALFORMED_MESSAGE
+    KIND_COPY_ITEMS_SKIPPED = 1;    // the peer offered its clipboard without `count` items, each naming a file that is gone or that it could not read
+    KIND_COPY_UNREADABLE = 2;       // its clipboard named files, none of which it could read, and held nothing else: it offered nothing
+    KIND_OFFER_FILES_LEFT_OUT = 3;  // it published the host's offer without its `count` files: with them it is over `limit`, its paste ceiling
+    KIND_OFFER_TOO_LARGE = 4;       // it published nothing of the host's offer, whose files are over `limit`, its paste ceiling
+    KIND_OFFER_NOT_PUBLISHED = 5;   // its clipboard did not take the host's offer
+    KIND_OFFER_ASK_REFUSED = 6;     // something in the peer asked its clipboard for the host's published offer, and the clipboard did not take the bytes: the asker got nothing
+  }
+  Kind kind = 1;
+  // COPY_ITEMS_SKIPPED and OFFER_FILES_LEFT_OUT: at least 1, else the OPEN is
+  // reset MALFORMED_MESSAGE. 0 on every other kind.
+  uint32 count = 2;
+  // OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes.
+  // OFFER_ASK_REFUSED: the most bytes the peer's clipboard takes, when that is
+  // why it did not take them; 0 when the peer does not know why. 0 on every
+  // other kind.
+  uint64 limit = 3;
 }
 
 // FeatureAdvert.params for DROP, both sides.

@@ -181,7 +181,8 @@ final class X11ClipboardOwner: Sendable {
     @MainActor
     private func build(over connection: X11Connection, calls: PeerItemCalls) {
         let clipboard = X11SelectionClipboard(connection: connection, connectionLost: connectionLost)
-        // Nothing presents a refusal or a paste's readout on Linux: the reporter logs each refusal.
+        // Nothing presents a paste's readout on Linux: the reporter logs each paste that fails. The end tells the host
+        // each refusal it raises.
         let reports = ClipboardEndReports(reporter: ClipboardTransferReporter(), peerName: { "Mac" })
         let peer = SessionPeerClipboard(
             clipboard: clipboard, stagingRoot: stagingRoot, reports: reports, logger: Self.logger)

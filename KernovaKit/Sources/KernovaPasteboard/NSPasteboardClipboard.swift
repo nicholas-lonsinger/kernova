@@ -37,9 +37,9 @@ public final class NSPasteboardClipboard: PlatformClipboard {
 
     public var glance: ClipboardGlance { ClipboardSnapshotPolicy.glance(of: pasteboard.items) }
 
-    public var onPasteRefused: (@MainActor () -> Void)? {
-        get { publisher.onPasteRefused }
-        set { publisher.onPasteRefused = newValue }
+    public var onAskRefused: (@MainActor (_ limitBytes: Int?) -> Void)? {
+        get { publisher.onAskRefused }
+        set { publisher.onAskRefused = newValue }
     }
 
     /// Polls the pasteboard for `changed`, in the watch's ``ClipboardPasteboardWatch/Turn/newCopies`` turn.

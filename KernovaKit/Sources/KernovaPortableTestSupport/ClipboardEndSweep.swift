@@ -645,6 +645,9 @@ public struct ClipboardEndSweep<Clipboard: PairedClipboard> {
                 guard side == .host, token == hostRequest else { return }
                 hostRequest = nil
                 requestRefusals += 1
+            case .toldRefusal:
+                // A refusal is no offer or request: what either clipboard holds is as it was.
+                break
             }
         }
 

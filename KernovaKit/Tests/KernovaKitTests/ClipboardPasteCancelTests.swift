@@ -18,7 +18,7 @@ import Testing
 @MainActor
 struct ClipboardPasteCancelTests {
     /// A connection whose pulls open and end only when the test says, recording every call the end makes of it.
-    private final class HeldPullLink: ClipboardItemLink, Sendable {
+    private final class HeldPullLink: ClipboardGuestItemLink, Sendable {
         private struct State {
             var pulls: [@Sendable (Result<ItemPullID, WireError>) -> Void] = []
             var names: [Data] = []
@@ -50,6 +50,10 @@ struct ClipboardPasteCancelTests {
 
         func offerItems(_ offer: ItemOffer, _ completion: @escaping @Sendable (WireError?) -> Void) {
             completion(WireError(.cancelled, debugDetail: "this side offers nothing here"))
+        }
+
+        func tellRefusal(_ refusal: ClipboardRefusalValue, _ completion: @escaping @Sendable (WireError?) -> Void) {
+            completion(nil)
         }
 
         func withdrawOffer(_ token: Data, code: ErrorCode) {}

@@ -178,7 +178,8 @@ public enum DragItems {
 /// opens, it withdraws this side's previous one `ITEM_OFFER_REPLACED`, so a pull of it ends `ITEM_OFFER_STALE`,
 /// and releases every one of the far side's this side holds. So a far-side offer that arrives while this side's is
 /// still open was made before the far side saw this side's: the two crossed. The host's request that the peer
-/// offer its clipboard is no offer, and withdraws none.
+/// offer its clipboard is no offer, and withdraws none; nor is a peer's `CLIPBOARD_REFUSAL`, which tells the host
+/// what the peer's clipboard did not do and carries nothing else.
 struct ClipboardOffers: Sendable {
     /// CLIPBOARD.
     static let feature = FeatureID.clipboard
@@ -226,6 +227,21 @@ struct ClipboardOffers: Sendable {
     /// not: `UNSUPPORTED_KIND` from a peer.
     func requestOffer(_ token: Data, items: inout ItemTransfer, connection: inout Connection) -> WireError? {
         items.requestClipboardOffer(token, connection: &connection)
+    }
+
+    /// Peer: tells the host `refusal` on a CLIPBOARD_REFUSAL, which the connection ENDs as it opens; nil when opened,
+    /// or why not: `UNSUPPORTED_KIND` from the host.
+    func tell(_ refusal: ClipboardRefusalValue, connection: inout Connection) -> WireError? {
+        if let refused = connection.openRefusal(.clipboardRefusal) { return refused }
+        connection.open(.clipboardRefusal, body: refusal.wire.encoded)
+        return nil
+    }
+
+    /// Handles an event on a CLIPBOARD_REFUSAL, which the connection ENDs as it accepts it: the host hands the owner
+    /// each one it accepts.
+    func heard(_ event: FeatureEvent, items: inout ItemTransfer) {
+        guard case .opened(_, .clipboardRefusal(let refusal)) = event else { return }
+        items.emit(.clipboardRefused(refusal))
     }
 }
 

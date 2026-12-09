@@ -45,4 +45,10 @@ public protocol ClipboardHostItemLink: ClipboardItemLink {
     /// follows, and withdrawing `token` calls it off.
     func requestOffer(_ token: Data, _ completion: @escaping @Sendable (WireError?) -> Void)
 }
+
+/// A guest agent's link to the host's CLIPBOARD, which alone can tell the far side what its clipboard did not do.
+public protocol ClipboardGuestItemLink: ClipboardItemLink {
+    /// Tells the host `refusal` (`CLIPBOARD_REFUSAL`); nil once it opened, or why it did not.
+    func tellRefusal(_ refusal: ClipboardRefusalValue, _ completion: @escaping @Sendable (WireError?) -> Void)
+}
 #endif

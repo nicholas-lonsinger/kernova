@@ -449,10 +449,10 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     }
 }
 
-/// Where an end reports, on `reporter` under the far side's name as `peerName` gives it: each refusal its events
-/// carry (``ClipboardEndEvent/refusal``), and the runs of pulls its pastes make of the far side's offers
-/// (``ClipboardRemoteOffer``), each offer's named as it arrives, each readout showing once it has run `revealDelay`
-/// and timed on `clock`.
+/// Where an end reports, on `reporter` under the far side's name as `peerName` gives it: the runs of pulls its pastes
+/// make of the far side's offers (``ClipboardRemoteOffer``), each offer's named as it arrives, each readout showing
+/// once it has run `revealDelay` and timed on `clock`; and at the host, each refusal its events carry or the guest
+/// tells it (``ClipboardHost/raise(_:over:reports:logger:)``, ``ClipboardEndEvent/hostReport``).
 public struct ClipboardEndReports {
     let reporter: ClipboardTransferReporter
     let peerName: @MainActor () -> String
@@ -474,6 +474,15 @@ public struct ClipboardEndReports {
     @MainActor
     func readouts() -> TransferReadouts {
         TransferReadouts(reporter: reporter, peerName: peerName(), revealDelay: revealDelay, clock: clock)
+    }
+
+    /// Reports a refusal raised with no transfer behind it, which ended `report`'s gesture for its failure: a gesture
+    /// of its own, owed its message even when the one before raised the same.
+    @MainActor
+    func record(_ report: (gesture: ClipboardTransferGesture, failure: ClipboardTransferFailure)) {
+        reporter.gestureBegan()
+        reporter.finish(
+            ClipboardTransferFinish(gesture: report.gesture, outcome: .failed(report.failure), peerName: peerName()))
     }
 }
 

@@ -102,7 +102,7 @@ package final class SimItemSide {
             return world.checker.fail("property 13: link \(link.id) \(side) answer \(id.rawValue) to no command")
         }
         switch (awaited, reply) {
-        case (.offer(let token), .offered(let refusal)):
+        case (.offer(let token), .opened(let refusal)):
             if let refusal { offerRefusals.append(refusal) } else { answeredOffers.insert(token) }
         case (.pull(let request), .pulled(let result)):
             pulls.append((world.now, request, result))
@@ -176,7 +176,7 @@ package final class SimItemSide {
                 pullsEnded.append((world.now, feature, id, result))
                 answered(id, in: &answeredPulls, "pull \(id.stream.rawValue)", link: link, side: side, world: world)
             case .serveEnded(let feature, let id, _, let result): servesEnded.append((world.now, feature, id, result))
-            case .pullAdvanced, .serveAdvanced: break
+            case .pullAdvanced, .serveAdvanced, .clipboardRefused: break
             }
         case .reply:
             // The endpoint hands a reply out as its `.itemReply` event, which `reply` records.
