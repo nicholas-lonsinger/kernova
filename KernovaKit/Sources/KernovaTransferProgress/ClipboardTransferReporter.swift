@@ -11,21 +11,18 @@ import KernovaSynchronization
 /// keeps one per VM, a guest agent one for its host.
 ///
 /// Several producers publish here (a clipboard end, a drop's sender, a drag
-/// out), and the report is the highest-ranked running
-/// operation, else the last one to finish, else nothing. Whatever the readout
-/// leaves out is counted on it as ``ClipboardProgressSnapshot/pendingBehind``,
-/// so work behind the bar is legible rather than absent. A refusal
-/// belongs to the *peer*, not to the connection that raised it: a service
-/// superseded by a reconnect still reports the failures of the pasteboard
-/// promises it published, and they land here.
+/// out), and the report holds every running operation and the last one to
+/// finish, while it stands. A refusal belongs to the *peer*, not to the
+/// connection that raised it: a service superseded by a reconnect still reports
+/// the failures of the pasteboard promises it published, and they land here.
 ///
-/// **A refusal is never lost behind another operation.** It shows the moment it
-/// is recorded, over any running readout, so the surfaces that interrupt fire at
-/// once; the running operation's next emission takes the readout back. A refusal
-/// is cleared only by what answers it (``answers(_:gesture:startedAt:)``): a
-/// newer refusal, or an operation of the refusal's own gesture, begun after it,
-/// that completes or is cancelled — a retry of what failed. An operation of
-/// another gesture says nothing about it, whatever started that operation.
+/// **A refusal stands from the moment it is recorded**, whatever runs beside
+/// it, until a newer refusal replaces it, the user dismisses it
+/// (``dismiss(_:)``), or what answers it ends
+/// (``answers(_:gesture:startedAt:)``): an operation of the refusal's own
+/// gesture, begun after it, that completes or is cancelled — a retry of what
+/// failed. An operation of another gesture says nothing about it, whatever
+/// started that operation.
 ///
 /// **What is sent lands in the order it was sent.** An operation's
 /// publications, and a refusal queued behind them (``queueFinish(_:)``), go
@@ -65,27 +62,29 @@ public final class ClipboardTransferReporter {
         let id: ClipboardTransferOperationID
         weak var operation: ClipboardTransferOperation?
         var snapshot: ClipboardProgressSnapshot
-        var since: Date
+        /// When the operation began, which decides the refusals its end answers.
+        let since: Date
     }
 
-    /// Live operations in the order they first published a bar, which settles a
-    /// tie between equal ranks.
+    /// Every operation that has published a bar and not yet ended.
     private var live: [Live] = []
 
-    /// The last operation to finish, until something displaces it, the dwell
-    /// retires it, or a caller clears it.
+    /// The last operation to finish, until a later one replaces it, the dwell
+    /// retires it, or something answers or dismisses it.
+    ///
+    /// Every change re-arms the dwell, so a dwell only ever retires the finish it
+    /// was armed for.
     private var lastFinish: ClipboardTransferFinish? {
         didSet {
+            armDwell()
             let held = refusal
             refusal = lastFinish?.failure == nil ? nil : lastFinish
             if refusal != held { onRefusalChanged?(refusal) }
         }
     }
 
-    /// The refusal that stands, whether or not a running readout hides it from
-    /// ``report``: from the moment it is recorded until a newer refusal
-    /// replaces it, or an operation of its gesture begun after it completes or
-    /// is cancelled.
+    /// The refusal that stands: ``ClipboardTransferReport/refusal`` of
+    /// ``report``, kept apart so it can be observed without every progress tick.
     public private(set) var refusal: ClipboardTransferFinish?
 
     /// Called on each distinct value of ``refusal``.
@@ -102,27 +101,16 @@ public final class ClipboardTransferReporter {
     /// would otherwise reach the user as a single message.
     private var absorbsRepeats = false
 
-    /// Whether ``lastFinish`` is a refusal that has not yet been displaced by a
-    /// running readout.
-    ///
-    /// A refusal has to reach the surfaces that interrupt — the notice popover,
-    /// the dropdown line, the window banner — at the moment it is raised, even
-    /// while something else is still transferring. The next `.running` publish
-    /// clears this and the bar comes back.
-    private var failureAwaitsDisplacement = false
-
-    /// The armed retirement of a completed or cancelled ``report``, cancelled by
-    /// every change to it — so a dwell only ever retires the report it was
-    /// armed for.
+    /// The armed retirement of a completed or cancelled ``lastFinish``.
     private var dwell: Task<Void, Never>?
 
-    /// How long a completed or cancelled report stays up before the reporter goes
-    /// idle.
+    /// How long a completed or cancelled operation stays in the report after it
+    /// ends.
     ///
-    /// The bar reads 100 % (or where a cancel stopped it) for a beat rather than
+    /// Its bar reads 100 % (or where a cancel stopped it) for a beat rather than
     /// vanishing at 99 %, and the status-item ring stays up across the gap
     /// between two sequentially-fired pasteboard promises, because the next
-    /// fire's operation displaces the dwell.
+    /// fire's operation opens its bar inside it.
     public static let dwellSeconds: TimeInterval = 2
 
     /// What the dwell is measured on.
@@ -204,18 +192,11 @@ public final class ClipboardTransferReporter {
         _ operation: ClipboardTransferOperation, _ snapshot: ClipboardProgressSnapshot, since: Date
     ) {
         if let index = live.firstIndex(where: { $0.id == operation.id }) {
-            // Updated in place: moving it to the end on every progress tick
-            // would hand the readout back and forth between two transfers
-            // running side by side.
             live[index].snapshot = snapshot
-            live[index].since = since
         } else {
             live.append(Live(id: operation.id, operation: operation, snapshot: snapshot, since: since))
         }
         absorbsRepeats = false
-        // The bar takes the readout back from a refusal that has had its
-        // moment on screen; it stays standing underneath.
-        failureAwaitsDisplacement = false
         recompute()
     }
 
@@ -235,34 +216,37 @@ public final class ClipboardTransferReporter {
 
     // MARK: - Surface entry points
 
-    /// Drops a finished report, leaving a running one alone.
-    ///
-    /// The reset a fresh gesture performs: a new offer, or a reconnect, retires
-    /// whatever the last one left standing.
-    public func clearFinished() {
-        guard lastFinish != nil else { return }
-        lastFinish = nil
-        absorbsRepeats = false
-        failureAwaitsDisplacement = false
-        recompute()
-    }
-
     /// Cancels the operation `id` names (``ClipboardTransferOperation/requestCancel()``),
     /// reporting whether a live one was cancelled.
     ///
     /// The readout is the only handle the user has on a transfer, so a Cancel on
     /// it must reach *that* operation and no other. The identity comes off the
     /// readout the surface rendered, which is what keeps the click honest while
-    /// several operations run at once and the ranking decides which is shown.
+    /// several operations run at once.
     @discardableResult
     public func cancel(_ id: ClipboardTransferOperationID) -> Bool {
         live.first(where: { $0.id == id })?.operation?.requestCancel() ?? false
+    }
+
+    /// Drops `finish`, the finish a surface rendered, when it is still the one
+    /// that stands — the user dismissing it. One recorded since stays.
+    public func dismiss(_ finish: ClipboardTransferFinish) {
+        guard lastFinish == finish else { return }
+        clearFinished()
     }
 
     // MARK: - Private
 
     private func remove(_ id: ClipboardTransferOperationID) {
         live.removeAll { $0.id == id }
+    }
+
+    /// Drops the finished report, leaving the running ones alone.
+    private func clearFinished() {
+        guard lastFinish != nil else { return }
+        lastFinish = nil
+        absorbsRepeats = false
+        recompute()
     }
 
     /// Installs `finish` as the standing report, absorbing a repeat of the same
@@ -287,7 +271,6 @@ public final class ClipboardTransferReporter {
         }
         lastFinish = finish
         absorbsRepeats = true
-        failureAwaitsDisplacement = finish.failure != nil
         if let line = finish.logLine {
             Self.logger.log(.notice, "\(line, privacy: .public)")
         }
@@ -306,45 +289,25 @@ public final class ClipboardTransferReporter {
         return standing.gesture == gesture && standing.date < startedAt
     }
 
-    /// The one running readout every surface shows.
-    ///
-    /// Ranked by ``ClipboardTransferGesture/readoutRank`` rather than by which
-    /// published last, so work started under a gesture someone is waiting on
-    /// never takes the bar off it; equal ranks fall back to the last to open a
-    /// bar.
-    private func shownReadout() -> Live? {
-        let rank = live.map(\.snapshot.gesture.readoutRank).max()
-        return live.last { $0.snapshot.gesture.readoutRank == rank }
-    }
-
     /// Rebuilds ``report`` and notifies when it changed.
     private func recompute() {
-        let next: ClipboardTransferReport
-        if failureAwaitsDisplacement, let lastFinish {
-            next = .finished(lastFinish)
-        } else if let shown = shownReadout() {
-            next = .running(shown.snapshot.withPendingBehind(live.count - 1), since: shown.since)
-        } else if let lastFinish {
-            next = .finished(lastFinish)
-        } else {
-            next = .idle
-        }
+        let next = ClipboardTransferReport(running: live.map(\.snapshot), finished: lastFinish)
         guard next != report else { return }
-        dwell?.cancel()
-        dwell = nil
         report = next
         onReportChanged?(next)
-        armDwellIfNeeded(next)
     }
 
-    /// Arms the retirement of a completed or cancelled report.
+    /// Arms the retirement of a completed or cancelled ``lastFinish``, calling
+    /// off the one armed for the finish it replaced.
     ///
-    /// A failed report never dwells: it stands until something displaces it or a
-    /// fresh gesture clears it.
-    private func armDwellIfNeeded(_ report: ClipboardTransferReport) {
-        guard case .finished(let finish) = report, finish.failure == nil else { return }
+    /// A failure never dwells: it stands until something answers, replaces or
+    /// dismisses it.
+    private func armDwell() {
+        dwell?.cancel()
+        dwell = nil
+        guard let finish = lastFinish, finish.failure == nil else { return }
         dwell = clock.schedule(after: Self.dwellSeconds) { @MainActor [weak self] in
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, self.lastFinish == finish else { return }
             self.clearFinished()
         }
     }

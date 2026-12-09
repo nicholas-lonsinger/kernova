@@ -123,9 +123,9 @@ public enum ClipboardProgressFormat {
         return "\(Int(clamped * 100))%"
     }
 
-    /// One-line summary for a status item's tooltip and the readout's
-    /// accessibility value.
-    public static func summary(_ snapshot: ClipboardProgressSnapshot) -> String {
+    /// One-line summary for a tooltip and the readout's accessibility label,
+    /// with `pendingBehind` more transfers running where it is the one shown.
+    public static func summary(_ snapshot: ClipboardProgressSnapshot, pendingBehind: Int) -> String {
         var parts = [
             headline(
                 direction: snapshot.direction, peerName: snapshot.peerName,
@@ -142,7 +142,7 @@ public enum ClipboardProgressFormat {
         } else if let name = snapshot.currentItemName {
             parts.append(name)
         }
-        if let pending = pendingNote(count: snapshot.pendingBehind) {
+        if let pending = pendingNote(count: pendingBehind) {
             parts.append(pending)
         }
         return parts.joined(separator: " — ")

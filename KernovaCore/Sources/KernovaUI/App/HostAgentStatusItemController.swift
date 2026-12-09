@@ -317,8 +317,8 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
         case 1: lines = ["Kernova — 1 virtual machine running"]
         default: lines = ["Kernova — \(count) virtual machines running"]
         }
-        if let snapshot = transferProgressPresenter.snapshot {
-            lines.append(ClipboardProgressFormat.summary(snapshot))
+        if let summary = transferProgressPresenter.summary {
+            lines.append(summary)
         }
         let counts = heldCounts
         switch counts.undoneStarts {

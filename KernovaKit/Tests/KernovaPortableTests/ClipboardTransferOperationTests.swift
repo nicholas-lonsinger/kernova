@@ -24,10 +24,7 @@ private final class Recorder {
 
     var latest: ClipboardTransferReport { reports.last ?? .idle }
 
-    var finish: ClipboardTransferFinish? {
-        guard case .finished(let finish) = latest else { return nil }
-        return finish
-    }
+    var finish: ClipboardTransferFinish? { latest.finished }
 }
 
 @Suite("ClipboardTransferOperation")

@@ -10,7 +10,7 @@ import KernovaTransferProgress
 ///
 /// A status-item controller keeps its own icon and menu structure, drives this
 /// from its `menuNeedsUpdate`, rings its icon through ``ringed(_:)``, and reads
-/// `snapshot` back for anything else it shows of the readout.
+/// ``summary`` back for anything else it shows of the readout.
 @MainActor
 public final class ClipboardProgressStatusItemPresenter {
     private static let logger = KernovaLogger(
@@ -25,7 +25,15 @@ public final class ClipboardProgressStatusItemPresenter {
     private let onCancel: ((ClipboardTransferOperationID) -> Void)?
 
     /// The readout on screen, or `nil` when there is none.
-    public private(set) var snapshot: ClipboardProgressSnapshot?
+    private var snapshot: ClipboardProgressSnapshot?
+    /// How many transfers run that the readout on screen leaves out.
+    private var pendingBehind = 0
+
+    /// The one-line summary of the readout on screen, or `nil` when there is
+    /// none.
+    public var summary: String? {
+        snapshot.map { ClipboardProgressFormat.summary($0, pendingBehind: pendingBehind) }
+    }
 
     /// The dropdown's live readout, built on first use and then kept so it
     /// updates in place rather than being rebuilt under the cursor.
@@ -86,36 +94,27 @@ public final class ClipboardProgressStatusItemPresenter {
         slot.readoutForClick = { [weak self] in self?.showCalloutForClick() }
     }
 
-    /// Applies the transfer report the domain host just published.
+    /// Applies the transfer report the domain host just published, showing its
+    /// ``ClipboardTransferReport/shown`` readout.
     ///
     /// A running operation renders its live readout; one that completed or was
     /// cancelled keeps its bar where it stopped, with no Cancel button — there is
     /// nothing left to stop. A refusal has no bar at all: its surface is the
     /// notice and the dropdown's per-VM line.
     public func apply(_ report: ClipboardTransferReport) {
-        let rendered: ClipboardProgressSnapshot?
-        let allowsCancel: Bool
-        switch report {
-        case .running(let snapshot, _):
-            rendered = snapshot
-            allowsCancel = snapshot.isCancellable
-        case .finished(let finish):
-            rendered = finish.finalSnapshot
-            allowsCancel = false
-        case .idle:
-            rendered = nil
-            allowsCancel = false
-        }
+        let rendered = report.shown
+        let allowsCancel = report.running.first?.isCancellable ?? false
         self.snapshot = rendered
+        pendingBehind = report.pendingBehind
         deliveredAt = clock.now
         if let rendered {
             let id = rendered.operationID
-            dropdownReadout.apply(rendered)
+            dropdownReadout.apply(rendered, pendingBehind: pendingBehind)
             dropdownReadout.onCancel =
                 allowsCancel
                 ? cancelHandler(for: id, closingSurface: { [weak self] in self?.menu.cancelTracking() })
                 : nil
-            calloutReadout.apply(rendered)
+            calloutReadout.apply(rendered, pendingBehind: pendingBehind)
             calloutReadout.onCancel =
                 allowsCancel
                 ? cancelHandler(for: id, closingSurface: { [weak self] in self?.dismissCallout() })

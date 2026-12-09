@@ -1,0 +1,206 @@
+import AppKit
+import KernovaAppKitShared
+import KernovaCore
+import KernovaKit
+import KernovaTransferProgress
+
+/// The Transfers toolbar item's popover: a row for each entry of one VM's
+/// transfer report — each running transfer with its Cancel, the last one to end
+/// while the report holds it, and the refusal that stands with its Clear —
+/// updated in place as the report changes.
+@MainActor
+final class VMTransfersViewController: NSViewController {
+    /// Cancels the operation a row's readout was rendered for.
+    private let onCancel: (ClipboardTransferOperationID) -> Void
+    /// Dismisses the refusal a row was rendered for.
+    private let onClear: (ClipboardTransferFinish) -> Void
+
+    private let rows = NSStackView()
+    /// The readout rows on screen, by the operation each shows, so an update
+    /// moves a row's bar rather than starting a new one.
+    private var readouts: [ClipboardTransferOperationID: ClipboardProgressReadoutView] = [:]
+    /// The standing refusal's row, while one stands.
+    private var refusalRow: TransferRefusalRow?
+    /// The rules between rows, reused as rows come and go.
+    private var separators: [NSBox] = []
+
+    init(
+        onCancel: @escaping (ClipboardTransferOperationID) -> Void,
+        onClear: @escaping (ClipboardTransferFinish) -> Void
+    ) {
+        self.onCancel = onCancel
+        self.onClear = onClear
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("VMTransfersViewController does not support NSCoder")
+    }
+
+    override func loadView() {
+        rows.orientation = .vertical
+        rows.alignment = .centerX
+        rows.spacing = 0
+        rows.translatesAutoresizingMaskIntoConstraints = false
+
+        let container = NSView()
+        container.addSubview(rows)
+        NSLayoutConstraint.activate([
+            rows.topAnchor.constraint(equalTo: container.topAnchor),
+            rows.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            rows.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            rows.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            container.widthAnchor.constraint(equalToConstant: CalloutStyle.width),
+        ])
+        container.setAccessibilityLabel("Transfers")
+        view = container
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        syncCalloutContentSize()
+    }
+
+    /// Shows the entries of `report`, the report of the VM named `vmName`.
+    func show(_ report: ClipboardTransferReport, vmName: String) {
+        loadViewIfNeeded()
+        var shown: [NSView] = []
+        var kept: Set<ClipboardTransferOperationID> = []
+        func addReadout(_ snapshot: ClipboardProgressSnapshot, cancellable: Bool) {
+            let id = snapshot.operationID
+            let row = readouts[id] ?? ClipboardProgressReadoutView(surface: .listRow)
+            readouts[id] = row
+            kept.insert(id)
+            row.apply(snapshot, pendingBehind: 0)
+            row.onCancel = cancellable ? { [weak self] in self?.onCancel(id) } : nil
+            shown.append(row)
+        }
+
+        for snapshot in report.running {
+            addReadout(snapshot, cancellable: snapshot.isCancellable)
+        }
+        if let final = report.finished?.finalSnapshot {
+            addReadout(final, cancellable: false)
+        }
+        if let refusal = report.refusal,
+            let wording = ClipboardTransferWording.wording(for: refusal, vmName: vmName)
+        {
+            let row = refusalRow ?? TransferRefusalRow()
+            row.show(wording, onClear: { [weak self] in self?.onClear(refusal) })
+            refusalRow = row
+            shown.append(row)
+        } else {
+            refusalRow = nil
+        }
+        readouts = readouts.filter { kept.contains($0.key) }
+
+        var arranged: [NSView] = []
+        for (index, row) in shown.enumerated() {
+            if index > 0 { arranged.append(separator(index - 1)) }
+            arranged.append(row)
+        }
+        // Rearranged only when the rows change, not at every progress update.
+        guard !rows.views(in: .top).elementsEqual(arranged, by: ===) else { return }
+        rows.setViews(arranged, in: .top)
+        // Sized now as well as at layout, so a popover about to open takes the rows' size.
+        syncCalloutContentSize()
+    }
+
+    /// The `index`th rule between rows.
+    private func separator(_ index: Int) -> NSBox {
+        while separators.count <= index {
+            let rule = NSBox()
+            rule.boxType = .separator
+            rule.translatesAutoresizingMaskIntoConstraints = false
+            rule.widthAnchor.constraint(equalToConstant: CalloutStyle.bodyWidth).isActive = true
+            separators.append(rule)
+        }
+        return separators[index]
+    }
+}
+
+/// A refused transfer's row in the Transfers popover: the notice's headline and
+/// message, and Clear.
+@MainActor
+private final class TransferRefusalRow: NSView {
+    private static let spacing: CGFloat = 8
+
+    private let headline = TransferRefusalRow.makeLabel(
+        font: .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold), color: .labelColor)
+    private let message = TransferRefusalRow.makeLabel(
+        font: .systemFont(ofSize: NSFont.smallSystemFontSize), color: .secondaryLabelColor)
+    private let clearButton = NSButton(title: "Clear", target: nil, action: nil)
+    /// Dismisses the refusal the row shows, read at click time.
+    private var onClear: (() -> Void)?
+
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        clearButton.bezelStyle = .rounded
+        clearButton.controlSize = .small
+        clearButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        clearButton.target = self
+        clearButton.action = #selector(clearTapped)
+        clearButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        clearButton.setContentHuggingPriority(.required, for: .horizontal)
+        // A wrapping label measures its height at this width.
+        headline.preferredMaxLayoutWidth =
+            CalloutStyle.bodyWidth - clearButton.fittingSize.width - Self.spacing
+        message.preferredMaxLayoutWidth = CalloutStyle.bodyWidth
+
+        let headlineRow = NSStackView(views: [headline, clearButton])
+        headlineRow.orientation = .horizontal
+        headlineRow.alignment = .firstBaseline
+        headlineRow.spacing = Self.spacing
+
+        let stack = NSStackView(views: [headlineRow, message])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: CalloutStyle.width),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: CalloutStyle.verticalSpacing),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -CalloutStyle.verticalSpacing),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CalloutStyle.padding),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CalloutStyle.padding),
+            headlineRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        ])
+
+        // One element for VoiceOver, labelled with the whole notice, Clear inside it.
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("TransferRefusalRow does not support NSCoder")
+    }
+
+    /// Shows `wording`, with `onClear` behind Clear.
+    func show(_ wording: ClipboardTransferWording, onClear: @escaping () -> Void) {
+        headline.stringValue = wording.headline
+        message.stringValue = wording.message
+        self.onClear = onClear
+        setAccessibilityLabel("\(wording.headline) \(wording.message)")
+    }
+
+    @objc private func clearTapped() {
+        onClear?()
+    }
+
+    private static func makeLabel(font: NSFont, color: NSColor) -> NSTextField {
+        let label = NSTextField(wrappingLabelWithString: "")
+        label.font = font
+        label.textColor = color
+        label.lineBreakMode = .byWordWrapping
+        label.maximumNumberOfLines = 0
+        // `NSTextField(wrappingLabelWithString:)` is selectable by default.
+        label.isSelectable = false
+        return label
+    }
+}

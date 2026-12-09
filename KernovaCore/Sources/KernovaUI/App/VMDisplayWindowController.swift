@@ -55,6 +55,7 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
                 // `MainMenuController.activeInstance`, which answers the key display window's VM.
                 copyToMacID: NSToolbarItem.Identifier("displayCopyToMac"),
                 copyToGuestID: NSToolbarItem.Identifier("displayCopyToGuest"),
+                transfersID: NSToolbarItem.Identifier("displayTransfers"),
                 popOutID: NSToolbarItem.Identifier("displayPopOut"),
                 fullscreenID: NSToolbarItem.Identifier("displayFullscreen"),
                 settingsToggleID: nil,
@@ -213,11 +214,11 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Toolbar State
 
     private func updateToolbarItems() {
-        guard let toolbar = window?.toolbar else {
-            Self.logger.log(.warning, "updateToolbarItems: window or toolbar is nil — toolbar state will be stale")
+        guard let window else {
+            Self.logger.log(.warning, "updateToolbarItems: window is nil — toolbar state will be stale")
             return
         }
-        toolbarManager.updateToolbarItems(in: toolbar)
+        toolbarManager.updateToolbarItems(in: window)
     }
 
     private func updateWindowTitle() {

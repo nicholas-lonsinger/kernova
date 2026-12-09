@@ -173,7 +173,7 @@ struct ClipboardPasteCancelTests {
         let first = Self.paste(0, from: pasteboard)
         try await link.changed.wait { link.pullCount == 1 }
         try await drainMainQueue()
-        guard case .running(let readout, _) = reporter.report else {
+        guard let readout = reporter.report.running.first else {
             Issue.record("the paste shows no readout: \(reporter.report)")
             return
         }

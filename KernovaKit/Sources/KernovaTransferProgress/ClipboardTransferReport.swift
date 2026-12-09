@@ -30,8 +30,8 @@ public enum ClipboardTransferGesture: Equatable, Sendable {
     /// behind whatever the user is doing.
     public var isAwaited: Bool { self == .paste || self == .drop || self == .dragOut }
 
-    /// Which of several concurrent readouts a single-value surface shows —
-    /// higher wins, ties settled by which opened its bar last.
+    /// Where its readout falls among concurrent ones, higher first
+    /// (``ClipboardTransferReport/readsBefore(_:_:)``).
     ///
     /// The order ``isAwaited`` implies, with the paste that holds an app ahead
     /// of the drop or drag whose files have not landed yet: a drop started
@@ -246,14 +246,45 @@ public struct ClipboardTransferFinish: Equatable, Sendable {
 }
 
 /// One side's clipboard transfer state for one peer — the single value every
-/// progress and refusal surface renders.
-public enum ClipboardTransferReport: Equatable, Sendable {
+/// progress and refusal surface renders: a list every entry of it, a surface
+/// with room for one readout ``shown``.
+public struct ClipboardTransferReport: Equatable, Sendable {
+    /// Every operation past its reveal gate, in readout order
+    /// (``readsBefore(_:_:)``).
+    public let running: [ClipboardProgressSnapshot]
+    /// The last operation to end, while it stands: one that completed or was
+    /// cancelled for the reporter's dwell, one that failed until something
+    /// answers it.
+    public let finished: ClipboardTransferFinish?
+
+    /// A report of `running`, put in readout order, and `finished`.
+    public init(running: [ClipboardProgressSnapshot], finished: ClipboardTransferFinish?) {
+        self.running = running.sorted(by: Self.readsBefore)
+        self.finished = finished
+    }
+
     /// Nothing to show.
-    case idle
-    /// An operation is on screen, past its reveal gate. `since` is when it
-    /// started, so an app-level surface can rank one peer's readout against
-    /// another's.
-    case running(ClipboardProgressSnapshot, since: Date)
-    /// The last operation to end still stands.
-    case finished(ClipboardTransferFinish)
+    public static let idle = ClipboardTransferReport(running: [], finished: nil)
+
+    /// The refusal that stands, or `nil` when ``finished`` did not fail.
+    public var refusal: ClipboardTransferFinish? {
+        finished?.failure == nil ? nil : finished
+    }
+
+    /// The readout a surface with room for one shows: the first running, else
+    /// the last readout of one that completed or was cancelled. A refusal has
+    /// no readout.
+    public var shown: ClipboardProgressSnapshot? {
+        running.first ?? finished?.finalSnapshot
+    }
+
+    /// How many running operations a surface showing only ``shown`` leaves out.
+    public var pendingBehind: Int { max(0, running.count - 1) }
+
+    /// Whether `lhs` reads before `rhs`: the higher
+    /// ``ClipboardTransferGesture/readoutRank``, then the one begun later —
+    /// across peers too, since operation identities are minted in one order.
+    public static func readsBefore(_ lhs: ClipboardProgressSnapshot, _ rhs: ClipboardProgressSnapshot) -> Bool {
+        (lhs.gesture.readoutRank, lhs.operationID) > (rhs.gesture.readoutRank, rhs.operationID)
+    }
 }

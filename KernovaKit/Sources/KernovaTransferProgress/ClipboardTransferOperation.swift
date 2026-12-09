@@ -154,8 +154,8 @@ public final class ClipboardTransferOperation: Sendable {
         let direction: ClipboardProgressSnapshot.Direction
         let peerName: String
         let isCancellable: Bool
-        /// When the operation began, in wall-clock terms, so an app-level
-        /// surface can rank concurrent operations across VMs.
+        /// When the operation began, in wall-clock terms, against which a
+        /// refusal's date decides whether its end answers it.
         let startedDate: Date
     }
 
@@ -345,7 +345,8 @@ public final class ClipboardTransferOperation: Sendable {
                 lastActiveName = name
             }
             guard admits else { return Outcome(logs: logs) }
-            return Outcome(call: .running(snapshot(at: now, header: header), since: header.startedDate), logs: logs)
+            return Outcome(
+                call: .running(snapshot(at: now, header: header, ended: false), since: header.startedDate), logs: logs)
         }
 
         /// Resolves a terminal reached at `now`.
@@ -365,11 +366,11 @@ public final class ClipboardTransferOperation: Sendable {
                 } else {
                     expectedBytes = 0
                     expectedItems = 0
-                    outcome = .completed(final: snapshot(at: now, header: header))
+                    outcome = .completed(final: snapshot(at: now, header: header, ended: true))
                     label = "completed"
                 }
             case .cancelled:
-                outcome = .cancelled(final: snapshot(at: now, header: header))
+                outcome = .cancelled(final: snapshot(at: now, header: header, ended: true))
                 label = "cancelled"
             case .failed(let failure):
                 outcome = .failed(failure)
@@ -398,8 +399,11 @@ public final class ClipboardTransferOperation: Sendable {
             return (revealed, [ended("abandoned", at: now)])
         }
 
-        func snapshot(at now: EngineInstant, header: Header) -> ClipboardProgressSnapshot {
+        /// The readout at `now`; one that has `ended` moves no more, so it has
+        /// no speed and no time left.
+        func snapshot(at now: EngineInstant, header: Header, ended: Bool) -> ClipboardProgressSnapshot {
             let total = totalBytes
+            let measuresRate = bytesKnown && !ended
             return ClipboardProgressSnapshot(
                 direction: header.direction,
                 peerName: header.peerName,
@@ -408,8 +412,8 @@ public final class ClipboardTransferOperation: Sendable {
                 fileCount: fileCount,
                 bytesTransferred: min(transferredBytes, total),
                 totalBytes: total,
-                bytesPerSecond: bytesKnown ? rate.bytesPerSecond : nil,
-                secondsRemaining: bytesKnown
+                bytesPerSecond: measuresRate ? rate.bytesPerSecond : nil,
+                secondsRemaining: measuresRate
                     ? rate.secondsRemaining(bytes: transferredBytes, total: total) : nil,
                 gesture: header.gesture,
                 elapsedSeconds: max(0, startedAt.seconds(to: now)),
