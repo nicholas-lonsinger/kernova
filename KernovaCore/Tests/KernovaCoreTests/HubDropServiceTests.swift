@@ -182,7 +182,7 @@ extension HubDropServiceTests {
         let withdrawal = HostCommand.items(.withdraw(token: offer.token, code: .cancelled))
         try await probe.changed.wait { probe.commands.contains(withdrawal) }
         try await board.sandbox.changed.wait { board.sandbox.grants(of: dropped) == 0 }
-        #expect(instance.clipboardRefusal == nil)
+        #expect(instance.clipboardTransferReport.refusal == nil)
         #expect(instance.dropService.openOffersForTesting == 0)
     }
 

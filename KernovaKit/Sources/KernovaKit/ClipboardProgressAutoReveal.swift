@@ -24,9 +24,9 @@ public enum ClipboardProgressRevealDecision: Equatable, Sendable {
 ///
 /// Spending is keyed on the readout's operation, never on gaps in the report:
 /// once an operation's reveal is spent, neither it nor any operation started
-/// before it reveals again, so a readout that clears and returns — a
-/// concurrent refusal publishing in between — or a surface that goes back to an
-/// older operation never re-raises a callout the user already had.
+/// before it reveals again, so a readout that clears and returns, or a surface
+/// that goes back to an older operation, never re-raises a callout the user
+/// already had.
 public struct ClipboardProgressAutoReveal: Equatable, Sendable {
     /// How long a transfer must have been running before it may reveal itself.
     public static let defaultMinimumElapsedToReveal: TimeInterval = 1

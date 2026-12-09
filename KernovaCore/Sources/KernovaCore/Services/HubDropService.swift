@@ -357,7 +357,7 @@ package final class HubDropService: Sendable {
     @MainActor
     private func report(_ failure: ClipboardTransferFailure, to peerName: String) {
         reporter.gestureBegan()
-        reporter.finish(ClipboardTransferFinish(gesture: .drop, outcome: .failed(failure), peerName: peerName))
+        reporter.refuse(ClipboardTransferRefusal(gesture: .drop, failure: failure, peerName: peerName))
     }
 
     /// Removes a drop's promise staging once each of `files`, its promises' files, has landed or failed.

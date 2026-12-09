@@ -318,13 +318,12 @@ final class VMToolbarManager: NSObject {
         }
         _ = capabilities.clipboardCommandsGap(on: instance)
         // Read unconditionally: a predicate above can short-circuit before
-        // reaching one of these, and each one also feeds a label.
+        // reaching one of these, and each one also feeds a label or a tooltip.
         _ = instance.lifecycle
         _ = instance.hasLiveVirtualMachine
         _ = instance.displayMode
         _ = instance.detailPaneMode
         _ = instance.startAction
-        _ = instance.configuration.clipboardSharingEnabled
     }
 
     /// Applies VM state to the items of `window`'s toolbar.
@@ -503,6 +502,8 @@ final class VMToolbarManager: NSObject {
         /// The fraction its ring shows, or `nil` for the glyph alone.
         let ring: Double?
         let isEnabled: Bool
+        /// Holds nothing that moves with a transfer's progress, so it changes only when what the report lists
+        /// does.
         let toolTip: String
         let marksRefusal: Bool
     }
@@ -528,36 +529,48 @@ final class VMToolbarManager: NSObject {
         refreshTransfers()
     }
 
-    /// Shows the VM's report on the Transfers item, and in its popover while that is up.
+    /// Shows the VM's report on the Transfers item, and in its popover while that is up: a popover whose VM is
+    /// gone, or whose VM's report has nothing left to list, closes.
     private func refreshTransfers() {
-        let report = transfersInstance?.clipboardTransferReport ?? .idle
+        let instance = transfersInstance
+        let report = instance?.clipboardTransferReport ?? .idle
         if transfersPopover.isShown {
-            if report == .idle {
-                transfersPopover.close()
-            } else if let instance = transfersInstance {
+            if let instance, report != .idle {
                 transfersContent?.show(report, vmName: instance.name)
+            } else {
+                transfersPopover.close()
             }
         }
 
         guard let item = transfersItem else { return }
-        let refusalHeadline = report.refusal.flatMap { refusal in
-            transfersInstance.flatMap { ClipboardTransferWording.wording(for: refusal, vmName: $0.name)?.headline }
-        }
         let look = TransfersLook(
-            ring: report.shown?.fractionComplete,
+            ring: report.shown?.snapshot.fractionComplete,
             isEnabled: report != .idle,
-            toolTip: report.shown.map { ClipboardProgressFormat.summary($0, pendingBehind: report.pendingBehind) }
-                ?? refusalHeadline ?? Self.noTransfersToolTip,
+            toolTip: Self.transfersToolTip(report, vmName: instance?.name),
             marksRefusal: report.refusal != nil)
-        guard look != transfersLook else { return }
+        let previous = transfersLook
+        guard look != previous else { return }
         transfersLook = look
-        let glyph = NSImage.systemSymbol(Self.transfersSymbol, accessibilityDescription: Self.transfersLabel)
-        item.image = look.ring.map { glyph.withProgressRing(fraction: $0) } ?? glyph
+        if look.ring != previous?.ring {
+            let glyph = NSImage.systemSymbol(Self.transfersSymbol, accessibilityDescription: Self.transfersLabel)
+            item.image = look.ring.map { glyph.withProgressRing(fraction: $0) } ?? glyph
+        }
         item.isEnabled = look.isEnabled
-        item.toolTip = look.toolTip
-        // A text badge: `NSItemBadge.indicator` is declared a mutable `static var` (macOS 27.2 SDK), which Swift 6
-        // refuses to read.
-        item.badge = look.marksRefusal ? .text("!") : nil
+        if item.toolTip != look.toolTip { item.toolTip = look.toolTip }
+        if look.marksRefusal != previous?.marksRefusal { item.badge = look.marksRefusal ? .text("!") : nil }
+    }
+
+    /// The Transfers item's tooltip for `report`, the report of the VM named `vmName`: the shown transfer's
+    /// headline and how many more run, else the standing refusal's headline.
+    private static func transfersToolTip(_ report: ClipboardTransferReport, vmName: String?) -> String {
+        if let shown = report.shown {
+            let pending = ClipboardProgressFormat.pendingNote(count: report.pendingBehind)
+            return [ClipboardProgressFormat.headline(shown), pending].compactMap(\.self).joined(separator: " — ")
+        }
+        if let refusal = report.refusal, let vmName {
+            return ClipboardTransferWording.wording(for: refusal, vmName: vmName).headline
+        }
+        return noTransfersToolTip
     }
 
     /// The Transfers item in the window's toolbar, or `nil` when the user removed it.
@@ -572,7 +585,10 @@ final class VMToolbarManager: NSObject {
             transfersPopover.close()
             return
         }
-        guard let instance = transfersInstance, let window = transfersWindow, let item = transfersItem else { return }
+        // The item disables once the report empties, but a click can land before it does.
+        guard let instance = transfersInstance, instance.clipboardTransferReport != .idle,
+            let window = transfersWindow, let item = transfersItem
+        else { return }
         let content = VMTransfersViewController(
             onCancel: { [weak instance] id in
                 guard let instance, !AppClipboardReadout.cancel(id, in: [instance]) else { return }

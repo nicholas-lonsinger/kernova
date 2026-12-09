@@ -74,21 +74,21 @@ struct ClipboardTransferReporterTests {
         ])
     func completionAnswersOnlyItsOwnGesture(_ answer: AnswerCase) async throws {
         let reporter = makeReporter(clock: GatedEngineClock())
-        let refusal = ClipboardTransferFinish(
-            gesture: answer.refused, outcome: .failed(.transferFailed), peerName: "macOS TEST",
+        let refusal = ClipboardTransferRefusal(
+            gesture: answer.refused, failure: .transferFailed, peerName: "macOS TEST",
             date: Date().addingTimeInterval(answer.refusedBeforeStart ? -1 : 1))
-        if answer.refusedBeforeStart { reporter.finish(refusal) }
+        if answer.refusedBeforeStart { reporter.refuse(refusal) }
         // A clock nothing advances keeps the operation inside its reveal gate: it completes unseen, as a quick
         // paste does, or one a pasteboard reader other than the user's paste asked for.
         let operation = ClipboardTransferOperation(
             gesture: answer.completed, direction: .inbound, peerName: "macOS TEST", revealDelay: 1,
             clock: GatedEngineClock(), reporter: reporter)
-        if !answer.refusedBeforeStart { reporter.finish(refusal) }
+        if !answer.refusedBeforeStart { reporter.refuse(refusal) }
 
         operation.finish(.completed)
         try await drainMainQueue()
 
-        #expect(reporter.refusal == (answer.answers ? nil : refusal))
+        #expect(reporter.report.refusal == (answer.answers ? nil : refusal))
     }
 
     // MARK: - The log
@@ -99,10 +99,8 @@ struct ClipboardTransferReporterTests {
         var account = ItemAccount(items: 3)
         account.landed = 2
         account.unreadable = .one(entry: ItemEntry(names))
-        let finish = ClipboardTransferFinish(
-            gesture: .dragOut, outcome: .failed(.shortfall(account)), peerName: "macOS TEST")
-
-        let line = try #require(finish.logLine)
+        let line = ClipboardTransferRefusal(gesture: .dragOut, failure: .shortfall(account), peerName: "macOS TEST")
+            .logLine
         for name in names { #expect(!line.contains(name), "\(line)") }
     }
 }

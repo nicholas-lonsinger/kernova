@@ -218,7 +218,7 @@ struct ClipboardPasteCancelTests {
             #expect(link.released == [Self.token])
             #expect(try await Self.paste(1, from: pasteboard).returned() == nil)
             #expect(link.pullCount == 1)
-            #expect(reporter.refusal == nil)
+            #expect(reporter.report.refusal == nil)
         case .afterTheIdleTerminal:
             try #require(!pasteboard.promisedTypes.isEmpty)
             try #require(link.released.isEmpty)

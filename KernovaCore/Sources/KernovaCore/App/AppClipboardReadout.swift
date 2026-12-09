@@ -11,16 +11,13 @@ import KernovaTransferProgress
 @MainActor
 package enum AppClipboardReadout {
     /// The report the single app-level bar shows for `instances`: every VM's
-    /// running transfers, in readout order, and the most recent finished report
-    /// that still has a bar to dwell on.
+    /// running and ended transfers, in the report's orders.
     ///
-    /// A refusal has no bar — its surfaces are the notice popover and the
-    /// dropdown's per-VM line.
+    /// It holds no refusal: a refusal is a VM's, and its surfaces are the
+    /// notice popover and the dropdown's per-VM line.
     package static func report(for instances: [VMInstance]) -> ClipboardTransferReport {
         let reports = instances.map(\.clipboardTransferReport)
-        return ClipboardTransferReport(
-            running: reports.flatMap(\.running),
-            finished: reports.compactMap(\.finished).filter { $0.finalSnapshot != nil }.max { $0.date < $1.date })
+        return ClipboardTransferReport(running: reports.flatMap(\.running), ended: reports.flatMap(\.ended))
     }
 
     /// Stops the operation the readout on screen was rendered for, returning

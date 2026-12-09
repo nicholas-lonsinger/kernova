@@ -5,15 +5,15 @@ import KernovaKit
 import KernovaTransferProgress
 
 /// The Transfers toolbar item's popover: a row for each entry of one VM's
-/// transfer report — each running transfer with its Cancel, the last one to end
-/// while the report holds it, and the refusal that stands with its Clear —
-/// updated in place as the report changes.
+/// transfer report — each running transfer with its Cancel, in readout order,
+/// then each that ended within the dwell, in the order they ended, then the
+/// refusal that stands with its Clear — updated in place as the report changes.
 @MainActor
 final class VMTransfersViewController: NSViewController {
     /// Cancels the operation a row's readout was rendered for.
     private let onCancel: (ClipboardTransferOperationID) -> Void
     /// Dismisses the refusal a row was rendered for.
-    private let onClear: (ClipboardTransferFinish) -> Void
+    private let onClear: (ClipboardTransferRefusal) -> Void
 
     private let rows = NSStackView()
     /// The readout rows on screen, by the operation each shows, so an update
@@ -26,7 +26,7 @@ final class VMTransfersViewController: NSViewController {
 
     init(
         onCancel: @escaping (ClipboardTransferOperationID) -> Void,
-        onClear: @escaping (ClipboardTransferFinish) -> Void
+        onClear: @escaping (ClipboardTransferRefusal) -> Void
     ) {
         self.onCancel = onCancel
         self.onClear = onClear
@@ -69,27 +69,24 @@ final class VMTransfersViewController: NSViewController {
         loadViewIfNeeded()
         var shown: [NSView] = []
         var kept: Set<ClipboardTransferOperationID> = []
-        func addReadout(_ snapshot: ClipboardProgressSnapshot, cancellable: Bool) {
-            let id = snapshot.operationID
+        func addReadout(_ readout: ClipboardTransferReadout) {
+            let id = readout.snapshot.operationID
             let row = readouts[id] ?? ClipboardProgressReadoutView(surface: .listRow)
             readouts[id] = row
             kept.insert(id)
-            row.apply(snapshot, pendingBehind: 0)
+            row.apply(readout, pendingBehind: 0)
+            let cancellable = if case .running(let snapshot) = readout { snapshot.isCancellable } else { false }
             row.onCancel = cancellable ? { [weak self] in self?.onCancel(id) } : nil
             shown.append(row)
         }
 
-        for snapshot in report.running {
-            addReadout(snapshot, cancellable: snapshot.isCancellable)
-        }
-        if let final = report.finished?.finalSnapshot {
-            addReadout(final, cancellable: false)
-        }
-        if let refusal = report.refusal,
-            let wording = ClipboardTransferWording.wording(for: refusal, vmName: vmName)
-        {
+        for snapshot in report.running { addReadout(.running(snapshot)) }
+        for end in report.ended { addReadout(.ended(end)) }
+        if let refusal = report.refusal {
             let row = refusalRow ?? TransferRefusalRow()
-            row.show(wording, onClear: { [weak self] in self?.onClear(refusal) })
+            row.show(
+                ClipboardTransferWording.wording(for: refusal, vmName: vmName),
+                onClear: { [weak self] in self?.onClear(refusal) })
             refusalRow = row
             shown.append(row)
         } else {

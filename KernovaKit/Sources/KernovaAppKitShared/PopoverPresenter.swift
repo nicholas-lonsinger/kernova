@@ -102,21 +102,22 @@ public final class PopoverPresenter: NSObject, NSPopoverDelegate {
     }
 
     /// Ends a text field's edit in `window` through the field's own commit path,
-    /// and gives the keyboard to the nearest view around `anchor` that takes it,
-    /// unless `behavior` is `.applicationDefined`.
+    /// and gives the keyboard to the nearest view around `anchor` that takes it —
+    /// around the edited field when there is no anchor view, as for a toolbar
+    /// item — unless `behavior` is `.applicationDefined`.
     ///
-    /// With no anchor or no such view, nothing holds the keyboard, as after a
-    /// click on blank space. A field that refuses to end its edit keeps the
-    /// keyboard.
+    /// With no such view, nothing holds the keyboard, as after a click on blank
+    /// space. A field that refuses to end its edit keeps the keyboard.
     func endTextEdit(in window: NSWindow?, around anchor: NSView?, behavior: NSPopover.Behavior) {
         // Left to the popover, the edit ends as it takes the keyboard, and once it
         // closes keys reach nothing until the next click (observed on macOS 27.2
         // with a sidebar rename).
         guard behavior != .applicationDefined, let window,
-            (window.firstResponder as? NSText)?.isFieldEditor == true,
-            window.makeFirstResponder(nil)
+            let editor = window.firstResponder as? NSText, editor.isFieldEditor
         else { return }
-        var enclosing = anchor?.superview
+        let edited = editor.delegate as? NSView
+        guard window.makeFirstResponder(nil) else { return }
+        var enclosing = (anchor ?? edited)?.superview
         while let view = enclosing, !view.acceptsFirstResponder {
             enclosing = view.superview
         }

@@ -674,9 +674,9 @@ package final class GuestDragTake: GuestDragTaking {
         switch result {
         case .refused(let error) where error.code == .tooLarge,
             .closed(.resetLocally(let error)) where error.code == .tooLarge:
-            reporter.finish(
-                ClipboardTransferFinish(
-                    gesture: .dragOut, outcome: .failed(.tooLarge(limitBytes: Int(clamping: error.limit))),
+            reporter.refuse(
+                ClipboardTransferRefusal(
+                    gesture: .dragOut, failure: .tooLarge(limitBytes: Int(clamping: error.limit)),
                     peerName: peerName))
         case .caught, .returned, .refused, .closed:
             break
@@ -1135,8 +1135,8 @@ package final class GuestDragTake: GuestDragTaking {
         if readout?.finish(.failed(failure)) != true {
             // Queued, so it follows an ended run's last publication, which the
             // reporter may not have applied yet.
-            reporter.queueFinish(
-                ClipboardTransferFinish(gesture: .dragOut, outcome: .failed(failure), peerName: peerName))
+            reporter.queueRefusal(
+                ClipboardTransferRefusal(gesture: .dragOut, failure: failure, peerName: peerName))
         }
         for cancel in inFlight.values { cancel() }
         failOwed()

@@ -2,8 +2,9 @@ import AppKit
 import KernovaKit
 import KernovaTransferProgress
 
-/// The live readout of a transfer running in the background, laid out for the
-/// status item's dropdown or its callout, or as a row of a list of transfers.
+/// The readout of a transfer running in the background, or of one that just
+/// ended, laid out for the status item's dropdown or its callout, or as a row of
+/// a list of transfers.
 ///
 /// Every label must stay single-line and truncate rather than wrap: the readout
 /// takes its height once, at init, and must not change it while a surface
@@ -195,13 +196,12 @@ public final class ClipboardProgressReadoutView: NSView {
         return stack
     }
 
-    /// Applies a snapshot in place, so the readout keeps advancing while its
-    /// surface is on screen; `pendingBehind` counts the transfers running that
-    /// the surface shows no readout of.
-    public func apply(_ snapshot: ClipboardProgressSnapshot, pendingBehind: Int) {
-        headline.stringValue = ClipboardProgressFormat.headline(
-            direction: snapshot.direction, peerName: snapshot.peerName,
-            gesture: snapshot.gesture)
+    /// Applies a readout in place, so it keeps advancing while its surface is
+    /// on screen and says how it ended once it has; `pendingBehind` counts the
+    /// transfers running that the surface shows no readout of.
+    public func apply(_ readout: ClipboardTransferReadout, pendingBehind: Int) {
+        let snapshot = readout.snapshot
+        headline.stringValue = ClipboardProgressFormat.headline(readout)
         showFraction(of: snapshot)
         byteProgress.stringValue = ClipboardProgressFormat.byteProgress(snapshot) ?? ""
         itemCounter.stringValue =
@@ -210,12 +210,12 @@ public final class ClipboardProgressReadoutView: NSView {
         // An operation waiting on its first transfer has no estimate, so the
         // note takes the time row.
         timeRemaining.stringValue =
-            ClipboardProgressFormat.waitingNote(snapshot)
+            ClipboardProgressFormat.waitingNote(readout)
             ?? ClipboardProgressFormat.timeRemaining(seconds: snapshot.secondsRemaining) ?? ""
         let pending = ClipboardProgressFormat.pendingNote(count: pendingBehind)
         pendingNote.stringValue = pending ?? ""
         pendingNote.isHidden = pending == nil
-        setAccessibilityLabel(ClipboardProgressFormat.summary(snapshot, pendingBehind: pendingBehind))
+        setAccessibilityLabel(ClipboardProgressFormat.summary(readout, pendingBehind: pendingBehind))
     }
 
     /// Shows `snapshot`'s fraction on a bar that has held only its operation's

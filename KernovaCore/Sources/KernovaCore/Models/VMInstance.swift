@@ -147,18 +147,12 @@ package final class VMInstance {
     /// console peer.
     @ObservationIgnored let dropService: HubDropService
 
-    /// This VM's clipboard and drop transfer state — what runs and what last
-    /// ended — which every surface renders.
+    /// This VM's clipboard and drop transfer state — what runs, what just
+    /// ended, and the refusal that stands — which every surface renders.
     ///
     /// Mirrored from ``clipboardTransfers`` because KernovaKit deploys to
     /// macOS 12 and cannot be `@Observable` itself.
     package private(set) var clipboardTransferReport: ClipboardTransferReport = .idle
-
-    /// The clipboard refusal that stands for this VM, the
-    /// ``ClipboardTransferReport/refusal`` of ``clipboardTransferReport``;
-    /// mirrored from ``clipboardTransfers`` for the same reason, and apart so a
-    /// surface that shows only the refusal is not re-run by every progress tick.
-    package private(set) var clipboardRefusal: ClipboardTransferFinish?
 
     /// Routes a configuration write made under a permit for this VM through
     /// ``VMLibrary/updateConfiguration(_:mutate:)``, answering what that
@@ -528,9 +522,6 @@ package final class VMInstance {
         snapshots.instance = self
         clipboardTransfers.onReportChanged = { [weak self] report in
             self?.clipboardTransferReport = report
-        }
-        clipboardTransfers.onRefusalChanged = { [weak self] refusal in
-            self?.clipboardRefusal = refusal
         }
         hubClipboard.attach(agentHub)
     }
@@ -1121,7 +1112,7 @@ package final class VMInstance {
 
     /// Dismisses `refusal`, the one a surface rendered, while it still stands
     /// (``ClipboardTransferReporter/dismiss(_:)``).
-    package func dismissClipboardRefusal(_ refusal: ClipboardTransferFinish) {
+    package func dismissClipboardRefusal(_ refusal: ClipboardTransferRefusal) {
         clipboardTransfers.dismiss(refusal)
     }
 

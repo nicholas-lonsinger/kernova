@@ -481,8 +481,8 @@ public struct ClipboardEndReports {
     @MainActor
     func record(_ report: (gesture: ClipboardTransferGesture, failure: ClipboardTransferFailure)) {
         reporter.gestureBegan()
-        reporter.finish(
-            ClipboardTransferFinish(gesture: report.gesture, outcome: .failed(report.failure), peerName: peerName()))
+        reporter.refuse(
+            ClipboardTransferRefusal(gesture: report.gesture, failure: report.failure, peerName: peerName()))
     }
 }
 

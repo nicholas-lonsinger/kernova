@@ -125,11 +125,11 @@ final class AgentStatusItemController: NSObject, NSMenuDelegate {
     /// the line is shown rather than left for the next time the dropdown
     /// opens. The dropdown keeps the same line while it stands, which is the
     /// fallback when the status item can't carry the callout.
-    private func refusalChanged(_ refusal: ClipboardTransferFinish?) {
+    private func refusalChanged(_ refusal: ClipboardTransferRefusal?) {
         calloutSlot.failuresChanged()
         guard let refusal, let line = AgentMenuText.refusalLine(refusal) else { return }
         let lifetime = CalloutLifetime.error(
-            announcement: line, stands: { [transfers] in transfers.refusal == refusal })
+            announcement: line, stands: { [transfers] in transfers.report.refusal == refusal })
         if case .skipped(let reason) = calloutSlot.show(AgentNoticeViewController(line: line), as: lifetime) {
             Self.logger.log(.info, "Transfer notice skipped — \(String(describing: reason), privacy: .public)")
             return
@@ -151,7 +151,7 @@ final class AgentStatusItemController: NSObject, NSMenuDelegate {
         // A refusal is what the callout announced, so it reads at the top level
         // while it stands; the latest activity is state the Status submenu
         // holds.
-        if let refusal = transfers.refusal, let line = AgentMenuText.refusalLine(refusal) {
+        if let refusal = transfers.report.refusal, let line = AgentMenuText.refusalLine(refusal) {
             addInfoItem(line)
             menu.addItem(.separator())
         }

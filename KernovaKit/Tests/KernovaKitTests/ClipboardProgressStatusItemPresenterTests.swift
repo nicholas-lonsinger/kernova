@@ -67,8 +67,7 @@ struct ClipboardProgressStatusItemPresenterTests {
                     fileCount: 1, bytesTransferred: 100, totalBytes: 1_000, bytesPerSecond: 100,
                     secondsRemaining: 10, gesture: .paste, elapsedSeconds: elapsed,
                     isCancellable: true, operationID: operation)
-            ],
-            finished: nil)
+            ])
     }
 
     @Test("Cancel in the callout closes it, then cancels the operation it was rendered for")
