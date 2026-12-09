@@ -72,8 +72,8 @@ public enum ClipboardTransferFailure: Equatable, Sendable {
     /// The session ended mid-transfer. `fileCount` is how many files a drop was
     /// still carrying; `nil` for a paste, which speaks of the clipboard.
     case interrupted(fileCount: Int?)
-    /// The sending side's clipboard moved on mid-transfer, so its offer was
-    /// withdrawn before what was asked for had all crossed.
+    /// The sending side withdrew its offer mid-transfer, before what was asked
+    /// for had all crossed.
     case sourceChanged
     /// One side gave up waiting on the other — bytes that stopped arriving, or a
     /// peer that stopped taking the ones it had begun.

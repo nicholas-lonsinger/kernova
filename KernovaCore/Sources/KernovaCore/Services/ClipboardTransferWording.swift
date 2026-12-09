@@ -115,8 +115,8 @@ package struct ClipboardTransferWording: Equatable {
         case (.sourceChanged, _):
             return ClipboardTransferWording(
                 headline: "Clipboard not pasted from \(vm).",
-                message: "The VM\u{2019}s clipboard changed mid-transfer, so the paste didn\u{2019}t finish.",
-                menuLine: "Clipboard: the guest's clipboard changed mid-paste")
+                message: "The VM\u{2019}s copy was replaced mid-transfer, so the paste didn\u{2019}t finish.",
+                menuLine: "Clipboard: the guest's copy was replaced mid-paste")
 
         case (.timedOut, _):
             return ClipboardTransferWording(
