@@ -136,13 +136,15 @@ package struct ClipboardTransferWording: Equatable {
             return askRefusedWording(
                 headline: "Clipboard not fully copied to \(vm).", asker: "Something in the VM",
                 copy: "the Mac\u{2019}s copy", clipboard: "the VM\u{2019}s clipboard",
-                menuClipboard: "the guest's clipboard", limitBytes: limitBytes)
+                menuClipboard: "the guest's clipboard", destination: "this VM", menuDestination: "the guest",
+                limitBytes: limitBytes)
 
         case (.askRefused(let limitBytes), _):
             return askRefusedWording(
                 headline: "Clipboard not fully copied from \(vm).", asker: "Something on this Mac",
                 copy: "the VM\u{2019}s copy", clipboard: "this Mac\u{2019}s clipboard",
-                menuClipboard: "this Mac's clipboard", limitBytes: limitBytes)
+                menuClipboard: "this Mac's clipboard", destination: "this Mac", menuDestination: "this Mac",
+                limitBytes: limitBytes)
 
         case (.transferFailed, _), (.itemFailed(.failed), _), (.shortfall, _), (.dropStopped, _), (.sendFailed, _):
             return ClipboardTransferWording(
@@ -219,9 +221,11 @@ package struct ClipboardTransferWording: Equatable {
     }
 
     /// The wording for a copy that `asker` asked `clipboard` for, which the clipboard did not take: over
-    /// `limitBytes` when that is why, else for a reason the receiving side does not know.
+    /// `limitBytes`, the most Kernova copies to `destination`, when that is why, else for a reason the receiving
+    /// side does not know.
     private static func askRefusedWording(
-        headline: String, asker: String, copy: String, clipboard: String, menuClipboard: String, limitBytes: Int?
+        headline: String, asker: String, copy: String, clipboard: String, menuClipboard: String,
+        destination: String, menuDestination: String, limitBytes: Int?
     ) -> ClipboardTransferWording {
         guard let limitBytes else {
             return ClipboardTransferWording(
@@ -231,8 +235,8 @@ package struct ClipboardTransferWording: Equatable {
         return ClipboardTransferWording(
             headline: headline,
             message:
-                "\(asker) asked for \(copy), and what it asked for is over the \(ClipboardPasteLimit.displayLimit(limitBytes)) \(clipboard) takes.",
-            menuLine: "Clipboard: too large for \(menuClipboard)")
+                "\(asker) asked for \(copy), and what it asked for is over the \(ClipboardPasteLimit.displayLimit(limitBytes)) Kernova can copy to \(destination).",
+            menuLine: "Clipboard: too large to copy to \(menuDestination)")
     }
 
     /// The wording for files dragged out of the VM display that did not reach
