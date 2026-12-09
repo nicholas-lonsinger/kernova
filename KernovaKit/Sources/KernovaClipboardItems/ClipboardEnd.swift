@@ -149,7 +149,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         self.mayOffer = mayOffer
         if !mayOffer {
             voidRead(refusing: WireError(.clipboardNothingToCopy))
-            exchange.withdrawLocal(.capabilityWithdrawn)
+            exchange.withdrawLocal(.mayNotOffer)
         }
         rearmPoll()
     }

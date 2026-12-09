@@ -26,34 +26,16 @@ import KernovaWire
 /// Given readouts — at the host, which shows every transfer of a VM's clipboard — its pulls report as a paste, on one
 /// readout per run of them
 /// (``TransferReadouts/beginPull(unit:expectedBytes:name:concealed:on:as:direction:unlanded:onCancelRequested:)``).
-/// A pull that fails records its failure there, so the run ends failed. The readout's Cancel spends the offer: it ends
-/// the run and closes the offer in one step under the lock every pull starts under, so no later ask pulls anything;
-/// the pulls in flight are cancelled, and the side's exchange lets the offer go
+/// A pull that fails records its failure there, so the run ends failed — but one that ended only because the offer
+/// did leaves the run to the offer's end here (``close(_:)``), which says why. The readout's Cancel spends the offer:
+/// it ends the run and closes the offer in one step under the lock every pull starts under, so no later ask pulls
+/// anything; the pulls in flight are cancelled, and the side's exchange lets the offer go
 /// (``ClipboardItemExchange/RemoteEnding/cancelledHere``). Without readouts its pulls report nowhere, and nothing
 /// cancels them but the offer's end.
 ///
 /// Safe from any thread: a paste asks on whatever thread its platform's clipboard asks on, and a pull ends on the
 /// connection's queue, so neither waits for the main actor.
 final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
-    /// How this side ending the offer leaves a run of pulls it cuts short.
-    enum Closing: Sendable {
-        /// The link or the clipboard setting ended it: the run fails, interrupted.
-        case interrupted
-        /// The far side withdrew it, its clipboard having moved on: the run fails, its source changed.
-        case sourceChanged
-        /// This side let it go, its clipboard moved on: the run ends unreported.
-        case letGo
-
-        /// What the run fails with; nil for one that ends unreported.
-        var failure: ClipboardTransferFailure? {
-            switch self {
-            case .interrupted: .interrupted(fileCount: nil)
-            case .sourceChanged: .sourceChanged
-            case .letGo: nil
-            }
-        }
-    }
-
     /// The 16 bytes naming the offer.
     let token: Data
     /// The far side marked the content concealed.
@@ -132,13 +114,23 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         var isInline: Bool
     }
 
+    /// Whether the offer's pulls may start, and what ends their run.
+    private enum Standing {
+        /// Pulls start, and their run ends at its idle gap.
+        case open
+        /// A pull ended only because the offer did (``ClipboardOfferCut/endedWithOffer(_:)``): nothing more is
+        /// pulled, and the offer's end here, still to come, decides how the run ends (``close(_:)``).
+        case ending
+        /// Ended here — released, the far side ended the offer, or a Cancel spent it: nothing more is pulled.
+        case closed
+    }
+
     private struct State {
         var landed: [OfferedRepresentation: Landed] = [:]
         var pulling: [OfferedRepresentation: Pulling] = [:]
         var opened: [ItemPullID: Opened] = [:]
         var nextAttempt: UInt64 = 0
-        /// No more pulls: released, the far side ended the offer, or a Cancel spent it.
-        var closed = false
+        var standing = Standing.open
         /// The readout of the run of pulls under way, or of the last one; nil once this side let a run in flight go.
         var readout: ClipboardTransferOperation?
     }
@@ -190,25 +182,30 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     // MARK: Lifecycle
 
     /// Ends the offer here: what landed stays servable, nothing more is pulled, every pull in flight is
-    /// cancelled, and everyone waiting on one hears nil now. A run with pulls in flight ends as `closing` says.
-    func close(_ closing: Closing) {
-        let (cut, failed) = state.withLock { state -> ([Pulling], ClipboardTransferOperation?) in
-            let cut = Self.cut(&state)
-            guard !cut.isEmpty else { return (cut, nil) }
-            guard closing.failure != nil else {
-                // Let go, the readout retires unreported (`ClipboardTransferOperation`'s deinit).
+    /// cancelled, and everyone waiting on one hears nil now. A run it cuts short — one with pulls in flight, or one a
+    /// pull ended because the offer did — ends as `cut` says.
+    func close(_ cut: ClipboardOfferCut) {
+        let (stopped, failed) = state.withLock {
+            state -> ([Pulling], (ClipboardTransferOperation, ClipboardTransferFailure)?) in
+            let cutShort = state.standing == .ending || !state.pulling.isEmpty
+            let stopped = Self.cut(&state)
+            guard cutShort, let readout = state.readout else { return (stopped, nil) }
+            switch cut {
+            case .retired:
+                // The readout retires unreported (`ClipboardTransferOperation`'s deinit).
                 state.readout = nil
-                return (cut, nil)
+                return (stopped, nil)
+            case .failed(let failure):
+                return (stopped, (readout, failure))
             }
-            return (cut, state.readout)
         }
-        if let failure = closing.failure { failed?.finish(.failed(failure)) }
-        stop(cut)
+        if let (readout, failure) = failed { readout.finish(.failed(failure)) }
+        stop(stopped)
     }
 
     /// Closes the offer in `state`, taking from it every pull in flight.
     private static func cut(_ state: inout State) -> [Pulling] {
-        state.closed = true
+        state.standing = .closed
         defer { state.pulling = [:] }
         return Array(state.pulling.values)
     }
@@ -221,8 +218,8 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
 
     /// Ends the offer here as ``close(_:)`` does, and tells the far side, over the connection it arrived on, that
     /// this side pulls nothing more of it.
-    func release(_ closing: Closing) {
-        close(closing)
+    func release(_ cut: ClipboardOfferCut) {
+        close(cut)
         link.releaseOffer(token)
     }
 
@@ -259,13 +256,14 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
             return settle(opened.key, opened.attempt, failedWith: error)
         }
         self.landed()
-        let (asks, readout) = state.withLock { state -> ([Ask], ClipboardTransferOperation?) in
+        let (asks, readout, idles) = state.withLock { state -> ([Ask], ClipboardTransferOperation?, Bool) in
             state.landed[opened.key] = landed
-            guard state.pulling[opened.key]?.attempt == opened.attempt else { return ([], state.readout) }
-            return (state.pulling.removeValue(forKey: opened.key)?.asks ?? [], state.readout)
+            let idles = state.standing == .open
+            guard state.pulling[opened.key]?.attempt == opened.attempt else { return ([], state.readout, idles) }
+            return (state.pulling.removeValue(forKey: opened.key)?.asks ?? [], state.readout, idles)
         }
         readout?.unitEnded(id: opened.key.unit, succeeded: true)
-        readout?.finishWhenIdle()
+        if idles { readout?.finishWhenIdle() }
         for ask in asks { ask.completion(landed.admitted(by: ask.ceiling) ? landed.content : nil) }
     }
 
@@ -292,7 +290,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
                 state.pulling[key]?.asks.append(ask)
                 return .joined
             }
-            guard !state.closed else { return .answer(nil) }
+            guard state.standing == .open else { return .answer(nil) }
             began(key, in: &state)
             let attempt = state.nextAttempt
             state.nextAttempt += 1
@@ -306,8 +304,8 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         }
     }
 
-    /// Begins `key`'s unit on the offer's run of pulls, given readouts. A Cancel or an interruption ends a run only
-    /// in the step that closes the offer, and no pull starts on a closed offer.
+    /// Begins `key`'s unit on the offer's run of pulls, given readouts. A Cancel or the offer's end ends a run only
+    /// in the step that closes the offer, and no pull starts on an offer that is not open.
     ///
     /// A run a file starts is floored at every file the offer has yet to land — each item's FILE or FOLDER
     /// representation, the one a paste of its file URL pulls; a run an INLINE representation starts, at nothing.
@@ -389,15 +387,21 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     }
 
     /// Attempt `attempt` at pulling `key` landed nothing, failing with `error`. A TOO_LARGE INLINE pull is pulled
-    /// again, its unit starting over, for the asks that take more than it did; every other ask hears nil, and the
-    /// run's readout records the failure, over the offer's budget for a TOO_LARGE one.
+    /// again, its unit starting over, for the asks that take more than it did; every other ask hears nil. A pull that
+    /// ended only because the offer did leaves its run to the offer's end (``Standing/ending``); the run's readout
+    /// records any other failure, over the offer's budget for a TOO_LARGE one.
     private func settle(_ key: OfferedRepresentation, _ attempt: UInt64, failedWith error: WireError) {
         let limit = budget.limit
-        let (failing, retry, readout) = state.withLock {
+        let (failing, retry, idle) = state.withLock {
             state -> ([Ask], (attempt: UInt64, ceiling: UInt64)?, ClipboardTransferOperation?) in
             guard let pulling = state.pulling[key], pulling.attempt == attempt else { return ([], nil, nil) }
             state.pulling[key] = nil
             let readout = state.readout
+            if ClipboardOfferCut.endedWithOffer(error) {
+                state.standing = .ending
+                readout?.unitEnded(id: key.unit, succeeded: false)
+                return (pulling.asks, nil, nil)
+            }
             var failing = pulling.asks
             var retry: (attempt: UInt64, ceiling: UInt64)?
             if error.code == .tooLarge, let refused = pulling.ceiling,
@@ -418,13 +422,13 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
                     ClipboardTransferFailure(pullEndedWith: error, fileCount: nil, limitBytes: limit))
             }
             if retry == nil { readout?.unitEnded(id: key.unit, succeeded: false) }
-            return (failing, retry, readout)
+            return (failing, retry, state.standing == .open ? readout : nil)
         }
         for ask in failing { ask.completion(nil) }
         if let retry {
             start(key, retry.attempt, ceiling: retry.ceiling)
         } else {
-            readout?.finishWhenIdle()
+            idle?.finishWhenIdle()
         }
     }
 

@@ -80,7 +80,7 @@ public final class LazyClipboardDataProvider: NSObject, NSPasteboardItemDataProv
             } else {
                 Self.logger.log(
                     .error,
-                    "The pasteboard refused \(data.count, privacy: .public) bytes for promised type '\(type.rawValue, privacy: .public)'"
+                    "The pasteboard refused the bytes for promised type '\(type.rawValue, privacy: .public)'"
                 )
                 onRefused(type)
             }

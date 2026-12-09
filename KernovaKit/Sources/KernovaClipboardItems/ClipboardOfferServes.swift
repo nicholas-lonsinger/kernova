@@ -16,54 +16,34 @@ import KernovaWire
 /// for sending. A run a file starts is floored at every file the far side has yet to land.
 ///
 /// A run ends at its idle gap (``ClipboardTransferOperation/finishWhenIdle()``), at its Cancel, or once the offer has
-/// ended and nothing it served is in flight; the next pull starts the next one, while the offer is open. A serve the
-/// far side cancelled — it cancels its pulls only as it lets the offer go — or one the offer's end reset
-/// `ITEM_OFFER_STALE` before it was sent whole is unfinished, and the offer's end decides how its run ends: retired
-/// unreported when the far side released the offer, failed `.sourceChanged` when this side withdrew it because its
-/// clipboard moved on, failed `.interrupted` for any other end. Every other serve that landed nothing is read as every
-/// owner of a pull reads it (``ClipboardTransferFailure/init(pullEndedWith:fileCount:limitBytes:)``), and a run that
-/// ends otherwise complete fails with the latest such failure.
+/// ended and nothing it served is in flight; the next pull starts the next one, while the offer is open and this side
+/// has not withdrawn it. A serve the far side cancelled — it cancels its pulls only as it lets the offer go — or one
+/// that ended only because the offer did (``ClipboardOfferCut/endedWithOffer(_:)``) is unfinished, and the offer's end
+/// decides how its run ends (``ClipboardOfferCut``): retired unreported when the far side released the offer; as this
+/// side's withdrawal says when this side withdrew it first (``withdrawing(_:)``); failed `.interrupted` when anything
+/// else ended it — the hub, the connection. Every other serve that landed nothing is read as every owner of a pull
+/// reads it (``ClipboardTransferFailure/init(pullEndedWith:fileCount:limitBytes:)``), and a run that ends otherwise
+/// complete fails with the latest such failure.
 ///
-/// The readout's Cancel spends the offer: it ends the run and marks the offer spent in one step, under the lock every
-/// unit begins under, so no later pull begins a run; then `withdraw` withdraws the offer, so the far side's pulls end
-/// and its clipboard stops holding it.
+/// The readout's Cancel spends the offer: it ends the run and withdraws the offer here in one step, under the lock
+/// every unit begins under, so no later pull begins a run; then `withdraw` withdraws it from the far side, so the far
+/// side's pulls end and its clipboard stops holding it.
 ///
 /// Safe from any thread: content is asked for on each pull's queue, and the rest arrives on the connection's.
 final class ClipboardOfferServes: Sendable {
-    /// How the offer ended, as the end of a run with unfinished serves reads it.
-    private enum OfferEnd {
-        /// The far side released it: it let go of what it had not landed.
-        case released
-        /// This side withdrew it, its clipboard having moved on or offered anew.
-        case sourceChanged
-        /// Anything else: the clipboard setting, the far side's refusal, the connection.
-        case interrupted
-
-        init(_ closure: StreamClosure) {
-            switch closure {
-            case .completed:
-                self = .released
-            case .resetLocally(let error) where error.code == .cancelled || error.code == .itemOfferReplaced:
-                self = .sourceChanged
-            case .resetLocally, .resetByPeer, .connectionClosedLocally, .connectionClosedByPeer, .connectionLost:
-                self = .interrupted
-            }
-        }
-    }
-
     private struct State {
         var ends = ServedPullEnds()
         /// The representations whose pull the far side landed.
         var landed: Set<OfferedRepresentation> = []
-        /// The readout of the run under way, or of the last one; nil once a run the far side let go retired.
+        /// The readout of the run under way, or of the last one; nil once a run the offer's end let go retired.
         var readout: ClipboardTransferOperation?
-        /// Whether a serve of the run under way ended unfinished: the far side cancelled it, or the offer's end
-        /// reset it.
+        /// Whether a serve of the run under way ended unfinished.
         var unfinished = false
-        /// How the offer ended, once it has: no pull begins a run from then on.
-        var offerEnd: OfferEnd?
-        /// A Cancel spent the offer: no pull begins a run from then on.
-        var spent = false
+        /// How this side's withdrawal leaves a run it cuts short, once this side withdrew the offer: no pull begins a
+        /// run from then on.
+        var withdrawal: ClipboardOfferCut?
+        /// How the offer's end leaves a run it cut short, once the offer has ended.
+        var offerEnd: ClipboardOfferCut?
     }
 
     private let items: [OfferedItem]
@@ -73,7 +53,7 @@ final class ClipboardOfferServes: Sendable {
     private let state = Locked(State())
 
     /// The serves of an offer of `items`, `concealed` or not, reported as `readouts` says; `withdraw` withdraws the
-    /// offer `CANCELLED` once a Cancel spends it.
+    /// offer from the far side once a Cancel spends it.
     init(
         items: [OfferedItem], concealed: Bool, readouts: TransferReadouts,
         withdraw: @escaping @MainActor @Sendable () -> Void
@@ -85,7 +65,7 @@ final class ClipboardOfferServes: Sendable {
     }
 
     /// Pull `id`'s content, of the representation `request` names, was asked for: its unit begins, unless its serve
-    /// ended first, or the offer ended or was spent.
+    /// ended first, or the offer ended or was withdrawn.
     func contentAsked(_ id: ItemPullID, _ request: PullRequest) {
         let key = OfferedRepresentation(request)
         guard items.indices.contains(key.item), items[key.item].representations.indices.contains(key.representation)
@@ -93,7 +73,7 @@ final class ClipboardOfferServes: Sendable {
         let representation = items[key.item].representations[key.representation]
         let isFile = representation.isFileOrFolder
         state.withLock { state in
-            guard state.ends.contentAsked(id), state.offerEnd == nil, !state.spent else { return }
+            guard state.ends.contentAsked(id), state.offerEnd == nil, state.withdrawal == nil else { return }
             let landed = state.landed
             let previous = state.readout
             let readout = readouts.beginPull(
@@ -123,10 +103,12 @@ final class ClipboardOfferServes: Sendable {
                 state.landed.insert(key)
             case .closed(.resetByPeer(let error)) where error.code == .cancelled:
                 state.unfinished = true
-            case .closed(.resetLocally(let error)) where error.code == .itemOfferStale:
-                state.unfinished = true
             case .failed(let error), .closed(.resetByPeer(let error)), .closed(.resetLocally(let error)):
-                readout.recordShortfall(ClipboardTransferFailure(pullEndedWith: error, fileCount: nil))
+                if ClipboardOfferCut.endedWithOffer(error) {
+                    state.unfinished = true
+                } else {
+                    readout.recordShortfall(ClipboardTransferFailure(pullEndedWith: error, fileCount: nil))
+                }
             case .closed:
                 readout.recordShortfall(.interrupted(fileCount: nil))
             }
@@ -141,11 +123,24 @@ final class ClipboardOfferServes: Sendable {
         return done
     }
 
+    /// This side withdraws the offer, leaving a run it cuts short as `cut` says, unless the far side released the
+    /// offer first: no pull begins a run from now on. The first withdrawal is the one that counts.
+    func withdrawing(_ cut: ClipboardOfferCut) {
+        state.withLock { state in
+            if state.withdrawal == nil { state.withdrawal = cut }
+        }
+    }
+
     /// The offer ended as `closure` says: no pull begins a run from now on, and the run under way ends once nothing it
     /// served is in flight. Whether nothing more reaches these serves.
     func offerEnded(_ closure: StreamClosure) -> Bool {
         let (ending, done) = state.withLock { state -> (Ending?, Bool) in
-            state.offerEnd = OfferEnd(closure)
+            if case .completed = closure {
+                // The far side released it: it let go of what it had not landed.
+                state.offerEnd = .retired
+            } else {
+                state.offerEnd = state.withdrawal ?? .interrupted
+            }
             return (Self.settle(&state), Self.isDone(state))
         }
         ending?.run()
@@ -160,20 +155,18 @@ final class ClipboardOfferServes: Sendable {
         func run() { readout.finish(terminal) }
     }
 
-    /// How the run under way ends, the offer having ended, once nothing it served is in flight: a run the far side's
-    /// release left unfinished retires unreported here.
+    /// How the run under way ends, the offer having ended, once nothing it served is in flight: a run the offer's end
+    /// retires goes unreported here.
     private static func settle(_ state: inout State) -> Ending? {
         guard let offerEnd = state.offerEnd, !state.ends.anyInFlight, let readout = state.readout else { return nil }
         guard state.unfinished else { return Ending(readout: readout, terminal: .completed) }
         switch offerEnd {
-        case .released:
-            // Let go, the readout retires unreported (`ClipboardTransferOperation`'s deinit).
+        case .retired:
+            // The readout retires unreported (`ClipboardTransferOperation`'s deinit).
             state.readout = nil
             return nil
-        case .sourceChanged:
-            return Ending(readout: readout, terminal: .failed(.sourceChanged))
-        case .interrupted:
-            return Ending(readout: readout, terminal: .failed(.interrupted(fileCount: nil)))
+        case .failed(let failure):
+            return Ending(readout: readout, terminal: .failed(failure))
         }
     }
 
@@ -182,18 +175,38 @@ final class ClipboardOfferServes: Sendable {
     }
 
     /// A Cancel on `readout`, committed under the lock every unit begins under: while `readout` is the run under way
-    /// and still live, the run ends cancelled and the offer is spent in that one step, so no pull begins a run in
-    /// between. Then the offer is withdrawn. Whether it cancelled.
+    /// and still live, the run ends cancelled and this side withdraws the offer in that one step, so no pull begins a
+    /// run in between, and nothing is left for the offer's end to report. Then the offer is withdrawn from the far
+    /// side. Whether it cancelled.
     @MainActor
     private func cancel(_ readout: ClipboardTransferOperation) -> Bool {
         let cancelled = state.withLock { state -> Bool in
             guard state.readout === readout, readout.endCancelledIfLive() else { return false }
-            state.spent = true
+            if state.withdrawal == nil { state.withdrawal = .retired }
             return true
         }
         guard cancelled else { return false }
         withdraw()
         return true
+    }
+}
+
+/// How an offer's end leaves a run of pulls of it that it cut short — this side's pulls of the far side's offer
+/// (``ClipboardRemoteOffer``), or the far side's of this side's (``ClipboardOfferServes``).
+enum ClipboardOfferCut: Sendable, Equatable {
+    /// The run retires unreported.
+    case retired
+    /// The run fails with this.
+    case failed(ClipboardTransferFailure)
+
+    /// The run fails, interrupted.
+    static let interrupted = Self.failed(.interrupted(fileCount: nil))
+
+    /// Whether a pull that ended with `error`, on either side of it, ended only because its offer did
+    /// (`ITEM_OFFER_STALE`): its run is unfinished, and the offer's end, which says why, decides how the run ends,
+    /// whichever of the two is heard first.
+    static func endedWithOffer(_ error: WireError) -> Bool {
+        error.code == .itemOfferStale
     }
 }
 

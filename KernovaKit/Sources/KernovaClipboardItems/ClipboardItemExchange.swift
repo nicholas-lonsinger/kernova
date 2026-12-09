@@ -74,8 +74,8 @@ public final class ClipboardItemExchange {
 
     /// How the far side's offer stopped being this end's clipboard.
     public enum RemoteEnding: Sendable, Equatable {
-        /// The far side withdrew it — its clipboard moved on, it offered anew, or, the host, its user cancelled this
-        /// side's pulls of it; the withdrawal does not say which.
+        /// The far side withdrew it — its clipboard moved on, it offered anew, it could no longer supply what it
+        /// offered, or, the host, its user cancelled this side's pulls of it; the withdrawal does not say which.
         case byFarSide
         /// This side made a copy of its own.
         case superseded
@@ -216,7 +216,7 @@ public final class ClipboardItemExchange {
     /// each of the host's this end has yet to answer is refused `DISABLED_BY_POLICY`.
     func setGate(_ gate: ClipboardOfferGate) {
         self.gate = gate
-        withdrawLocal(.disabledByPolicy)
+        withdrawLocal(.settingChanged)
         for token in reading { link?.releaseOffer(token) }
         reading.removeAll()
         if let request { link?.withdrawOffer(request.token, code: .disabledByPolicy) }
@@ -257,7 +257,7 @@ public final class ClipboardItemExchange {
         // A far-side offer still being read predates this side's offer too.
         for token in reading { link.releaseOffer(token) }
         reading.removeAll()
-        withdrawLocal()
+        withdrawLocal(.offeredAnew)
         let token = Self.freshToken()
         local = .opening(token: token, source: source)
         if let reports {
@@ -292,7 +292,7 @@ public final class ClipboardItemExchange {
         case .opening(_, let offered), .open(_, let offered):
             guard offered === source else { return }
             logger.log(.notice, "The clipboard moved on from what this side offered: the offer is withdrawn")
-            withdrawLocal()
+            withdrawLocal(.movedOn)
         case .none:
             return
         }
@@ -321,7 +321,7 @@ public final class ClipboardItemExchange {
     private func servesCancelled(_ token: Data) {
         guard openLocal?.token == token else { return }
         logger.log(.notice, "A Cancel withdrew this side's clipboard offer from the far side")
-        withdrawLocal()
+        withdrawLocal(.cancelled)
     }
 
     /// Sends `offer` on `link`, hearing on the main actor whether it opened.
@@ -342,17 +342,60 @@ public final class ClipboardItemExchange {
         }
     }
 
-    /// Withdraws this side's offer, sent or open, RESET with `code`: `CANCELLED` when this end's clipboard moved
-    /// on or this side offers anew, `DISABLED_BY_POLICY` when the clipboard setting changed, `CAPABILITY_WITHDRAWN`
-    /// when this side can no longer offer for another reason (``ending(_:)`` reads each). The far side's offer, if
-    /// it is this end's clipboard, stays so.
-    func withdrawLocal(_ code: ErrorCode = .cancelled) {
-        switch local {
-        case .none: break
-        case .opening(let token, _): abandoned[token] = code
-        case .open(let token, _): link?.withdrawOffer(token, code: code)
+    /// Why this side withdraws its offer.
+    enum Withdrawal {
+        /// The clipboard it was read from moved on.
+        case movedOn
+        /// This side offers its clipboard again, as it stands.
+        case offeredAnew
+        /// The far side's offer became this end's clipboard.
+        case farSideOffered
+        /// What it was read from can no longer supply a representation it offers.
+        case unavailable
+        /// This side's user cancelled the far side's pulls of it on their readout.
+        case cancelled
+        /// The clipboard setting changed.
+        case settingChanged
+        /// This side may no longer offer.
+        case mayNotOffer
+
+        /// The code the offer is RESET with, as ``ClipboardItemExchange/ending(_:)`` reads it at the far side.
+        var code: ErrorCode {
+            switch self {
+            case .movedOn, .offeredAnew, .farSideOffered, .unavailable, .cancelled: .cancelled
+            case .settingChanged: .disabledByPolicy
+            case .mayNotOffer: .capabilityWithdrawn
+            }
         }
+
+        /// How it leaves a run of the far side's pulls of the offer that it cuts short. One this side's user chose —
+        /// a Cancel, or the clipboard offered again, which the far side's clipboard then holds — is reported by
+        /// nothing, and neither is one that follows the far side's own copy.
+        var cut: ClipboardOfferCut {
+            switch self {
+            case .movedOn: .failed(.sourceChanged)
+            case .unavailable: .failed(.itemFailed(.unsupplied))
+            case .offeredAnew, .farSideOffered, .cancelled: .retired
+            case .settingChanged, .mayNotOffer: .interrupted
+            }
+        }
+    }
+
+    /// Withdraws this side's offer, sent or open, for `withdrawal`, which its serves hear before the end it causes.
+    /// The far side's offer, if it is this end's clipboard, stays so.
+    func withdrawLocal(_ withdrawal: Withdrawal) {
+        let withdrawn = local
         local = .none
+        switch withdrawn {
+        case .none:
+            return
+        case .opening(let token, _):
+            offerServes.withLock { $0[token] }?.withdrawing(withdrawal.cut)
+            abandoned[token] = withdrawal.code
+        case .open(let token, _):
+            offerServes.withLock { $0[token] }?.withdrawing(withdrawal.cut)
+            link?.withdrawOffer(token, code: withdrawal.code)
+        }
     }
 
     /// Ends the far side's offer as this end's clipboard, this side's own copy superseding it, and releases it: this
@@ -360,7 +403,7 @@ public final class ClipboardItemExchange {
     private func supersedeRemote() {
         guard let remote else { return }
         self.remote = nil
-        remote.release(.letGo)
+        remote.release(.retired)
         onRemoteOfferEnded?(remote, .superseded)
     }
 
@@ -496,7 +539,7 @@ public final class ClipboardItemExchange {
             switch error {
             case .unavailable:
                 // What the offer was read from is gone, so it can serve nothing more: it ends.
-                if openLocal?.source === source { withdrawLocal() }
+                if openLocal?.source === source { withdrawLocal(.unavailable) }
                 return .init(.failure(WireError(.itemRepresentationUnavailable, debugDetail: "the source is gone")))
             case .readFailed:
                 return .init(.failure(WireError(.readFailed, debugDetail: "the source could not be read")))
@@ -554,7 +597,7 @@ public final class ClipboardItemExchange {
             guard let remote, remote.token == token else { return }
             self.remote = nil
             let ending = Self.ending(closure)
-            remote.close(ending == .byFarSide ? .sourceChanged : .interrupted)
+            remote.close(ending == .byFarSide ? .failed(.sourceChanged) : .interrupted)
             onRemoteOfferEnded?(remote, ending)
         case .clipboardRefused(let refusal):
             onRefusalTold?(refusal)
@@ -581,7 +624,7 @@ public final class ClipboardItemExchange {
     /// what it landed stays servable.
     func release(_ remote: ClipboardRemoteOffer) {
         if self.remote === remote { self.remote = nil }
-        remote.release(.letGo)
+        remote.release(.retired)
     }
 
     /// A Cancel on a readout of `remote`'s pulls spent it: while it is this end's clipboard, it is released and
@@ -589,7 +632,7 @@ public final class ClipboardItemExchange {
     private func cancelledHere(_ remote: ClipboardRemoteOffer) {
         guard self.remote === remote else { return }
         self.remote = nil
-        remote.release(.letGo)
+        remote.release(.retired)
         onRemoteOfferEnded?(remote, .cancelledHere)
     }
 
@@ -634,7 +677,7 @@ public final class ClipboardItemExchange {
         }
         if request?.answer == header.token { request = nil }
         let remote = remoteOffer(header, items, on: link)
-        withdrawLocal()
+        withdrawLocal(.farSideOffered)
         self.remote = remote
         logger.log(.notice, "Received a clipboard offer: \(items.count, privacy: .public) item(s)")
         onRemoteOffer?(remote)
@@ -779,7 +822,7 @@ public final class ClipboardServeWaits: Sendable {
                 }
             }
             for wait in waits {
-                wait.answer(.init(.failure(WireError(.itemRepresentationUnavailable, debugDetail: "the offer ended"))))
+                wait.answer(.init(.failure(WireError(.itemOfferStale, debugDetail: "the offer ended"))))
             }
         case .offerReceived, .offerEnded, .offerRequested, .requestEnded, .pullAdvanced, .pullEnded, .serveAdvanced,
             .clipboardRefused:
