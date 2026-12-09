@@ -248,8 +248,11 @@ enum Content: Hashable {
 }
 
 enum Atoms {
+    /// The names interned, the conversion property's a fixed one.
+    static let names = X11Atoms.names(conversionProperty: "KERNOVA_SELECTION_0000000000000000")
+
     static func named(_ name: String) -> X11Atom {
-        guard let index = X11Atoms.names.firstIndex(of: name) else { preconditionFailure("no atom \(name)") }
+        guard let index = names.firstIndex(of: name) else { preconditionFailure("no atom \(name)") }
         return X11Atom(UInt32(300 + index))
     }
 
@@ -260,7 +263,7 @@ enum Atoms {
     static let plainUTF8 = named("text/plain;charset=utf-8")
     static let png = named("image/png")
     static let incr = named("INCR")
-    static let property = named("KERNOVA_SELECTION")
+    static let property = named("KERNOVA_SELECTION_0000000000000000")
     /// Mutter's conversion property, which this client never interns.
     static let metaSelection = X11Atom(900)
 }
@@ -278,7 +281,7 @@ struct Simulation {
     /// tick old ends every transfer.
     static let deadlines = X11SelectionEngine.Deadlines(tickNanoseconds: 0, quietTicks: 2, closingTicks: 1)
     static let atoms: X11Atoms = {
-        guard let atoms = X11Atoms(interned: X11Atoms.names.map(Atoms.named)) else { preconditionFailure("atoms") }
+        guard let atoms = X11Atoms(interned: Atoms.names.map(Atoms.named)) else { preconditionFailure("atoms") }
         return atoms
     }()
 

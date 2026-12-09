@@ -70,9 +70,9 @@ struct X11WireTests {
     private static let magicCookie: [UInt8] = [0x00, 0x12] + Array("MIT-MAGIC-COOKIE-1".utf8)
 
     /// The bytes an engine whose publication of "hello" owns CLIPBOARD writes when a client asks it for UTF8_STRING
-    /// with property None, its event assembled by hand: atoms numbered from 300 in ``X11Atoms/names``' order.
+    /// with property None, its event assembled by hand: atoms numbered from 300 in the order of ``Atoms/names``.
     static func answerToObsoleteRequest() throws -> Data {
-        let atoms = try #require(X11Atoms(interned: X11Atoms.names.indices.map { X11Atom(UInt32(300 + $0)) }))
+        let atoms = try #require(X11Atoms(interned: Atoms.names.indices.map { X11Atom(UInt32(300 + $0)) }))
         var engine = X11SelectionEngine(
             setup: X11Setup(
                 root: X11Window(0x3C5), resourceBase: 0x00E0_0000, resourceMask: 0x001F_FFFF,
