@@ -137,9 +137,9 @@ final class PasteboardHolding: ClipboardHoldingSource {
 
     /// Serves what `route` names, reading its bytes now.
     ///
-    /// A pasteboard type is read only while the pasteboard still holds what was read, and its bytes are served only
-    /// if it still does once they are read: its change count only grows, so they are then the bytes of the copy read.
-    /// A pasteboard that moved on ends the serve as that move (``ClipboardServeError/movedOn``). A declared type that
+    /// A pasteboard type is read only while the pasteboard still holds what was read, and its bytes, or their absence,
+    /// count only if it still does once they are read: its change count only grows, so they are then the copy's. A
+    /// pasteboard that moved on ends the serve as that move (``ClipboardServeError/movedOn``). A declared type that
     /// yields no bytes while the copy stands, as while the app copying it is still writing them
     /// (docs/research/2026-12-09-pasteboard-copy-stages.md), is a read that failed. A drop's promise was called in
     /// before its pasteboard was read, and a copy's is called in on its first serve, into a fresh directory from the
@@ -157,9 +157,11 @@ final class PasteboardHolding: ClipboardHoldingSource {
             guard let pasteboard else { throw .unavailable }
             guard standsOnItsPasteboard else { throw .movedOn }
             let pasteboardItems = pasteboard.items
-            guard pasteboardItems.indices.contains(index) else { throw .unavailable }
-            let data = pasteboardItems[index].data(forType: NSPasteboard.PasteboardType(type))
+            let data =
+                pasteboardItems.indices.contains(index)
+                ? pasteboardItems[index].data(forType: NSPasteboard.PasteboardType(type)) : nil
             guard standsOnItsPasteboard else { throw .movedOn }
+            // The item count is part of the generation, so a pasteboard that stands still holds item `index`.
             guard let data else { throw .readFailed }
             return ClipboardServed(.bytes(data))
         case .fileContents(let reach):

@@ -14,7 +14,7 @@ bytes change when they arrive?
 `otool -arch arm64e -tV /usr/bin/pbcopy` shows it calling `declareTypes:owner:` with a nil owner (`mov x3, #0x0`),
 then `setString:forType:` on the same pasteboard.
 
-Every probe below is one build of the source at the end of this note, run on private named pasteboards, writer and
+Probes 1–6 are one build of the first source at the end of this note, run on private named pasteboards, writer and
 reader as separate processes, each scenario a fresh pasteboard. The writer repeats pbcopy's two calls, with a sleep
 between them or none; the reader runs in a tight loop.
 
@@ -25,6 +25,21 @@ between them or none; the reader runs in a tight loop.
 5. `clearContents()`, a 1 s gap, then `setString`: a `watch` reader.
 6. The cost of reading what a pasteboard declares, as `changeCount` plus each item's `types`, or as `changeCount` plus
    the item count plus `NSPasteboard.types`, over 20 readings of a pasteboard holding 1 or 1,000 items.
+
+A second build, the second source below, run the same way, probes types added to a copy already declared, and the
+pasteboard-level types:
+
+7. In one process: `declareTypes([a])`, then `addTypes([b])`; then `clearContents()`, `setData` of `a`, then of `b`.
+   After each call, a reading of the count, the item count, the first item's `types` and `NSPasteboard.types`.
+8. The two writes of 7 from a writer process, each with a 500 ms gap before its second type or none, and a `watch`
+   reader of the count, the item count and the first item's `types`; then 20 runs of each with no gap.
+9. One `NSFilePromiseProvider` item written with `writeObjects(_:)`, then `PasteboardSetPasteLocation` on the same
+   pasteboard, which names where a promise's files are to be written, with the reading of 7 before and after.
+   `NSFilePromiseReceiver.receivePromisedFiles(atDestination:options:operationQueue:reader:)` raised
+   `NSInternalInconsistencyException` on this pasteboard ("can only be called during -prepareForDragOperation:,
+   -performDragOperation:, and -concludeDragOperation:"), so the receiver itself was not run.
+10. The cost of four readings over 200 readings of a pasteboard holding 1 or 1,000 items: the count plus the item
+    count, plus the first item's `types`, plus `NSPasteboard.types`, and the count plus each item's `types`.
 
 ## Observed
 
@@ -45,18 +60,33 @@ between them or none; the reader runs in a tight loop.
    `setString` ran, the count still 1 (5).
 7. A reading of the count and each item's types took 0.33 ms at 1 item and 2.75 ms at 1,000; a reading of the count,
    the item count and `NSPasteboard.types` took 0.010 ms and 0.033 ms (6).
+8. `addTypes` and a `setData` of a type not declared yet each added the type to the first item's `types`, and to
+   `NSPasteboard.types`, the count and the item count unchanged (7).
+9. With the 500 ms gap the reader saw the first item declaring `a` alone for the whole gap, then both. With no
+   gap it saw that state in 1 of 20 `setData` runs and 2 of 20 `addTypes` runs (8).
+10. The promise item declared 5 types, and `NSPasteboard.types` listed 7: the 5, `Apple files promise pasteboard type`
+    and a `dyn.` type no item declares. `PasteboardSetPasteLocation` added `com.apple.pastelocation` to
+    `NSPasteboard.types`, 7 types to 8; the count, the item count and the item's own `types` were unchanged (9).
+11. Per reading, at 1 and at 1,000 items: the count and the item count 0.002 and 0.028 ms; with the first item's
+    `types` 0.007 and 0.030 ms; with `NSPasteboard.types` 0.005 and 0.030 ms; the count and each item's `types` 0.004
+    and 1.330 ms (10).
 
-Not measured: the general pasteboard, where other processes read every copy too; a copy written through
-`writeObjects(_:)` or an owner that provides its data on request; another macOS release.
+Not measured: the general pasteboard, where other processes read every copy too; the stages of a copy written
+through `writeObjects(_:)` or by an owner that provides its data on request; a type added to an item other than the
+first; another macOS release.
 
 ## Consequence
 
 A copy reaches the pasteboard in three states a reader can meet: taken, with no item (2, 5, 6); declared, its types
 listed and its bytes not yet there (2, 3); and written. The change count moves only on entering the first (1),
-matching Apple's `changeCount`, which "increments each time the pasteboard ownership changes". The item count and the
-declared types tell the first state from the second, and are as cheap to read as the count (7). Nothing a reader sees
-without asking for the bytes tells the second from the third (4): a read of a declared type that returns nil, the
-count unchanged, may be a read made while its copy is still writing it, and a read after it gets the bytes (3).
+matching Apple's `changeCount`, which "increments each time the pasteboard ownership changes". The item count tells
+the first state from the second. A copy can also declare a type after a reader has met it declaring the others, at
+the same count and item count, and that type lands in the first item (8, 9). The first item's `types` show it, and a
+paste location does not move them; `NSPasteboard.types` also lists types no item declares, and a paste location adds
+one (10). The count, the item count and the first item's `types` are as cheap to read as the count, where each item's
+`types` costs a call per item (7, 11). Nothing a reader sees without asking for the bytes tells the second state
+from the third (4): a read of a declared type that returns nil, the count unchanged, may be a read made while its copy
+is still writing it, and a read after it gets the bytes (3).
 
 ## Source
 
@@ -198,5 +228,150 @@ case "cost":
     }
 default:
     print("unknown command \(args[1])")
+}
+```
+
+The second build, for 7–10:
+
+```swift
+// Probes whether a type added to a copy's first item moves anything but that item's types, and whether a paste
+// location moves an item's types. Private named pasteboards only.
+// Build: swiftc -O pasteboard-types.swift -o pasteboard-types
+//
+//   same <name>                    declareTypes([a]) then addTypes([b]); clearContents, setData(a), setData(b)
+//   write <name> <gap-ms> <mode>   mode declare: declareTypes([a]), gap, addTypes([b]) + setData(b)
+//                                  mode set:     clearContents(), setData(a), gap, setData(b)
+//   watch <name> <seconds>         print every change of the count, the item count and the first item's types
+//   promise <name>                 one NSFilePromiseProvider item, then PasteboardSetPasteLocation
+//   items <name> <n>               write <n> items of two types each
+//   cost <name> <rounds>           time four readings of what a pasteboard declares
+import AppKit
+import ApplicationServices
+import Foundation
+
+let args = CommandLine.arguments
+let pasteboard = NSPasteboard(name: NSPasteboard.Name(args[2]))
+let start = Date()
+func ms() -> Double { Date().timeIntervalSince(start) * 1000 }
+func say(_ line: String) {
+    print(String(format: "%10.3f ms  ", ms()) + line)
+    fflush(stdout)
+}
+let a = NSPasteboard.PasteboardType("com.example.probe.a")
+let b = NSPasteboard.PasteboardType("com.example.probe.b")
+
+func state(_ label: String) {
+    let items = pasteboard.pasteboardItems ?? []
+    say(
+        "\(label): count=\(pasteboard.changeCount) items=\(items.count) "
+            + "first=\(items.first?.types.map(\.rawValue) ?? []) "
+            + "every=\(items.map { $0.types.count }) pbTypes=\((pasteboard.types ?? []).map(\.rawValue))")
+}
+
+final class Delegate: NSObject, NSFilePromiseProviderDelegate {
+    func filePromiseProvider(_ p: NSFilePromiseProvider, fileNameForType fileType: String) -> String { "x.txt" }
+    func filePromiseProvider(
+        _ p: NSFilePromiseProvider, writePromiseTo url: URL, completionHandler: @escaping ((any Error)?) -> Void
+    ) {
+        try? Data("promised".utf8).write(to: url)
+        completionHandler(nil)
+    }
+}
+
+switch args[1] {
+case "same":
+    pasteboard.declareTypes([a], owner: nil)
+    state("declareTypes([a])")
+    pasteboard.addTypes([b], owner: nil)
+    state("addTypes([b])")
+    pasteboard.setData(Data("A".utf8), forType: a)
+    pasteboard.setData(Data("B".utf8), forType: b)
+    state("setData a, b")
+    pasteboard.clearContents()
+    state("clearContents")
+    pasteboard.setData(Data("A".utf8), forType: a)
+    state("setData(a)")
+    pasteboard.setData(Data("B".utf8), forType: b)
+    state("setData(b)")
+case "write":
+    let gap = Double(args[3])!
+    if args[4] == "declare" {
+        pasteboard.declareTypes([a], owner: nil)
+        pasteboard.setData(Data("A".utf8), forType: a)
+        say("declared a, wrote a; count \(pasteboard.changeCount)")
+        usleep(useconds_t(gap * 1000))
+        pasteboard.addTypes([b], owner: nil)
+        pasteboard.setData(Data("B".utf8), forType: b)
+        say("added b, wrote b; count \(pasteboard.changeCount)")
+    } else {
+        pasteboard.clearContents()
+        pasteboard.setData(Data("A".utf8), forType: a)
+        say("cleared, set a; count \(pasteboard.changeCount)")
+        usleep(useconds_t(gap * 1000))
+        pasteboard.setData(Data("B".utf8), forType: b)
+        say("set b; count \(pasteboard.changeCount)")
+    }
+case "watch":
+    let seconds = Double(args[3])!
+    var last = ""
+    while ms() < seconds * 1000 {
+        let items = pasteboard.pasteboardItems ?? []
+        let line =
+            "count=\(pasteboard.changeCount) items=\(items.count) first=\(items.first?.types.map(\.rawValue) ?? [])"
+        if line != last {
+            say(line)
+            last = line
+        }
+    }
+case "promise":
+    let delegate = Delegate()
+    let provider = NSFilePromiseProvider(fileType: "public.plain-text", delegate: delegate)
+    pasteboard.clearContents()
+    pasteboard.writeObjects([provider])
+    state("promise written")
+    var ref: Pasteboard?
+    let created = PasteboardCreate(args[2] as CFString, &ref)
+    let destination = FileManager.default.temporaryDirectory
+    let set = PasteboardSetPasteLocation(ref!, destination as CFURL)
+    say("PasteboardCreate \(created), PasteboardSetPasteLocation \(set)")
+    state("after paste location")
+case "cost":
+    let rounds = Int(args[3])!
+    func time(_ label: String, _ body: () -> Int) {
+        _ = body()
+        var total = 0.0
+        var sink = 0
+        for _ in 0..<rounds {
+            let t0 = Date()
+            sink &+= body()
+            total += Date().timeIntervalSince(t0)
+        }
+        say("\(label): \(String(format: "%.3f", total / Double(rounds) * 1000)) ms per reading (\(sink))")
+    }
+    time("count + item count + first item's types") {
+        let items = pasteboard.pasteboardItems ?? []
+        return pasteboard.changeCount + items.count + (items.first?.types.count ?? 0)
+    }
+    time("count + item count + pasteboard types") {
+        pasteboard.changeCount + (pasteboard.pasteboardItems?.count ?? 0) + (pasteboard.types?.count ?? 0)
+    }
+    time("count + item count") {
+        pasteboard.changeCount + (pasteboard.pasteboardItems?.count ?? 0)
+    }
+    time("count + each item's types") {
+        pasteboard.changeCount + (pasteboard.pasteboardItems ?? []).map { $0.types.count }.reduce(0, +)
+    }
+case "items":
+    let n = Int(args[3])!
+    pasteboard.clearContents()
+    let items = (0..<n).map { index -> NSPasteboardItem in
+        let item = NSPasteboardItem()
+        item.setString("item \(index)", forType: .string)
+        item.setString("https://example.invalid/\(index)", forType: .URL)
+        return item
+    }
+    say("wrote \(n) items: \(pasteboard.writeObjects(items))")
+default:
+    print("unknown \(args[1])")
 }
 ```

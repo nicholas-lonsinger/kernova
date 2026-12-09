@@ -174,10 +174,14 @@ public final class FakePasteboard: ClipboardPasteboard, Sendable {
         writer.replaceFromAnotherProcess()
     }
 
-    /// The copy that took the pasteboard declares one item of `types`, writing none of their bytes: each reads as
-    /// nothing until ``writeDeclared(_:)``. The change count stays where the take moved it.
+    /// The copy that took the pasteboard declares `types` on its first item, after any it declared already, as
+    /// `declareTypes(_:owner:)`, `addTypes(_:owner:)` and `setData(_:forType:)` do, writing none of their bytes: each
+    /// reads as nothing until ``writeDeclared(_:)``. The change count stays where the take moved it.
     public func declareFromAnotherProcess(_ types: [NSPasteboard.PasteboardType]) {
-        state.withLock { $0.residents = [types.map { (type: $0, data: nil) }] }
+        state.withLock { state in
+            let declared = types.map { (type: $0, data: Data?.none) }
+            if state.residents.isEmpty { state.residents = [declared] } else { state.residents[0] += declared }
+        }
         changed.notify()
     }
 

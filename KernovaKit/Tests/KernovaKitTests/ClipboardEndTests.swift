@@ -207,4 +207,22 @@ struct ClipboardEndTests {
         let written = try await offCooperativePool { host.content(late, lateRequest) }
         #expect(written == .success(.inline(Data("h1".utf8))))
     }
+
+    @Test("A type a copy adds to its item after a poll read it is offered too")
+    func typeAddedToACopyIsOffered() async throws {
+        let pair = Pair(staging: staging.root, gate: .everyCopy)
+        try await pair.settle()
+        let pasteboard = pair.clipboard(.host).pasteboard
+
+        pasteboard.takeFromAnotherProcess()
+        pasteboard.declareFromAnotherProcess([PasteboardPairedClipboard.type(naming: "h1")])
+        pair.poll()
+        try await pair.settle()
+        pasteboard.declareFromAnotherProcess([PasteboardPairedClipboard.type(naming: "h2")])
+        pair.poll()
+        try await pair.settle()
+
+        let offer = try #require(pair.wire?.opened(.host).last)
+        #expect(Pair.name(of: offer.items) == "h1+h2")
+    }
 }

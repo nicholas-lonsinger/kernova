@@ -59,8 +59,8 @@ public struct ClipboardGeneration: Hashable, Sendable {
         self.init(count, items: 0, declaring: [])
     }
 
-    /// The generation of a clipboard whose replacements the platform counts as `count`, holding `items` items that
-    /// declare `declared`.
+    /// The generation of a clipboard whose replacements the platform counts as `count`, holding `items` items, the
+    /// first declaring `declared`.
     public init(_ count: Int, items: Int, declaring declared: [String]) {
         self.count = count
         self.items = items
@@ -292,8 +292,9 @@ public enum ClipboardServeError: Error, Equatable, Sendable {
     /// The clipboard no longer holds what the offer was read from (``ClipboardHoldingSource/whenMovedOn(_:)``): the
     /// offer ends as at that move, whichever saw it first. The wire's `ITEM_OFFER_STALE`.
     case movedOn
-    /// What the offer was read from is gone: the file was removed, or the route names nothing. The wire's
-    /// `ITEM_REPRESENTATION_UNAVAILABLE`.
+    /// What the offer was read from cannot serve the route: the route names nothing, a file it names is gone, the
+    /// copy's owner refused the type, what another connection promised did not come, or the clipboard closed or the
+    /// serve was cancelled before it ended. The wire's `ITEM_REPRESENTATION_UNAVAILABLE`.
     case unavailable
     /// The source is there and could not be read, or what produces it on a pull failed to. The wire's `READ_FAILED`.
     case readFailed

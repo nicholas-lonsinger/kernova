@@ -15,16 +15,12 @@ public struct FakePasteboardItem: ClipboardPasteboardItemReading, Sendable {
     private let bytes: [NSPasteboard.PasteboardType: Data]
     private let onRead: (@Sendable (NSPasteboard.PasteboardType) -> Void)?
 
-    /// Creates an item holding `representations`, in the order given, telling
-    /// `onRead` of every read of one.
-    public init(
-        _ representations: [(type: NSPasteboard.PasteboardType, data: Data)],
-        onRead: (@Sendable (NSPasteboard.PasteboardType) -> Void)? = nil
-    ) {
+    /// Creates an item holding `representations`, in the order given.
+    public init(_ representations: [(type: NSPasteboard.PasteboardType, data: Data)]) {
         self.types = representations.map(\.type)
         self.bytes = Dictionary(
             representations.map { ($0.type, $0.data) }, uniquingKeysWith: { _, latest in latest })
-        self.onRead = onRead
+        onRead = nil
     }
 
     /// Creates an item declaring `types` while serving only what `bytes` holds, telling `onRead` of every read of one.

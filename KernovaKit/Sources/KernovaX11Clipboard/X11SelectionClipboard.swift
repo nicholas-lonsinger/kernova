@@ -336,6 +336,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
         case .bytes(let bytes): continuation.resume(returning: .success(bytes))
         case .incremental: continuation.resume(returning: .success(Data()))
         case .tooLarge: continuation.resume(returning: .failure(.tooLarge(limitBytes: serve.byteCeiling)))
+        case .movedOn: continuation.resume(returning: .failure(.movedOn))
         case .unavailable: continuation.resume(returning: .failure(.unavailable))
         case .readFailed: continuation.resume(returning: .failure(.readFailed))
         }
@@ -408,14 +409,10 @@ private final class X11HoldingSource: ClipboardHoldingSource {
     /// Whether the clipboard still holds what this holding was read from.
     private var stands: Bool { clipboard?.currentGeneration == generation }
 
-    /// Serves `route` from `holder`: a serve the engine ends unavailable once the selection moved on ends as that
-    /// move, ``ClipboardServeError/movedOn``.
     func serve(_ route: ClipboardRoute, byteCeiling: UInt64) async throws(ClipboardServeError) -> ClipboardServed {
-        guard let clipboard, stands else { throw .movedOn }
-        guard let holder, let target = UInt32(exactly: route.number) else { throw .unavailable }
-        let served = await clipboard.serve(holder, target: X11Atom(target), byteCeiling: byteCeiling)
-        if case .failure(.unavailable) = served, !stands { throw .movedOn }
-        return ClipboardServed(.bytes(try served.get()))
+        guard let clipboard, let holder, let target = UInt32(exactly: route.number) else { throw .unavailable }
+        return ClipboardServed(
+            .bytes(try await clipboard.serve(holder, target: X11Atom(target), byteCeiling: byteCeiling).get()))
     }
 
     func whenMovedOn(_ handler: @escaping @MainActor () -> Void) {

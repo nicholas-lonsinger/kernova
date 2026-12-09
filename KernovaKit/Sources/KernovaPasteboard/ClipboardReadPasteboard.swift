@@ -32,11 +32,6 @@ public protocol ClipboardReadPasteboard: AnyObject {
     /// nothing.
     var items: [any ClipboardPasteboardItemReading] { get }
 
-    /// Every type the pasteboard's items declare; nil or empty when they
-    /// declare none. `NSPasteboard` reads them in one call, where asking
-    /// each item costs a call per item.
-    var types: [NSPasteboard.PasteboardType]? { get }
-
     /// The file promises the pasteboard holds, as
     /// `readObjects(forClasses: [NSFilePromiseReceiver.self])` returns them.
     @MainActor var filePromiseReceivers: [any FilePromiseReceiving] { get }
@@ -47,17 +42,16 @@ public protocol ClipboardReadPasteboard: AnyObject {
 }
 
 extension ClipboardReadPasteboard {
-    /// Every type its items declare, in item order.
-    public var types: [NSPasteboard.PasteboardType]? { items.flatMap(\.types) }
-
     /// What the pasteboard holds now, as a clipboard generation: its change count, then how many items it holds and
-    /// every type they declare. A copy moves the count as it takes the pasteboard and declares its types after; the
-    /// count is read first, so a copy landing between the reads leaves a generation no later one equals. Nothing here
-    /// moves when the bytes of a declared type arrive (docs/research/2026-12-09-pasteboard-copy-stages.md).
+    /// the types its first item declares, the one item a type added at the same count lands in
+    /// (`addTypes(_:owner:)`, `setData(_:forType:)`). The count is read first, so a copy landing between the reads
+    /// leaves a generation no later one equals. Nothing here moves when the bytes of a declared type arrive, nor when
+    /// a promise's receiver sets the pasteboard's paste location (docs/research/2026-12-09-pasteboard-copy-stages.md).
     var generation: ClipboardGeneration {
         let count = changeCount
-        let held = items.count
-        return ClipboardGeneration(count, items: held, declaring: (types ?? []).map(\.rawValue))
+        let items = items
+        return ClipboardGeneration(
+            count, items: items.count, declaring: (items.first?.types ?? []).map(\.rawValue))
     }
 }
 

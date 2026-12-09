@@ -91,7 +91,10 @@ public struct X11SelectionEngine: Hashable, Sendable {
         case incremental
         /// The owner answered with more bytes than the serve keeps; what came is not kept.
         case tooLarge
-        /// The holder no longer holds the selection, or refused the target.
+        /// The selection moved on from the holder before its owner answered: another owner took it, or this client
+        /// wrote, the serve asked while that change was still resolving included.
+        case movedOn
+        /// The holder does not list the target, or its owner refused it.
         case unavailable
         /// The owner answered with a property longer than one read takes.
         case readFailed
@@ -1051,8 +1054,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
     }
 
     /// Ends every read still measuring, and every serve whose conversion the owner has not answered, an owner change or
-    /// an own write having made what it asks for stale: a serve fails, and each read returned is to be answered again
-    /// from what the selection holds. The conversion's window stays until its owner answers or ends its `INCR`
+    /// an own write having made what it asks for stale: a serve ends moved on, and each read returned is to be answered
+    /// again from what the selection holds. The conversion's window stays until its owner answers or ends its `INCR`
     /// answer: an X11 client answering into a window that is gone is sent an error Xlib's default handler exits on.
     private mutating func abandonConversions(_ outputs: inout [Output]) -> [Int] {
         var reads: [Int] = []
@@ -1061,7 +1064,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
             switch conversions[index].purpose {
             case .targets where unanswered: break
             case .size(let read, _, _): reads.append(read)
-            case .serve(let id, _, _) where unanswered: outputs.append(.serveEnded(id: id, .unavailable))
+            case .serve(let id, _, _) where unanswered: outputs.append(.serveEnded(id: id, .movedOn))
             case .targets, .serve, .abandoned: continue
             }
             conversions[index].purpose = .abandoned
@@ -1113,9 +1116,10 @@ public struct X11SelectionEngine: Hashable, Sendable {
     private mutating func serve(
         _ id: Int, _ holder: Holder, _ target: X11Atom, _ ceiling: Int, _ outputs: inout [Output]
     ) {
-        guard standing == .others(holder), resolution == nil, holder.targets.contains(target) else {
-            return outputs.append(.serveEnded(id: id, .unavailable))
+        guard standing == .others(holder), resolution == nil else {
+            return outputs.append(.serveEnded(id: id, .movedOn))
         }
+        guard holder.targets.contains(target) else { return outputs.append(.serveEnded(id: id, .unavailable)) }
         convert(target, time: holder.time, for: .serve(id: id, ceiling: ceiling, taken: 0), &outputs)
     }
 
