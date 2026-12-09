@@ -2540,10 +2540,8 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
   /// reset MALFORMED_MESSAGE. 0 on every other kind.
   public var count: UInt32 = 0
 
-  /// OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes.
-  /// OFFER_ASK_REFUSED: the most bytes the peer's clipboard takes, when that is
-  /// why it did not take them; 0 when the peer does not know why. 0 on every
-  /// other kind.
+  /// OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes. 0
+  /// on every other kind.
   public var limit: UInt64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()

@@ -25,7 +25,7 @@ enum ClipboardFileReach: Sendable {
 }
 
 /// What one read of a pasteboard holds, served by the routes its facts name: the Mac's
-/// ``ClipboardHoldingSource``, built by ``ClipboardPasteboardReader``. No byte is read until ``serve(_:)``.
+/// ``ClipboardHoldingSource``, built by ``ClipboardPasteboardReader``. No byte is read until ``serve(_:byteCeiling:)``.
 @MainActor
 final class PasteboardHolding: ClipboardHoldingSource {
     /// Where the bytes a route names come from.
@@ -147,8 +147,9 @@ final class PasteboardHolding: ClipboardHoldingSource {
     /// main actor, downloading the file when it is dataless (``DatalessMaterialization/on``); a FILE or FOLDER is read
     /// by the item source serving the pull, under the grant served beside it. A copied file or folder is served from
     /// wherever its bookmark resolves now; one whose bookmark no longer resolves is gone. What another connection
-    /// promised is pulled through that connection's puller now.
-    func serve(_ route: ClipboardRoute) async throws(ClipboardServeError) -> ClipboardServed {
+    /// promised is pulled through that connection's puller now. Each is read whole, so the pull holds it to its
+    /// ceiling.
+    func serve(_ route: ClipboardRoute, byteCeiling _: UInt64) async throws(ClipboardServeError) -> ClipboardServed {
         guard origins.indices.contains(route.number) else { throw .unavailable }
         switch origins[route.number] {
         case .pasteboard(let index, let type):

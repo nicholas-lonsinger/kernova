@@ -955,10 +955,8 @@ message ClipboardRefusal {
   // COPY_ITEMS_SKIPPED and OFFER_FILES_LEFT_OUT: at least 1, else the OPEN is
   // reset MALFORMED_MESSAGE. 0 on every other kind.
   uint32 count = 2;
-  // OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes.
-  // OFFER_ASK_REFUSED: the most bytes the peer's clipboard takes, when that is
-  // why it did not take them; 0 when the peer does not know why. 0 on every
-  // other kind.
+  // OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes. 0
+  // on every other kind.
   uint64 limit = 3;
 }
 

@@ -13,8 +13,12 @@ import Foundation
 /// The cap is a **timeout budget**, not a bandwidth or memory guard: a promised
 /// file's bytes pull synchronously inside the consumer's `provideData` callback,
 /// which a Finder paste abandons at 60 s and `NSPasteboard.dataForType(_:)` at
-/// 120 s (docs/research/2026-07-27-pasteboard-promise-deadlines.md). Both ends
-/// of the wire enforce the same figure, pushed host→guest in `PolicyUpdate`.
+/// 120 s (docs/research/2026-07-27-pasteboard-promise-deadlines.md). A GNOME
+/// guest's paste is shorter still: Mutter cancels a paste whose owner has not
+/// begun answering in 15 s (`meta_selection_transfer_async`, Mutter 41 and
+/// later; observed on 50.1 and 51.1, #2264), and the agent answers once the
+/// bytes have landed. Both ends of the wire enforce the same figure, pushed
+/// host→guest in `PolicyUpdate`.
 public enum ClipboardPasteLimit {
     /// The ceiling when the user has expressed no preference: 2 GiB.
     ///

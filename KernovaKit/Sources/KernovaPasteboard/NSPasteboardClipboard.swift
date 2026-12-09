@@ -37,7 +37,7 @@ public final class NSPasteboardClipboard: PlatformClipboard {
 
     public var glance: ClipboardGlance { ClipboardSnapshotPolicy.glance(of: pasteboard.items) }
 
-    public var onAskRefused: (@MainActor (_ limitBytes: Int?) -> Void)? {
+    public var onAskRefused: (@MainActor () -> Void)? {
         get { publisher.onAskRefused }
         set { publisher.onAskRefused = newValue }
     }

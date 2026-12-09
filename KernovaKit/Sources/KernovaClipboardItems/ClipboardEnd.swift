@@ -109,7 +109,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         exchange.onServed = { [weak self] in self?.emit(.served) }
         exchange.onLanded = { [weak self] in self?.emit(.landed) }
         exchange.onRefusalTold = { [weak self] in self?.emit(.refusalTold($0)) }
-        clipboard.onAskRefused = { [weak self] in self?.emit(.askRefused(limitBytes: $0)) }
+        clipboard.onAskRefused = { [weak self] in self?.emit(.askRefused) }
     }
 
     /// When this side offers.

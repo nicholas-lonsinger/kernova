@@ -69,7 +69,9 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         /// The bytes, the staged file's mapped.
         var bytes: Data? {
             switch self {
-            case .staged(let url): try? Data(contentsOf: url, options: .mappedIfSafe)
+            // Not `.mappedIfSafe`, which swift-foundation reads into memory outside Darwin
+            // (`shouldMapFileDescriptor` in `Data+Reading.swift`, swift-6.4.3-RELEASE).
+            case .staged(let url): try? Data(contentsOf: url, options: .alwaysMapped)
             case .memory(let data): data
             }
         }

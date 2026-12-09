@@ -328,6 +328,10 @@ private struct Handshake {
         guard let maximum = X11Wire.bigRequestsMaximum(try reply("BigReqEnable")) else {
             throw .malformedReply("BigReqEnable")
         }
+        guard maximum >= X11SelectionEngine.leastMaximumRequestBytes else {
+            throw .missingExtension(
+                "BIG-REQUESTS of \(X11SelectionEngine.leastMaximumRequestBytes) bytes, not \(maximum)")
+        }
         var interned: [X11Atom] = []
         for name in X11Atoms.names {
             guard let atom = X11Wire.internedAtom(try reply("InternAtom \(name)")), atom != .none else {

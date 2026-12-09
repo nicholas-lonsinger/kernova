@@ -59,7 +59,7 @@ struct PasteboardFileAccessTests {
 
     /// The FILE `source` serves of its first item, which the caller holds its grant while it has.
     private func servedFile(of source: ClipboardLocalOffer?) async throws -> (url: URL, served: ClipboardServed) {
-        let served = try await #require(source).serve(item: 0, representation: 0)
+        let served = try await #require(source).serve(item: 0, representation: 0, byteCeiling: .max)
         guard case .file(let url) = served.representation else { throw NotAFile(served: served.representation) }
         return (url, served)
     }

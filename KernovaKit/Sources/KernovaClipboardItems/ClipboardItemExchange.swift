@@ -529,7 +529,8 @@ public final class ClipboardItemExchange {
         }
         let source = offered.source
         do throws(ClipboardServeError) {
-            let served = try await source.serve(item: Int(request.item), representation: Int(request.representation))
+            let served = try await source.serve(
+                item: Int(request.item), representation: Int(request.representation), byteCeiling: request.byteCeiling)
             onServed?()
             switch served.representation {
             case .bytes(let data):
@@ -545,6 +546,9 @@ public final class ClipboardItemExchange {
                 return .init(.failure(WireError(.itemRepresentationUnavailable, debugDetail: "the source is gone")))
             case .readFailed:
                 return .init(.failure(WireError(.readFailed, debugDetail: "the source could not be read")))
+            case .tooLarge(let limitBytes):
+                return .init(
+                    .failure(WireError(.tooLarge, limit: limitBytes, debugDetail: "the source holds more than it")))
             }
         }
     }

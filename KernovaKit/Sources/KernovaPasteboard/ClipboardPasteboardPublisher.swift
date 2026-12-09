@@ -152,7 +152,7 @@ public final class ClipboardPasteboardPublisher {
 
     /// Hears each consumer's ask of a promised type whose bytes the pasteboard did not take, so the consumer got
     /// nothing; the pasteboard says nothing of why.
-    public var onAskRefused: (@MainActor (_ limitBytes: Int?) -> Void)?
+    public var onAskRefused: (@MainActor () -> Void)?
 
     /// Creates a publisher over `pasteboard`, recording each write in `ledger`.
     public init(
@@ -196,7 +196,7 @@ public final class ClipboardPasteboardPublisher {
             let provide = spec.provide
             let provider = LazyClipboardDataProvider(
                 provide: { Self.screened(provide($0.rawValue), servedAs: $0.rawValue) },
-                onRefused: { [weak self] _ in MainActorBridge.async { self?.onAskRefused?(nil) } },
+                onRefused: { [weak self] _ in MainActorBridge.async { self?.onAskRefused?() } },
                 onProvided: { read.provided($0, item: index) },
                 onFinished: { registry.release($0) })
             providers.append(provider)

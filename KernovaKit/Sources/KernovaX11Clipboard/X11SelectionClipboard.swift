@@ -7,6 +7,7 @@ import Foundation
 
 import KernovaClipboardItems
 import KernovaLogging
+import KernovaStaging
 import KernovaSynchronization
 import KernovaWire
 
@@ -14,18 +15,20 @@ import KernovaWire
 /// ``X11SelectionEngine`` holds it, fed the server's packets in the order the server sent them and every call made
 /// here, its requests sent in the order it numbered them.
 ///
-/// X11 keeps nothing beside the owner, so a retraction of either withdrawal empties the clipboard. One flavor of a
-/// holding or a publication is at most one request's worth of bytes: an owner's `INCR` property fails its serve, and a
-/// consumer's ask for more is refused.
+/// X11 keeps nothing beside the owner, so a retraction of either withdrawal empties the clipboard. A holding's flavor
+/// its owner answers by `INCR` is spilled to a file under the staging root as it arrives, up to the pull's ceiling, and
+/// served mapped.
 @MainActor
 public final class X11SelectionClipboard: PlatformClipboard {
     public let vocabulary: any ClipboardTypeVocabulary = X11TypeVocabulary()
-    public var onAskRefused: (@MainActor (_ limitBytes: Int?) -> Void)?
+    /// Never called: an X11 consumer is answered whatever it asks for.
+    public var onAskRefused: (@MainActor () -> Void)?
 
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "X11Clipboard")
 
     private let setup: X11Setup
     private let channel: X11Channel
+    private let stagingRoot: ProcessStagingRoot
     private let connectionLost: @MainActor () -> Void
     private let inbox: MainActorInbox
     private var engine: X11SelectionEngine
@@ -37,18 +40,29 @@ public final class X11SelectionClipboard: PlatformClipboard {
     private var nextPublication = 0
     /// Each read waiting, to hear what it found and the generation it found it at.
     private var reads: [Int: CheckedContinuation<(X11SelectionEngine.Reading, Int), Never>] = [:]
-    private var serves: [Int: CheckedContinuation<X11SelectionEngine.Served, Never>] = [:]
+    private var serves: [Int: Serve] = [:]
     private var nextCall = 0
     /// Every holding source waiting to hear the clipboard move on from it.
     private var waitingSources: [X11HoldingSource] = []
     private var observers: [(observation: Weak<Observation>, changed: @MainActor () -> Void)] = []
 
-    /// The clipboard of `connection`'s server, which it starts reading; `connectionLost` hears once that the
-    /// connection ended, every publication and holding gone with it, unless it ended after ``close()`` began.
-    public init(connection: X11Connection, connectionLost: @escaping @MainActor () -> Void) {
+    /// A serve waiting: what hears its end, the most bytes it keeps, and the file its `INCR` chunks go to.
+    private struct Serve {
+        let continuation: CheckedContinuation<Result<Data, ClipboardServeError>, Never>
+        let byteCeiling: UInt64
+        var spill: X11ReadSpill?
+    }
+
+    /// The clipboard of `connection`'s server, which it starts reading, spilling what it reads by `INCR` under
+    /// `stagingRoot`; `connectionLost` hears once that the connection ended, every publication and holding gone with
+    /// it, unless it ended after ``close()`` began.
+    public init(
+        connection: X11Connection, stagingRoot: ProcessStagingRoot, connectionLost: @escaping @MainActor () -> Void
+    ) {
         let inbox = MainActorInbox()
         let target = Target()
         self.inbox = inbox
+        self.stagingRoot = stagingRoot
         setup = connection.setup
         channel = connection.start(
             received: { packets in inbox.send { target.clipboard?.received(packets) } },
@@ -138,8 +152,9 @@ public final class X11SelectionClipboard: PlatformClipboard {
 
     /// Ends this clipboard as the connection's end would — every read and serve waiting ends, every publication is
     /// released, and every consumer waiting on a paste is refused — and gives the selection up; returns once the
-    /// server has taken every request this clipboard sent, or once the connection has ended, and closes the
-    /// connection without calling `connectionLost`.
+    /// server has taken every request this clipboard sent and every `INCR` transfer has ended, the consumer's
+    /// streamed to its end and the owner's read and discarded to theirs, or once the connection has ended, and closes
+    /// the connection without calling `connectionLost`.
     public func close() async {
         guard !ended else { return }
         drain()
@@ -189,7 +204,10 @@ public final class X11SelectionClipboard: PlatformClipboard {
         for read in reads.values { read.resume(returning: (.holds(nil, []), engine.generation)) }
         let serves = serves
         self.serves = [:]
-        for serve in serves.values { serve.resume(returning: .unavailable) }
+        for serve in serves.values {
+            serve.spill?.discard()
+            serve.continuation.resume(returning: .failure(.unavailable))
+        }
         let publications = publications
         self.publications = [:]
         for publication in publications.values { publication.released() }
@@ -217,18 +235,80 @@ public final class X11SelectionClipboard: PlatformClipboard {
                 changed()
             case .readEnded(let id, let reading):
                 reads.removeValue(forKey: id)?.resume(returning: (reading, engine.generation))
+            case .serveChunk(let id, let chunk):
+                spill(chunk, of: id)
             case .serveEnded(let id, let served):
-                serves.removeValue(forKey: id)?.resume(returning: served)
+                serveEnded(id, served)
             case .pull(let id, let publication, let item, let representation):
                 let inbox = inbox
                 publications[publication]?.publication.puller.pullBytes(item: item, representation: representation) {
                     [weak self] bytes in
                     inbox.send { self?.pulled(id, bytes) }
                 }
-            case .askRefused(let limitBytes):
-                Self.logger.log(.notice, "A consumer asked for more bytes than one X11 request carries: refused")
-                onAskRefused?(limitBytes)
             }
+        }
+    }
+
+    // MARK: Serves
+
+    /// Appends `chunk` of serve `id`'s `INCR` answer to its spill, opened at its first chunk; the engine reads the
+    /// next once it is written.
+    private func spill(_ chunk: Data, of id: Int) {
+        guard var serve = serves[id] else { return }
+        if serve.spill == nil {
+            let directory = stagingRoot.url.appendingPathComponent("x11-reads", isDirectory: true)
+            do {
+                try stagingRoot.createDirectory(at: directory)
+                serve.spill = try X11ReadSpill(in: directory)
+                Self.logger.log(.notice, "A holding's owner answers by INCR: its chunks go to a spill as they come")
+            } catch {
+                Self.logger.log(
+                    .error, "Cannot spill a copy read by INCR: \(String(describing: error), privacy: .public)")
+                return fail(id, .readFailed)
+            }
+            serves[id] = serve
+        }
+        let inbox = inbox
+        serve.spill?.write(chunk) { [weak self] written in
+            inbox.send { self?.spilled(id, written: written) }
+        }
+    }
+
+    private func spilled(_ id: Int, written: Bool) {
+        guard serves[id] != nil else { return }
+        guard written else {
+            Self.logger.log(.error, "Cannot write a copy read by INCR to its spill")
+            return fail(id, .readFailed)
+        }
+        apply(engine.handle(.taken(id: id)))
+    }
+
+    /// Ends serve `id` with `error`: its spill goes, and the engine reads what its owner still sends and discards it.
+    private func fail(_ id: Int, _ error: ClipboardServeError) {
+        guard let serve = serves.removeValue(forKey: id) else { return }
+        serve.spill?.discard()
+        serve.continuation.resume(returning: .failure(error))
+        apply(engine.handle(.abandon(id: id)))
+    }
+
+    private func serveEnded(_ id: Int, _ served: X11SelectionEngine.Served) {
+        guard let serve = serves.removeValue(forKey: id) else { return }
+        let continuation = serve.continuation
+        if case .incremental = served, let spill = serve.spill {
+            let logger = Self.logger
+            return spill.finish { bytes in
+                logger.log(
+                    .notice, "Read \(bytes?.count ?? 0, privacy: .public) bytes by INCR; served from the spill mapped")
+                continuation.resume(returning: bytes.map { .success($0) } ?? .failure(.readFailed))
+            }
+        }
+        serve.spill?.discard()
+        switch served {
+        case .bytes(let bytes): continuation.resume(returning: .success(bytes))
+        case .incremental: continuation.resume(returning: .success(Data()))
+        case .tooLarge: continuation.resume(returning: .failure(.tooLarge(limitBytes: serve.byteCeiling)))
+        case .unavailable: continuation.resume(returning: .failure(.unavailable))
+        case .readFailed: continuation.resume(returning: .failure(.readFailed))
         }
     }
 
@@ -254,14 +334,23 @@ public final class X11SelectionClipboard: PlatformClipboard {
 
     fileprivate var currentGeneration: Int { engine.generation }
 
+    /// `holder`'s `target`, no more than `byteCeiling` bytes of it; a cancelled serve ends at once, and what its owner
+    /// still sends is read and discarded.
     fileprivate func serve(
-        _ holder: X11SelectionEngine.Holder, target: X11Atom
-    ) async -> X11SelectionEngine.Served {
-        await withCheckedContinuation { continuation in
-            nextCall += 1
-            serves[nextCall] = continuation
-            guard !ended else { return drain() }
-            apply(engine.handle(.serve(id: nextCall, holder, target: target)))
+        _ holder: X11SelectionEngine.Holder, target: X11Atom, byteCeiling: UInt64
+    ) async -> Result<Data, ClipboardServeError> {
+        nextCall += 1
+        let id = nextCall
+        let inbox = inbox
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                serves[id] = Serve(continuation: continuation, byteCeiling: byteCeiling)
+                guard !ended else { return drain() }
+                apply(
+                    engine.handle(.serve(id: id, holder, target: target, ceiling: Int(clamping: byteCeiling))))
+            }
+        } onCancel: { [weak self] in
+            inbox.send { self?.fail(id, .unavailable) }
         }
     }
 
@@ -287,15 +376,12 @@ private final class X11HoldingSource: ClipboardHoldingSource {
         self.holder = holder
     }
 
-    func serve(_ route: ClipboardRoute) async throws(ClipboardServeError) -> ClipboardServed {
+    func serve(_ route: ClipboardRoute, byteCeiling: UInt64) async throws(ClipboardServeError) -> ClipboardServed {
         guard let clipboard, clipboard.currentGeneration == generation, let holder,
             let target = UInt32(exactly: route.number)
         else { throw .unavailable }
-        switch await clipboard.serve(holder, target: X11Atom(target)) {
-        case .bytes(let bytes): return ClipboardServed(.bytes(bytes))
-        case .unavailable: throw .unavailable
-        case .readFailed: throw .readFailed
-        }
+        return ClipboardServed(
+            .bytes(try await clipboard.serve(holder, target: X11Atom(target), byteCeiling: byteCeiling).get()))
     }
 
     func whenMovedOn(_ handler: @escaping @MainActor () -> Void) {

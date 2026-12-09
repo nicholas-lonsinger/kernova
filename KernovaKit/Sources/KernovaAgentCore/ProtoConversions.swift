@@ -270,9 +270,8 @@ public enum ClipboardRefusalValue: Sendable, Equatable {
     /// Its clipboard did not take the far side's offer.
     case offerNotPublished
     /// Something on its side asked its clipboard for the far side's published offer, and the clipboard did not take
-    /// the bytes: the asker got nothing. Over `limitBytes`, the most the clipboard takes, when that is why; nil when
-    /// the side does not know why.
-    case offerAskRefused(limitBytes: Int?)
+    /// the bytes: the asker got nothing.
+    case offerAskRefused
 
     /// A peer's `ClipboardRefusal`; nil for one the schema has reset `MALFORMED_MESSAGE`.
     init?(_ wire: Kernova_V2_ClipboardRefusal) {
@@ -284,7 +283,7 @@ public enum ClipboardRefusalValue: Sendable, Equatable {
         case .offerFilesLeftOut where count > 0: self = .offerFilesLeftOut(count: count, limitBytes: limit)
         case .offerTooLarge: self = .offerTooLarge(limitBytes: limit)
         case .offerNotPublished: self = .offerNotPublished
-        case .offerAskRefused: self = .offerAskRefused(limitBytes: limit > 0 ? limit : nil)
+        case .offerAskRefused: self = .offerAskRefused
         case .copyItemsSkipped, .offerFilesLeftOut, .unspecified, .UNRECOGNIZED: return nil
         }
     }
@@ -307,9 +306,8 @@ public enum ClipboardRefusalValue: Sendable, Equatable {
             wire.limit = UInt64(clamping: limitBytes)
         case .offerNotPublished:
             wire.kind = .offerNotPublished
-        case .offerAskRefused(let limitBytes):
+        case .offerAskRefused:
             wire.kind = .offerAskRefused
-            wire.limit = limitBytes.map { UInt64(clamping: $0) } ?? 0
         }
         return wire
     }

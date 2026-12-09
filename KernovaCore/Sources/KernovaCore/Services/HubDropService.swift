@@ -319,15 +319,24 @@ package final class HubDropService: Sendable {
         }
         let served: ClipboardServed
         do throws(ClipboardServeError) {
-            served = try await source.serve(item: Int(request.item), representation: Int(request.representation))
+            served = try await source.serve(
+                item: Int(request.item), representation: Int(request.representation), byteCeiling: request.byteCeiling)
         } catch {
-            return .init(
-                .failure(
-                    error == .unavailable
-                        ? WireError(.itemRepresentationUnavailable, debugDetail: "the dropped item is gone")
-                        : WireError(
+            switch error {
+            case .unavailable:
+                return .init(
+                    .failure(WireError(.itemRepresentationUnavailable, debugDetail: "the dropped item is gone")))
+            case .readFailed:
+                return .init(
+                    .failure(
+                        WireError(
                             .readFailed, item: ItemFailureValue(path: [name]),
                             debugDetail: "the dropped item could not be read")))
+            case .tooLarge(let limitBytes):
+                return .init(
+                    .failure(
+                        WireError(.tooLarge, limit: limitBytes, debugDetail: "the dropped item holds more than it")))
+            }
         }
         switch served.representation {
         case .file(let url), .folder(let url):
