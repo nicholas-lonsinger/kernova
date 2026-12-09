@@ -68,7 +68,7 @@ public final class ClipboardProgressStatusItemPresenter {
 
     /// What the reveal's revisit is timed on.
     private let clock: any EngineClock
-    /// When ``snapshot`` was delivered, so a revisit can age it to the moment
+    /// When ``readout`` was delivered, so a revisit can age it to the moment
     /// it runs.
     private var deliveredAt: EngineInstant
     /// The one revisit armed for an operation whose readout earns its reveal by

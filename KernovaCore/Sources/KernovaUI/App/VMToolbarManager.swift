@@ -106,7 +106,8 @@ final class VMToolbarManager: NSObject {
     /// The window whose toolbar holds the Transfers item, which its popover is shown in.
     private weak var transfersWindow: NSWindow?
     private var transfersObservation: ObservationLoop?
-    /// The look the Transfers item was last given, so a report change that leaves it alone redraws nothing.
+    /// The look the Transfers item was last given, `nil` while what it shows is unknown; a look equal to it
+    /// redraws nothing, any other is applied whole.
     private var transfersLook: TransfersLook?
     private let transfersPopover = PopoverPresenter()
     /// The popover's content while it is up; let go when it closes.
@@ -548,16 +549,13 @@ final class VMToolbarManager: NSObject {
             isEnabled: report != .idle,
             toolTip: Self.transfersToolTip(report, vmName: instance?.name),
             marksRefusal: report.refusal != nil)
-        let previous = transfersLook
-        guard look != previous else { return }
+        guard look != transfersLook else { return }
         transfersLook = look
-        if look.ring != previous?.ring {
-            let glyph = NSImage.systemSymbol(Self.transfersSymbol, accessibilityDescription: Self.transfersLabel)
-            item.image = look.ring.map { glyph.withProgressRing(fraction: $0) } ?? glyph
-        }
+        let glyph = NSImage.systemSymbol(Self.transfersSymbol, accessibilityDescription: Self.transfersLabel)
+        item.image = look.ring.map { glyph.withProgressRing(fraction: $0) } ?? glyph
         item.isEnabled = look.isEnabled
         if item.toolTip != look.toolTip { item.toolTip = look.toolTip }
-        if look.marksRefusal != previous?.marksRefusal { item.badge = look.marksRefusal ? .text("!") : nil }
+        item.badge = look.marksRefusal ? .text("!") : nil
     }
 
     /// The Transfers item's tooltip for `report`, the report of the VM named `vmName`: the shown transfer's
