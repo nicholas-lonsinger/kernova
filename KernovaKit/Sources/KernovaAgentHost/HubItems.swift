@@ -37,7 +37,8 @@ extension ItemFeatureRouter where Peer == PeerHandle {
 /// What the owner of the hub's item events holds open on one connection, each in the order it opened: the host's
 /// offers and its clipboard offer requests, the peer's offers the hub forwarded, and the takes the owner opened.
 /// The hub hands on an event about one of these only while it is held, so each ends toward the owner exactly once
-/// and nothing about it follows its end.
+/// and nothing about it follows its end, except the serves of a host offer: their events reach the owner whether or
+/// not the offer is still held.
 struct HubOpenItems: Sendable {
     struct Offer: Sendable, Equatable {
         var token: Data

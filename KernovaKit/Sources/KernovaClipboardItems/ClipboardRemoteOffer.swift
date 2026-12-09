@@ -185,21 +185,19 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     /// cancelled, and everyone waiting on one hears nil now. A run it cuts short — one with pulls in flight, or one a
     /// pull ended because the offer did — ends as `cut` says.
     func close(_ cut: ClipboardOfferCut) {
-        let (stopped, failed) = state.withLock {
-            state -> ([Pulling], (ClipboardTransferOperation, ClipboardTransferFailure)?) in
+        let (stopped, ending) = state.withLock {
+            state -> ([Pulling], (ClipboardTransferOperation, ClipboardTransferOperation.Terminal)?) in
             let cutShort = state.standing == .ending || !state.pulling.isEmpty
             let stopped = Self.cut(&state)
             guard cutShort, let readout = state.readout else { return (stopped, nil) }
-            switch cut {
-            case .retired:
+            guard let terminal = cut.terminal(of: readout) else {
                 // The readout retires unreported (`ClipboardTransferOperation`'s deinit).
                 state.readout = nil
                 return (stopped, nil)
-            case .failed(let failure):
-                return (stopped, (readout, failure))
             }
+            return (stopped, (readout, terminal))
         }
-        if let (readout, failure) = failed { readout.finish(.failed(failure)) }
+        if let (readout, terminal) = ending { readout.finish(terminal) }
         stop(stopped)
     }
 

@@ -344,7 +344,8 @@ public final class ClipboardItemExchange {
 
     /// Why this side withdraws its offer.
     enum Withdrawal {
-        /// The clipboard it was read from moved on.
+        /// The clipboard it was read from moved on: a run of the far side's pulls it cuts short fails only if its
+        /// readout had been shown.
         case movedOn
         /// This side offers its clipboard again, as it stands.
         case offeredAnew
@@ -370,10 +371,11 @@ public final class ClipboardItemExchange {
 
         /// How it leaves a run of the far side's pulls of the offer that it cuts short. One this side's user chose —
         /// a Cancel, or the clipboard offered again, which the far side's clipboard then holds — is reported by
-        /// nothing, and neither is one that follows the far side's own copy.
+        /// nothing, and neither is one that follows the far side's own copy, nor, once the clipboard has moved on, a
+        /// run whose readout nobody saw.
         var cut: ClipboardOfferCut {
             switch self {
-            case .movedOn: .failed(.sourceChanged)
+            case .movedOn: .failedIfRevealed(.sourceChanged)
             case .unavailable: .failed(.itemFailed(.unsupplied))
             case .offeredAnew, .farSideOffered, .cancelled: .retired
             case .settingChanged, .mayNotOffer: .interrupted

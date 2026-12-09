@@ -160,14 +160,12 @@ final class ClipboardOfferServes: Sendable {
     private static func settle(_ state: inout State) -> Ending? {
         guard let offerEnd = state.offerEnd, !state.ends.anyInFlight, let readout = state.readout else { return nil }
         guard state.unfinished else { return Ending(readout: readout, terminal: .completed) }
-        switch offerEnd {
-        case .retired:
+        guard let terminal = offerEnd.terminal(of: readout) else {
             // The readout retires unreported (`ClipboardTransferOperation`'s deinit).
             state.readout = nil
             return nil
-        case .failed(let failure):
-            return Ending(readout: readout, terminal: .failed(failure))
         }
+        return Ending(readout: readout, terminal: terminal)
     }
 
     private static func isDone(_ state: State) -> Bool {
@@ -198,6 +196,19 @@ enum ClipboardOfferCut: Sendable, Equatable {
     case retired
     /// The run fails with this.
     case failed(ClipboardTransferFailure)
+    /// The run fails with this if its readout had been shown when it was cut short, and retires unreported if not:
+    /// a run nobody saw has no transfer to report as cut short.
+    case failedIfRevealed(ClipboardTransferFailure)
+
+    /// How a run of `readout` this cut short ends: with its terminal, or nil when it retires unreported. Read
+    /// where the cut is applied, so the readout's revealed state is the one at the moment the run ends.
+    func terminal(of readout: ClipboardTransferOperation) -> ClipboardTransferOperation.Terminal? {
+        switch self {
+        case .retired: nil
+        case .failed(let failure): .failed(failure)
+        case .failedIfRevealed(let failure): readout.isRevealed ? .failed(failure) : nil
+        }
+    }
 
     /// The run fails, interrupted.
     static let interrupted = Self.failed(.interrupted(fileCount: nil))

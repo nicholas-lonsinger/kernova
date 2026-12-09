@@ -165,6 +165,10 @@ public final class ClipboardTransferOperation: Sendable {
     /// What a surface cancels this operation by.
     public var id: ClipboardTransferOperationID { header.id }
 
+    /// Whether its readout has been shown: the reveal gate has passed and a readout was published, the `revealed`
+    /// its end's record carries.
+    public var isRevealed: Bool { state.withLock { $0.revealed } }
+
     // MARK: - Injected seams
 
     private let idleGap: TimeInterval
