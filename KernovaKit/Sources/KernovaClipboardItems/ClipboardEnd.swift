@@ -17,14 +17,13 @@ import KernovaWire
 /// clipboard, which it reads to offer and publishes the far side's offers on, and the exchange carrying both sides'
 /// offers.
 ///
-/// What crosses is always a live offer, read as metadata, each flavor pulled once a consumer of the far side's clipboard
-/// asks for it. The gate decides only when this side
-/// offers (``ClipboardOfferGate``): every read that offers starts from a trigger the gate admits — a copy the poll
-/// saw, this side's command, or the host's request — and from there every offer is the same. An offer lives while
-/// the clipboard it was read from holds what it was read from, so a later copy withdraws it in either gate, and
-/// the far side retracts its publication; a copy over the far side's publication lets the far side's offer go.
-/// Changing the gate ends every offer of either side's this end sent or took, and so does the connection's end;
-/// nothing is sent again when either returns.
+/// What crosses is always a live offer, read as metadata, each flavor pulled once a consumer of the far side's
+/// clipboard asks for it. The gate decides only when this side offers (``ClipboardOfferGate``): every read that offers
+/// starts from a trigger the gate admits — a copy the poll saw, this side's command, or the host's request — and from
+/// there every offer is the same. An offer lives while the clipboard it was read from holds what it was read from, so
+/// a later copy withdraws it in either gate, and the far side retracts its publication; a copy over the far side's
+/// publication lets the far side's offer go. Changing the gate ends every offer of either side's this end sent or
+/// took, and so does the connection's end; nothing is sent again when either returns.
 @MainActor
 public final class ClipboardEnd<Role: ClipboardEndRole> {
     /// Hears what this end does, once the end has raised or reported the refusal it carries.

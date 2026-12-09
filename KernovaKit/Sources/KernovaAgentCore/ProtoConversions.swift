@@ -272,8 +272,7 @@ public enum ClipboardRefusalValue: Sendable, Equatable {
     /// Its clipboard refused the bytes a paste of the far side's offer asked for: the paste got nothing.
     case pasteRefused
 
-    /// A peer's `ClipboardRefusal`; nil for one `ClipboardRefusal`'s field comments say is reset
-    /// `MALFORMED_MESSAGE`.
+    /// A peer's `ClipboardRefusal`; nil for one the schema has reset `MALFORMED_MESSAGE`.
     init?(_ wire: Kernova_V2_ClipboardRefusal) {
         let count = Int(wire.count)
         let limit = Int(clamping: wire.limit)
