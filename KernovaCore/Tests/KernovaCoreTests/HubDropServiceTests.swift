@@ -101,7 +101,7 @@ extension HubDropServiceTests {
 
         #expect(instance.dropService.drop(board, promises: [], peerName: "Drop VM"))
 
-        try await waitForChange { instance.clipboardTransferReport.failure != nil }
+        try await waitForChange { instance.clipboardTransferReport.refusal?.failure != nil }
         try await board.sandbox.changed.wait { board.sandbox.grants(of: dropped) == 0 }
         #expect(board.sandbox.unheldGiveBacks.isEmpty)
     }
@@ -122,11 +122,11 @@ extension HubDropServiceTests {
             .items(.offerEnded(.drop, .local, token: offer.token, .completed(remoteEndBody: Data()))),
             fromConnection: 0)
 
-        try await waitForChange { instance.clipboardTransferReport.failure != nil }
+        try await waitForChange { instance.clipboardTransferReport.refusal?.failure != nil }
         var account = ItemAccount(items: 2)
         account.landed = 1
         account.unreadable = .one(entry: ItemEntry(["secret.txt"]))
-        #expect(instance.clipboardTransferReport.failure == .shortfall(account))
+        #expect(instance.clipboardTransferReport.refusal?.failure == .shortfall(account))
     }
 
     @Test(
@@ -153,11 +153,11 @@ extension HubDropServiceTests {
             .items(.offerEnded(.drop, .local, token: offer.token, .completed(remoteEndBody: Data()))),
             fromConnection: 0)
 
-        try await waitForChange { instance.clipboardTransferReport.failure != nil }
+        try await waitForChange { instance.clipboardTransferReport.refusal?.failure != nil }
         var account = ItemAccount(items: 2)
         account.landed = 1
         account.unreadable = .one(entry: ItemEntry(["photos", "locked.bin"]))
-        #expect(instance.clipboardTransferReport.failure == .shortfall(account))
+        #expect(instance.clipboardTransferReport.refusal?.failure == .shortfall(account))
     }
 
     @Test(
@@ -172,8 +172,8 @@ extension HubDropServiceTests {
         let (request, offer) = try await sentOffer(probe)
 
         // The readout stands at none sent while the guest has pulled nothing.
-        try await waitForChange { instance.clipboardTransferReport.running != nil }
-        let readout = try #require(instance.clipboardTransferReport.running)
+        try await waitForChange { !instance.clipboardTransferReport.running.isEmpty }
+        let readout = try #require(instance.clipboardTransferReport.running.first)
         #expect(!readout.hasBegun && readout.isCancellable)
         #expect(instance.clipboardTransfers.cancel(readout.operationID))
 
@@ -182,7 +182,7 @@ extension HubDropServiceTests {
         let withdrawal = HostCommand.items(.withdraw(token: offer.token, code: .cancelled))
         try await probe.changed.wait { probe.commands.contains(withdrawal) }
         try await board.sandbox.changed.wait { board.sandbox.grants(of: dropped) == 0 }
-        #expect(instance.clipboardRefusal == nil)
+        #expect(instance.clipboardTransferReport.refusal == nil)
         #expect(instance.dropService.openOffersForTesting == 0)
     }
 
@@ -197,19 +197,5 @@ extension AgentHubProbe {
             guard case .items(.offer(let id, let offer, .drop)) = command else { return nil }
             return (id, offer)
         }
-    }
-}
-
-extension ClipboardTransferReport {
-    /// The refusal this report stands for, if it is one.
-    fileprivate var failure: ClipboardTransferFailure? {
-        guard case .finished(let finish) = self else { return nil }
-        return finish.failure
-    }
-
-    /// The readout this report shows running, if it shows one.
-    fileprivate var running: ClipboardProgressSnapshot? {
-        guard case .running(let snapshot, _) = self else { return nil }
-        return snapshot
     }
 }

@@ -56,11 +56,6 @@ public struct ClipboardProgressSnapshot: Equatable, Sendable {
     /// Which operation this readout measures, so a Cancel on it stops that one
     /// and not whichever transfer happens to be newest when the click lands.
     public let operationID: ClipboardTransferOperationID
-    /// How many further operations for this peer are running behind this
-    /// readout, where only one can be shown.
-    ///
-    /// Filled in by the reporter, which is the only thing that sees them all.
-    public let pendingBehind: Int
     /// Whether any of the operation's transfers has begun. One with none begun is
     /// waiting on the far side to start.
     public let hasBegun: Bool
@@ -72,7 +67,7 @@ public struct ClipboardProgressSnapshot: Equatable, Sendable {
         secondsRemaining: Double?, gesture: ClipboardTransferGesture,
         elapsedSeconds: TimeInterval, isCancellable: Bool = false,
         operationID: ClipboardTransferOperationID = .unattached,
-        pendingBehind: Int = 0, bytesKnown: Bool = true, hasBegun: Bool = true
+        bytesKnown: Bool = true, hasBegun: Bool = true
     ) {
         self.direction = direction
         self.peerName = peerName
@@ -88,7 +83,6 @@ public struct ClipboardProgressSnapshot: Equatable, Sendable {
         self.elapsedSeconds = elapsedSeconds
         self.isCancellable = isCancellable
         self.operationID = operationID
-        self.pendingBehind = pendingBehind
         self.hasBegun = hasBegun
     }
 
@@ -113,19 +107,6 @@ public struct ClipboardProgressSnapshot: Equatable, Sendable {
             bytesPerSecond: bytesPerSecond,
             secondsRemaining: secondsRemaining.map { max(0, $0 - seconds) }, gesture: gesture,
             elapsedSeconds: elapsedSeconds + seconds, isCancellable: isCancellable,
-            operationID: operationID, pendingBehind: pendingBehind, bytesKnown: bytesKnown, hasBegun: hasBegun)
-    }
-
-    /// The same readout with ``pendingBehind`` set, for the reporter to stamp
-    /// what the operation itself cannot see.
-    public func withPendingBehind(_ count: Int) -> ClipboardProgressSnapshot {
-        guard count != pendingBehind else { return self }
-        return ClipboardProgressSnapshot(
-            direction: direction, peerName: peerName, currentItemName: currentItemName,
-            filesCompleted: filesCompleted, fileCount: fileCount,
-            bytesTransferred: bytesTransferred, totalBytes: totalBytes,
-            bytesPerSecond: bytesPerSecond, secondsRemaining: secondsRemaining, gesture: gesture,
-            elapsedSeconds: elapsedSeconds, isCancellable: isCancellable, operationID: operationID,
-            pendingBehind: count, bytesKnown: bytesKnown, hasBegun: hasBegun)
+            operationID: operationID, bytesKnown: bytesKnown, hasBegun: hasBegun)
     }
 }

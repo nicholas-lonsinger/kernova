@@ -52,6 +52,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
                 takeSnapshotID: NSToolbarItem.Identifier("takeSnapshot"),
                 copyToMacID: NSToolbarItem.Identifier("copyToMac"),
                 copyToGuestID: NSToolbarItem.Identifier("copyToGuest"),
+                transfersID: NSToolbarItem.Identifier("transfers"),
                 popOutID: NSToolbarItem.Identifier("popOut"),
                 fullscreenID: NSToolbarItem.Identifier("fullscreen"),
                 settingsToggleID: NSToolbarItem.Identifier("settingsToggle"),
@@ -299,12 +300,12 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     }
 
     private func updateToolbarItems() {
-        guard let toolbar = window?.toolbar else {
-            Self.logger.log(.warning, "updateToolbarItems: window or toolbar is nil — toolbar state will be stale")
+        guard let window else {
+            Self.logger.log(.warning, "updateToolbarItems: window is nil — toolbar state will be stale")
             return
         }
 
-        toolbarManager.updateToolbarItems(in: toolbar)
+        toolbarManager.updateToolbarItems(in: window)
     }
 
     // MARK: - NSToolbarDelegate

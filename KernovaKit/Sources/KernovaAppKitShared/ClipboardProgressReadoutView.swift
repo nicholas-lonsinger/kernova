@@ -2,15 +2,17 @@ import AppKit
 import KernovaKit
 import KernovaTransferProgress
 
-/// The live readout of a transfer running in the background, laid out for the
-/// status item's dropdown or its callout.
+/// The readout of a transfer running in the background, or of one that just
+/// ended, laid out for the status item's dropdown or its callout, or as a row of
+/// a list of transfers.
 ///
 /// Every label must stay single-line and truncate rather than wrap: the readout
-/// takes its height once, at init, and must not change it while either surface
+/// takes its height once, at init, and must not change it while a surface
 /// shows it — a menu item that changed height while its menu was open would
-/// re-lay-out the dropdown under the user's cursor. The Cancel button is the
-/// view's only control; the menu item carrying it is disabled, and a custom
-/// view's own subviews track mouse events regardless of that.
+/// re-lay-out the dropdown under the user's cursor, and a row would move the
+/// rows below it. The Cancel button is the view's only control; the menu item
+/// carrying it is disabled, and a custom view's own subviews track mouse events
+/// regardless of that.
 @MainActor
 public final class ClipboardProgressReadoutView: NSView {
     /// The surface the readout sits in, which sets its width and insets.
@@ -20,6 +22,9 @@ public final class ClipboardProgressReadoutView: NSView {
         case dropdownItem
         /// The status item's callout, padded and sized as every callout is.
         case callout
+        /// A row of a callout-width list, its rows closer together than a
+        /// callout's edges.
+        case listRow
     }
 
     /// A surface's width and the insets from its edges to the readout's rows.
@@ -44,6 +49,11 @@ public final class ClipboardProgressReadoutView: NSView {
                 leading = CalloutStyle.padding
                 trailing = CalloutStyle.padding
                 vertical = CalloutStyle.padding
+            case .listRow:
+                width = CalloutStyle.width
+                leading = CalloutStyle.padding
+                trailing = CalloutStyle.padding
+                vertical = CalloutStyle.verticalSpacing
             }
         }
     }
@@ -86,11 +96,18 @@ public final class ClipboardProgressReadoutView: NSView {
         frame.size = NSSize(
             width: metrics.width,
             height: stack.fittingSize.height + metrics.vertical * 2)
+        // Held by a constraint too, for a surface that sizes the readout by
+        // Auto Layout rather than by its frame.
+        heightAnchor.constraint(equalToConstant: frame.height).isActive = true
         // Measured with the button in place, then hidden: `NSStackView` drops a
         // hidden view from layout, so measuring without it would size the
         // readout too short for the first one that *can* be cancelled.
         cancelButton.isHidden = true
         pendingNote.isHidden = true
+        // One element for VoiceOver, labelled with the readout's summary, its
+        // bar and Cancel inside it.
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
     }
 
     @available(*, unavailable)
@@ -163,7 +180,8 @@ public final class ClipboardProgressReadoutView: NSView {
 
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor, constant: metrics.vertical),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -metrics.vertical),
+            // At most: a hidden Cancel shortens the stack, never the readout.
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -metrics.vertical),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: metrics.leading),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -metrics.trailing),
             headlineRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -178,12 +196,12 @@ public final class ClipboardProgressReadoutView: NSView {
         return stack
     }
 
-    /// Applies a snapshot in place, so the readout keeps advancing while its
-    /// surface is on screen.
-    public func apply(_ snapshot: ClipboardProgressSnapshot) {
-        headline.stringValue = ClipboardProgressFormat.headline(
-            direction: snapshot.direction, peerName: snapshot.peerName,
-            gesture: snapshot.gesture)
+    /// Applies a readout in place, so it keeps advancing while its surface is
+    /// on screen and says how it ended once it has; `pendingBehind` counts the
+    /// transfers running that the surface shows no readout of.
+    public func apply(_ readout: ClipboardTransferReadout, pendingBehind: Int) {
+        let snapshot = readout.snapshot
+        headline.stringValue = ClipboardProgressFormat.headline(readout)
         showFraction(of: snapshot)
         byteProgress.stringValue = ClipboardProgressFormat.byteProgress(snapshot) ?? ""
         itemCounter.stringValue =
@@ -192,12 +210,12 @@ public final class ClipboardProgressReadoutView: NSView {
         // An operation waiting on its first transfer has no estimate, so the
         // note takes the time row.
         timeRemaining.stringValue =
-            ClipboardProgressFormat.waitingNote(snapshot)
+            ClipboardProgressFormat.waitingNote(readout)
             ?? ClipboardProgressFormat.timeRemaining(seconds: snapshot.secondsRemaining) ?? ""
-        let pending = ClipboardProgressFormat.pendingNote(count: snapshot.pendingBehind)
+        let pending = ClipboardProgressFormat.pendingNote(count: pendingBehind)
         pendingNote.stringValue = pending ?? ""
         pendingNote.isHidden = pending == nil
-        setAccessibilityLabel(ClipboardProgressFormat.summary(snapshot))
+        setAccessibilityLabel(ClipboardProgressFormat.summary(readout, pendingBehind: pendingBehind))
     }
 
     /// Shows `snapshot`'s fraction on a bar that has held only its operation's

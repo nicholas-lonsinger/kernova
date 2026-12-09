@@ -30,8 +30,8 @@ public enum ClipboardTransferGesture: Equatable, Sendable {
     /// behind whatever the user is doing.
     public var isAwaited: Bool { self == .paste || self == .drop || self == .dragOut }
 
-    /// Which of several concurrent readouts a single-value surface shows —
-    /// higher wins, ties settled by which opened its bar last.
+    /// Where its readout falls among concurrent ones, higher first
+    /// (``ClipboardTransferReport/readsBefore(_:_:)``).
     ///
     /// The order ``isAwaited`` implies, with the paste that holds an app ahead
     /// of the drop or drag whose files have not landed yet: a drop started
@@ -177,83 +177,135 @@ extension ClipboardTransferFailure {
     }
 }
 
-/// How a clipboard operation ended.
-public enum ClipboardTransferOutcome: Equatable, Sendable {
-    /// Ran to its end; `final` is the last readout, so a surface can dwell on the
-    /// bar at 100 %.
-    case completed(final: ClipboardProgressSnapshot)
-    /// Stopped by the user; `final` is where the bar stopped, below 100 % by
-    /// design.
-    case cancelled(final: ClipboardProgressSnapshot)
-    /// Did not deliver what the gesture asked for.
-    case failed(ClipboardTransferFailure)
+/// A transfer that ended without failing — it completed, or the user cancelled it — with its last readout.
+public struct ClipboardTransferEnd: Equatable, Sendable {
+    /// How the transfer ended.
+    public enum Ending: Equatable, Sendable {
+        /// Ran to its end.
+        case completed
+        /// Stopped by the user.
+        case cancelled
+    }
+
+    /// How the transfer ended.
+    public let ending: Ending
+    /// Its last readout: at 100 % for one that completed, where the bar stopped for one cancelled. An ended
+    /// readout moves no more, so it has no speed and no time left.
+    public let final: ClipboardProgressSnapshot
+    /// When it ended, which orders it among other ended transfers.
+    public let date: Date
+
+    /// Records a transfer that ended as `ending`, its last readout `final`.
+    public init(ending: Ending, final: ClipboardProgressSnapshot, date: Date = Date()) {
+        self.ending = ending
+        self.final = final
+        self.date = date
+    }
+
+    /// The transfer it ended, by the identity its readouts carried.
+    public var operationID: ClipboardTransferOperationID { final.operationID }
 }
 
-/// One finished clipboard operation, with everything a surface needs to write
-/// the sentence for it.
-public struct ClipboardTransferFinish: Equatable, Sendable {
-    /// The user action the operation served.
+/// A transfer, or a gesture that never opened one, that did not deliver what the gesture asked for, with
+/// everything a surface needs to write the sentence for it.
+public struct ClipboardTransferRefusal: Equatable, Sendable {
+    /// The user action the transfer served.
     public let gesture: ClipboardTransferGesture
-    /// How it ended.
-    public let outcome: ClipboardTransferOutcome
+    /// Why it did not deliver.
+    public let failure: ClipboardTransferFailure
     /// Display name of the machine on the other end.
     public let peerName: String
-    /// Re-fire identity: two finishes of the same kind from separate events
+    /// Re-fire identity: two refusals of the same kind from separate events
     /// compare unequal, so a surface can re-show a message it already dismissed.
     public let date: Date
 
-    /// Records one operation's terminal.
+    /// Records one refusal.
     public init(
-        gesture: ClipboardTransferGesture, outcome: ClipboardTransferOutcome, peerName: String,
+        gesture: ClipboardTransferGesture, failure: ClipboardTransferFailure, peerName: String,
         date: Date = Date()
     ) {
         self.gesture = gesture
-        self.outcome = outcome
+        self.failure = failure
         self.peerName = peerName
         self.date = date
     }
 
-    /// The failure this finish carries, or `nil` when it did not fail.
-    public var failure: ClipboardTransferFailure? {
-        guard case .failed(let failure) = outcome else { return nil }
-        return failure
-    }
-
-    /// The last readout of an operation that ran, or `nil` for one that failed
-    /// without one.
-    public var finalSnapshot: ClipboardProgressSnapshot? {
-        switch outcome {
-        case .completed(let final), .cancelled(let final): return final
-        case .failed: return nil
-        }
-    }
-
-    /// What the log records of a finish that did not deliver everything, partial or failed; nil for one that
-    /// did.
-    var logLine: String? {
-        guard let failure else { return nil }
+    /// What the log records of the refusal, partial or failed.
+    var logLine: String {
         let ending = failure.deliveredTheRest ? "was partial" : "failed"
         return "\(gesture) with '\(peerName)' \(ending): \(failure)"
     }
 
-    /// Whether two finishes describe the same news, ignoring when it happened.
+    /// Whether two refusals describe the same news, ignoring when it happened.
     ///
     /// The N pasteboard fires of one refused multi-file paste each report the
     /// same refusal; this is what lets them collapse into one.
-    public func isSameNews(as other: ClipboardTransferFinish) -> Bool {
-        gesture == other.gesture && outcome == other.outcome && peerName == other.peerName
+    public func isSameNews(as other: ClipboardTransferRefusal) -> Bool {
+        gesture == other.gesture && failure == other.failure && peerName == other.peerName
+    }
+}
+
+/// What a surface shows of one transfer: one running, or one that ended without failing.
+public enum ClipboardTransferReadout: Equatable, Sendable {
+    /// A transfer under way, at its latest readout.
+    case running(ClipboardProgressSnapshot)
+    /// A transfer that completed or was cancelled, for the reporter's dwell.
+    case ended(ClipboardTransferEnd)
+
+    /// The readout's progress values.
+    public var snapshot: ClipboardProgressSnapshot {
+        switch self {
+        case .running(let snapshot): snapshot
+        case .ended(let end): end.final
+        }
     }
 }
 
 /// One side's clipboard transfer state for one peer — the single value every
-/// progress and refusal surface renders.
-public enum ClipboardTransferReport: Equatable, Sendable {
+/// progress and refusal surface renders: a list every entry of it, a surface
+/// with room for one readout ``shown``.
+public struct ClipboardTransferReport: Equatable, Sendable {
+    /// Every operation past its reveal gate, in readout order
+    /// (``readsBefore(_:_:)``).
+    public let running: [ClipboardProgressSnapshot]
+    /// Every operation that completed or was cancelled within the reporter's dwell, in the order they ended.
+    public let ended: [ClipboardTransferEnd]
+    /// The refusal that stands, until something answers, replaces or dismisses it.
+    public let refusal: ClipboardTransferRefusal?
+
+    /// A report of `running`, put in readout order, `ended`, put in end order, and `refusal`.
+    public init(
+        running: [ClipboardProgressSnapshot], ended: [ClipboardTransferEnd] = [],
+        refusal: ClipboardTransferRefusal? = nil
+    ) {
+        self.running = running.sorted(by: Self.readsBefore)
+        self.ended = ended.sorted { $0.date < $1.date }
+        self.refusal = refusal
+    }
+
     /// Nothing to show.
-    case idle
-    /// An operation is on screen, past its reveal gate. `since` is when it
-    /// started, so an app-level surface can rank one peer's readout against
-    /// another's.
-    case running(ClipboardProgressSnapshot, since: Date)
-    /// The last operation to end still stands.
-    case finished(ClipboardTransferFinish)
+    public static let idle = ClipboardTransferReport(running: [])
+
+    /// The readout a surface with room for one shows: the first running, else
+    /// the last to end. A refusal has no readout.
+    public var shown: ClipboardTransferReadout? {
+        running.first.map(ClipboardTransferReadout.running) ?? ended.last.map(ClipboardTransferReadout.ended)
+    }
+
+    /// Every readout a list shows: running and ended transfers in one readout order
+    /// (``readsBefore(_:_:)``), so a transfer that ends keeps its place among the rest.
+    public var readouts: [ClipboardTransferReadout] {
+        (running.map(ClipboardTransferReadout.running) + ended.map(ClipboardTransferReadout.ended))
+            .sorted { Self.readsBefore($0.snapshot, $1.snapshot) }
+    }
+
+    /// How many running operations a surface showing only ``shown`` leaves out.
+    public var pendingBehind: Int { max(0, running.count - 1) }
+
+    /// Whether `lhs` reads before `rhs`: the higher
+    /// ``ClipboardTransferGesture/readoutRank``, then the one begun later —
+    /// across peers too, since operation identities are minted in one order.
+    public static func readsBefore(_ lhs: ClipboardProgressSnapshot, _ rhs: ClipboardProgressSnapshot) -> Bool {
+        (lhs.gesture.readoutRank, lhs.operationID) > (rhs.gesture.readoutRank, rhs.operationID)
+    }
 }

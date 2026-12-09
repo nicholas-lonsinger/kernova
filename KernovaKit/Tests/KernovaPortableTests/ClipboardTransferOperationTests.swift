@@ -23,11 +23,6 @@ private final class Recorder {
     }
 
     var latest: ClipboardTransferReport { reports.last ?? .idle }
-
-    var finish: ClipboardTransferFinish? {
-        guard case .finished(let finish) = latest else { return nil }
-        return finish
-    }
 }
 
 @Suite("ClipboardTransferOperation")
@@ -57,7 +52,8 @@ struct ClipboardTransferOperationTests {
         operation.finish(.completed)
         try await drainMainQueue()
 
-        #expect(recorder.finish?.failure == .timedOut)
+        #expect(recorder.latest.refusal?.failure == .timedOut)
+        #expect(recorder.latest.ended.isEmpty)
     }
 
     // MARK: - Idle terminal
@@ -82,6 +78,6 @@ struct ClipboardTransferOperationTests {
         await clock.completion(of: gap)
         try await drainMainQueue()
 
-        #expect(recorder.finish == nil)
+        #expect(recorder.latest.ended.isEmpty && recorder.latest.refusal == nil)
     }
 }

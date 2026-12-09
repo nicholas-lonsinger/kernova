@@ -132,7 +132,8 @@ public final class ClipboardTransferOperation: Sendable {
     /// One publication to the reporter, resolved under the lock.
     private enum ReporterCall: Sendable {
         case running(ClipboardProgressSnapshot, since: Date)
-        case finished(ClipboardTransferFinish)
+        case ended(ClipboardTransferEnd)
+        case refused(ClipboardTransferRefusal)
         /// A completion inside the reveal gate, of an operation begun then.
         case completedUnseen(startedAt: Date)
     }
@@ -154,8 +155,8 @@ public final class ClipboardTransferOperation: Sendable {
         let direction: ClipboardProgressSnapshot.Direction
         let peerName: String
         let isCancellable: Bool
-        /// When the operation began, in wall-clock terms, so an app-level
-        /// surface can rank concurrent operations across VMs.
+        /// When the operation began, in wall-clock terms, against which a
+        /// refusal's date decides whether its end answers it.
         let startedDate: Date
     }
 
@@ -345,7 +346,8 @@ public final class ClipboardTransferOperation: Sendable {
                 lastActiveName = name
             }
             guard admits else { return Outcome(logs: logs) }
-            return Outcome(call: .running(snapshot(at: now, header: header), since: header.startedDate), logs: logs)
+            return Outcome(
+                call: .running(snapshot(at: now, header: header, ended: false), since: header.startedDate), logs: logs)
         }
 
         /// Resolves a terminal reached at `now`.
@@ -353,40 +355,34 @@ public final class ClipboardTransferOperation: Sendable {
             guard !isFinished else { return Outcome() }
             isFinished = true
             cancelTimers()
-            let outcome: ClipboardTransferOutcome
-            let label: String
-            var isFailure = false
+            let ending: ClipboardTransferEnd.Ending
             switch terminal {
             case .completed:
-                if let shortfall {
-                    outcome = .failed(shortfall)
-                    label = "failed"
-                    isFailure = true
-                } else {
-                    expectedBytes = 0
-                    expectedItems = 0
-                    outcome = .completed(final: snapshot(at: now, header: header))
-                    label = "completed"
-                }
+                if let shortfall { return refused(shortfall, at: now, header: header) }
+                expectedBytes = 0
+                expectedItems = 0
+                ending = .completed
             case .cancelled:
-                outcome = .cancelled(final: snapshot(at: now, header: header))
-                label = "cancelled"
+                ending = .cancelled
             case .failed(let failure):
-                outcome = .failed(failure)
-                label = "failed"
-                isFailure = true
+                return refused(failure, at: now, header: header)
             }
-            let logs: [LogEvent] = [ended(label, at: now)]
-            // A refusal is owed an answer whether or not a bar ever appeared; a
-            // completion nobody saw has no readout to show, and a cancel needs
+            let logs: [LogEvent] = [ended(ending == .completed ? "completed" : "cancelled", at: now)]
+            // A completion nobody saw has no readout to show, and a cancel needs
             // one to be clicked.
-            guard revealed || isFailure else {
-                guard case .completed = outcome else { return Outcome(logs: logs) }
+            guard revealed else {
+                guard ending == .completed else { return Outcome(logs: logs) }
                 return Outcome(call: .completedUnseen(startedAt: header.startedDate), logs: logs)
             }
-            let finish = ClipboardTransferFinish(
-                gesture: header.gesture, outcome: outcome, peerName: header.peerName, date: Date())
-            return Outcome(call: .finished(finish), logs: logs)
+            let end = ClipboardTransferEnd(ending: ending, final: snapshot(at: now, header: header, ended: true))
+            return Outcome(call: .ended(end), logs: logs)
+        }
+
+        /// Resolves a terminal that failed with `failure`: reported whether or not a bar ever appeared, since a
+        /// refusal is owed an answer.
+        private func refused(_ failure: ClipboardTransferFailure, at now: EngineInstant, header: Header) -> Outcome {
+            let refusal = ClipboardTransferRefusal(gesture: header.gesture, failure: failure, peerName: header.peerName)
+            return Outcome(call: .refused(refusal), logs: [ended("failed", at: now)])
         }
 
         /// Ends the operation without a finished report: whether a readout it
@@ -398,8 +394,11 @@ public final class ClipboardTransferOperation: Sendable {
             return (revealed, [ended("abandoned", at: now)])
         }
 
-        func snapshot(at now: EngineInstant, header: Header) -> ClipboardProgressSnapshot {
+        /// The readout at `now`; one that has `ended` moves no more, so it has
+        /// no speed and no time left.
+        func snapshot(at now: EngineInstant, header: Header, ended: Bool) -> ClipboardProgressSnapshot {
             let total = totalBytes
+            let measuresRate = bytesKnown && !ended
             return ClipboardProgressSnapshot(
                 direction: header.direction,
                 peerName: header.peerName,
@@ -408,8 +407,8 @@ public final class ClipboardTransferOperation: Sendable {
                 fileCount: fileCount,
                 bytesTransferred: min(transferredBytes, total),
                 totalBytes: total,
-                bytesPerSecond: bytesKnown ? rate.bytesPerSecond : nil,
-                secondsRemaining: bytesKnown
+                bytesPerSecond: measuresRate ? rate.bytesPerSecond : nil,
+                secondsRemaining: measuresRate
                     ? rate.secondsRemaining(bytes: transferredBytes, total: total) : nil,
                 gesture: header.gesture,
                 elapsedSeconds: max(0, startedAt.seconds(to: now)),
@@ -689,8 +688,10 @@ public final class ClipboardTransferOperation: Sendable {
         switch call {
         case .running(let snapshot, let since):
             reporter.send(.running(self, snapshot, since: since))
-        case .finished(let finish):
-            reporter.send(.finished(header.id, finish))
+        case .ended(let end):
+            reporter.send(.ended(header.id, end))
+        case .refused(let refusal):
+            reporter.send(.refused(header.id, refusal))
         case .completedUnseen(let startedAt):
             reporter.send(.completed(header.gesture, startedAt: startedAt))
         }

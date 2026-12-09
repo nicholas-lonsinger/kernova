@@ -60,13 +60,14 @@ struct ClipboardProgressStatusItemPresenterTests {
 
     /// A running report that earns the reveal, for `operation`.
     private func running(elapsed: TimeInterval = 5) -> ClipboardTransferReport {
-        .running(
-            ClipboardProgressSnapshot(
-                direction: .outbound, peerName: "VM", currentItemName: nil, filesCompleted: 0,
-                fileCount: 1, bytesTransferred: 100, totalBytes: 1_000, bytesPerSecond: 100,
-                secondsRemaining: 10, gesture: .paste, elapsedSeconds: elapsed,
-                isCancellable: true, operationID: operation),
-            since: Date())
+        ClipboardTransferReport(
+            running: [
+                ClipboardProgressSnapshot(
+                    direction: .outbound, peerName: "VM", currentItemName: nil, filesCompleted: 0,
+                    fileCount: 1, bytesTransferred: 100, totalBytes: 1_000, bytesPerSecond: 100,
+                    secondsRemaining: 10, gesture: .paste, elapsedSeconds: elapsed,
+                    isCancellable: true, operationID: operation)
+            ])
     }
 
     @Test("Cancel in the callout closes it, then cancels the operation it was rendered for")

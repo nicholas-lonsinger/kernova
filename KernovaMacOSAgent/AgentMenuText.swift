@@ -32,15 +32,13 @@ enum AgentMenuText {
     }
 
     /// The line for a paste here of the host's clipboard that did not finish, as this guest saw it; nil for every
-    /// other transfer, and for one that finished: the Mac reports those, and every refusal this guest's clipboard
-    /// raises.
+    /// other refusal: the Mac reports those, and every refusal this guest's clipboard raises.
     ///
     /// A paste that stops partway says it didn't finish, not that nothing arrived: what landed before stays.
-    static func refusalLine(_ finish: ClipboardTransferFinish) -> String? {
-        guard let failure = finish.failure else { return nil }
-        switch finish.gesture {
+    static func refusalLine(_ refusal: ClipboardTransferRefusal) -> String? {
+        switch refusal.gesture {
         case .paste:
-            return "Clipboard: \(pasteDetail(failure))"
+            return "Clipboard: \(pasteDetail(refusal.failure))"
         case .copy, .forward, .drop, .dragOut:
             return nil
         }

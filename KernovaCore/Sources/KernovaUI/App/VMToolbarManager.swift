@@ -1,4 +1,5 @@
 import Cocoa
+import KernovaAppKitShared
 import KernovaCore
 import KernovaKit
 import KernovaLogging
@@ -6,8 +7,8 @@ import KernovaTransferProgress
 
 /// Shared toolbar logic for VM window controllers.
 ///
-/// Creates and manages the lifecycle, suspend, clipboard and display toolbar
-/// items that appear in both the main window and per-VM display windows. Each
+/// Creates and manages the lifecycle, suspend, clipboard, transfers and display
+/// toolbar items that appear in both the main window and per-VM display windows. Each
 /// window controller creates its own manager with a ``Configuration`` capturing
 /// the per-controller differences and an `instanceProvider` closure that
 /// resolves the current `VMInstance`.
@@ -27,6 +28,9 @@ final class VMToolbarManager: NSObject {
         /// Copy Guest Clipboard to Mac, followed with no space by ``copyToGuestID``, the two sharing one capsule.
         let copyToMacID: NSToolbarItem.Identifier
         let copyToGuestID: NSToolbarItem.Identifier
+        /// Transfers: a ring while the VM's transfers move, and the popover
+        /// listing them.
+        let transfersID: NSToolbarItem.Identifier
         let popOutID: NSToolbarItem.Identifier
         let fullscreenID: NSToolbarItem.Identifier
         /// When non-nil, a gear-icon button that toggles the detail pane between the live
@@ -52,6 +56,7 @@ final class VMToolbarManager: NSObject {
             configuration.takeSnapshotID,
             configuration.copyToMacID,
             configuration.copyToGuestID,
+            configuration.transfersID,
             configuration.popOutID,
             configuration.fullscreenID,
             configuration.settingsToggleID,
@@ -81,6 +86,7 @@ final class VMToolbarManager: NSObject {
         Set(
             [
                 configuration.copyToMacID,
+                configuration.transfersID,
                 configuration.popOutID,
                 configuration.settingsToggleID,
             ].compactMap { $0 })
@@ -92,13 +98,20 @@ final class VMToolbarManager: NSObject {
 
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "VMToolbarManager")
 
-    // MARK: - Clipboard transfer-progress state
+    // MARK: - Transfers state
 
-    /// The VM whose transfer report the clipboard buttons reflect; weak so it never keeps an instance alive, and
-    /// identity-compared to re-arm the observation only on a real selection swap.
-    private weak var clipboardObservedInstance: VMInstance?
-    private weak var clipboardProgressToolbar: NSToolbar?
-    private var clipboardProgressObservation: ObservationLoop?
+    /// The VM whose transfer report the Transfers item and its popover show; weak so it never keeps an instance
+    /// alive, and identity-compared to re-arm the observation only on a real selection swap.
+    private weak var transfersInstance: VMInstance?
+    /// The window whose toolbar holds the Transfers item, which its popover is shown in.
+    private weak var transfersWindow: NSWindow?
+    private var transfersObservation: ObservationLoop?
+    /// The look the Transfers item was last given, `nil` while what it shows is unknown; a look equal to it
+    /// redraws nothing, any other is applied whole.
+    private var transfersLook: TransfersLook?
+    private let transfersPopover = PopoverPresenter()
+    /// The popover's content while it is up; let go when it closes.
+    private var transfersContent: VMTransfersViewController?
 
     // MARK: - Tooltip Constants
 
@@ -116,6 +129,9 @@ final class VMToolbarManager: NSObject {
     private static let takeSnapshotToolTip = "Take a snapshot of the virtual machine"
     private static let copyToMacToolTip = "Copy the guest\u{2019}s clipboard to the Mac\u{2019}s"
     private static let copyToGuestToolTip = "Copy the Mac\u{2019}s clipboard to the guest\u{2019}s"
+    private static let transfersLabel = "Transfers"
+    private static let transfersSymbol = "arrow.up.arrow.down"
+    private static let noTransfersToolTip = "No transfers"
     private static let popOutToolTip = "Open display in a separate window"
     private static let popInToolTip = "Return display to the main window"
     private static let fullscreenToolTip = "Enter fullscreen display"
@@ -152,6 +168,10 @@ final class VMToolbarManager: NSObject {
         self.capabilities = capabilities
         self.instanceProvider = instanceProvider
         super.init()
+        transfersPopover.onClose = { [weak self] in
+            guard let self, !self.transfersPopover.isShown else { return }
+            self.transfersContent = nil
+        }
         let ids = sharedItemIdentifiers
         assert(
             Set(ids).count == ids.count,
@@ -231,14 +251,23 @@ final class VMToolbarManager: NSObject {
             )
 
         case configuration.copyToMacID:
-            return makeClipboardItem(
+            return makeBorderedItem(
                 identifier: identifier, label: "Copy to Mac", symbol: "laptopcomputer.and.arrow.down",
                 action: #selector(AppDelegate.copyGuestClipboardToMac(_:)), toolTip: Self.copyToMacToolTip)
 
         case configuration.copyToGuestID:
-            return makeClipboardItem(
+            return makeBorderedItem(
                 identifier: identifier, label: "Copy to Guest", symbol: "display.and.arrow.down",
                 action: #selector(AppDelegate.copyMacClipboardToGuest(_:)), toolTip: Self.copyToGuestToolTip)
+
+        case configuration.transfersID:
+            let item = makeBorderedItem(
+                identifier: identifier, label: Self.transfersLabel, symbol: Self.transfersSymbol,
+                action: #selector(transfersTapped(_:)), toolTip: Self.noTransfersToolTip)
+            item.target = self
+            // Enabled by the first update pass, which reads the VM's report.
+            item.isEnabled = false
+            return item
 
         case configuration.popOutID:
             return makeBorderedItem(
@@ -276,24 +305,6 @@ final class VMToolbarManager: NSObject {
         }
     }
 
-    /// A clipboard command's item: view-backed, so the transfer bar is a real subview over the glyph rather than
-    /// baked into the item's image. The nil target sends the action down the responder chain, as the bordered
-    /// items do — from the overflow menu too: the entry AppKit synthesizes for a view-backed item carries the
-    /// label and the button's glyph and fires the button's action (measured on macOS 27.0 26A428).
-    private func makeClipboardItem(
-        identifier: NSToolbarItem.Identifier, label: String, symbol: String, action: Selector, toolTip: String
-    ) -> NSToolbarItem {
-        let button = ClipboardToolbarButton(symbol: symbol, accessibilityDescription: label)
-        button.action = action
-        button.toolTip = toolTip
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = label
-        item.paletteLabel = label
-        item.view = button
-        item.autovalidates = false
-        return item
-    }
-
     // MARK: - Toolbar State Updates
 
     /// Reads every value ``updateToolbarItems(in:)`` derives item state from,
@@ -308,16 +319,20 @@ final class VMToolbarManager: NSObject {
         }
         _ = capabilities.clipboardCommandsGap(on: instance)
         // Read unconditionally: a predicate above can short-circuit before
-        // reaching one of these, and each one also feeds a label.
+        // reaching one of these, and each one also feeds a label or a tooltip.
         _ = instance.lifecycle
         _ = instance.hasLiveVirtualMachine
         _ = instance.displayMode
         _ = instance.detailPaneMode
         _ = instance.startAction
-        _ = instance.configuration.clipboardSharingEnabled
     }
 
-    func updateToolbarItems(in toolbar: NSToolbar) {
+    /// Applies VM state to the items of `window`'s toolbar.
+    func updateToolbarItems(in window: NSWindow) {
+        guard let toolbar = window.toolbar else {
+            Self.logger.log(.warning, "updateToolbarItems: the window has no toolbar — toolbar state will be stale")
+            return
+        }
         let instance = instanceProvider()
         if instance == nil {
             Self.logger.log(.debug, "updateToolbarItems: no instance available")
@@ -336,6 +351,7 @@ final class VMToolbarManager: NSObject {
             in: toolbar, configuration.takeSnapshotID,
             isEnabled: isAvailable(.takeSnapshot, on: instance))
         updateClipboardItems(in: toolbar, instance: instance)
+        updateTransfersItem(in: window, instance: instance)
         updateDisplayItems(in: toolbar, instance: instance)
         updateSettingsToggleItem(in: toolbar, instance: instance)
     }
@@ -474,52 +490,112 @@ final class VMToolbarManager: NSObject {
         let gap = instance.flatMap { capabilities.clipboardCommandsGap(on: $0) }
         updateItem(
             in: toolbar, configuration.copyToMacID, isEnabled: isAvailable(.copyGuestClipboardToMac, on: instance)
-        )?.view?.toolTip = gap?.reason ?? Self.copyToMacToolTip
+        )?.toolTip = gap?.reason ?? Self.copyToMacToolTip
         updateItem(
             in: toolbar, configuration.copyToGuestID, isEnabled: isAvailable(.copyMacClipboardToGuest, on: instance)
-        )?.view?.toolTip = gap?.reason ?? Self.copyToGuestToolTip
+        )?.toolTip = gap?.reason ?? Self.copyToGuestToolTip
+    }
 
-        // Re-arm the transfer-progress observation onto the current VM, so the buttons' bars track in-flight
-        // transfers without re-running the whole toolbar update on every chunk.
-        if instance !== clipboardObservedInstance {
-            clipboardObservedInstance = instance
-            clipboardProgressToolbar = toolbar
-            clipboardProgressObservation?.cancel()
-            clipboardProgressObservation =
+    // MARK: - Transfers
+
+    /// What the Transfers item shows.
+    private struct TransfersLook: Equatable {
+        /// The fraction its ring shows, or `nil` for the glyph alone.
+        let ring: Double?
+        let isEnabled: Bool
+        /// Holds nothing that moves with a transfer's progress, so it changes only when what the report lists
+        /// does.
+        let toolTip: String
+        let marksRefusal: Bool
+    }
+
+    /// Points the Transfers item and its popover at `instance`, re-arming the observation of its report on a
+    /// selection swap — so the item tracks transfers without re-running the whole toolbar update on every
+    /// progress tick — and closing a popover that showed another VM's.
+    private func updateTransfersItem(in window: NSWindow, instance: VMInstance?) {
+        transfersWindow = window
+        if instance !== transfersInstance {
+            transfersInstance = instance
+            transfersPopover.close()
+            transfersObservation?.cancel()
+            transfersObservation =
                 instance == nil
                 ? nil
                 : observeRecurring(
-                    track: { [weak self] in
-                        guard let observed = self?.clipboardObservedInstance else { return }
-                        _ = observed.clipboardTransferReport
-                        // Read too, so flipping the toggle mid-transfer clears the bar instead of leaving it on a
-                        // button the same flip disabled.
-                        _ = observed.configuration.clipboardSharingEnabled
-                    },
-                    apply: { [weak self] in self?.refreshClipboardTransferBars() })
+                    track: { [weak self] in _ = self?.transfersInstance?.clipboardTransferReport },
+                    apply: { [weak self] in self?.refreshTransfers() })
         }
-        refreshClipboardTransferBars()
+        // A palette-added item is born with the factory look.
+        transfersLook = nil
+        refreshTransfers()
     }
 
-    /// Shows a running transfer's fraction on the button of its direction: one into the Mac, a drag out
-    /// included, on Copy to Mac, and one out of it, a drop included, on Copy to Guest.
-    private func refreshClipboardTransferBars() {
-        guard let toolbar = clipboardProgressToolbar else { return }
-        func button(_ identifier: NSToolbarItem.Identifier) -> ClipboardToolbarButton? {
-            toolbar.items.first { $0.itemIdentifier == identifier }?.view as? ClipboardToolbarButton
+    /// Shows the VM's report on the Transfers item, and in its popover while that is up: a popover whose VM is
+    /// gone, or whose VM's report has nothing left to list, closes.
+    private func refreshTransfers() {
+        let instance = transfersInstance
+        let report = instance?.clipboardTransferReport ?? .idle
+        if transfersPopover.isShown {
+            if let instance, report != .idle {
+                transfersContent?.show(report, vmName: instance.name)
+            } else {
+                transfersPopover.close()
+            }
         }
-        var running: ClipboardProgressSnapshot?
-        // The bars ride buttons the clipboard toggle disables, so they say nothing while it is off — including
-        // about a drop or a drag out, which run regardless and show on the menu bar status item.
-        if clipboardObservedInstance?.configuration.clipboardSharingEnabled == true,
-            case .running(let snapshot, _) = clipboardObservedInstance?.clipboardTransferReport
-        {
-            running = snapshot
+
+        guard let item = transfersItem else { return }
+        let look = TransfersLook(
+            ring: report.shown?.snapshot.fractionComplete,
+            isEnabled: report != .idle,
+            toolTip: Self.transfersToolTip(report, vmName: instance?.name),
+            marksRefusal: report.refusal != nil)
+        guard look != transfersLook else { return }
+        transfersLook = look
+        let glyph = NSImage.systemSymbol(Self.transfersSymbol, accessibilityDescription: Self.transfersLabel)
+        item.image = look.ring.map { glyph.withProgressRing(fraction: $0) } ?? glyph
+        item.isEnabled = look.isEnabled
+        if item.toolTip != look.toolTip { item.toolTip = look.toolTip }
+        item.badge = look.marksRefusal ? .text("!") : nil
+    }
+
+    /// The Transfers item's tooltip for `report`, the report of the VM named `vmName`: the shown transfer's
+    /// headline and how many more run, else the standing refusal's headline.
+    private static func transfersToolTip(_ report: ClipboardTransferReport, vmName: String?) -> String {
+        if let shown = report.shown {
+            let pending = ClipboardProgressFormat.pendingNote(count: report.pendingBehind)
+            return [ClipboardProgressFormat.headline(shown), pending].compactMap(\.self).joined(separator: " — ")
         }
-        button(configuration.copyToMacID)?.transferFraction =
-            running?.direction == .inbound ? running?.fractionComplete : nil
-        button(configuration.copyToGuestID)?.transferFraction =
-            running?.direction == .outbound ? running?.fractionComplete : nil
+        if let refusal = report.refusal, let vmName {
+            return ClipboardTransferWording.wording(for: refusal, vmName: vmName).headline
+        }
+        return noTransfersToolTip
+    }
+
+    /// The Transfers item in the window's toolbar, or `nil` when the user removed it.
+    private var transfersItem: NSToolbarItem? {
+        transfersWindow?.toolbar?.items.first { $0.itemIdentifier == configuration.transfersID }
+    }
+
+    /// Opens the popover listing the VM's transfers from the Transfers item, whatever sent the action, or closes it
+    /// when it is up.
+    @objc private func transfersTapped(_ sender: Any?) {
+        if transfersPopover.isShown {
+            transfersPopover.close()
+            return
+        }
+        // The item disables once the report empties, but a click can land before it does.
+        guard let instance = transfersInstance, instance.clipboardTransferReport != .idle,
+            let window = transfersWindow, let item = transfersItem
+        else { return }
+        let content = VMTransfersViewController(
+            onCancel: { [weak instance] id in
+                guard let instance, !AppClipboardReadout.cancel(id, in: [instance]) else { return }
+                Self.logger.log(.notice, "Cancel found no live transfer for the row it was shown on")
+            },
+            onClear: { [weak instance] refusal in instance?.dismissClipboardRefusal(refusal) })
+        content.show(instance.clipboardTransferReport, vmName: instance.name)
+        transfersContent = content
+        transfersPopover.show(content: content, from: item, in: window)
     }
 
     private func updateSettingsToggleItem(in toolbar: NSToolbar, instance: VMInstance?) {

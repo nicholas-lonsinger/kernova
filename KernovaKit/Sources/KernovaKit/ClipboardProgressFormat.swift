@@ -3,34 +3,42 @@ import KernovaTransferProgress
 
 /// Display strings for the clipboard transfer readout.
 public enum ClipboardProgressFormat {
-    /// Headline naming the operation and the machine on the other end.
+    /// Headline naming what the transfer does or did, and the machine on the
+    /// other end: "Sending to “Ubuntu”…" while it runs, "Sent to “Ubuntu”" once
+    /// it completed, "Sending to “Ubuntu” cancelled" once cancelled.
     ///
-    /// `gesture` names what outbound bytes are for: under `.dragOut` they are
+    /// The gesture names what outbound bytes are for: under `.dragOut` they are
     /// files the user dragged onto the peer. Inbound reads the same for every
     /// gesture.
     ///
     /// The trailing ellipsis marks work still under way, matching the system's own
     /// "Copying…" progress titles — not the HIG's gathers-more-input ellipsis,
     /// which applies to commands.
-    public static func headline(
-        direction: ClipboardProgressSnapshot.Direction, peerName: String,
-        gesture: ClipboardTransferGesture
-    ) -> String {
-        switch direction {
-        case .inbound: return "Receiving from “\(peerName)”…"
-        case .outbound:
-            switch gesture {
-            case .dragOut: return "Copying to “\(peerName)”…"
-            case .paste, .copy, .forward, .drop: return "Sending to “\(peerName)”…"
+    public static func headline(_ readout: ClipboardTransferReadout) -> String {
+        let snapshot = readout.snapshot
+        let peer = "“\(snapshot.peerName)”"
+        let (running, completed): (String, String) =
+            switch (snapshot.direction, snapshot.gesture) {
+            case (.inbound, _): ("Receiving from \(peer)", "Received from \(peer)")
+            case (.outbound, .dragOut): ("Copying to \(peer)", "Copied to \(peer)")
+            case (.outbound, .paste), (.outbound, .copy), (.outbound, .forward), (.outbound, .drop):
+                ("Sending to \(peer)", "Sent to \(peer)")
+            }
+        switch readout {
+        case .running: return "\(running)…"
+        case .ended(let end):
+            switch end.ending {
+            case .completed: return completed
+            case .cancelled: return "\(running) cancelled"
             }
         }
     }
 
-    /// What the readout says of an operation none of whose transfers has begun
-    /// ("Waiting for “Ubuntu” to start receiving"), or `nil` once one has: that
-    /// the far side has not started, and nothing of why.
-    public static func waitingNote(_ snapshot: ClipboardProgressSnapshot) -> String? {
-        guard !snapshot.hasBegun else { return nil }
+    /// What the readout says of a running operation none of whose transfers has
+    /// begun ("Waiting for “Ubuntu” to start receiving"), or `nil` once one has
+    /// or it ended: that the far side has not started, and nothing of why.
+    public static func waitingNote(_ readout: ClipboardTransferReadout) -> String? {
+        guard case .running(let snapshot) = readout, !snapshot.hasBegun else { return nil }
         switch snapshot.direction {
         case .inbound: return "Waiting for “\(snapshot.peerName)” to start sending"
         case .outbound: return "Waiting for “\(snapshot.peerName)” to start receiving"
@@ -123,16 +131,12 @@ public enum ClipboardProgressFormat {
         return "\(Int(clamped * 100))%"
     }
 
-    /// One-line summary for a status item's tooltip and the readout's
-    /// accessibility value.
-    public static func summary(_ snapshot: ClipboardProgressSnapshot) -> String {
-        var parts = [
-            headline(
-                direction: snapshot.direction, peerName: snapshot.peerName,
-                gesture: snapshot.gesture)
-        ]
-        parts.append(percent(fraction: snapshot.fractionComplete))
-        if let waiting = waitingNote(snapshot) {
+    /// One-line summary for a tooltip and the readout's accessibility label,
+    /// with `pendingBehind` more transfers running where it is the one shown.
+    public static func summary(_ readout: ClipboardTransferReadout, pendingBehind: Int) -> String {
+        let snapshot = readout.snapshot
+        var parts = [headline(readout), percent(fraction: snapshot.fractionComplete)]
+        if let waiting = waitingNote(readout) {
             parts.append(waiting)
         }
         if let counter = itemCounter(
@@ -142,7 +146,7 @@ public enum ClipboardProgressFormat {
         } else if let name = snapshot.currentItemName {
             parts.append(name)
         }
-        if let pending = pendingNote(count: snapshot.pendingBehind) {
+        if let pending = pendingNote(count: pendingBehind) {
             parts.append(pending)
         }
         return parts.joined(separator: " — ")

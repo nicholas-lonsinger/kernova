@@ -28,8 +28,7 @@ package struct ClipboardTransferWording: Equatable {
         "Too large to copy to your Mac — over the \(ClipboardPasteLimit.displayLimit(limitBytes)) clipboard transfer limit."
     }
 
-    /// The wording for a finished transfer, or `nil` when it delivered what the
-    /// gesture asked for and there is nothing to say.
+    /// The wording for a refused transfer.
     ///
     /// A failure the peer reported is composed from its machine-readable code,
     /// never from its message text: the sentence a user reads is written on this
@@ -40,13 +39,11 @@ package struct ClipboardTransferWording: Equatable {
     /// may already have landed. "Sharing stopped" covers every way the session
     /// ends — the VM stopping, the toggle, a reconnect — where "the VM
     /// disconnected" would name only one.
-    package static func wording(for finish: ClipboardTransferFinish, vmName: String)
-        -> ClipboardTransferWording?
-    {
-        guard let failure = finish.failure else { return nil }
+    package static func wording(for refusal: ClipboardTransferRefusal, vmName: String) -> ClipboardTransferWording {
+        let failure = refusal.failure
         let vm = quoted(vmName)
 
-        switch (failure, finish.gesture) {
+        switch (failure, refusal.gesture) {
         case (_, .dragOut):
             return dragOutWording(for: failure, vm: vm)
 

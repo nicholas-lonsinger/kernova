@@ -140,7 +140,6 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
                 _ = self.currentRows()
                 for instance in self.viewModel.instances {
                     _ = instance.clipboardTransferReport
-                    _ = instance.clipboardRefusal
                 }
                 _ = self.heldCounts
             },
@@ -208,7 +207,7 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
 
     // MARK: - Clipboard notice
 
-    /// Presents each VM's newly raised refusal (``VMInstance/clipboardRefusal``)
+    /// Presents each VM's newly raised refusal (``ClipboardTransferReport/refusal``)
     /// where ``ClipboardNoticeLedger`` routes it, as an error: up until the user
     /// clicks it or the status item, or the refusal stops standing.
     ///
@@ -218,16 +217,15 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
     /// would interrupt for something the user has moved past.
     private func presentPendingNotices() {
         for instance in viewModel.instances {
-            guard let finish = instance.clipboardRefusal,
-                let wording = ClipboardTransferWording.wording(
-                    for: finish, vmName: instance.name),
-                noticeLedger.route(finish.date, for: instance.instanceID, dropdownIsOpen: isMenuOpen)
+            guard let refusal = instance.clipboardTransferReport.refusal,
+                noticeLedger.route(refusal.date, for: instance.instanceID, dropdownIsOpen: isMenuOpen)
                     == .notice
             else { continue }
+            let wording = ClipboardTransferWording.wording(for: refusal, vmName: instance.name)
             let content = ClipboardNoticeViewController(wording: wording)
             let lifetime = CalloutLifetime.error(
                 announcement: "\(wording.headline) \(wording.message)",
-                stands: { [weak instance] in instance?.clipboardRefusal == finish })
+                stands: { [weak instance] in instance?.clipboardTransferReport.refusal == refusal })
             if case .skipped(let reason) = transientPopover.show(content, as: lifetime) {
                 Self.logger.log(
                     .info,
@@ -317,8 +315,8 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
         case 1: lines = ["Kernova — 1 virtual machine running"]
         default: lines = ["Kernova — \(count) virtual machines running"]
         }
-        if let snapshot = transferProgressPresenter.snapshot {
-            lines.append(ClipboardProgressFormat.summary(snapshot))
+        if let summary = transferProgressPresenter.summary {
+            lines.append(summary)
         }
         let counts = heldCounts
         switch counts.undoneStarts {
