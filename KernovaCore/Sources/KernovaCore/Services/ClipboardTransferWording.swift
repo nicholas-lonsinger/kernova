@@ -109,13 +109,13 @@ package struct ClipboardTransferWording: Equatable {
             return ClipboardTransferWording(
                 headline: "Clipboard not pasted from \(vm).",
                 message:
-                    "Clipboard sharing with the VM stopped mid-transfer, so the paste didn't finish.",
+                    "Clipboard sharing with the VM stopped mid-transfer, so the paste didn\u{2019}t finish.",
                 menuLine: "Clipboard: paste from the guest failed")
 
         case (.timedOut, _):
             return ClipboardTransferWording(
                 headline: "Clipboard not pasted from \(vm).",
-                message: "The transfer from the guest timed out, so the paste didn't finish.",
+                message: "The transfer from the guest timed out, so the paste didn\u{2019}t finish.",
                 menuLine: "Clipboard: paste from the guest timed out")
 
         case (.transferFailed, .copy):
@@ -149,32 +149,32 @@ package struct ClipboardTransferWording: Equatable {
         case (.transferFailed, _), (.itemFailed(.failed), _), (.shortfall, _), (.dropStopped, _), (.sendFailed, _):
             return ClipboardTransferWording(
                 headline: "Clipboard not pasted from \(vm).",
-                message: "The transfer from the guest failed, so the paste didn't finish.",
+                message: "The transfer from the guest failed, so the paste didn\u{2019}t finish.",
                 menuLine: "Clipboard: paste from the guest failed")
 
         case (.itemFailed(.unreadable(let entry)), _):
             let unread = entry.map { quoted($0) } ?? "what was copied"
             return ClipboardTransferWording(
                 headline: "Clipboard not pasted from \(vm).",
-                message: "The VM couldn't read \(unread), so the paste didn't finish.",
+                message: "The VM couldn\u{2019}t read \(unread), so the paste didn\u{2019}t finish.",
                 menuLine: "Clipboard: the VM couldn't read the copy")
 
         case (.itemFailed(.unsupplied), _):
             return ClipboardTransferWording(
                 headline: "Clipboard not pasted from \(vm).",
-                message: "The VM could no longer supply what was copied, so the paste didn't finish.",
+                message: "The VM could no longer supply what was copied, so the paste didn\u{2019}t finish.",
                 menuLine: "Clipboard: the VM could no longer supply the copy")
 
         case (.itemFailed(.unwritable(let entry?)), _):
             return ClipboardTransferWording(
                 headline: "Clipboard not pasted from \(vm).",
-                message: "\(quoted(entry)) couldn't be saved on this Mac, so the paste didn't finish.",
+                message: "\(quoted(entry)) couldn\u{2019}t be saved on this Mac, so the paste didn\u{2019}t finish.",
                 menuLine: "Clipboard: the paste couldn't be saved on this Mac")
 
         case (.itemFailed(.refused), _), (.itemFailed(.unwritable(nil)), _):
             return ClipboardTransferWording(
                 headline: "Clipboard not pasted from \(vm).",
-                message: "What was copied couldn't be saved on this Mac, so the paste didn't finish.",
+                message: "What was copied couldn\u{2019}t be saved on this Mac, so the paste didn\u{2019}t finish.",
                 menuLine: "Clipboard: the paste couldn't be saved on this Mac")
 
         // A read of a clipboard leaves out only a file it cannot open or that is gone, the rest of its item offered.
@@ -190,8 +190,8 @@ package struct ClipboardTransferWording: Equatable {
             return ClipboardTransferWording(
                 headline: "Clipboard partly copied to \(vm).",
                 message: count == 1
-                    ? "One copied file couldn't be read, so it wasn't sent to the VM. Everything else was."
-                    : "\(count) copied files couldn't be read, so they weren't sent to the VM. Everything else was.",
+                    ? "One copied file couldn\u{2019}t be read, so it wasn\u{2019}t sent to the VM. Everything else was."
+                    : "\(count) copied files couldn\u{2019}t be read, so they weren\u{2019}t sent to the VM. Everything else was.",
                 menuLine: "Clipboard: some files weren't forwarded")
 
         case (.itemsUnreadable, .copy):
@@ -203,7 +203,7 @@ package struct ClipboardTransferWording: Equatable {
         case (.itemsUnreadable, _):
             return ClipboardTransferWording(
                 headline: "Clipboard not copied to \(vm).",
-                message: "The copy couldn't be read, so nothing was sent to the VM.",
+                message: "The copy couldn\u{2019}t be read, so nothing was sent to the VM.",
                 menuLine: "Clipboard: the copy couldn't be read")
         }
     }
@@ -254,7 +254,7 @@ package struct ClipboardTransferWording: Equatable {
             return shortfallWording(account, gesture: .dragOut, vm: vm)
         case .diskFull(let needed, let available):
             let detail = diskFullDetail(needed: needed, available: available)
-            let base = "This Mac ran out of disk space receiving the files, so the drag didn't finish"
+            let base = "This Mac ran out of disk space receiving the files, so the drag didn\u{2019}t finish"
             message = detail.isEmpty ? "\(base)." : "\(base) (\(detail))."
             menuLine = "Drag: not enough disk space on this Mac"
         case .interrupted:
@@ -268,7 +268,7 @@ package struct ClipboardTransferWording: Equatable {
             menuLine = "Drag: too many items to drag out at once"
         case .transferFailed, .itemFailed, .itemsSkipped, .itemsUnreadable, .sendFailed, .dropStopped, .nothingToCopy,
             .filesLeftOut, .askRefused:
-            message = "The transfer from the VM failed, so the drag didn't finish."
+            message = "The transfer from the VM failed, so the drag didn\u{2019}t finish."
             menuLine = "Drag: the files didn't reach your Mac"
         }
         return ClipboardTransferWording(
@@ -291,14 +291,14 @@ package struct ClipboardTransferWording: Equatable {
         case .shortfall(let account):
             return shortfallWording(account, gesture: .drop, vm: vm)
         case .diskFull:
-            message = "The VM ran out of disk space, so the drop didn't finish."
+            message = "The VM ran out of disk space, so the drop didn\u{2019}t finish."
             menuLine = "Drop: the VM ran out of disk space"
         case .itemFailed(.refused):
             message =
-                "The guest agent isn't allowed to save in the VM's folder for dropped files, so the drop didn't finish."
+                "The guest agent isn\u{2019}t allowed to save in the VM\u{2019}s folder for dropped files, so the drop didn\u{2019}t finish."
             menuLine = "Drop: the VM's folder for dropped files is off limits"
         case .itemFailed(.unwritable(let entry?)):
-            message = "The VM couldn't save \(quoted(entry)), so the drop didn't finish."
+            message = "The VM couldn\u{2019}t save \(quoted(entry)), so the drop didn\u{2019}t finish."
             menuLine = "Drop: the VM couldn't save a dropped item"
         case .tooLarge:
             message = "The drop holds more items than can be dropped on the VM at once."
@@ -310,28 +310,28 @@ package struct ClipboardTransferWording: Equatable {
             message = "\(subject) stopped transferring when the connection to the VM ended."
             menuLine = "Drop: the files didn't reach the VM"
         case .dropStopped(.turnedOff):
-            message = "\u{201C}Drag and drop files\u{201D} was off in the VM's settings, so the drop didn't finish."
+            message = "\u{201C}Drag and drop files\u{201D} was off in the VM\u{2019}s settings, so the drop didn\u{2019}t finish."
             menuLine = "Drop: \u{201C}Drag and drop files\u{201D} was off"
         case .dropStopped(.noAgent):
-            message = "No guest agent in the VM was taking drops, so the drop didn't finish."
+            message = "No guest agent in the VM was taking drops, so the drop didn\u{2019}t finish."
             menuLine = "Drop: no guest agent was taking drops"
         case .dropStopped(.movedToAnotherAgent):
-            message = "Another guest agent in the VM took over drops, so the drop didn't finish."
+            message = "Another guest agent in the VM took over drops, so the drop didn\u{2019}t finish."
             menuLine = "Drop: another guest agent took over drops"
         case .dropStopped(.noDropFolder):
-            message = "The VM has no folder to save dropped files in, so the drop didn't finish."
+            message = "The VM has no folder to save dropped files in, so the drop didn\u{2019}t finish."
             menuLine = "Drop: the VM has no folder for dropped files"
         case .timedOut:
             message = "The VM stopped taking the files, so the drop was called off."
             menuLine = "Drop: the VM stopped taking the files"
         case .itemsUnreadable:
-            message = "Those items couldn't be read, so nothing was sent to the VM."
+            message = "Those items couldn\u{2019}t be read, so nothing was sent to the VM."
             menuLine = "Drop: the files didn't reach the VM"
         case .sendFailed:
-            message = "The files couldn't be offered to the VM, so none were sent."
+            message = "The files couldn\u{2019}t be offered to the VM, so none were sent."
             menuLine = "Drop: the files didn't reach the VM"
         case .transferFailed, .itemFailed, .itemsSkipped, .nothingToCopy, .filesLeftOut, .askRefused:
-            message = "The drop didn't finish — some files may not have reached the VM."
+            message = "The drop didn\u{2019}t finish — some files may not have reached the VM."
             menuLine = "Drop: the files didn't reach the VM"
         }
         return ClipboardTransferWording(headline: headline(for: .drop, vm: vm), message: message, menuLine: menuLine)
@@ -361,26 +361,26 @@ package struct ClipboardTransferWording: Equatable {
         } else {
             lead =
                 account.items == 1
-                ? "The item wasn't copied." : "None of the \(account.items.formatted()) items were copied."
+                ? "The item wasn\u{2019}t copied." : "None of the \(account.items.formatted()) items were copied."
         }
         var sentences = [lead]
         let refused = account.refused == 1 ? "it" : "them"
         if account.refused > 0 {
             sentences.append(
-                "This Mac didn't allow Kernova to save \(itemCount(account.refused)) where you dropped \(refused).")
+                "This Mac didn\u{2019}t allow Kernova to save \(itemCount(account.refused)) where you dropped \(refused).")
         }
         let (server, onServer) = dropped ? ("This Mac", "on this Mac") : ("The VM", "in the VM")
         sentences += sentence(
-            for: account.unreadable, naming: { "\(server) couldn't read \($0)." },
-            counting: { "\($0.capitalizedFirst) couldn't be read \(onServer)." })
+            for: account.unreadable, naming: { "\(server) couldn\u{2019}t read \($0)." },
+            counting: { "\($0.capitalizedFirst) couldn\u{2019}t be read \(onServer)." })
         sentences += sentence(
-            for: account.unwritable, naming: { "\($0) couldn't be written on this Mac." },
-            counting: { "\($0.capitalizedFirst) couldn't be written on this Mac." })
+            for: account.unwritable, naming: { "\($0) couldn\u{2019}t be written on this Mac." },
+            counting: { "\($0.capitalizedFirst) couldn\u{2019}t be written on this Mac." })
         if account.unsupplied > 0 {
             sentences.append(
                 dropped
                     ? "This Mac could no longer supply \(itemCount(account.unsupplied))."
-                    : "An app in the VM didn't supply \(itemCount(account.unsupplied)).")
+                    : "An app in the VM didn\u{2019}t supply \(itemCount(account.unsupplied)).")
         }
         if account.failed > 0 {
             sentences.append("\(itemCount(account.failed).capitalizedFirst) failed to transfer.")
