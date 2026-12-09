@@ -37,7 +37,8 @@ pasteboard-level types:
    pasteboard, which names where a promise's files are to be written, with the reading of 7 before and after.
    `NSFilePromiseReceiver.receivePromisedFiles(atDestination:options:operationQueue:reader:)` raised
    `NSInternalInconsistencyException` on this pasteboard ("can only be called during -prepareForDragOperation:,
-   -performDragOperation:, and -concludeDragOperation:"), so the receiver itself was not run.
+   -performDragOperation:, and -concludeDragOperation:"), so the receiver itself was not run. The call was made by
+   a variant of `promise` that took a destination directory, whose lines are listed after the second source.
 10. The cost of four readings over 200 readings of a pasteboard holding 1 or 1,000 items: the count plus the item
     count, plus the first item's `types`, plus `NSPasteboard.types`, and the count plus each item's `types`.
 
@@ -59,7 +60,8 @@ pasteboard-level types:
 6. After `clearContents()` the pasteboard held no item for the whole 1 s gap; the item appeared with its type when
    `setString` ran, the count still 1 (5).
 7. A reading of the count and each item's types took 0.33 ms at 1 item and 2.75 ms at 1,000; a reading of the count,
-   the item count and `NSPasteboard.types` took 0.010 ms and 0.033 ms (6).
+   the item count and `NSPasteboard.types` took 0.010 ms and 0.033 ms (6). Observation 11 times the same reading at 0.004 ms at 1 item:
+   probes 6 and 10 come from different builds, and the second runs each reading once before it times it.
 8. `addTypes` and a `setData` of a type not declared yet each added the type to the first item's `types`, and to
    `NSPasteboard.types`, the count and the item count unchanged (7).
 9. With the 500 ms gap the reader saw the first item declaring `a` alone for the whole gap, then both. With no
@@ -83,9 +85,9 @@ matching Apple's `changeCount`, which "increments each time the pasteboard owner
 the first state from the second. A copy can also declare a type after a reader has met it declaring the others, at
 the same count and item count, and that type lands in the first item (8, 9). The first item's `types` show it, and a
 paste location does not move them; `NSPasteboard.types` also lists types no item declares, and a paste location adds
-one (10). The count, the item count and the first item's `types` are as cheap to read as the count, where each item's
-`types` costs a call per item (7, 11). Nothing a reader sees without asking for the bytes tells the second state
-from the third (4): a read of a declared type that returns nil, the count unchanged, may be a read made while its copy
+one (10). The count, the item count and the first item's `types` cost 0.007 ms to read at one item, against 0.002 ms for the count
+and the item count, where each item's `types` costs a call per item (7, 11). Nothing a reader sees without asking for
+the bytes tells the second state from the third (4): a read of a declared type that returns nil, the count unchanged, may be a read made while its copy
 is still writing it, and a read after it gets the bytes (3).
 
 ## Source
@@ -374,4 +376,22 @@ case "items":
 default:
     print("unknown \(args[1])")
 }
+```
+
+The lines of `promise` that made the `receivePromisedFiles` call of 9, after `state("after paste location")`, with the
+destination taken from a third argument:
+
+```swift
+    if args.count > 3 {
+        let receivers = pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver] ?? []
+        let destination = URL(fileURLWithPath: args[3], isDirectory: true)
+        var done = false
+        receivers.first?.receivePromisedFiles(atDestination: destination, options: [:], operationQueue: .main) { url, error in
+            say("received \(url.lastPathComponent) error=\(String(describing: error))")
+            done = true
+        }
+        let until = Date().addingTimeInterval(5)
+        while !done && Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        state("after receivePromisedFiles")
+    }
 ```

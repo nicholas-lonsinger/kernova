@@ -91,8 +91,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
         case incremental
         /// The owner answered with more bytes than the serve keeps; what came is not kept.
         case tooLarge
-        /// The selection moved on from the holder before its owner answered: another owner took it, or this client
-        /// wrote, the serve asked while that change was still resolving included.
+        /// The selection moved on from the holder before its owner answered: another owner took it, the owner gave
+        /// it up, or this client wrote, the serve asked while that change was still resolving included.
         case movedOn
         /// The holder does not list the target, or its owner refused it.
         case unavailable

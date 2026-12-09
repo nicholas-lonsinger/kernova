@@ -175,8 +175,9 @@ public final class FakePasteboard: ClipboardPasteboard, Sendable {
     }
 
     /// The copy that took the pasteboard declares `types` on its first item, after any it declared already, as
-    /// `declareTypes(_:owner:)`, `addTypes(_:owner:)` and `setData(_:forType:)` do, writing none of their bytes: each
-    /// reads as nothing until ``writeDeclared(_:)``. The change count stays where the take moved it.
+    /// `addTypes(_:owner:)` and `setData(_:forType:)` do (`declareTypes(_:owner:)` clears the contents first),
+    /// writing none of their bytes: each reads as nothing until ``writeDeclared(_:)``. The change count stays where
+    /// the take moved it.
     public func declareFromAnotherProcess(_ types: [NSPasteboard.PasteboardType]) {
         state.withLock { state in
             let declared = types.map { (type: $0, data: Data?.none) }
