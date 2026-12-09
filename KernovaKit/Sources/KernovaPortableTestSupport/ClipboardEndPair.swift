@@ -226,7 +226,7 @@ private final class HeldReadClipboard: PlatformClipboard {
     var ownGeneration: ClipboardGeneration? { clipboard.ownGeneration }
     var glance: ClipboardGlance { clipboard.glance }
 
-    var onAskRefused: (@MainActor (_ limitBytes: Int?) -> Void)? {
+    var onAskRefused: (@MainActor () -> Void)? {
         get { clipboard.onAskRefused }
         set { clipboard.onAskRefused = newValue }
     }

@@ -138,19 +138,17 @@ package struct ClipboardTransferWording: Equatable {
 
         // What asks a clipboard for the far side's copy is any consumer, not only a paste: GNOME's clipboard manager
         // asks for a new owner's text or image at once (docs/research/2026-12-06-linux-background-clipboard.md).
-        case (.askRefused(let limitBytes), .forward):
+        case (.askRefused, .forward):
             return askRefusedWording(
                 headline: "Clipboard not fully copied to \(vm).", asker: "Something in the VM",
                 copy: "the Mac\u{2019}s copy", clipboard: "the VM\u{2019}s clipboard",
-                menuClipboard: "the guest's clipboard", destination: "this VM", menuDestination: "the guest",
-                limitBytes: limitBytes)
+                menuClipboard: "the guest's clipboard")
 
-        case (.askRefused(let limitBytes), _):
+        case (.askRefused, _):
             return askRefusedWording(
                 headline: "Clipboard not fully copied from \(vm).", asker: "Something on this Mac",
                 copy: "the VM\u{2019}s copy", clipboard: "this Mac\u{2019}s clipboard",
-                menuClipboard: "this Mac's clipboard", destination: "this Mac", menuDestination: "this Mac",
-                limitBytes: limitBytes)
+                menuClipboard: "this Mac's clipboard")
 
         case (.transferFailed, _), (.itemFailed(.failed), _), (.shortfall, _), (.dropStopped, _), (.sendFailed, _):
             return ClipboardTransferWording(
@@ -203,7 +201,7 @@ package struct ClipboardTransferWording: Equatable {
         case (.itemsUnreadable, .copy):
             return ClipboardTransferWording(
                 headline: "Clipboard not copied from \(vm).",
-                message: "The guest couldn\u{2019}t read the copied files, so nothing was copied to the Mac.",
+                message: "The guest couldn\u{2019}t read what was copied, so nothing was copied to the Mac.",
                 menuLine: "Clipboard: the guest's copy couldn't be read")
 
         case (.itemsUnreadable, _):
@@ -270,23 +268,14 @@ package struct ClipboardTransferWording: Equatable {
             message: "Something in the VM asked for the Mac\u{2019}s copy, and \(reason).", menuLine: menuLine)
     }
 
-    /// The wording for a copy that `asker` asked `clipboard` for, which the clipboard did not take: over
-    /// `limitBytes`, the most Kernova copies to `destination`, when that is why, else for a reason the receiving
-    /// side does not know.
+    /// The wording for a copy that `asker` asked `clipboard` for, which the clipboard did not take for a reason the
+    /// receiving side does not know.
     private static func askRefusedWording(
-        headline: String, asker: String, copy: String, clipboard: String, menuClipboard: String,
-        destination: String, menuDestination: String, limitBytes: Int?
+        headline: String, asker: String, copy: String, clipboard: String, menuClipboard: String
     ) -> ClipboardTransferWording {
-        guard let limitBytes else {
-            return ClipboardTransferWording(
-                headline: headline, message: "\(asker) asked for \(copy), and \(clipboard) didn\u{2019}t take it.",
-                menuLine: "Clipboard: \(menuClipboard) didn't take the copy")
-        }
-        return ClipboardTransferWording(
-            headline: headline,
-            message:
-                "\(asker) asked for \(copy), and what it asked for is over the \(ClipboardPasteLimit.displayLimit(limitBytes)) Kernova can copy to \(destination).",
-            menuLine: "Clipboard: too large to copy to \(menuDestination)")
+        ClipboardTransferWording(
+            headline: headline, message: "\(asker) asked for \(copy), and \(clipboard) didn\u{2019}t take it.",
+            menuLine: "Clipboard: \(menuClipboard) didn't take the copy")
     }
 
     /// The wording for files dragged out of the VM display that did not reach

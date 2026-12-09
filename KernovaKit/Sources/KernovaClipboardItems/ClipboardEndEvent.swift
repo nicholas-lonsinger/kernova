@@ -113,7 +113,8 @@ public enum ClipboardReadOutcome: Sendable, Equatable {
     /// The clipboard holds items, none of them anything an offer carries, and none naming a file that is
     /// gone or could not be read.
     case nothingCarriable
-    /// The clipboard's items name files, none of which could be read, and hold nothing else.
+    /// Nothing the clipboard holds could be read: its items name files, none of which could be read, and hold nothing
+    /// else, or what holds it did not answer.
     case unreadable
     /// The clipboard holds this end's publication of the far side's offer, which the far side holds already.
     case heldByFarSide
@@ -145,8 +146,8 @@ public enum ClipboardEndEvent: Sendable, Equatable {
     /// A pull of the far side's offer landed here.
     case landed
     /// Something on this side asked for this side's publication of the far side's offer, and the platform did not take
-    /// the bytes: over `limitBytes`, the most it takes, when that is why.
-    case askRefused(limitBytes: Int?)
+    /// the bytes.
+    case askRefused
     /// The host: the guest told it a refusal the guest's end raised.
     case refusalTold(ClipboardRefusalValue)
 }
@@ -170,8 +171,8 @@ extension ClipboardEndEvent {
             .offerTooLarge(limitBytes: limitBytes)
         case .published(.writeFailed):
             .offerNotPublished
-        case .askRefused(let limitBytes):
-            .offerAskRefused(limitBytes: limitBytes)
+        case .askRefused:
+            .offerAskRefused
         case .linkChanged, .readBegan, .readEnded, .notAdmitted, .published, .retracted, .requestRefused, .served,
             .landed, .refusalTold:
             nil
@@ -219,7 +220,7 @@ extension ClipboardRefusalValue {
             (farCopy, .filesLeftOut(count: count, limitBytes: limitBytes))
         case .offerTooLarge(let limitBytes): (farCopy, .tooLarge(limitBytes: limitBytes))
         case .offerNotPublished: (farCopy, .transferFailed)
-        case .offerAskRefused(let limitBytes): (farCopy, .askRefused(limitBytes: limitBytes))
+        case .offerAskRefused: (farCopy, .askRefused)
         }
     }
 }

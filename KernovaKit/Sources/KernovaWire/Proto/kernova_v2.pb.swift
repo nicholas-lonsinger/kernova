@@ -2540,10 +2540,8 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
   /// reset MALFORMED_MESSAGE. 0 on every other kind.
   public var count: UInt32 = 0
 
-  /// OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes.
-  /// OFFER_ASK_REFUSED: the most bytes the peer's clipboard takes, when that is
-  /// why it did not take them; 0 when the peer does not know why. 0 on every
-  /// other kind.
+  /// OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes. 0
+  /// on every other kind.
   public var limit: UInt64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2557,7 +2555,7 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
     /// the peer offered its clipboard without `count` items, each naming a file that is gone or that it could not read
     case copyItemsSkipped // = 1
 
-    /// its clipboard named files, none of which it could read, and held nothing else: it offered nothing
+    /// its clipboard held nothing it could read — only files, none of which it could read, or a holder that did not answer: it offered nothing
     case copyUnreadable // = 2
 
     /// it published the host's offer without its `count` files: with them it is over `limit`, its paste ceiling

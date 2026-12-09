@@ -179,7 +179,8 @@ final class X11ClipboardOwner: Sendable {
     /// The clipboard over `connection`, handed the policy and console state the queue holds, then the link.
     @MainActor
     private func build(over connection: X11Connection, calls: PeerItemCalls) {
-        let clipboard = X11SelectionClipboard(connection: connection, connectionLost: connectionLost)
+        let clipboard = X11SelectionClipboard(
+            connection: connection, stagingRoot: stagingRoot, connectionLost: connectionLost)
         let peer = SessionPeerClipboard(clipboard: clipboard, stagingRoot: stagingRoot, logger: Self.logger)
         let owner = peer.owner(calls: calls)
         let (policy, onConsole) = state.withLock { state in

@@ -75,6 +75,8 @@ struct ClipboardPasteboardReaderTests {
         #expect(source.items.count == 1)
         #expect(item.representations.compactMap(\.type.appleUTI) == Self.photosCrossing)
         #expect(item.representations.allSatisfy { $0.storage == .inline })
-        #expect(try await source.serve(item: 0, representation: 1).representation == .bytes(Data("jpeg".utf8)))
+        #expect(
+            try await source.serve(item: 0, representation: 1, byteCeiling: .max).representation
+                == .bytes(Data("jpeg".utf8)))
     }
 }

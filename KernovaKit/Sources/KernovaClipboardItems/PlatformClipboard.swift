@@ -24,8 +24,8 @@ public protocol PlatformClipboard: AnyObject {
     /// nothing.
     var glance: ClipboardGlance { get }
     /// Hears each consumer's ask of this adapter's publication whose bytes the platform did not take, so the consumer
-    /// got nothing: with the most bytes the platform takes, when that is why, else nil.
-    var onAskRefused: (@MainActor (_ limitBytes: Int?) -> Void)? { get set }
+    /// got nothing.
+    var onAskRefused: (@MainActor () -> Void)? { get set }
 
     /// Calls `changed` for as long as the observation is held: at least once after each replacement, and possibly when
     /// nothing replaced anything, so the observer tells a replacement by ``generation``. A call after a replacement
@@ -81,6 +81,8 @@ public enum ClipboardReading {
     case ownPublication
     /// What the clipboard holds.
     case holds(ClipboardHolding)
+    /// The clipboard holds something whose holder did not answer the read: the X11 owner of the selection.
+    case unanswered
 }
 
 /// What a platform clipboard holds, read as facts.
@@ -217,7 +219,7 @@ public struct ClipboardHeldRepresentation: Sendable {
 }
 
 /// Where the bytes of one fact of a holding are served from, as the adapter that read it numbers them: handed back to
-/// ``ClipboardHoldingSource/serve(_:)`` as it came.
+/// ``ClipboardHoldingSource/serve(_:byteCeiling:)`` as it came.
 public struct ClipboardRoute: Hashable, Sendable {
     /// The number the adapter gave it.
     public let number: Int
@@ -231,8 +233,9 @@ public struct ClipboardRoute: Hashable, Sendable {
 /// What serves a holding's facts, and hears the clipboard move on from it.
 @MainActor
 public protocol ClipboardHoldingSource: AnyObject {
-    /// Serves what `route` names, reading its bytes now.
-    func serve(_ route: ClipboardRoute) async throws(ClipboardServeError) -> ClipboardServed
+    /// Serves what `route` names, reading its bytes now, for a pull that takes no more than `byteCeiling` bytes: a
+    /// source that reads its bytes piece by piece stops once they pass it (``ClipboardServeError/tooLarge(limitBytes:)``).
+    func serve(_ route: ClipboardRoute, byteCeiling: UInt64) async throws(ClipboardServeError) -> ClipboardServed
     /// Runs `handler` once the clipboard no longer holds what was read: at the change that replaced it, before any
     /// observer of the clipboard hears that change, or at once when it already does not.
     func whenMovedOn(_ handler: @escaping @MainActor () -> Void)
@@ -278,6 +281,8 @@ public enum ClipboardServeError: Error, Equatable, Sendable {
     case unavailable
     /// The source is there and could not be read, or what produces it on a pull failed to. The wire's `READ_FAILED`.
     case readFailed
+    /// The source holds more than the pull takes, `limitBytes`. The wire's `TOO_LARGE`.
+    case tooLarge(limitBytes: UInt64)
 }
 
 // MARK: - Publishing

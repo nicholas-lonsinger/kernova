@@ -64,7 +64,8 @@ public final class X11Connection: Sendable {
             let cookie = FileManager.default.contents(atPath: authority).flatMap {
                 Xauthority.cookie(forDisplay: number, in: $0)
             }
-            let (setup, xfixesFirstEvent) = try handshake.run(cookie: cookie)
+            let (setup, xfixesFirstEvent) = try handshake.run(
+                cookie: cookie, conversionProperty: Self.uniqueConversionProperty())
             self.setup = setup
             self.xfixesFirstEvent = xfixesFirstEvent
             do {
@@ -97,6 +98,19 @@ public final class X11Connection: Sendable {
     }
 
     // MARK: Connecting
+
+    /// A name for ``X11Atoms/property`` no other connection uses: `KERNOVA_SELECTION_` and 16 random lowercase hex
+    /// digits.
+    private static func uniqueConversionProperty() -> String {
+        // Mutter keeps an X11 → Wayland INCR transfer whose requestor has gone: it writes its next chunk on a
+        // PropertyDelete of its window and property and has no DestroyNotify case or timer, and a new request starts a
+        // transfer beside it (Mutter 51.1 `src/x11/meta-x11-selection-output-stream.c`, `meta-x11-selection.c`). The X
+        // server gives a new client the lowest free client index and its resource base from that (`dix/dispatch.c`),
+        // so a client restarted after one killed mid-read numbers its windows as the dead one did, and under one fixed
+        // property name its next read is fed the stale transfer's chunks: #2282.
+        let digits = String(UInt64.random(in: .min ... .max), radix: 16)
+        return "KERNOVA_SELECTION_" + String(repeating: "0", count: 16 - digits.count) + digits
+    }
 
     /// The display number of a local `DISPLAY`: `:N`, `unix:N`, either with a screen after a dot.
     private static func displayNumber(_ display: String) throws(X11ConnectFailure) -> Int {
@@ -293,7 +307,11 @@ private struct Handshake {
         self.deadline = deadline
     }
 
-    mutating func run(cookie: (name: Data, data: Data)?) throws(X11ConnectFailure) -> (X11Setup, UInt8) {
+    /// The handshake, interning ``X11Atoms/property`` as `conversionProperty`.
+    mutating func run(
+        cookie: (name: Data, data: Data)?, conversionProperty: String
+    ) throws(X11ConnectFailure) -> (X11Setup, UInt8) {
+        let names = X11Atoms.names(conversionProperty: conversionProperty)
         try write(
             X11Wire.setupRequest(authorizationName: cookie?.name ?? Data(), data: cookie?.data ?? Data()), "setup")
         let header = try read(8, "setup")
@@ -320,7 +338,7 @@ private struct Handshake {
             [
                 .xfixesQueryVersion(xfixes: xfixes.opcode, major: 5, minor: 0),
                 .bigRequestsEnable(bigRequests: bigRequests.opcode),
-            ] + X11Atoms.names.map(X11Request.internAtom), "extensions and atoms")
+            ] + names.map(X11Request.internAtom), "extensions and atoms")
         guard let version = X11Wire.xfixesMajorVersion(try reply("XFIXES QueryVersion")) else {
             throw .malformedReply("XFIXES QueryVersion")
         }
@@ -328,14 +346,20 @@ private struct Handshake {
         guard let maximum = X11Wire.bigRequestsMaximum(try reply("BigReqEnable")) else {
             throw .malformedReply("BigReqEnable")
         }
+        guard maximum >= X11SelectionEngine.leastMaximumRequestBytes else {
+            throw .missingExtension(
+                "BIG-REQUESTS of \(X11SelectionEngine.leastMaximumRequestBytes) bytes, not \(maximum)")
+        }
         var interned: [X11Atom] = []
-        for name in X11Atoms.names {
+        for name in names {
             guard let atom = X11Wire.internedAtom(try reply("InternAtom \(name)")), atom != .none else {
                 throw .malformedReply("InternAtom \(name)")
             }
             interned.append(atom)
         }
-        guard let atoms = X11Atoms(interned: interned) else { throw .malformedReply("InternAtom") }
+        guard let atoms = X11Atoms(interned: interned, conversionProperty: conversionProperty) else {
+            throw .malformedReply("InternAtom")
+        }
         let setup = X11Setup(
             root: root, resourceBase: resourceBase, resourceMask: resourceMask, maximumRequestBytes: maximum,
             xfixes: xfixes.opcode, atoms: atoms, requestsSent: sent)

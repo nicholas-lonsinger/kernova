@@ -138,12 +138,15 @@ public final class ClipboardLocalOffer {
         self.source = source
     }
 
-    /// Serves representation `representation` of item `item` for a pull, reading its bytes now.
-    public func serve(item: Int, representation: Int) async throws(ClipboardServeError) -> ClipboardServed {
+    /// Serves representation `representation` of item `item` for a pull that takes no more than `byteCeiling` bytes,
+    /// reading its bytes now (``ClipboardHoldingSource/serve(_:byteCeiling:)``).
+    public func serve(
+        item: Int, representation: Int, byteCeiling: UInt64
+    ) async throws(ClipboardServeError) -> ClipboardServed {
         guard routes.indices.contains(item), routes[item].indices.contains(representation) else {
             throw .unavailable
         }
-        return try await source.serve(routes[item][representation])
+        return try await source.serve(routes[item][representation], byteCeiling: byteCeiling)
     }
 
     /// Runs `handler` once the clipboard the offer was read from moves on from it

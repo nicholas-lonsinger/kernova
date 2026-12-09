@@ -35,9 +35,12 @@ public struct X11Atom: Hashable, Sendable {
 public enum X11Request: Hashable, Sendable {
     /// `CreateWindow`: an `InputOnly` 1×1 child of `parent`, never mapped, selecting `eventMask`.
     case createWindow(X11Window, parent: X11Window, eventMask: UInt32)
+    /// `ChangeWindowAttributes` of this client's event mask on a window, which another client may have created.
+    case selectInput(X11Window, eventMask: UInt32)
     case destroyWindow(X11Window)
     case internAtom(String)
     case changeProperty(X11Window, property: X11Atom, type: X11Atom, format: UInt8, append: Bool, data: Data)
+    case deleteProperty(X11Window, property: X11Atom)
     /// `GetProperty` of any type, from offset 0, reading at most `longLength` 4-byte units.
     case getProperty(X11Window, property: X11Atom, delete: Bool, longLength: UInt32)
     case setSelectionOwner(X11Window, selection: X11Atom, time: UInt32)
@@ -86,6 +89,7 @@ public enum X11Event: Hashable, Sendable {
     case selectionClear(time: UInt32, owner: X11Window, selection: X11Atom)
     case selectionRequest(X11SelectionRequest)
     case selectionNotify(time: UInt32, requestor: X11Window, selection: X11Atom, target: X11Atom, property: X11Atom)
+    case destroyNotify(window: X11Window)
     /// XFIXES `SelectionNotify`: `selection`'s owner is now `owner`, at `timestamp`.
     case ownerChanged(owner: X11Window, selection: X11Atom, timestamp: UInt32)
     case other(code: UInt8)
@@ -188,6 +192,11 @@ public enum X11Wire {
             writer.u32(0)  // CopyFromParent
             writer.u32(0x800)  // event-mask
             writer.u32(eventMask)
+        case .selectInput(let window, let eventMask):
+            writer.header(2, 0)
+            writer.u32(window.rawValue)
+            writer.u32(0x800)  // event-mask
+            writer.u32(eventMask)
         case .destroyWindow(let window):
             writer.header(4, 0)
             writer.u32(window.rawValue)
@@ -205,6 +214,10 @@ public enum X11Wire {
             writer.zeros(3)
             writer.u32(UInt32(truncatingIfNeeded: data.count / max(Int(format) / 8, 1)))
             writer.padded(data)
+        case .deleteProperty(let window, let property):
+            writer.header(19, 0)
+            writer.u32(window.rawValue)
+            writer.u32(property.rawValue)
         case .getProperty(let window, let property, let delete, let longLength):
             writer.header(20, delete ? 1 : 0)
             writer.u32(window.rawValue)
@@ -287,6 +300,8 @@ public enum X11Wire {
     private static func event(_ packet: Reader, xfixesFirstEvent: UInt8) -> X11Event {
         let code = packet.u8(0) & 0x7F
         switch code {
+        case 17:
+            return .destroyNotify(window: X11Window(packet.u32(8)))
         case 28:
             return .propertyNotify(
                 window: X11Window(packet.u32(4)), atom: X11Atom(packet.u32(8)), time: packet.u32(12),

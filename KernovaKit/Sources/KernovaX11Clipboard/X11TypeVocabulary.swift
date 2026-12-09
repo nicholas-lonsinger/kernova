@@ -53,19 +53,25 @@ public struct X11Atoms: Hashable, Sendable {
     public let targets: X11Atom
     public let timestamp: X11Atom
     public let incr: X11Atom
-    /// The property every conversion of this client's is written to, and its timestamps are taken with.
+    /// The first property this connection's conversions are written to, and the one its timestamps are taken with.
     public let property: X11Atom
+    /// The name of ``property``, which the names of the connection's other conversion properties extend.
+    public let propertyName: String
     /// ``X11TypeVocabulary``'s table, each target its atom.
     public let vocabulary: [[X11VocabularyEntry]]
 
-    /// The names to intern, the vocabulary's targets last.
-    public static let names = ["CLIPBOARD", "TARGETS", "TIMESTAMP", "INCR", "KERNOVA_SELECTION"] + vocabularyNames
+    /// The names to intern, `conversionProperty` the name of ``property``, the vocabulary's targets last.
+    public static func names(conversionProperty: String) -> [String] {
+        ["CLIPBOARD", "TARGETS", "TIMESTAMP", "INCR", conversionProperty] + vocabularyNames
+    }
 
     private static let vocabularyNames = X11TypeVocabulary.table.joined().flatMap(\.targets)
 
-    /// The atoms `interned` names, one for each of ``names`` in order; nil when the count is not theirs.
-    public init?(interned: [X11Atom]) {
-        guard interned.count == Self.names.count else { return nil }
+    /// The atoms `interned` names, one for each of ``names(conversionProperty:)`` in order; nil when the count is not
+    /// theirs.
+    public init?(interned: [X11Atom], conversionProperty: String) {
+        guard interned.count == 5 + Self.vocabularyNames.count else { return nil }
+        propertyName = conversionProperty
         clipboard = interned[0]
         targets = interned[1]
         timestamp = interned[2]

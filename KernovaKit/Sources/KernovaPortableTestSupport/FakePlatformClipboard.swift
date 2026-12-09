@@ -31,7 +31,7 @@ public final class FakePlatformClipboard: PlatformClipboard {
     }
 
     public let vocabulary: any ClipboardTypeVocabulary
-    public var onAskRefused: (@MainActor (_ limitBytes: Int?) -> Void)?
+    public var onAskRefused: (@MainActor () -> Void)?
     public private(set) var generation = ClipboardGeneration(0)
     public private(set) var ownGeneration: ClipboardGeneration?
     /// What the clipboard holds now.
@@ -204,7 +204,8 @@ public final class FakePlatformClipboard: PlatformClipboard {
 
         private var stands: Bool { clipboard?.generation == generation }
 
-        func serve(_ route: ClipboardRoute) async throws(ClipboardServeError) -> ClipboardServed {
+        func serve(_ route: ClipboardRoute, byteCeiling _: UInt64) async throws(ClipboardServeError) -> ClipboardServed
+        {
             guard stands else { throw .unavailable }
             return try await serving(route)
         }
