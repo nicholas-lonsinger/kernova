@@ -19,7 +19,8 @@ import Foundation
 /// brought, and an owner's `INCR` answer is read to its chunk of no bytes, the chunks discarded once nothing wants them.
 /// An answer is its requestor's property: one stands in each, and it ends once the requestor asks into that property
 /// again or another client writes it. A transfer the other client leaves quiet through ``Deadlines/quietTicks`` ends
-/// as abandoned, and a close ends every transfer ``Deadlines/closingTicks`` after it began.
+/// as abandoned, and a close ends every transfer ``Deadlines/closingTicks`` after it began, whatever its other client
+/// does from then on.
 public struct X11SelectionEngine: Hashable, Sendable {
     /// How long a transfer waits on another client, in ``Input/tick``s, which come every ``tickNanoseconds`` while
     /// ``waitsOnClock``.
@@ -27,8 +28,9 @@ public struct X11SelectionEngine: Hashable, Sendable {
         public var tickNanoseconds: UInt64
         /// A transfer whose other client is quiet through this many ticks ends as abandoned.
         public var quietTicks: Int
-        /// This many ticks after ``Input/close``, every transfer still in flight ends as abandoned. A process stopping
-        /// waits on it, so it stays well under systemd's 90 s stop timeout and the update rollback's 120 s.
+        /// This many ticks after ``Input/close``, every transfer still in flight ends as abandoned and the close
+        /// finishes, whatever the transfers' other clients do. A process stopping waits on it, so it stays well under
+        /// systemd's 90 s stop timeout and the update rollback's 120 s.
         public var closingTicks: Int
 
         public init(tickNanoseconds: UInt64, quietTicks: Int, closingTicks: Int) {
@@ -351,6 +353,10 @@ public struct X11SelectionEngine: Hashable, Sendable {
     /// Ticks since ``Input/close``.
     private var closingAge = 0
 
+    /// Whether a close is ``Deadlines/closingTicks`` old: every transfer has ended, and none is begun or moved by what
+    /// its other client does from here on.
+    private var pastClosingDeadline: Bool { closing != nil && closingAge >= deadlines.closingTicks }
+
     /// An engine over the connection `setup` describes, whose maximum request is at least
     /// ``leastMaximumRequestBytes``.
     public init(setup: X11Setup, deadlines: Deadlines = .standard) {
@@ -366,7 +372,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
     public var waitsOnClock: Bool {
         switch closing {
         case .awaitingRetraction, .barrierSent, .serverTook: true
-        case .closed, nil: answers.values.contains(where: \.isStreaming) || conversions.contains(where: isLive)
+        case .closed: false
+        case nil: answers.values.contains(where: \.isStreaming) || conversions.contains(where: isLive)
         }
     }
 
@@ -515,7 +522,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
             where streams(Destination(requestor: window, property: atom), since: sequence):
                 streamChanged(Destination(requestor: window, property: atom), deleted: deleted, sequence, &outputs)
             case .propertyNotify(let window, let atom, let time, false) where atom == setup.atoms.property:
-                if let index = conversions.firstIndex(where: { $0.requestor == window }) {
+                if let index = conversionIndex(where: { $0.requestor == window }) {
                     chunkArrived(at: index, &outputs)
                 } else {
                     timed(window, time, &outputs)
@@ -684,12 +691,13 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     /// Outputs ``Output/closed`` once no transfer is in flight — no answer streams, and no live conversion is left for
     /// its owner to answer into or read to its end: its windows would go with the connection, and Mutter keeps a
-    /// transfer to a window that went for the rest of the session (#2264 §6.2) — and the server took every request, a
-    /// barrier following those the transfers' ends sent.
+    /// transfer to a window that went for the rest of the session (#2264 §6.2) — or once the close is past its
+    /// deadline, which ended every transfer; and the server took every request, a barrier following those the
+    /// transfers' ends sent.
     private mutating func finishClose(_ outputs: inout [Output]) {
-        guard case .serverTook(let through) = closing, !answers.values.contains(where: \.isStreaming),
-            !conversions.contains(where: isLive)
-        else { return }
+        guard case .serverTook(let through) = closing else { return }
+        let quiet = !answers.values.contains(where: \.isStreaming) && !conversions.contains(where: isLive)
+        guard pastClosingDeadline || quiet else { return }
         guard sent == through else { return sendBarrier(&outputs) }
         closing = .closed
         outputs.append(.closed)
@@ -772,9 +780,15 @@ public struct X11SelectionEngine: Hashable, Sendable {
             nil, &outputs)
     }
 
+    /// The index of the conversion `matches` that an event of its other client may move: none once a close is past its
+    /// deadline, which ended every transfer, so none sends a request the close then waits on.
+    private func conversionIndex(where matches: (Conversion) -> Bool) -> Int? {
+        pastClosingDeadline ? nil : conversions.firstIndex(where: matches)
+    }
+
     /// The owner answered the conversion into `requestor`, writing `property`, or None when it refused.
     private mutating func converted(_ requestor: X11Window, _ property: X11Atom, _ outputs: inout [Output]) {
-        guard let index = conversions.firstIndex(where: { $0.requestor == requestor }),
+        guard let index = conversionIndex(where: { $0.requestor == requestor }),
             conversions[index].stage == .converting
         else { return }
         let conversion = conversions[index]
@@ -805,7 +819,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     /// The property a `GetProperty` of the conversion into `requestor` read.
     private mutating func read(_ value: X11PropertyValue, of requestor: X11Window, _ outputs: inout [Output]) {
-        guard let index = conversions.firstIndex(where: { $0.requestor == requestor }) else { return }
+        guard let index = conversionIndex(where: { $0.requestor == requestor }) else { return }
         switch conversions[index].stage {
         case .answered: answered(value, at: index, &outputs)
         case .incremental(.reading): chunk(value, at: index, &outputs)
@@ -916,7 +930,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     /// Serve `id` took its latest chunk.
     private mutating func taken(_ id: Int, _ outputs: inout [Output]) {
-        guard let index = conversions.firstIndex(where: { $0.purpose.serves(id) }),
+        guard let index = conversionIndex(where: { $0.purpose.serves(id) }),
             case .incremental(.sinking(let chunkWaiting)) = conversions[index].stage
         else { return }
         if chunkWaiting {
@@ -927,7 +941,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
     }
 
     private mutating func abandon(serve id: Int, _ outputs: inout [Output]) {
-        guard let index = conversions.firstIndex(where: { $0.purpose.serves(id) }) else { return }
+        guard let index = conversionIndex(where: { $0.purpose.serves(id) }) else { return }
         abandon(at: index, &outputs)
     }
 
@@ -1070,7 +1084,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     /// Whether an answer streams into `destination`, begun by the request numbered `sequence` or one before it.
     private func streams(_ destination: Destination, since sequence: UInt64) -> Bool {
-        guard case .streaming(let stream) = answers[destination]?.stage else { return false }
+        guard !pastClosingDeadline, case .streaming(let stream) = answers[destination]?.stage else { return false }
         return sequence >= stream.began
     }
 

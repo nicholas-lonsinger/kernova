@@ -29,9 +29,10 @@ import Testing
 /// - (b) a read reports what the server's owner holds, no read or serve is left waiting, no `INCR` transfer either way
 ///   is left standing, and a close has ended; and when another client's change is the server's latest, the generation
 ///   moved after this client read it;
-/// - (j) and where a consumer or Mutter has stalled, once the clock has passed every deadline: the engine waits on
-///   nothing, no read or serve waits, a close has ended, and Mutter, answering late, finds its windows and is read to
-///   its end.
+/// - (j) once a close is as old as its deadline, it ends with Mutter and the consumers silent from then on, though
+///   Mutter's `INCR` answers were draining when it came; and where a consumer or Mutter has stalled, once the clock has
+///   passed every deadline: the engine waits on nothing, no read or serve waits, a close has ended, and Mutter,
+///   answering late, finds its windows and is read to its end.
 @Suite("X11 selection simulation")
 struct X11SelectionSimulationTests {
     @Test(
@@ -131,6 +132,8 @@ struct X11SelectionSimulationTests {
             Budget(copies: [.text], reads: 1, mutterStalls: 1, ticks: 2),
             Budget(copies: [.largeImage], reads: 1, serves: 1, mutterStalls: 1, ticks: 2),
             Budget(copies: [.largeImage], reads: 1, serves: 1, closes: 1, mutterStalls: 1, ticks: 1),
+            Budget(copies: [.largeImage], reads: 1, serves: 1, closes: 1, ticks: 1),
+            Budget(copies: [.largeImage], reads: 1, closes: 1, ticks: 1),
         ])
     func deadlines(_ budget: Budget) throws {
         var simulation = Simulation(budget: budget)
@@ -786,7 +789,7 @@ struct World: Hashable {
         steps += pulls.indices.map(Step.pullCompletes)
         if readyConsumer != nil { steps.append(.consumerTakes) }
         if !sinking.isEmpty { steps.append(.sinkTakes) }
-        if budget.ticks > 0, steps.isEmpty { steps.append(.tick) }
+        if budget.ticks > 0, steps.isEmpty || closing == false { steps.append(.tick) }
         if !mutterStalled, let copy = budget.copies.first { steps.append(.copy(copy)) }
         if budget.publishes > 0, closing == nil { steps.append(.publish) }
         if budget.retracts > 0, closing == nil, engine.standingPublication != nil { steps.append(.retract) }
@@ -881,6 +884,25 @@ struct World: Hashable {
         case .tick:
             budget.ticks -= 1
             try tick()
+            try checkCloseEnds()
+        }
+    }
+
+    /// Whether a close is as old as its deadline.
+    private var pastDeadline: Bool { closing != nil && closingAge >= Simulation.deadlines.closingTicks }
+
+    /// (j) once a close is as old as its deadline, nothing Mutter or a consumer does from then on holds it: with Mutter
+    /// silent, though the packets it sent are still read, the close ends.
+    private func checkCloseEnds() throws {
+        guard closing == false, pastDeadline else { return }
+        var probe = self
+        probe.budget = budget.spent
+        while let step = probe.steps.first(where: { $0.isInternal && $0 != .mutterSendsChunk && $0 != .mutterAnswers })
+        {
+            try probe.take(step)
+        }
+        guard probe.closing == true else {
+            throw Violation(description: "(j) a close outlived its deadline with Mutter's INCR answers draining")
         }
     }
 
@@ -1075,11 +1097,12 @@ struct World: Hashable {
     /// serve the end made is left waiting; no `INCR` transfer is left standing but to a consumer that stalled; and a
     /// close has ended.
     private func checkSettled() throws {
-        guard mutterTransfers.isEmpty else {
+        // A close past its deadline ended the transfers Mutter and the consumers had left.
+        guard mutterTransfers.isEmpty || closing == true && pastDeadline else {
             throw Violation(description: "(b) Mutter's INCR answers into \(mutterTransfers.keys) wait for this client")
         }
         let waiting = streams.filter { !stalledConsumers.contains($0.key) }
-        guard waiting.isEmpty || closing == true && waiting.values.allSatisfy(\.ended) else {
+        guard waiting.isEmpty || closing == true && (pastDeadline || waiting.values.allSatisfy(\.ended)) else {
             throw Violation(description: "(b) consumers' INCR transfers into \(waiting.keys) wait for this client")
         }
         guard closing == nil else {
