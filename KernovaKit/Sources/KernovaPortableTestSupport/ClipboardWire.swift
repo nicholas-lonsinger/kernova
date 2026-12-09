@@ -387,7 +387,8 @@ public final class ClipboardWire: Sendable {
         }
     }
 
-    /// Opens a pull and serves it at once from the far side's end, landing it as its order says.
+    /// Opens a pull and serves it at once from the far side's end, landing it as its order says, then tells the
+    /// puller and the server how it ended.
     fileprivate func pull(
         _ order: ItemPullOrder, from side: Side,
         _ completion: @escaping @Sendable (Result<ItemPullID, WireError>) -> Void
@@ -405,9 +406,19 @@ public final class ClipboardWire: Sendable {
         completion(.success(id))
         work.mark()
         DispatchQueue.global().async { [self] in
-            let result = Self.land(content(side.far, id, order.request), as: order.landing)
+            let content = content(side.far, id, order.request)
+            let result = Self.land(content, as: order.landing)
             deliver(side, .pullEnded(.clipboard, id, result), self)
+            deliver(side.far, .serveEnded(.clipboard, id, order.request, Self.served(content, result)), self)
         }
+    }
+
+    /// How the server hears a pull it answered with `content` and that landed as `result`: its own failure as its
+    /// reset, the puller's as the puller's verdict.
+    private static func served(_ content: Result<ItemContent, WireError>, _ result: ItemPullResult) -> ItemServeResult {
+        if case .failure(let error) = content { return .closed(.resetLocally(error)) }
+        if case .failed(let error) = result { return .failed(error) }
+        return .landed
     }
 
     private static func land(_ content: Result<ItemContent, WireError>, as landing: ItemLanding) -> ItemPullResult {

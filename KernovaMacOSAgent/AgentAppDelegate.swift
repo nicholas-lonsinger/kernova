@@ -7,7 +7,6 @@ import KernovaKit
 import KernovaLogging
 import KernovaPasteboard
 import KernovaPlatformDarwin
-import KernovaTransferProgress
 
 // Guest-side agent for macOS VMs managed by Kernova. Run with no arguments, or
 // `session`, it is the session peer: an `.accessory` menu-bar app holding the
@@ -51,9 +50,6 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
     /// The display version the agent claims: "<version> (<build>)", the shape the host labels its bundled
     /// payloads with.
     private static var versionLabel: String { "\(version) (\(buildNumber))" }
-
-    /// What the agent's transfer readouts call the machine on the other end.
-    private static let hostName = "Mac"
 
     /// The peers' dialer: `UnansweredDialer` in a build `Config/Targets/KernovaMacOSAgent.xcconfig` gives the
     /// hang-before-Hello fault, from `KERNOVA_AGENT_FAULT`.
@@ -128,10 +124,7 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
         let stagingRoot = ClipboardFileStaging.processRoot
         stagingRoot.reclaimAbandonedRoots()
 
-        // The one reporter the clipboard's pastes report on, which the status item shows.
-        let transfers = ClipboardTransferReporter()
-        let clipboard = GuestClipboard(
-            stagingRoot: stagingRoot, reports: ClipboardEndReports(reporter: transfers, peerName: { Self.hostName }))
+        let clipboard = GuestClipboard(stagingRoot: stagingRoot)
         let state = DarwinSessionState.sessionPeer()
         clipboard.peer.setOnConsole(state.console == .on)
         let dragPeer = GuestDragOutRuntimePeer()
@@ -175,7 +168,6 @@ final class AgentAppDelegate: NSObject, NSApplicationDelegate {
             connectionState: { peer.hostConnection },
             logForwardingEnabled: { logs.isForwarding },
             clipboardActivity: { [weak clipboard] in clipboard?.activity ?? .disabled },
-            transfers: transfers,
             onQuit: stop
         )
 

@@ -32,7 +32,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     private let clipboard: any PlatformClipboard
     private let exchange: ClipboardItemExchange
     nonisolated private let inbox = MainActorInbox()
-    private let reports: ClipboardEndReports
+    private let reports: Role.Reports
     private let logger: KernovaLogger
     private var mayOffer = false
     /// The connection that carries the clipboard now, whose item calls the exchange makes.
@@ -88,19 +88,18 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
 
     /// An end over `clipboard` offering as `gate` says, landing the far side's representations in clipboard staging
     /// labelled `stagingLabel` under `stagingRoot`, under the paste ceiling `pasteCeiling` reads each time it is
-    /// needed, its pastes' pulls — and the host's refusals — reported as `reports` says. It offers nothing until a
-    /// connection carries the clipboard and it may offer.
-    public init(
+    /// needed, reporting on `reports`. It offers nothing until a connection carries the clipboard and it may offer.
+    private init(
         clipboard: any PlatformClipboard, gate: ClipboardOfferGate, stagingLabel: String,
-        stagingRoot: ProcessStagingRoot, pasteCeiling: @escaping @Sendable () -> Int, reports: ClipboardEndReports,
-        logger: KernovaLogger
+        stagingRoot: ProcessStagingRoot, pasteCeiling: @escaping @Sendable () -> Int,
+        reportingOn reports: Role.Reports, logger: KernovaLogger
     ) {
         self.clipboard = clipboard
         self.reports = reports
         self.logger = logger
         exchange = ClipboardItemExchange(
             side: Role.side, gate: gate, stagingLabel: stagingLabel, stagingRoot: stagingRoot,
-            pasteCeiling: pasteCeiling, reports: reports, inbox: inbox, logger: logger)
+            pasteCeiling: pasteCeiling, reports: Role.runReports(reports), inbox: inbox, logger: logger)
         exchange.onRemoteOffer = { [weak self] in self?.publish($0) }
         exchange.onRemoteOfferEnded = { [weak self] in self?.remoteEnded($0, $1) }
         exchange.holdsUnsentCopy = { [weak self] in self?.holdsUnsentCopy ?? false }
@@ -376,16 +375,43 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         emit(.retracted(retraction, ending))
     }
 
-    /// Raises the refusal `event` carries as this end's role does, reports what else the host reports of it, then
-    /// hands it to ``onEvent``.
+    /// Raises what `event` carries as this end's role does, then hands it to ``onEvent``.
     private func emit(_ event: ClipboardEndEvent) {
-        if let refusal = event.refusal { Role.raise(refusal, over: link, reports: reports, logger: logger) }
-        if let report = event.hostReport { reports.record(report) }
+        Role.raise(event, over: link, reports: reports, logger: logger)
         onEvent?(event)
     }
 }
 
+extension ClipboardEnd where Role == ClipboardGuest {
+    /// A guest's end over `clipboard` offering as `gate` says, landing the host's representations in clipboard staging
+    /// labelled `stagingLabel` under `stagingRoot`, under the paste ceiling `pasteCeiling` reads each time it is
+    /// needed. It shows nothing of a transfer: the Mac does. It offers nothing until a connection carries the
+    /// clipboard and it may offer.
+    public convenience init(
+        clipboard: any PlatformClipboard, gate: ClipboardOfferGate, stagingLabel: String,
+        stagingRoot: ProcessStagingRoot, pasteCeiling: @escaping @Sendable () -> Int, logger: KernovaLogger
+    ) {
+        self.init(
+            clipboard: clipboard, gate: gate, stagingLabel: stagingLabel, stagingRoot: stagingRoot,
+            pasteCeiling: pasteCeiling, reportingOn: (), logger: logger)
+    }
+}
+
 extension ClipboardEnd where Role == ClipboardHost {
+    /// The host's end over `clipboard` offering as `gate` says, landing the guest's representations in clipboard
+    /// staging labelled `stagingLabel` under `stagingRoot`, under the paste ceiling `pasteCeiling` reads each time it
+    /// is needed, reporting on `reports` the runs of its pastes' pulls and of the guest's pulls of its offers, and
+    /// every refusal. It offers nothing until a connection carries the clipboard and it may offer.
+    public convenience init(
+        clipboard: any PlatformClipboard, gate: ClipboardOfferGate, stagingLabel: String,
+        stagingRoot: ProcessStagingRoot, pasteCeiling: @escaping @Sendable () -> Int, reports: ClipboardEndReports,
+        logger: KernovaLogger
+    ) {
+        self.init(
+            clipboard: clipboard, gate: gate, stagingLabel: stagingLabel, stagingRoot: stagingRoot,
+            pasteCeiling: pasteCeiling, reportingOn: reports, logger: logger)
+    }
+
     /// "Copy to Guest": offers the Mac's clipboard as it stands now, while the gate is
     /// ``ClipboardOfferGate/onCommand``.
     public func offerOnCommand() {

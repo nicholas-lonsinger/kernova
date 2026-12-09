@@ -10,6 +10,11 @@ public enum ClipboardTransferGesture: Equatable, Sendable {
     /// pulling the bytes it advertised. The app pasted into sits blocked until
     /// the bytes land.
     case paste
+    /// Something on the peer asked for this side's offer — a paste there, or
+    /// another app reading its clipboard, which this side cannot tell apart —
+    /// and this side sends what it asked for. Whatever asked waits for the
+    /// bytes.
+    case peerAsk
     /// The peer's clipboard written to this side's, whether passthrough or a
     /// Copy command brought it.
     case copy
@@ -22,24 +27,30 @@ public enum ClipboardTransferGesture: Equatable, Sendable {
     /// host receives.
     case dragOut
 
-    /// Whether someone is waiting in front of a screen for this gesture to end,
-    /// which is what earns its readout the callout that shows by itself.
+    /// Whether something waits for this gesture to end, which is what earns its
+    /// readout the callout that shows by itself.
     ///
-    /// A paste holds the app it is pasting into; a drop or a drag out leaves
-    /// the files missing where the user put them until it lands. The rest run
-    /// behind whatever the user is doing.
-    public var isAwaited: Bool { self == .paste || self == .drop || self == .dragOut }
+    /// A paste holds the app it is pasting into, and an ask on the peer holds
+    /// whatever asked; a drop or a drag out leaves the files missing where the
+    /// user put them until it lands. The rest run behind whatever the user is
+    /// doing.
+    public var isAwaited: Bool {
+        switch self {
+        case .paste, .peerAsk, .drop, .dragOut: true
+        case .copy, .forward: false
+        }
+    }
 
     /// Where its readout falls among concurrent ones, higher first
     /// (``ClipboardTransferReport/readsBefore(_:_:)``).
     ///
-    /// The order ``isAwaited`` implies, with the paste that holds an app ahead
+    /// The order ``isAwaited`` implies, with the ask that holds an app ahead
     /// of the drop or drag whose files have not landed yet: a drop started
     /// mid-paste never takes the bar off the transfer someone is sitting in
     /// front of.
     public var readoutRank: Int {
         switch self {
-        case .paste: 2
+        case .paste, .peerAsk: 2
         case .drop, .dragOut: 1
         case .copy, .forward: 0
         }
@@ -61,6 +72,9 @@ public enum ClipboardTransferFailure: Equatable, Sendable {
     /// The session ended mid-transfer. `fileCount` is how many files a drop was
     /// still carrying; `nil` for a paste, which speaks of the clipboard.
     case interrupted(fileCount: Int?)
+    /// The sending side's clipboard moved on mid-transfer, so its offer was
+    /// withdrawn before what was asked for had all crossed.
+    case sourceChanged
     /// One side gave up waiting on the other — bytes that stopped arriving, or a
     /// peer that stopped taking the ones it had begun.
     case timedOut

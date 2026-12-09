@@ -2,7 +2,6 @@ import AppKit
 import KernovaAgentCore
 import KernovaAppKitShared
 import KernovaLogging
-import KernovaTransferProgress
 
 /// Owns the agent's menu-bar `NSStatusItem` and its dropdown.
 ///
@@ -11,11 +10,8 @@ import KernovaTransferProgress
 /// rebuilt on `menuNeedsUpdate` from the closures supplied at init; the icon is
 /// updated live so it tracks state while the menu is closed.
 ///
-/// The agent's pastes show as the host's transfers do, from its one reporter: a
-/// progress ring on the icon, the readout with its Cancel atop the dropdown and
-/// in the status item's callout, and a paste that failed in the callout and
-/// atop the dropdown while its failure stands. The Mac names every refusal the
-/// guest's clipboard raises.
+/// It shows nothing of a clipboard transfer: the Mac shows every one, with its
+/// Cancel, and names every refusal the guest's clipboard raises.
 @MainActor
 final class AgentStatusItemController: NSObject, NSMenuDelegate {
     private static let logger = KernovaLogger(
@@ -27,46 +23,36 @@ final class AgentStatusItemController: NSObject, NSMenuDelegate {
     private let connectionState: () -> HostConnectionState
     private let logForwardingEnabled: () -> Bool
     private let clipboardActivity: () -> ClipboardActivity
-    private let transfers: ClipboardTransferReporter
     private let onQuit: () -> Void
 
     /// Whether the dropdown is currently on screen, which `NSMenu` doesn't
     /// expose.
     private var isMenuOpen = false
 
-    /// The status item's popover slot, shared by the transfer readout's callout
-    /// and the refusal notice.
+    /// The status item's popover slot, which holds the dropdown detached while
+    /// a paste here holds the main thread: menu tracking entered then holds the
+    /// paste until the menu closes, so a click then opens nothing.
     private lazy var calloutSlot = TransientStatusItemPopover(
         statusItem: statusItem, menu: menu,
         isDropdownOpen: { [weak self] in self?.isMenuOpen ?? false })
-
-    /// The dropdown readout, its reveal in the callout, and the callout a click
-    /// shows while a paste holds the main thread.
-    private lazy var readout = ClipboardProgressStatusItemPresenter(
-        menu: menu, slot: calloutSlot, onCancel: { [weak self] id in self?.cancelTransfer(id) })
 
     init(
         connectionState: @escaping () -> HostConnectionState,
         logForwardingEnabled: @escaping () -> Bool,
         clipboardActivity: @escaping () -> ClipboardActivity,
-        transfers: ClipboardTransferReporter,
         onQuit: @escaping () -> Void
     ) {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.connectionState = connectionState
         self.logForwardingEnabled = logForwardingEnabled
         self.clipboardActivity = clipboardActivity
-        self.transfers = transfers
         self.onQuit = onQuit
         super.init()
 
         menu.delegate = self
         menu.autoenablesItems = false
         calloutSlot.attachDropdown()
-        transfers.onReportChanged = { [weak self] in self?.transferReportChanged($0) }
-        transfers.onRefusalChanged = { [weak self] in self?.refusalChanged($0) }
-        // Builds the readout, whose presenter is what a click during a held paste reaches.
-        transferReportChanged(transfers.report)
+        setIcon()
     }
 
     // MARK: - Icon
@@ -102,59 +88,13 @@ final class AgentStatusItemController: NSObject, NSMenuDelegate {
         }
         image.isTemplate = true
         statusItem.button?.title = ""
-        statusItem.button?.image = readout.ringed(image)
-    }
-
-    // MARK: - Transfers
-
-    private func transferReportChanged(_ report: ClipboardTransferReport) {
-        readout.apply(report)
-        setIcon()
-    }
-
-    /// Stops the operation the readout on screen was rendered for.
-    private func cancelTransfer(_ id: ClipboardTransferOperationID) {
-        guard !transfers.cancel(id) else { return }
-        Self.logger.log(.notice, "Cancel found no live transfer for the readout it was shown on")
-    }
-
-    /// Shows the failed paste that now stands as a callout on the status item,
-    /// as an error: up until the user clicks it or the status item, or it stops
-    /// standing. This guest's user is waiting on the paste, and its failure
-    /// produces no other signal in the guest — the paste yields nothing — so
-    /// the line is shown rather than left for the next time the dropdown
-    /// opens. The dropdown keeps the same line while it stands, which is the
-    /// fallback when the status item can't carry the callout.
-    private func refusalChanged(_ refusal: ClipboardTransferRefusal?) {
-        calloutSlot.failuresChanged()
-        guard let refusal, let line = AgentMenuText.refusalLine(refusal) else { return }
-        let lifetime = CalloutLifetime.error(
-            announcement: line, stands: { [transfers] in transfers.report.refusal == refusal })
-        if case .skipped(let reason) = calloutSlot.show(AgentNoticeViewController(line: line), as: lifetime) {
-            Self.logger.log(.info, "Transfer notice skipped — \(String(describing: reason), privacy: .public)")
-            return
-        }
-        Self.logger.log(.info, "Showing a transfer notice")
+        statusItem.button?.image = image
     }
 
     // MARK: - NSMenuDelegate
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        // Opening the dropdown means the user came looking — the readout and
-        // the refusal's line are in the menu below.
-        calloutSlot.dismiss()
-
         menu.removeAllItems()
-
-        readout.insertItemsIfActive()
-
-        // A refusal is what the callout announced, so it reads at the top level
-        // while it stands; the latest activity is state the Status submenu
-        // holds.
-        if let refusal = transfers.report.refusal, let line = AgentMenuText.refusalLine(refusal) {
-            addInfoItem(line)
-            menu.addItem(.separator())
-        }
 
         addInfoItem(AgentMenuText.hostStatusLine(connectionState()))
 

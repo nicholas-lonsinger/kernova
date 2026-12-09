@@ -38,7 +38,8 @@ import KernovaWire
 /// What the answers to its offers, requests and item reads, and each pull that lands, bring to the main actor reaches
 /// it through the end's one inbox, in order with the events ``deliver(_:on:)`` sends there. The answer opening a pull
 /// is handled where it arrives, as the pull's progress and end are, so a paste waiting on a pull never needs the main
-/// actor.
+/// actor; so is each serve of this side's offers, whose readouts an end that reports shows
+/// (``ClipboardOfferServes``).
 @MainActor
 public final class ClipboardItemExchange {
     /// Which end an exchange is: the one end of a crossing whose copy wins.
@@ -73,7 +74,8 @@ public final class ClipboardItemExchange {
 
     /// How the far side's offer stopped being this end's clipboard.
     public enum RemoteEnding: Sendable, Equatable {
-        /// The far side withdrew it — its clipboard moved on, or it offered anew; the withdrawal does not say which.
+        /// The far side withdrew it — its clipboard moved on, it offered anew, or, the host, its user cancelled this
+        /// side's pulls of it; the withdrawal does not say which.
         case byFarSide
         /// This side made a copy of its own.
         case superseded
@@ -158,17 +160,20 @@ public final class ClipboardItemExchange {
     private let pasteCeiling: @Sendable () -> Int
     private let pulls = ClipboardPullRegistry()
     private let serves = ClipboardServeWaits()
+    /// The serves of each offer of this side's, by token, while the offer is open or a serve of it is in flight; only
+    /// an end that reports keeps them.
+    nonisolated private let offerServes = Locked<[Data: ClipboardOfferServes]>([:])
     nonisolated private let inbox: MainActorInbox
-    private let reports: ClipboardEndReports
+    private let reports: ClipboardEndReports?
     private let logger: KernovaLogger
 
     /// An exchange taking the far side's offers as `gate` admits them, landing their representations in clipboard
     /// staging labelled `stagingLabel` under `stagingRoot`, reading the paste ceiling from `pasteCeiling` each
-    /// time a pull needs it, reporting each offer's pulls as `reports` says, and running what reaches it off the
-    /// main actor through `inbox`.
+    /// time a pull needs it, reporting the runs of each offer's pulls, and of the far side's pulls of this side's
+    /// offers, as `reports` says — none when nil — and running what reaches it off the main actor through `inbox`.
     init(
         side: Side, gate: ClipboardOfferGate, stagingLabel: String, stagingRoot: ProcessStagingRoot,
-        pasteCeiling: @escaping @Sendable () -> Int, reports: ClipboardEndReports, inbox: MainActorInbox,
+        pasteCeiling: @escaping @Sendable () -> Int, reports: ClipboardEndReports?, inbox: MainActorInbox,
         logger: KernovaLogger
     ) {
         self.side = side
@@ -255,6 +260,12 @@ public final class ClipboardItemExchange {
         withdrawLocal()
         let token = Self.freshToken()
         local = .opening(token: token, source: source)
+        if let reports {
+            let served = ClipboardOfferServes(
+                items: source.items, concealed: source.concealed, readouts: reports.readouts(),
+                withdraw: { [weak self] in self?.servesCancelled(token) })
+            offerServes.withLock { $0[token] = served }
+        }
         let held = self.request?.token
         let offer = ItemOffer(
             token: token, concealed: source.concealed, items: source.items, request: request?.token ?? Data())
@@ -290,6 +301,8 @@ public final class ClipboardItemExchange {
     /// The connection answered this side's offer `token`: it is this end's clipboard now, unless something
     /// withdrew or replaced it while it opened, when it is withdrawn at once.
     private func answered(_ token: Data, opened: Bool) {
+        // An offer that did not open has no end to come, and nothing of it is served.
+        if !opened { offerServes.withLock { $0[token] = nil } }
         guard case .opening(let opening, let source) = local, opening == token else {
             let code = abandoned.removeValue(forKey: token) ?? .cancelled
             if opened { link?.withdrawOffer(token, code: code) }
@@ -300,6 +313,15 @@ public final class ClipboardItemExchange {
             return
         }
         local = .open(token: token, source: source)
+    }
+
+    /// A Cancel on a readout of the far side's pulls of this side's offer `token` spent it: while it is this end's
+    /// clipboard it is withdrawn `CANCELLED`, so the far side's pulls end and its clipboard stops holding it. This
+    /// side's clipboard keeps what it holds.
+    private func servesCancelled(_ token: Data) {
+        guard openLocal?.token == token else { return }
+        logger.log(.notice, "A Cancel withdrew this side's clipboard offer from the far side")
+        withdrawLocal()
     }
 
     /// Sends `offer` on `link`, hearing on the main actor whether it opened.
@@ -447,17 +469,18 @@ public final class ClipboardItemExchange {
     // MARK: Serving
 
     /// The content of the representation of this side's offer that pull `id`'s `request` pulls, served from its
-    /// source. Called on the pull's own queue, never the main thread: it waits for the main actor to read the
-    /// source, and for as long as a promise it calls in takes, until the pull or its offer ends.
+    /// source, the pull a unit of its offer's serves from now. Called on the pull's own queue, never the main thread:
+    /// it waits for the main actor to read the source, and for as long as a promise it calls in takes, until the pull
+    /// or its offer ends.
     nonisolated func content(_ id: ItemPullID, _ request: PullRequest) -> Result<ItemContent, WireError> {
-        serves.content(id, token: request.token) { await self.serve(request) }
+        offerServes.withLock { $0[request.token] }?.contentAsked(id, request)
+        return serves.content(id, token: request.token) { await self.serve(request) }
     }
 
     /// Serves `request` from this side's offer: its content, and the grant a FILE or FOLDER is read under.
     private func serve(_ request: PullRequest) async -> ClipboardServeWaits.Answer {
         guard let offered = openLocal, offered.token == request.token else {
-            return .init(
-                .failure(WireError(.itemRepresentationUnavailable, debugDetail: "not this side's open offer")))
+            return .init(.failure(WireError(.itemOfferStale, debugDetail: "not this side's open offer")))
         }
         let source = offered.source
         do throws(ClipboardServeError) {
@@ -483,19 +506,33 @@ public final class ClipboardItemExchange {
 
     // MARK: The far side's offer
 
-    /// Hands `event`, of the connection `link` names, to the exchange from any thread: a pull's progress and end at
-    /// once, where they arrive; every other event the exchange acts on through the inbox.
+    /// Hands `event`, of the connection `link` names, to the exchange from any thread: a pull's progress and end, and
+    /// what a serve or an offer of this side's tells its serves, at once, where they arrive; every other event the
+    /// exchange acts on through the inbox.
     nonisolated func deliver(_ event: ItemTransferEvent, on link: any ClipboardItemLink) {
         switch event {
         case .pullEnded(_, let id, let result):
             pulls.ended(id, result)
         case .pullAdvanced(_, let id, let landing):
             pulls.advanced(id, landing)
-        case .serveAdvanced:
-            break
-        case .offerRequested, .requestEnded, .offerReceived, .offerEnded, .serveEnded, .clipboardRefused:
+        case .serveAdvanced(_, _, let request, let progress):
+            offerServes.withLock { $0[request.token] }?.advanced(request, progress)
+        case .serveEnded(_, let id, let request, let result):
+            servesHeard(request.token) { $0.serveEnded(id, request, result) }
+            inbox.send { [weak self] in self?.handle(event, on: link) }
+        case .offerEnded(_, .local, let token, let closure):
+            servesHeard(token) { $0.offerEnded(closure) }
+            inbox.send { [weak self] in self?.handle(event, on: link) }
+        case .offerRequested, .requestEnded, .offerReceived, .offerEnded, .clipboardRefused:
             inbox.send { [weak self] in self?.handle(event, on: link) }
         }
+    }
+
+    /// Hands the serves of this side's offer `token` what `tell` tells them, and lets them go once it says nothing
+    /// more reaches them. Every serve's end and its offer's arrive on the connection's one queue.
+    nonisolated private func servesHeard(_ token: Data, _ tell: (ClipboardOfferServes) -> Bool) {
+        guard let served = offerServes.withLock({ $0[token] }), tell(served) else { return }
+        offerServes.withLock { _ = $0.removeValue(forKey: token) }
     }
 
     private func handle(_ event: ItemTransferEvent, on link: any ClipboardItemLink) {
@@ -516,8 +553,9 @@ public final class ClipboardItemExchange {
             if reading.remove(token) != nil { answerLost(token) }
             guard let remote, remote.token == token else { return }
             self.remote = nil
-            remote.close(.interrupted)
-            onRemoteOfferEnded?(remote, Self.ending(closure))
+            let ending = Self.ending(closure)
+            remote.close(ending == .byFarSide ? .sourceChanged : .interrupted)
+            onRemoteOfferEnded?(remote, ending)
         case .clipboardRefused(let refusal):
             onRefusalTold?(refusal)
         case .pullEnded, .pullAdvanced, .serveAdvanced, .serveEnded:
@@ -613,7 +651,7 @@ public final class ClipboardItemExchange {
         return ClipboardRemoteOffer(
             header: header, items: items, link: link, staging: staging, generation: generation,
             ceiling: { UInt64(clamping: max(ceiling(), 0)) }, registry: pulls, logger: logger,
-            readouts: reports.readouts(),
+            readouts: reports?.readouts(),
             landed: { [weak self] in inbox.send { self?.onLanded?() } },
             cancelled: { [weak self] in self?.cancelledHere($0) })
     }

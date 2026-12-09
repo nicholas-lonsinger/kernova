@@ -6,8 +6,7 @@ import KernovaPasteboard
 import KernovaStaging
 
 /// The macOS guest's clipboard: the agents' ``SessionPeerClipboard`` over the guest's pasteboard, and what its end
-/// does shown as ``activity``. The end reports its pastes' readouts on the agent's transfer reporter, and tells the
-/// host each refusal it raises.
+/// does shown as ``activity``. The Mac shows its transfers and the refusals it raises.
 @MainActor
 final class GuestClipboard {
     /// The logger a clipboard logs through unless it is built with another.
@@ -21,22 +20,22 @@ final class GuestClipboard {
     private(set) var activity: ClipboardActivity = .disabled
 
     /// A clipboard over `pasteboard`, landing the host's representations and calling in copied promises under
-    /// `stagingRoot`, reporting its pastes' pulls as `reports` says and logging through `logger`.
+    /// `stagingRoot`, logging through `logger`.
     init(
-        pasteboard: any ClipboardPasteboard, stagingRoot: ProcessStagingRoot, reports: ClipboardEndReports,
+        pasteboard: any ClipboardPasteboard, stagingRoot: ProcessStagingRoot,
         logger: KernovaLogger = GuestClipboard.defaultLogger
     ) {
         // Its own provider registry: the providers it holds are the guest pasteboard's alone.
         let clipboard = NSPasteboardClipboard(
             pasteboard: pasteboard, stagingLabel: SessionPeerClipboard.stagingLabel, stagingRoot: stagingRoot,
             providerRegistry: LazyClipboardProviderRegistry())
-        peer = SessionPeerClipboard(clipboard: clipboard, stagingRoot: stagingRoot, reports: reports, logger: logger)
+        peer = SessionPeerClipboard(clipboard: clipboard, stagingRoot: stagingRoot, logger: logger)
         peer.onEvent = { [weak self] in self?.heard($0) }
     }
 
     /// The general pasteboard's clipboard.
-    convenience init(stagingRoot: ProcessStagingRoot, reports: ClipboardEndReports) {
-        self.init(pasteboard: NSPasteboard.general, stagingRoot: stagingRoot, reports: reports)
+    convenience init(stagingRoot: ProcessStagingRoot) {
+        self.init(pasteboard: NSPasteboard.general, stagingRoot: stagingRoot)
     }
 
     // MARK: What the end did

@@ -6,7 +6,6 @@ import KernovaClipboardItems
 import KernovaFileTree
 import KernovaItemTransfer
 import KernovaTestSupport
-import KernovaTransferProgress
 import KernovaWire
 import Testing
 
@@ -27,10 +26,7 @@ struct GuestClipboardTests {
 
     private func rig() -> Rig {
         let pasteboard = FakePasteboard(pollsOnlyWhenTold: true)
-        let reports = ClipboardEndReports(reporter: ClipboardTransferReporter(), peerName: { "Mac" })
-        return Rig(
-            pasteboard: pasteboard,
-            clipboard: GuestClipboard(pasteboard: pasteboard, stagingRoot: staging.root, reports: reports))
+        return Rig(pasteboard: pasteboard, clipboard: GuestClipboard(pasteboard: pasteboard, stagingRoot: staging.root))
     }
 
     /// The host's policy, passthrough `on` or off, its paste ceiling `maxPasteBytes` (0: the default).

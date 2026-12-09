@@ -27,13 +27,6 @@ import Synchronization
 /// record: what the read left out, and each item whose serve this side ended for want of it, by the entry that
 /// failed. Each such end comes before the release, which answers it. Nothing is offered again.
 package final class HubDropService: Sendable {
-    /// Which of a served pull's two ends, which come in either order, came first: its content asked for, which
-    /// begins its unit, or its serve's end, which ends that unit.
-    private enum FirstEnd {
-        case contentAsked
-        case serveEnded
-    }
-
     /// One open offer: what serves its pulls, where its promises land, what the drop carried, and its readout.
     private struct Offer {
         let source: ClipboardLocalOffer
@@ -51,7 +44,7 @@ package final class HubDropService: Sendable {
         /// The peer the hub opened the offer on, once it has.
         var peer: PeerHandle?
         /// Each pull of the offer one of whose two ends has come and not the other.
-        var halfServed: [ItemPullID: FirstEnd] = [:]
+        var ends = ServedPullEnds()
     }
 
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "HubDropService")
@@ -231,10 +224,8 @@ package final class HubDropService: Sendable {
                     }
                 offer.tally.record(.failed(failure, folder: nil, promised: false), at: Int(request.item))
             }
-            if offer.halfServed.removeValue(forKey: id) == .contentAsked {
+            if offer.ends.serveEnded(id) {
                 offer.readout.unitEnded(id: UInt64(request.item), succeeded: result == .landed)
-            } else {
-                offer.halfServed[id] = .serveEnded
             }
             offers[request.token] = offer
         }
@@ -309,8 +300,7 @@ package final class HubDropService: Sendable {
     ) -> Result<ItemContent, WireError> {
         offers.withLock { offers in
             guard var offer = offers[request.token] else { return }
-            if offer.halfServed.removeValue(forKey: id) == nil {
-                offer.halfServed[id] = .contentAsked
+            if offer.ends.contentAsked(id) {
                 offer.readout.unitBegan(
                     id: UInt64(request.item), expectedBytes: representation.sizeEstimate,
                     name: String(decoding: representation.name, as: UTF8.self))
