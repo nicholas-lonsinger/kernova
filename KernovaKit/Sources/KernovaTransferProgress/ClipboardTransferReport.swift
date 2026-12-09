@@ -292,6 +292,13 @@ public struct ClipboardTransferReport: Equatable, Sendable {
         running.first.map(ClipboardTransferReadout.running) ?? ended.last.map(ClipboardTransferReadout.ended)
     }
 
+    /// Every readout a list shows: running and ended transfers in one readout order
+    /// (``readsBefore(_:_:)``), so a transfer that ends keeps its place among the rest.
+    public var readouts: [ClipboardTransferReadout] {
+        (running.map(ClipboardTransferReadout.running) + ended.map(ClipboardTransferReadout.ended))
+            .sorted { Self.readsBefore($0.snapshot, $1.snapshot) }
+    }
+
     /// How many running operations a surface showing only ``shown`` leaves out.
     public var pendingBehind: Int { max(0, running.count - 1) }
 

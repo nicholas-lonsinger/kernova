@@ -5,9 +5,10 @@ import KernovaKit
 import KernovaTransferProgress
 
 /// The Transfers toolbar item's popover: a row for each entry of one VM's
-/// transfer report — each running transfer with its Cancel, in readout order,
-/// then each that ended within the dwell, in the order they ended, then the
-/// refusal that stands with its Clear — updated in place as the report changes.
+/// transfer report — each transfer, running with its Cancel or ended within the
+/// dwell, in the report's readout order so a row keeps its place until it goes,
+/// then the refusal that stands with its Clear — updated in place as the report
+/// changes.
 @MainActor
 final class VMTransfersViewController: NSViewController {
     /// Cancels the operation a row's readout was rendered for.
@@ -61,7 +62,19 @@ final class VMTransfersViewController: NSViewController {
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        syncCalloutContentSize()
+        syncContentSize()
+    }
+
+    /// Publishes the rows' size as `preferredContentSize`, which the popover follows.
+    ///
+    /// The rows are measured, not the root view: AppKit holds a view controller's view
+    /// to its `preferredContentSize` with a priority-501 height constraint, which
+    /// outranks the fitting compression, so the root's `fittingSize` never drops below
+    /// the size last published and a popover would only ever grow.
+    private func syncContentSize() {
+        let size = NSSize(width: CalloutStyle.width, height: rows.fittingSize.height)
+        guard preferredContentSize != size else { return }
+        preferredContentSize = size
     }
 
     /// Shows the entries of `report`, the report of the VM named `vmName`.
@@ -80,8 +93,7 @@ final class VMTransfersViewController: NSViewController {
             shown.append(row)
         }
 
-        for snapshot in report.running { addReadout(.running(snapshot)) }
-        for end in report.ended { addReadout(.ended(end)) }
+        for readout in report.readouts { addReadout(readout) }
         if let refusal = report.refusal {
             let row = refusalRow ?? TransferRefusalRow()
             row.show(
@@ -100,10 +112,12 @@ final class VMTransfersViewController: NSViewController {
             arranged.append(row)
         }
         // Rearranged only when the rows change, not at every progress update.
-        guard !rows.views(in: .top).elementsEqual(arranged, by: ===) else { return }
-        rows.setViews(arranged, in: .top)
-        // Sized now as well as at layout, so a popover about to open takes the rows' size.
-        syncCalloutContentSize()
+        if !rows.views(in: .top).elementsEqual(arranged, by: ===) {
+            rows.setViews(arranged, in: .top)
+        }
+        // Sized with every change of rows, and at layout, so a popover about to open
+        // takes the rows' size.
+        syncContentSize()
     }
 
     /// The `index`th rule between rows.
