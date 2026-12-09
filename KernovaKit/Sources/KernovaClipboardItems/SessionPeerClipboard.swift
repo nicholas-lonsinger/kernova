@@ -32,11 +32,11 @@ public final class SessionPeerClipboard {
     private let pasteCeiling: Locked<Int>
     private let logger: KernovaLogger
 
-    /// A clipboard over `clipboard`, landing the host's representations under `stagingRoot`, reporting its pastes'
-    /// pulls as `reports` says and logging through `logger`. A paste lands no more than `pasteCeiling` bytes, and a copy is offered only
-    /// at the host's request, until the host's policy says otherwise.
+    /// A clipboard over `clipboard`, landing the host's representations under `stagingRoot` and logging through
+    /// `logger`. A paste lands no more than `pasteCeiling` bytes, and a copy is offered only at the host's request,
+    /// until the host's policy says otherwise.
     public init(
-        clipboard: any PlatformClipboard, stagingRoot: ProcessStagingRoot, reports: ClipboardEndReports,
+        clipboard: any PlatformClipboard, stagingRoot: ProcessStagingRoot,
         pasteCeiling: Int = ClipboardPasteLimit.defaultBytes, logger: KernovaLogger
     ) {
         self.logger = logger
@@ -44,7 +44,7 @@ public final class SessionPeerClipboard {
         self.pasteCeiling = ceiling
         end = ClipboardEnd(
             clipboard: clipboard, gate: .onCommand, stagingLabel: Self.stagingLabel, stagingRoot: stagingRoot,
-            pasteCeiling: { ceiling.withLock { $0 } }, reports: reports, logger: logger)
+            pasteCeiling: { ceiling.withLock { $0 } }, logger: logger)
         end.onEvent = { [weak self] in self?.heard($0) }
     }
 

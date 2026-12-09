@@ -9,8 +9,8 @@ import KernovaAgentRuntime
 import KernovaWire
 
 /// An item event of one peer's connection, as the hub hands it on under console authority: a peer's offer, and its
-/// clipboard refusal, only from its feature's console peer, and every other event only about what the owner holds
-/// open there.
+/// clipboard refusal, only from its feature's console peer, the serves of the owner's offers from any connection,
+/// and every other event only about what the owner holds open there.
 /// When the hub ends an item itself, its event closes `.resetLocally`: an offer `FEATURE_UNAVAILABLE`, with
 /// why, while no peer is its feature's console peer, and every other end `CANCELLED`.
 public enum HubItemEvent: Sendable, Equatable {
@@ -37,7 +37,8 @@ extension ItemFeatureRouter where Peer == PeerHandle {
 /// What the owner of the hub's item events holds open on one connection, each in the order it opened: the host's
 /// offers and its clipboard offer requests, the peer's offers the hub forwarded, and the takes the owner opened.
 /// The hub hands on an event about one of these only while it is held, so each ends toward the owner exactly once
-/// and nothing about it follows its end.
+/// and nothing about it follows its end, except the serves of a host offer: their events reach the owner whether or
+/// not the offer is still held.
 struct HubOpenItems: Sendable {
     struct Offer: Sendable, Equatable {
         var token: Data
@@ -55,12 +56,15 @@ struct HubOpenItems: Sendable {
 /// console peer, as `consolePeer(for:)` reads it now: a peer's offer from any other connection is released
 /// unforwarded, and once a feature's console peer changes, the host's offers of it on the peer that lost it
 /// are withdrawn and the offers the hub forwarded from that peer released. A connection that leaves the peer
-/// set hands on nothing more but the ends of the pulls the owner opened there, so everything else the owner held
-/// on it ends there. Each such end reaches the owner as the event it stands for, closed as ``HubItemEvent`` says.
+/// set hands on nothing more but the ends of the pulls the owner opened there and the events of the serves of the
+/// owner's offers, so everything else the owner held on it ends there. Each such end reaches the owner as the event
+/// it stands for, closed as ``HubItemEvent`` says.
 ///
 /// A pull ends toward the owner only as its connection's core ends it, once the pull's sink holds nothing of it
 /// but what it published, so no landing outlives the end its owner hears; that end can follow the connection's
-/// `.closed`. The hub closes the connection it displaces from the peer set, which ends every pull there.
+/// `.closed`. A serve's events are the owner's whatever the connection's standing, so every serve whose content the
+/// owner was asked for reaches it ended, once, before the connection's `.closed`. The hub closes the connection it
+/// displaces from the peer set, which ends every pull and serve there.
 extension AgentHubState {
     /// What console authority does with item event `event` of `handle`'s connection: whether the owner hears
     /// it, and the command the connection is sent instead.
@@ -96,7 +100,8 @@ extension AgentHubState {
         case .pullEnded(_, let id, _):
             return (endPull(id, on: handle), nil)
         case .serveAdvanced, .serveEnded:
-            return (entry.peer != nil, nil)
+            // A serve is of an offer the owner made, and its content was asked of the owner itself.
+            return (true, nil)
         }
     }
 

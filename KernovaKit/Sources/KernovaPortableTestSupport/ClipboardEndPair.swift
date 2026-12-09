@@ -51,9 +51,7 @@ public final class ClipboardEndPair<Clipboard: PairedClipboard> {
             logger: pairLogger)
         guest = ClipboardEnd(
             clipboard: guestReads, gate: gate, stagingLabel: "pair-guest", stagingRoot: staging,
-            pasteCeiling: pasteCeiling,
-            reports: ClipboardEndReports(reporter: ClipboardTransferReporter(), peerName: { "host" }),
-            logger: pairLogger)
+            pasteCeiling: pasteCeiling, logger: pairLogger)
         for reads in [hostReads, guestReads] {
             reads.readsChanged = { [work] in work.changed.notify() }
         }

@@ -14,54 +14,70 @@ public enum ClipboardOfferGate: Sendable, Equatable {
     case onCommand
 }
 
-/// Which end a ``ClipboardEnd`` is, and the link a connection gives it, fixed by its type.
+/// Which end a ``ClipboardEnd`` is, the link a connection gives it, and what it reports on, fixed by its type.
 public protocol ClipboardEndRole {
     /// The calls of the connection this end runs over.
     associatedtype Link: Sendable
+    /// What this end reports on: the host's ``ClipboardEndReports``, which every readout and notice of a VM's
+    /// clipboard is shown from, in both directions; nothing at a guest, whose transfers and refusals the Mac shows.
+    associatedtype Reports
     /// The end its exchange is.
     static var side: ClipboardItemExchange.Side { get }
     /// `link`'s item calls, the ones every end makes.
     static func itemCalls(_ link: Link) -> any ClipboardItemLink
-    /// Raises `refusal`, which this end's own clipboard raised, where the Mac names it: the host on `reports`, a
-    /// guest by telling the host over `link`, the connection now, logging through `logger` what became of it.
+    /// Where the runs of this end's pulls, and of the far side's pulls of its offers, report: `reports`; nowhere
+    /// when nil.
+    static func runReports(_ reports: Reports) -> ClipboardEndReports?
+    /// Raises what `event` carries where the Mac names it — the refusal this end's own clipboard raised, and what
+    /// else the host reports of it — on `reports`, or by telling the host over `link`, the connection now, logging
+    /// through `logger` what became of it.
     @MainActor
-    static func raise(
-        _ refusal: ClipboardRefusalValue, over link: Link?, reports: ClipboardEndReports, logger: KernovaLogger)
+    static func raise(_ event: ClipboardEndEvent, over link: Link?, reports: Reports, logger: KernovaLogger)
 }
 
 /// The host's end, whose user's commands offer the Mac's clipboard and ask for the guest's.
 public enum ClipboardHost: ClipboardEndRole {
     /// A link that can ask the guest for its clipboard.
     public typealias Link = any ClipboardHostItemLink
+    /// The VM's reports.
+    public typealias Reports = ClipboardEndReports
     /// ``ClipboardItemExchange/Side/host``.
     public static var side: ClipboardItemExchange.Side { .host }
     /// `link` itself.
     public static func itemCalls(_ link: any ClipboardHostItemLink) -> any ClipboardItemLink { link }
+    /// `reports` itself.
+    public static func runReports(_ reports: ClipboardEndReports) -> ClipboardEndReports? { reports }
 
-    /// Reports `refusal` on `reports`, as raised here.
+    /// Reports on `reports` the refusal `event` carries, as raised here, and what else the host reports of it.
     @MainActor
     public static func raise(
-        _ refusal: ClipboardRefusalValue, over link: Link?, reports: ClipboardEndReports, logger: KernovaLogger
+        _ event: ClipboardEndEvent, over link: Link?, reports: ClipboardEndReports, logger: KernovaLogger
     ) {
-        reports.record(refusal.reported(raisedBy: .host))
+        if let refusal = event.refusal { reports.record(refusal.reported(raisedBy: .host)) }
+        if let report = event.hostReport { reports.record(report) }
     }
 }
 
-/// A guest agent's end, which has no command of its own: it answers the host's request for its clipboard, and tells
-/// the host each refusal it raises.
+/// A guest agent's end, which has no command of its own and shows nothing of a transfer: it answers the host's
+/// request for its clipboard, and tells the host each refusal it raises.
 public enum ClipboardGuest: ClipboardEndRole {
     /// A link that can tell the host what this side's clipboard did not do.
     public typealias Link = any ClipboardGuestItemLink
+    /// Nothing: the Mac shows this end's transfers and refusals.
+    public typealias Reports = Void
     /// ``ClipboardItemExchange/Side/guest``.
     public static var side: ClipboardItemExchange.Side { .guest }
     /// `link` itself.
     public static func itemCalls(_ link: any ClipboardGuestItemLink) -> any ClipboardItemLink { link }
+    /// Nowhere.
+    public static func runReports(_ reports: Void) -> ClipboardEndReports? { nil }
 
-    /// Tells the host `refusal` over `link`, and logs whether it was told; with no link, nothing is told.
+    /// Tells the host the refusal `event` carries over `link`, and logs whether it was told; with no link, nothing is
+    /// told.
     @MainActor
-    public static func raise(
-        _ refusal: ClipboardRefusalValue, over link: Link?, reports: ClipboardEndReports, logger: KernovaLogger
-    ) {
+    public static func raise(_ event: ClipboardEndEvent, over link: Link?, reports: Void, logger: KernovaLogger) {
+        assert(event.hostReport == nil, "a guest's end raised \(event), which only the host's end raises")
+        guard let refusal = event.refusal else { return }
         let named = String(describing: refusal)
         guard let link else {
             return logger.log(
@@ -140,8 +156,8 @@ extension ClipboardEndEvent {
     ///
     /// A read that finds nothing an offer carries raises none: it says so only to the command that asked for it
     /// (``hostReport``). Neither does a read unreadable that answers the host's request, whose `READ_FAILED` answer
-    /// tells the host (``requestRefused(_:)``). A failed pull ends its paste's readout failed, which reports it; a
-    /// retraction is logged, never reported.
+    /// tells the host (``requestRefused(_:)``). A failed pull ends its run's readout at the host failed, which reports
+    /// it — the host's own pull, or its serve of the guest's; a retraction is logged, never reported.
     var refusal: ClipboardRefusalValue? {
         switch self {
         case .readEnded(_, .offered(let skipped)) where skipped > 0:

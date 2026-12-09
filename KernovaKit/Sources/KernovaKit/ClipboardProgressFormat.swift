@@ -21,7 +21,8 @@ public enum ClipboardProgressFormat {
             switch (snapshot.direction, snapshot.gesture) {
             case (.inbound, _): ("Receiving from \(peer)", "Received from \(peer)")
             case (.outbound, .dragOut): ("Copying to \(peer)", "Copied to \(peer)")
-            case (.outbound, .paste), (.outbound, .copy), (.outbound, .forward), (.outbound, .drop):
+            case (.outbound, .paste), (.outbound, .peerAsk), (.outbound, .copy), (.outbound, .forward),
+                (.outbound, .drop):
                 ("Sending to \(peer)", "Sent to \(peer)")
             }
         switch readout {

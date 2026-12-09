@@ -70,9 +70,10 @@ public final class LazyClipboardDataProvider: NSObject, NSPasteboardItemDataProv
     ) {
         state.withLock { $0.fireDepth += 1 }
         let data = provide(type)
+        // No length: the provider cannot know whether the copy is concealed.
         Self.logger.log(
             .debug,
-            "Provided \(data?.count ?? 0, privacy: .public) bytes for promised type '\(type.rawValue, privacy: .public)'"
+            "\(data == nil ? "Left empty" : "Provided", privacy: .public) promised type '\(type.rawValue, privacy: .public)'"
         )
         if let data {
             if item.setData(data, forType: type) {
@@ -80,7 +81,7 @@ public final class LazyClipboardDataProvider: NSObject, NSPasteboardItemDataProv
             } else {
                 Self.logger.log(
                     .error,
-                    "The pasteboard refused \(data.count, privacy: .public) bytes for promised type '\(type.rawValue, privacy: .public)'"
+                    "The pasteboard refused the bytes for promised type '\(type.rawValue, privacy: .public)'"
                 )
                 onRefused(type)
             }

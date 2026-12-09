@@ -14,7 +14,6 @@ import KernovaItemTransfer
 import KernovaLogging
 import KernovaStaging
 import KernovaSynchronization
-import KernovaTransferProgress
 import KernovaWire
 import KernovaX11Clipboard
 
@@ -181,11 +180,7 @@ final class X11ClipboardOwner: Sendable {
     @MainActor
     private func build(over connection: X11Connection, calls: PeerItemCalls) {
         let clipboard = X11SelectionClipboard(connection: connection, connectionLost: connectionLost)
-        // Nothing presents a paste's readout on Linux: the reporter logs each paste that fails. The end tells the host
-        // each refusal it raises.
-        let reports = ClipboardEndReports(reporter: ClipboardTransferReporter(), peerName: { "Mac" })
-        let peer = SessionPeerClipboard(
-            clipboard: clipboard, stagingRoot: stagingRoot, reports: reports, logger: Self.logger)
+        let peer = SessionPeerClipboard(clipboard: clipboard, stagingRoot: stagingRoot, logger: Self.logger)
         let owner = peer.owner(calls: calls)
         let (policy, onConsole) = state.withLock { state in
             state.clipboard = .live(clipboard, peer, owner)

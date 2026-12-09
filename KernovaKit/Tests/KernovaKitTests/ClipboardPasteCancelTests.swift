@@ -11,14 +11,14 @@ import Testing
 
 @testable import KernovaPasteboard
 
-/// A paste's Cancel on its readout, at each point of a multi-file paste: a Cancel the paste is still running for
-/// spends the offer, so nothing more of it is pulled and its write is withdrawn; one after the paste's readout ended
-/// reaches nothing, and the offer stays pullable.
+/// A Mac paste's Cancel on its readout, at each point of a multi-file paste of the guest's copy: a Cancel the paste is
+/// still running for spends the offer, so nothing more of it is pulled and its write is withdrawn; one after the
+/// paste's readout ended reaches nothing, and the offer stays pullable.
 @Suite("Paste Cancel", .caseScoped)
 @MainActor
 struct ClipboardPasteCancelTests {
     /// A connection whose pulls open and end only when the test says, recording every call the end makes of it.
-    private final class HeldPullLink: ClipboardGuestItemLink, Sendable {
+    private final class HeldPullLink: ClipboardHostItemLink, Sendable {
         private struct State {
             var pulls: [@Sendable (Result<ItemPullID, WireError>) -> Void] = []
             var names: [Data] = []
@@ -52,8 +52,8 @@ struct ClipboardPasteCancelTests {
             completion(WireError(.cancelled, debugDetail: "this side offers nothing here"))
         }
 
-        func tellRefusal(_ refusal: ClipboardRefusalValue, _ completion: @escaping @Sendable (WireError?) -> Void) {
-            completion(nil)
+        func requestOffer(_ token: Data, _ completion: @escaping @Sendable (WireError?) -> Void) {
+            completion(WireError(.cancelled, debugDetail: "this side asks for nothing here"))
         }
 
         func withdrawOffer(_ token: Data, code: ErrorCode) {}
@@ -157,10 +157,10 @@ struct ClipboardPasteCancelTests {
         let clipboard = NSPasteboardClipboard(
             pasteboard: pasteboard, stagingLabel: "paste-cancel", stagingRoot: staging.root,
             providerRegistry: LazyClipboardProviderRegistry(), ledger: ClipboardWriteLedger())
-        let end = ClipboardEnd<ClipboardGuest>(
-            clipboard: clipboard, gate: .onCommand, stagingLabel: "paste-cancel", stagingRoot: staging.root,
+        let end = ClipboardEnd<ClipboardHost>(
+            clipboard: clipboard, gate: .everyCopy, stagingLabel: "paste-cancel", stagingRoot: staging.root,
             pasteCeiling: { ClipboardPasteLimit.defaultBytes },
-            reports: ClipboardEndReports(reporter: reporter, peerName: { "Mac" }, revealDelay: 0, clock: clock),
+            reports: ClipboardEndReports(reporter: reporter, peerName: { "guest" }, revealDelay: 0, clock: clock),
             logger: Self.logger)
         end.linkChanged(link)
         end.deliver(

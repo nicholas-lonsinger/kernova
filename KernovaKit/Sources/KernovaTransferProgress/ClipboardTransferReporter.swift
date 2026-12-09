@@ -7,8 +7,8 @@ import Foundation
 import KernovaLogging
 import KernovaSynchronization
 
-/// One peer's clipboard transfer state, as every surface renders it — the host
-/// keeps one per VM, a guest agent one for its host.
+/// One VM's clipboard transfer state, as every surface renders it: the host
+/// keeps one per VM, for every transfer in either direction.
 ///
 /// Several producers publish here (a clipboard end, a drop's sender, a drag
 /// out), and the report holds every running operation, each one that completed
@@ -92,10 +92,6 @@ public final class ClipboardTransferReporter {
     }
 
     private var standing: Standing?
-
-    /// Called after ``report`` changes to hold a different
-    /// ``ClipboardTransferReport/refusal``, with that refusal.
-    public var onRefusalChanged: ((ClipboardTransferRefusal?) -> Void)?
 
     /// How long a completed or cancelled operation stays in the report after it
     /// ends.
@@ -281,15 +277,12 @@ public final class ClipboardTransferReporter {
         standing.gesture == gesture && standing.date < startedAt
     }
 
-    /// Rebuilds ``report`` and notifies when it changed: ``onReportChanged``,
-    /// then ``onRefusalChanged`` when the refusal is not the one before.
+    /// Rebuilds ``report`` and calls ``onReportChanged`` when it changed.
     private func recompute() {
         let next = ClipboardTransferReport(
             running: live.map(\.snapshot), ended: ended, refusal: standing?.refusal)
         guard next != report else { return }
-        let refusalChanged = next.refusal != report.refusal
         report = next
         onReportChanged?(next)
-        if refusalChanged { onRefusalChanged?(next.refusal) }
     }
 }

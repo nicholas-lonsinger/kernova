@@ -1046,8 +1046,9 @@ package final class GuestDragTake: GuestDragTaking {
         let unit = UInt64(index)
         let item = offerOpen ? source(of: index) : nil
         let operation = readouts.beginPull(
-            unit: unit, expectedBytes: item?.sizeEstimate ?? 0, name: (item ?? items[index]).filename, on: &readout,
-            as: .dragOut, unlanded: { estimates(beginning: index) },
+            unit: unit, expectedBytes: item?.sizeEstimate ?? 0, name: (item ?? items[index]).filename,
+            concealed: false, on: &readout, as: .dragOut, direction: .inbound,
+            unlanded: { estimates(beginning: index) },
             onCancelRequested: { [weak self] in self?.cancelled($0) ?? false })
         guard let item else {
             return itemEnded(index, failing: .item(.unsupplied), to: destination, operation: operation, completion)
