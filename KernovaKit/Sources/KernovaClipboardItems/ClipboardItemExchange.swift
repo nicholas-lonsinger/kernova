@@ -66,7 +66,8 @@ public final class ClipboardItemExchange {
     public enum RequestRefusal: Sendable, Equatable {
         /// Its clipboard holds nothing to copy (`CLIPBOARD_NOTHING_TO_COPY`).
         case nothingToCopy
-        /// Its clipboard names files none of which it could read (`READ_FAILED`).
+        /// Its clipboard holds nothing it could read: files none of which it could read, or a holder that did not
+        /// answer (`READ_FAILED`).
         case unreadable
         /// The request, or its answer, ended for another reason.
         case failed(WireError)

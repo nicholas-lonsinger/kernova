@@ -273,9 +273,16 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         if case .copy = read.trigger { poll?.settled = read.generation }
         let request: ClipboardItemExchange.OfferRequest? =
             if case .request(let request) = read.trigger { request } else { nil }
-        guard case .holds(let holding) = reading else {
+        let holding: ClipboardHolding
+        switch reading {
+        case .ownPublication:
             if let request { exchange.refuseRequest(request, WireError(.clipboardAlreadyHeld)) }
             return emit(.readEnded(trigger, .heldByFarSide))
+        case .unanswered:
+            if let request { exchange.refuseRequest(request, WireError(.readFailed)) }
+            return emit(.readEnded(trigger, .unreadable))
+        case .holds(let held):
+            holding = held
         }
         switch ClipboardOfferComposer.copy(of: holding, vocabulary: clipboard.vocabulary) {
         case .offer(let offer, let lost):

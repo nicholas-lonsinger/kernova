@@ -201,7 +201,7 @@ package struct ClipboardTransferWording: Equatable {
         case (.itemsUnreadable, .copy):
             return ClipboardTransferWording(
                 headline: "Clipboard not copied from \(vm).",
-                message: "The guest couldn\u{2019}t read the copied files, so nothing was copied to the Mac.",
+                message: "The guest couldn\u{2019}t read what was copied, so nothing was copied to the Mac.",
                 menuLine: "Clipboard: the guest's copy couldn't be read")
 
         case (.itemsUnreadable, _):

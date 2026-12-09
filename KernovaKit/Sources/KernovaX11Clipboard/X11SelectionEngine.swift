@@ -78,6 +78,9 @@ public struct X11SelectionEngine: Hashable, Sendable {
         case ownPublication
         /// `holder`'s flavors, or no flavor at all: nothing holds the selection, or nothing it holds is carried.
         case holds(Holder?, [Flavor])
+        /// Another client holds the selection, and did not answer what the read asked it within
+        /// ``Deadlines/quietTicks``.
+        case unanswered
     }
 
     /// What a serve of a holder's target came to.
@@ -182,12 +185,17 @@ public struct X11SelectionEngine: Hashable, Sendable {
         let initial: Bool
     }
 
-    /// A conversion into a window of its own, destroyed once its owner is done with it: when the owner refused,
-    /// answered with one property, or ended its `INCR` answer.
+    /// A conversion into a window and a property of its own, destroyed once its owner is done with it: when the owner
+    /// refused, answered with one property, or ended its `INCR` answer.
     private struct Conversion: Hashable {
         let requestor: X11Window
+        /// The property it asks its owner to write: none while ``Stage/naming(target:time:)``, and held by no other
+        /// conversion. An owner may tell its `INCR` transfers apart by the requestor's window alone (xclip's `xcin`
+        /// keys them by window) or by the property alone (xsel's `find_incrtrack`), so two transfers in flight share
+        /// neither.
+        var property = X11Atom.none
         var purpose: Purpose
-        var stage = Stage.converting {
+        var stage: Stage {
             didSet { quiet = 0 }
         }
         /// Ticks since its stage last moved, while it waits on its owner; at ``Deadlines/quietTicks`` it is stale: kept
@@ -198,9 +206,14 @@ public struct X11SelectionEngine: Hashable, Sendable {
             stage == .converting || stage == .incremental(.awaitingChunk)
         }
 
+        var isNaming: Bool {
+            if case .naming = stage { true } else { false }
+        }
+
         enum Purpose: Hashable {
             case targets(Resolution)
-            /// Measures `holder`'s only flavor, plain text, for read `read`.
+            /// Measures `holder`'s only flavor, plain text, for read `read`: by the one property it answers with, or by
+            /// the first chunk of its `INCR` answer.
             case size(read: Int, Holder, [Flavor])
             /// Serves serve `id`, keeping no more than `ceiling` bytes; `taken` of them were output.
             case serve(id: Int, ceiling: Int, taken: Int)
@@ -214,6 +227,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
         }
 
         enum Stage: Hashable {
+            /// Waiting for a property, to convert the selection to `target` as of `time`.
+            case naming(target: X11Atom, time: UInt32)
             /// Waiting for the owner's `SelectionNotify`.
             case converting
             /// The `GetProperty` of the owner's answer is in flight.
@@ -285,6 +300,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
             case owner(write: Int, expected: X11Window?)
             /// The `GetProperty` of the conversion into `requestor`.
             case property(requestor: X11Window)
+            /// The `InternAtom` of the next of ``properties``.
+            case interned
             /// The `GetSelectionOwner` behind every request given before ``Input/close``.
             case barrier
             /// A request answering the consumer that created `requestor`, whose error is the consumer having gone.
@@ -344,6 +361,12 @@ public struct X11SelectionEngine: Hashable, Sendable {
     /// has GNOME's clipboard manager own a copy of what it read.
     private var retiring: [X11Window] = []
     private var conversions: [Conversion] = []
+    /// The properties conversions are written to, ``X11Atoms/property`` first and each other named after it, in the
+    /// order interned: one more is interned only when a conversion finds every one held, so there are never more than
+    /// conversions have been in the list at once.
+    private var properties: [X11Atom]
+    /// `InternAtom`s of ``properties`` in flight.
+    private var interning = 0
     /// Reads waiting for the selection's holder to be resolved.
     private var waiting: [Int] = []
     /// One answer to each destination, the latest request into it.
@@ -363,6 +386,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         self.setup = setup
         self.deadlines = deadlines
         sent = setup.requestsSent
+        properties = [setup.atoms.property]
     }
 
     /// The period of ``Input/tick``.
@@ -493,6 +517,13 @@ public struct X11SelectionEngine: Hashable, Sendable {
                     return fail("a malformed GetProperty reply", &outputs)
                 }
                 read(value, of: requestor, &outputs)
+            case .interned:
+                guard let property = X11Wire.internedAtom(reply), property != .none else {
+                    return fail("a malformed InternAtom reply", &outputs)
+                }
+                interning -= 1
+                properties.append(property)
+                interned(&outputs)
             case .barrier:
                 closing = .serverTook(sequence)
                 finishClose(&outputs)
@@ -521,10 +552,10 @@ public struct X11SelectionEngine: Hashable, Sendable {
             case .propertyNotify(let window, let atom, _, let deleted)
             where streams(Destination(requestor: window, property: atom), since: sequence):
                 streamChanged(Destination(requestor: window, property: atom), deleted: deleted, sequence, &outputs)
-            case .propertyNotify(let window, let atom, let time, false) where atom == setup.atoms.property:
-                if let index = conversionIndex(where: { $0.requestor == window }) {
+            case .propertyNotify(let window, let atom, let time, false):
+                if let index = conversionIndex(where: { $0.requestor == window && $0.property == atom }) {
                     chunkArrived(at: index, &outputs)
-                } else {
+                } else if atom == setup.atoms.property {
                     timed(window, time, &outputs)
                 }
             case .destroyNotify(let window):
@@ -732,8 +763,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
         finishClose(&outputs)
     }
 
-    /// The conversion at `index` goes stale: what it serves ends as its owner's refusal would end it, but a `TARGETS`
-    /// resolution stands for a late answer to resolve, the reads waiting on it ending with nothing carried.
+    /// The conversion at `index` goes stale: what it reads ends unanswered and what it serves fails, but a `TARGETS`
+    /// resolution stands for a late answer to resolve, the reads waiting on it ending unanswered.
     private mutating func expire(at index: Int, _ outputs: inout [Output]) {
         conversions[index].quiet = deadlines.quietTicks
         switch conversions[index].purpose {
@@ -741,10 +772,10 @@ public struct X11SelectionEngine: Hashable, Sendable {
             guard self.resolution == resolution else { break }
             let reads = waiting
             waiting = []
-            for read in reads { outputs.append(.readEnded(id: read, .holds(nil, []))) }
-        case .size(let read, let holder, _):
+            for read in reads { outputs.append(.readEnded(id: read, .unanswered)) }
+        case .size(let read, _, _):
             conversions[index].purpose = .abandoned
-            outputs.append(.readEnded(id: read, .holds(holder, [])))
+            outputs.append(.readEnded(id: read, .unanswered))
         case .serve(let id, _, _):
             conversions[index].purpose = .abandoned
             outputs.append(.serveEnded(id: id, .readFailed))
@@ -766,18 +797,57 @@ public struct X11SelectionEngine: Hashable, Sendable {
     // MARK: Conversions
 
     /// Converts the selection to `target` into a window of this client's, which hears its property change so an
-    /// `INCR` answer can be read.
+    /// `INCR` answer can be read, once a property no other conversion holds names it.
     private mutating func convert(
         _ target: X11Atom, time: UInt32, for purpose: Conversion.Purpose, _ outputs: inout [Output]
     ) {
         guard let requestor = allocate(&outputs) else { return }
-        conversions.append(Conversion(requestor: requestor, purpose: purpose))
+        conversions.append(
+            Conversion(requestor: requestor, purpose: purpose, stage: .naming(target: target, time: time)))
         send(.createWindow(requestor, parent: setup.root, eventMask: Self.propertyChangeMask), nil, &outputs)
-        send(
-            .convertSelection(
-                requestor: requestor, selection: setup.atoms.clipboard, target: target, property: setup.atoms.property,
-                time: time),
-            nil, &outputs)
+        name(&outputs)
+    }
+
+    /// Each conversion waiting for a property that is still wanted takes one no conversion holds, oldest first, and
+    /// converts; one more is interned for each left waiting that no `InternAtom` in flight will name.
+    private mutating func name(_ outputs: inout [Output]) {
+        for index in conversions.indices {
+            guard case .naming(let target, let time) = conversions[index].stage, wanted(conversions[index]),
+                let property = freeProperty
+            else { continue }
+            conversions[index].property = property
+            conversions[index].stage = .converting
+            send(
+                .convertSelection(
+                    requestor: conversions[index].requestor, selection: setup.atoms.clipboard, target: target,
+                    property: property, time: time),
+                nil, &outputs)
+        }
+        let unnamed = conversions.count(where: { $0.isNaming && wanted($0) })
+        while interning < unnamed {
+            send(.internAtom("\(setup.atoms.propertyName)_\(properties.count + interning)"), .interned, &outputs)
+            interning += 1
+        }
+    }
+
+    /// The first of ``properties`` no conversion holds.
+    private var freeProperty: X11Atom? {
+        properties.first { property in !conversions.contains { $0.property == property } }
+    }
+
+    /// Whether a conversion asking nothing of an owner yet still has to: it goes once it no longer does.
+    private func wanted(_ conversion: Conversion) -> Bool {
+        conversion.purpose != .abandoned && isLive(conversion)
+    }
+
+    /// A property was interned: a conversion waiting for one that is no longer wanted goes, having asked no owner
+    /// anything, and the rest are named.
+    private mutating func interned(_ outputs: inout [Output]) {
+        let gone = conversions.filter { $0.isNaming && !wanted($0) }.map(\.requestor)
+        conversions = conversions.filter { !gone.contains($0.requestor) }
+        for requestor in gone { destroy(requestor, &outputs) }
+        name(&outputs)
+        finishClose(&outputs)
     }
 
     /// The index of the conversion `matches` that an event of its other client may move: none once a close is past its
@@ -786,7 +856,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
         pastClosingDeadline ? nil : conversions.firstIndex(where: matches)
     }
 
-    /// The owner answered the conversion into `requestor`, writing `property`, or None when it refused.
+    /// The owner answered the conversion into `requestor`, writing its property, or naming `property` None when it
+    /// refused.
     private mutating func converted(_ requestor: X11Window, _ property: X11Atom, _ outputs: inout [Output]) {
         guard let index = conversionIndex(where: { $0.requestor == requestor }),
             conversions[index].stage == .converting
@@ -813,7 +884,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         }
         // Not deleted here: deleting an `INCR` property starts its transfer, which ``answered(_:at:_:)`` does.
         send(
-            .getProperty(requestor, property: property, delete: false, longLength: longLength),
+            .getProperty(requestor, property: conversion.property, delete: false, longLength: longLength),
             .property(requestor: requestor), &outputs)
     }
 
@@ -823,7 +894,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         switch conversions[index].stage {
         case .answered: answered(value, at: index, &outputs)
         case .incremental(.reading): chunk(value, at: index, &outputs)
-        case .converting, .incremental: break
+        case .naming, .converting, .incremental: break
         }
     }
 
@@ -834,9 +905,9 @@ public struct X11SelectionEngine: Hashable, Sendable {
         let incremental = value.type == setup.atoms.incr
         if incremental {
             // ICCCM §2.7.2: the requestor starts the transfer by deleting the property.
-            send(.deleteProperty(requestor, property: setup.atoms.property), nil, &outputs)
+            send(.deleteProperty(requestor, property: conversion.property), nil, &outputs)
             conversions[index].stage = .incremental(.awaitingChunk)
-            if !conversion.isServe { conversions[index].purpose = .abandoned }
+            if case .targets = conversion.purpose { conversions[index].purpose = .abandoned }
         } else {
             conversions.remove(at: index)
             destroy(requestor, &outputs)
@@ -851,12 +922,10 @@ public struct X11SelectionEngine: Hashable, Sendable {
                 } : []
             resolved(resolution, targets: targets, &outputs)
         case .size(let read, let holder, let flavors):
-            guard standing == .others(holder), resolution == nil else {
-                evaluate(read: read, &outputs)
-                break
-            }
-            // An `INCR` property is the 4 bytes of its lower bound, so it reads as text that is not empty.
-            outputs.append(.readEnded(id: read, .holds(holder, value.bytesAfter == 0 ? [] : flavors)))
+            // An `INCR` answer's property says nothing of its bytes: xclip writes it with no items (`xclib.c`, `xcin`),
+            // and ICCCM allows a transfer of none. Its first chunk measures it (``chunk(_:at:_:)``).
+            guard !incremental else { break }
+            measured(read: read, holder, flavors, holdsBytes: value.bytesAfter > 0, &outputs)
         case .serve(let id, let ceiling, _):
             if incremental {
                 // ICCCM §2.7.2: "a lower bound on the number of bytes of data in the selection".
@@ -881,51 +950,75 @@ public struct X11SelectionEngine: Hashable, Sendable {
         case .incremental(.awaitingChunk): readChunk(at: index, &outputs)
         case .incremental(.sinking(false)): conversions[index].stage = .incremental(.sinking(chunkWaiting: true))
         // The owner's answer itself, or a chunk while the one before is in hand: the owner writes one at a time.
-        case .converting, .answered, .incremental(.reading), .incremental(.sinking(true)): break
+        case .naming, .converting, .answered, .incremental(.reading), .incremental(.sinking(true)): break
         }
     }
 
     /// Takes the owner's chunk, deleting it, which has the owner write the next.
     private mutating func readChunk(at index: Int, _ outputs: inout [Output]) {
-        let requestor = conversions[index].requestor
+        let conversion = conversions[index]
         conversions[index].stage = .incremental(.reading)
         send(
-            .getProperty(requestor, property: setup.atoms.property, delete: true, longLength: Self.chunkReadUnits),
-            .property(requestor: requestor), &outputs)
+            .getProperty(
+                conversion.requestor, property: conversion.property, delete: true, longLength: Self.chunkReadUnits),
+            .property(requestor: conversion.requestor), &outputs)
     }
 
     /// The owner's chunk `value` of the conversion at `index`, deleted by its read: a chunk of no bytes ends the
-    /// transfer, and every other goes to the serve while it keeps the bytes taken within its ceiling.
+    /// transfer; the first measures a text, and every other goes to the serve while it keeps the bytes taken within
+    /// its ceiling.
     private mutating func chunk(_ value: X11PropertyValue, at index: Int, _ outputs: inout [Output]) {
         let conversion = conversions[index]
         guard value.bytesAfter == 0 else {
             // A read that leaves bytes deletes nothing: delete it here, and serve none of it.
-            send(.deleteProperty(conversion.requestor, property: setup.atoms.property), nil, &outputs)
+            send(.deleteProperty(conversion.requestor, property: conversion.property), nil, &outputs)
             conversions[index].stage = .incremental(.awaitingChunk)
-            if case .serve(let id, _, _) = conversion.purpose {
-                conversions[index].purpose = .abandoned
-                outputs.append(.serveEnded(id: id, .readFailed))
+            conversions[index].purpose = .abandoned
+            switch conversion.purpose {
+            case .serve(let id, _, _): outputs.append(.serveEnded(id: id, .readFailed))
+            case .size(let read, let holder, let flavors):
+                measured(read: read, holder, flavors, holdsBytes: true, &outputs)
+            case .targets, .abandoned: break
             }
             return
         }
         guard !value.value.isEmpty else {
             conversions.remove(at: index)
             destroy(conversion.requestor, &outputs)
-            if case .serve(let id, _, _) = conversion.purpose { outputs.append(.serveEnded(id: id, .incremental)) }
+            switch conversion.purpose {
+            case .serve(let id, _, _): outputs.append(.serveEnded(id: id, .incremental))
+            case .size(let read, let holder, let flavors):
+                measured(read: read, holder, flavors, holdsBytes: false, &outputs)
+            case .targets, .abandoned: break
+            }
             return finishClose(&outputs)
         }
-        guard case .serve(let id, let ceiling, let taken) = conversion.purpose else {
-            conversions[index].stage = .incremental(.awaitingChunk)
-            return
-        }
-        guard value.value.count <= ceiling - taken else {
+        switch conversion.purpose {
+        case .serve(let id, let ceiling, let taken):
+            guard value.value.count <= ceiling - taken else {
+                conversions[index].purpose = .abandoned
+                conversions[index].stage = .incremental(.awaitingChunk)
+                return outputs.append(.serveEnded(id: id, .tooLarge))
+            }
+            conversions[index].purpose = .serve(id: id, ceiling: ceiling, taken: taken + value.value.count)
+            conversions[index].stage = .incremental(.sinking(chunkWaiting: false))
+            outputs.append(.serveChunk(id: id, value.value))
+        case .size(let read, let holder, let flavors):
             conversions[index].purpose = .abandoned
             conversions[index].stage = .incremental(.awaitingChunk)
-            return outputs.append(.serveEnded(id: id, .tooLarge))
+            measured(read: read, holder, flavors, holdsBytes: true, &outputs)
+        case .targets, .abandoned:
+            conversions[index].stage = .incremental(.awaitingChunk)
         }
-        conversions[index].purpose = .serve(id: id, ceiling: ceiling, taken: taken + value.value.count)
-        conversions[index].stage = .incremental(.sinking(chunkWaiting: false))
-        outputs.append(.serveChunk(id: id, value.value))
+    }
+
+    /// Read `read`'s measure of `holder`'s text came, whether it holds bytes: its flavors, or none; the read is
+    /// answered anew when the selection moved on since.
+    private mutating func measured(
+        read: Int, _ holder: Holder, _ flavors: [Flavor], holdsBytes: Bool, _ outputs: inout [Output]
+    ) {
+        guard standing == .others(holder), resolution == nil else { return evaluate(read: read, &outputs) }
+        outputs.append(.readEnded(id: read, .holds(holder, holdsBytes ? flavors : [])))
     }
 
     /// Serve `id` took its latest chunk.
@@ -957,17 +1050,19 @@ public struct X11SelectionEngine: Hashable, Sendable {
         }
     }
 
-    /// Ends every read and serve whose conversion the owner has not answered, an owner change or an own write having
-    /// made what it asks for stale: a serve fails, and each read returned is to be answered again from what the
-    /// selection holds. The conversion's window stays until its owner answers: an X11 client answering into a window
-    /// that is gone is sent an error Xlib's default handler exits on.
+    /// Ends every read still measuring, and every serve whose conversion the owner has not answered, an owner change or
+    /// an own write having made what it asks for stale: a serve fails, and each read returned is to be answered again
+    /// from what the selection holds. The conversion's window stays until its owner answers or ends its `INCR`
+    /// answer: an X11 client answering into a window that is gone is sent an error Xlib's default handler exits on.
     private mutating func abandonConversions(_ outputs: inout [Output]) -> [Int] {
         var reads: [Int] = []
-        for index in conversions.indices where conversions[index].stage == .converting {
+        for index in conversions.indices {
+            let unanswered = conversions[index].stage == .converting || conversions[index].isNaming
             switch conversions[index].purpose {
-            case .targets, .abandoned: break
+            case .targets where unanswered: break
             case .size(let read, _, _): reads.append(read)
-            case .serve(let id, _, _): outputs.append(.serveEnded(id: id, .unavailable))
+            case .serve(let id, _, _) where unanswered: outputs.append(.serveEnded(id: id, .unavailable))
+            case .targets, .serve, .abandoned: continue
             }
             conversions[index].purpose = .abandoned
         }
@@ -992,11 +1087,11 @@ public struct X11SelectionEngine: Hashable, Sendable {
     }
 
     /// Answers read `read` from what the selection holds, measuring a holding of plain text alone first; while who
-    /// holds it is unresolved, it waits, or finds nothing carried once the `TARGETS` that would resolve it is stale.
+    /// holds it is unresolved, it waits, or ends unanswered once the `TARGETS` that would resolve it is stale.
     private mutating func evaluate(read: Int, _ outputs: inout [Output]) {
         if let resolution {
             let stale = conversions.contains { $0.purpose == .targets(resolution) && !isLive($0) }
-            return stale ? outputs.append(.readEnded(id: read, .holds(nil, []))) : waiting.append(read)
+            return stale ? outputs.append(.readEnded(id: read, .unanswered)) : waiting.append(read)
         }
         guard standing != .unresolved else { return waiting.append(read) }
         switch standing {

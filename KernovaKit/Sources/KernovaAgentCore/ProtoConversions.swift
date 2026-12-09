@@ -260,7 +260,8 @@ public struct ClipboardPolicyValue: Sendable, Equatable {
 public enum ClipboardRefusalValue: Sendable, Equatable {
     /// Its offer left out `count` items, each naming a file that is gone or that it could not read.
     case copyItemsSkipped(count: Int)
-    /// Its clipboard named files, none of which it could read, and held nothing else: it offered nothing.
+    /// Its clipboard held nothing it could read — only files, none of which it could read, or a holder that did not
+    /// answer: it offered nothing.
     case copyUnreadable
     /// It published the far side's offer without its `count` files: with them it is over `limitBytes`, its paste
     /// ceiling.

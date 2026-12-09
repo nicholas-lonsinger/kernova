@@ -4,7 +4,8 @@ import KernovaX11Clipboard
 import Testing
 
 /// ``X11SelectionEngine`` against a model X server, a model of GNOME's Mutter and model consumers — fakes of what Kernova
-/// does not own, the consumers and Mutter speaking ICCCM §2.7.2's `INCR` — through every interleaving, up to each
+/// does not own, the consumers and Mutter speaking ICCCM §2.7.2's `INCR`, or, where a scenario's ``Budget/owner`` says,
+/// the client that copies answering `INCR` as xclip's or xsel's source does — through every interleaving, up to each
 /// scenario's bound, of another client's owner change, this client's publish, retract and close, a consumer's request
 /// and death, and a read, serve and abandonment of another client's holding, with every packet, request, chunk and
 /// deletion crossing in its own step. At every step:
@@ -114,6 +115,18 @@ struct X11SelectionSimulationTests {
     }
 
     @Test(
+        "An X11 owner's INCR answer is read and served whole as xclip and xsel answer, two transfers at once included",
+        arguments: [
+            Budget(owner: .xclip, copies: [.largeText], reads: 1),
+            Budget(owner: .xclip, copies: [.largeText], reads: 1, mutterStalls: 1),
+            Budget(owner: .xsel, copies: [.largeImage], reads: 1, serves: 2),
+        ])
+    func readsOtherOwners(_ budget: Budget) throws {
+        var simulation = Simulation(budget: budget)
+        try simulation.run()
+    }
+
+    @Test(
         "A consumer that gives an INCR transfer up and asks again into its property gets only the new answer's bytes",
         arguments: [
             Budget(publishes: 1, asks: 1, reasks: 1, publicationBytes: 2 * Budget.chunk + 1),
@@ -153,6 +166,8 @@ struct Budget: Hashable, Sendable, CustomTestStringConvertible {
     /// The most bytes one property answers with on such a server.
     static let leastAnswerLimit = leastMaximumRequestBytes - 28
 
+    /// How the client that copies answers by `INCR`.
+    var owner = Owner.mutter
     /// Mutter's owner changes, in order.
     var copies: [Copy] = []
     var publishes = 0
@@ -189,7 +204,8 @@ struct Budget: Hashable, Sendable, CustomTestStringConvertible {
     var maximumRequestBytes: Int { publicationBytes == nil ? 16_777_212 : Self.leastMaximumRequestBytes }
 
     var testDescription: String {
-        "\(fromStart ? "from the start, " : "")copies \(copies.map(\.rawValue)), \(publishes) publish, \(retracts) retract, "
+        "\(owner == .mutter ? "" : "\(owner.rawValue), ")\(fromStart ? "from the start, " : "")"
+            + "copies \(copies.map(\.rawValue)), \(publishes) publish, \(retracts) retract, "
             + "\(asks) ask, \(reads) read, \(serves) serve, \(abandons) abandon, \(closes) close, "
             + "\(consumerDeaths) death\(publicationBytes.map { ", publications of \($0) bytes" } ?? "")"
             + (serveCeiling == .max ? "" : ", serves keep \(serveCeiling)")
@@ -223,6 +239,23 @@ enum Copy: String, Hashable, Sendable {
     case largeImage
     /// A Wayland application's text, which Mutter answers for with `INCR`.
     case largeText
+}
+
+/// How the client that copies answers this client's conversions by `INCR`, each as its source does.
+enum Owner: String, Hashable, Sendable {
+    /// Mutter 51.1 (`src/x11/meta-x11-selection-output-stream.c`): its `INCR` property is a lower bound, and a deletion
+    /// of a transfer's window and property has it write that transfer's next chunk.
+    case mutter
+    /// xclip (`xclib.c`, `xcin`; `xclip.c`, `get_requestor`): its `INCR` property holds no item, and a deletion of any
+    /// property of a transfer's window has it write that transfer's next chunk; a transfer is done once its chunk of no
+    /// bytes is written.
+    case xclip
+    /// xsel (`xsel.c`, `change_property`, `incr_stage_1`, `incr_stage_2`, `find_incrtrack`, `complete_incr`): its
+    /// `INCR` property is the byte count; a deletion of a property of any window it answered by `INCR` has it write the
+    /// next chunk of its newest transfer into that property, whatever that transfer's window, each chunk after the
+    /// first appended; it appends no bytes to end a transfer, which is then done, and sends a second
+    /// `SelectionNotify`.
+    case xsel
 }
 
 /// Something that ever held the selection.
@@ -284,7 +317,10 @@ struct Simulation {
     /// tick old ends every transfer.
     static let deadlines = X11SelectionEngine.Deadlines(tickNanoseconds: 0, quietTicks: 2, closingTicks: 1)
     static let atoms: X11Atoms = {
-        guard let atoms = X11Atoms(interned: Atoms.names.map(Atoms.named)) else { preconditionFailure("atoms") }
+        guard
+            let atoms = X11Atoms(
+                interned: Atoms.names.map(Atoms.named), conversionProperty: "KERNOVA_SELECTION_0000000000000000")
+        else { preconditionFailure("atoms") }
         return atoms
     }()
 
@@ -498,10 +534,14 @@ struct World: Hashable {
         let source: Data
         let property: X11Atom
         let type: X11Atom
+        /// The request's time.
+        let time: UInt32
+        /// Its place among the owner's transfers, the newest the highest.
+        let serial: Int
         var sent = 0
         var ended = false
-        /// The window's property was deleted since Mutter last wrote it: its next chunk is due.
-        var due = false
+        /// The deletions that are to have the owner write its next chunk, not yet written.
+        var due = 0
     }
 
     /// Mutter's chunk size for its `INCR` answers.
@@ -533,6 +573,12 @@ struct World: Hashable {
     private var mutterTransfers: [X11Window: MutterTransfer] = [:]
     /// Mutter answers nothing and writes no chunk.
     private var mutterStalled = false
+    /// The transfers Mutter has begun.
+    private var transfersBegun = 0
+    /// The windows Mutter hears property changes of: each it answered by `INCR`.
+    private var mutterWatches: Set<X11Window> = []
+    /// The atoms interned after the handshake, by name.
+    private var interned: [String: X11Atom] = [:]
 
     // What the engine reported.
     /// It read a notify of one of ``othersChanges`` and has not moved the generation since.
@@ -607,6 +653,9 @@ struct World: Hashable {
         hasher.combine(closing)
         hasher.combine(closingAge)
         hasher.combine(mutterStalled)
+        hasher.combine(transfersBegun)
+        hasher.combine(mutterWatches)
+        hasher.combine(interned)
         hasher.combine(stalledConsumers)
         hasher.combine(serves.keys.sorted())
         if budget.publicationBytes == nil {
@@ -649,6 +698,7 @@ struct World: Hashable {
         for (window, transfer) in mutterTransfers.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
             hasher.combine(window)
             hasher.combine(transfer.property)
+            hasher.combine(transfer.serial)
             hasher.combine(transfer.sent)
             hasher.combine(transfer.ended)
             hasher.combine(transfer.due)
@@ -671,7 +721,8 @@ struct World: Hashable {
             serves: serves.mapValues { Served(holder: $0.0, target: $0.1) }, received: received, sinking: sinking,
             holding: holding, holdingTarget: holdingTarget, othersChanges: othersChanges,
             othersChangedLast: othersChangedLast, unmovedChange: unmovedChange, mutterTransfers: mutterTransfers,
-            mutterStalled: mutterStalled, stalledConsumers: stalledConsumers, closing: closing, closingAge: closingAge)
+            mutterStalled: mutterStalled, transfersBegun: transfersBegun, mutterWatches: mutterWatches,
+            interned: interned, stalledConsumers: stalledConsumers, closing: closing, closingAge: closingAge)
     }
 
     private struct Served: Hashable {
@@ -709,6 +760,9 @@ struct World: Hashable {
         let unmovedChange: Bool
         let mutterTransfers: [X11Window: MutterTransfer]
         let mutterStalled: Bool
+        let transfersBegun: Int
+        let mutterWatches: Set<X11Window>
+        let interned: [String: X11Atom]
         let stalledConsumers: Set<X11Window>
         let closing: Bool?
         let closingAge: Int
@@ -722,7 +776,7 @@ struct World: Hashable {
         case .mutter(let serial, .text), .mutter(let serial, .reassert): return Data("text \(serial)".utf8)
         case .mutter(_, .emptyText): return Data()
         case .mutter(let serial, .image), .mutter(let serial, .largeImage): return Data("png \(serial)".utf8)
-        case .mutter(let serial, .largeText): return Data("long text \(serial)".utf8)
+        case .mutter(let serial, .largeText): return Data("t \(serial)".utf8)
         case .publication(let id), .copyOfPublication(let id): return bytes.of(id)
         }
     }
@@ -766,7 +820,7 @@ struct World: Hashable {
 
     /// The first of Mutter's `INCR` answers whose next chunk is due.
     private var dueTransfer: X11Window? {
-        mutterTransfers.keys.sorted { $0.rawValue < $1.rawValue }.first { mutterTransfers[$0]?.due == true }
+        mutterTransfers.keys.sorted { $0.rawValue < $1.rawValue }.first { (mutterTransfers[$0]?.due ?? 0) > 0 }
     }
 
     /// Mutter's `INCR` answers into this client's windows.
@@ -1285,7 +1339,15 @@ struct World: Hashable {
             }
         case .xfixesSelectSelectionInput:
             selecting = true
-        case .internAtom, .queryExtension, .xfixesQueryVersion, .bigRequestsEnable:
+        case .internAtom(let name):
+            let atom = interned[name] ?? X11Atom(UInt32(1_000 + interned.count))
+            interned[name] = atom
+            var reply = Data(count: 32)
+            reply[0] = 1
+            put(sequence, at: 2, in: &reply)
+            put(atom.rawValue, at: 8, in: &reply)
+            inbound.append(.reply(sequence: sequence, reply))
+        case .queryExtension, .xfixesQueryVersion, .bigRequestsEnable:
             throw Violation(description: "a handshake request after the handshake: \(request)")
         }
     }
@@ -1301,16 +1363,33 @@ struct World: Hashable {
             .event(sequence: sequence, .propertyNotify(window: window, atom: property, time: time, deleted: deleted)))
     }
 
-    /// `property` of `window` was deleted: this client hears it when it selected that, and Mutter, answering into the
-    /// window by `INCR`, writes its next chunk, or is done once the chunk of no bytes went.
+    /// `property` of `window` was deleted: this client hears it when it selected that, and Mutter writes the next chunk
+    /// of the `INCR` answer the deletion is for, as ``Budget/owner`` tells it, or is done once the chunk of no bytes
+    /// went.
     private mutating func propertyDeleted(_ window: X11Window, _ property: X11Atom) {
         if windows[window]?.propertyChanges == true { notifyProperty(window, property, deleted: true) }
-        guard var transfer = mutterTransfers[window], property == transfer.property else { return }
+        guard let answered = transfer(deleting: property, of: window), var transfer = mutterTransfers[answered] else {
+            return
+        }
         if transfer.ended {
-            mutterTransfers[window] = nil
+            mutterTransfers[answered] = nil
         } else {
-            transfer.due = true
-            mutterTransfers[window] = transfer
+            transfer.due += 1
+            mutterTransfers[answered] = transfer
+        }
+    }
+
+    /// The window of the `INCR` answer a deletion of `property` of `window` has Mutter write the next chunk of.
+    private func transfer(deleting property: X11Atom, of window: X11Window) -> X11Window? {
+        switch budget.owner {
+        case .mutter:
+            return mutterTransfers[window]?.property == property ? window : nil
+        case .xclip:
+            return mutterTransfers[window] == nil ? nil : window
+        case .xsel:
+            guard mutterWatches.contains(window) else { return nil }
+            let named = mutterTransfers.filter { $0.value.property == property }
+            return named.max { $0.value.serial < $1.value.serial }?.key
         }
     }
 
@@ -1349,12 +1428,20 @@ struct World: Hashable {
         }
         guard window.ours else { return mutterAnswersConsumer(request) }
         if content.answeredIncrementally(request.target), let source = bytes(of: content, request.target) {
-            let lowerBound = UInt32(min(Self.mutterChunk, source.count))
+            let items: [UInt32] =
+                switch budget.owner {
+                case .mutter: [UInt32(min(Self.mutterChunk, source.count))]
+                case .xclip: []
+                case .xsel: [UInt32(source.count)]
+                }
             window.properties[request.property] = Property(
                 type: Atoms.incr, format: 32,
-                value: Data((0..<4).map { UInt8(truncatingIfNeeded: lowerBound >> (8 * $0)) }))
+                value: Data(items.flatMap { item in (0..<4).map { UInt8(truncatingIfNeeded: item >> (8 * $0)) } }))
+            transfersBegun += 1
             mutterTransfers[request.requestor] = MutterTransfer(
-                source: source, property: request.property, type: request.target)
+                source: source, property: request.property, type: request.target, time: request.time,
+                serial: transfersBegun)
+            mutterWatches.insert(request.requestor)
             answered = request.property
         } else if request.target == Atoms.targets, !content.targets.isEmpty {
             let atoms = content.targets + [Atoms.targets, Atoms.timestamp]
@@ -1391,7 +1478,10 @@ struct World: Hashable {
             : Property(type: request.target, format: 8, value: source)
         if windows[requestor]?.propertyChanges == true { notifyProperty(requestor, property, deleted: false) }
         if incremental {
-            mutterTransfers[requestor] = MutterTransfer(source: source, property: property, type: request.target)
+            transfersBegun += 1
+            mutterTransfers[requestor] = MutterTransfer(
+                source: source, property: property, type: request.target, time: request.time, serial: transfersBegun)
+            mutterWatches.insert(requestor)
             streams[requestor] = Stream(origin: .mutter(source))
         }
         windows[requestor]?.properties[property] = nil
@@ -1402,13 +1492,28 @@ struct World: Hashable {
     private mutating func mutterSendsChunk(into window: X11Window) {
         guard var transfer = mutterTransfers[window], var target = windows[window] else { return }
         let chunk = transfer.source.dropFirst(transfer.sent).prefix(Self.mutterChunk)
+        let appends = budget.owner == .xsel && transfer.sent > 0
         transfer.sent += chunk.count
         transfer.ended = chunk.isEmpty
-        transfer.due = false
+        transfer.due -= 1
         mutterTransfers[window] = transfer
-        target.properties[transfer.property] = Property(type: transfer.type, format: 8, value: Data(chunk))
+        if appends, var existing = target.properties[transfer.property] {
+            existing.value += chunk
+            target.properties[transfer.property] = existing
+        } else {
+            target.properties[transfer.property] = Property(type: transfer.type, format: 8, value: Data(chunk))
+        }
         windows[window] = target
         if target.propertyChanges { notifyProperty(window, transfer.property, deleted: false) }
+        guard transfer.ended, budget.owner != .mutter else { return }
+        mutterTransfers[window] = nil
+        guard budget.owner == .xsel, target.ours else { return }
+        inbound.append(
+            .event(
+                sequence: sequence,
+                .selectionNotify(
+                    time: transfer.time, requestor: window, selection: Atoms.clipboard, target: transfer.type,
+                    property: transfer.property)))
     }
 
     /// A consumer asks this client's publication, which owns the selection, for text.

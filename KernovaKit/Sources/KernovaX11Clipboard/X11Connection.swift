@@ -357,7 +357,9 @@ private struct Handshake {
             }
             interned.append(atom)
         }
-        guard let atoms = X11Atoms(interned: interned) else { throw .malformedReply("InternAtom") }
+        guard let atoms = X11Atoms(interned: interned, conversionProperty: conversionProperty) else {
+            throw .malformedReply("InternAtom")
+        }
         let setup = X11Setup(
             root: root, resourceBase: resourceBase, resourceMask: resourceMask, maximumRequestBytes: maximum,
             xfixes: xfixes.opcode, atoms: atoms, requestsSent: sent)

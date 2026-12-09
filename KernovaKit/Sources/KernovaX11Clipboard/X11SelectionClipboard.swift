@@ -91,7 +91,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
     }
 
     /// What the selection holds, each flavor its target's: a holding of plain text alone is measured first, and holds
-    /// nothing when its text is empty.
+    /// nothing when its text is empty; unanswered when its owner leaves the read quiet through the engine's deadline.
     public func read() async -> ClipboardReading {
         let (reading, generation) = await withCheckedContinuation { continuation in
             nextCall += 1
@@ -102,7 +102,14 @@ public final class X11SelectionClipboard: PlatformClipboard {
         switch reading {
         case .ownPublication:
             return .ownPublication
+        case .unanswered:
+            Self.logger.log(.notice, "The clipboard's owner did not answer a read in time: what it holds was not read")
+            return .unanswered
         case .holds(let holder, let flavors):
+            if holder != nil, flavors.isEmpty {
+                Self.logger.log(
+                    .notice, "The clipboard's owner holds nothing this side carries: no target it reads, or empty text")
+            }
             let source = X11HoldingSource(clipboard: self, generation: generation, holder: holder)
             let held = flavors.map { flavor in
                 var type = TypeDescriptor()

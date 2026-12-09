@@ -113,7 +113,8 @@ public enum ClipboardReadOutcome: Sendable, Equatable {
     /// The clipboard holds items, none of them anything an offer carries, and none naming a file that is
     /// gone or could not be read.
     case nothingCarriable
-    /// The clipboard's items name files, none of which could be read, and hold nothing else.
+    /// Nothing the clipboard holds could be read: its items name files, none of which could be read, and hold nothing
+    /// else, or what holds it did not answer.
     case unreadable
     /// The clipboard holds this end's publication of the far side's offer, which the far side holds already.
     case heldByFarSide

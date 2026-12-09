@@ -53,8 +53,10 @@ public struct X11Atoms: Hashable, Sendable {
     public let targets: X11Atom
     public let timestamp: X11Atom
     public let incr: X11Atom
-    /// The property every conversion of this connection's is written to, and its timestamps are taken with.
+    /// The first property this connection's conversions are written to, and the one its timestamps are taken with.
     public let property: X11Atom
+    /// The name of ``property``, which the names of the connection's other conversion properties extend.
+    public let propertyName: String
     /// ``X11TypeVocabulary``'s table, each target its atom.
     public let vocabulary: [[X11VocabularyEntry]]
 
@@ -67,8 +69,9 @@ public struct X11Atoms: Hashable, Sendable {
 
     /// The atoms `interned` names, one for each of ``names(conversionProperty:)`` in order; nil when the count is not
     /// theirs.
-    public init?(interned: [X11Atom]) {
+    public init?(interned: [X11Atom], conversionProperty: String) {
         guard interned.count == 5 + Self.vocabularyNames.count else { return nil }
+        propertyName = conversionProperty
         clipboard = interned[0]
         targets = interned[1]
         timestamp = interned[2]

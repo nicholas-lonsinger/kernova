@@ -2555,7 +2555,7 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
     /// the peer offered its clipboard without `count` items, each naming a file that is gone or that it could not read
     case copyItemsSkipped // = 1
 
-    /// its clipboard named files, none of which it could read, and held nothing else: it offered nothing
+    /// its clipboard held nothing it could read — only files, none of which it could read, or a holder that did not answer: it offered nothing
     case copyUnreadable // = 2
 
     /// it published the host's offer without its `count` files: with them it is over `limit`, its paste ceiling
