@@ -77,7 +77,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
 
     public var generation: ClipboardGeneration { ClipboardGeneration(engine.generation) }
 
-    public var ownGeneration: ClipboardGeneration? { engine.ownGeneration.map(ClipboardGeneration.init) }
+    public var holdsOwnWrite: Bool { engine.ownGeneration == engine.generation }
 
     public var glance: ClipboardGlance {
         let glance = engine.glance
@@ -405,16 +405,21 @@ private final class X11HoldingSource: ClipboardHoldingSource {
         self.holder = holder
     }
 
+    /// Whether the clipboard still holds what this holding was read from.
+    private var stands: Bool { clipboard?.currentGeneration == generation }
+
+    /// Serves `route` from `holder`: a serve the engine ends unavailable once the selection moved on ends as that
+    /// move, ``ClipboardServeError/movedOn``.
     func serve(_ route: ClipboardRoute, byteCeiling: UInt64) async throws(ClipboardServeError) -> ClipboardServed {
-        guard let clipboard, clipboard.currentGeneration == generation, let holder,
-            let target = UInt32(exactly: route.number)
-        else { throw .unavailable }
-        return ClipboardServed(
-            .bytes(try await clipboard.serve(holder, target: X11Atom(target), byteCeiling: byteCeiling).get()))
+        guard let clipboard, stands else { throw .movedOn }
+        guard let holder, let target = UInt32(exactly: route.number) else { throw .unavailable }
+        let served = await clipboard.serve(holder, target: X11Atom(target), byteCeiling: byteCeiling)
+        if case .failure(.unavailable) = served, !stands { throw .movedOn }
+        return ClipboardServed(.bytes(try served.get()))
     }
 
     func whenMovedOn(_ handler: @escaping @MainActor () -> Void) {
-        guard let clipboard, clipboard.currentGeneration == generation else { return handler() }
+        guard let clipboard, stands else { return handler() }
         onMovedOn.append(handler)
         clipboard.waitsForMoveOn(self)
     }

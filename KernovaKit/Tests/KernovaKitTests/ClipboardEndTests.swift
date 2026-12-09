@@ -162,4 +162,49 @@ struct ClipboardEndTests {
         #expect(files.first?.sizeEstimate == 0)
         #expect(readOutcomes(pair, .host) == [.offered(skipped: 0)])
     }
+
+    /// Where the poll first looks at a copy reaching the pasteboard in stages.
+    enum FirstLook: CaseIterable, Sendable {
+        /// The copy has taken the pasteboard and declared nothing.
+        case beforeItsType
+        /// The copy has declared its type and written none of its bytes.
+        case beforeItsBytes
+    }
+
+    @Test(
+        "A copy that takes the pasteboard, declares its type, then writes its bytes is offered and stays offered: a pull before the bytes fails, one after gets them",
+        arguments: FirstLook.allCases)
+    func copyInStagesIsOfferedAndServed(firstLook: FirstLook) async throws {
+        let pair = Pair(staging: staging.root, gate: .everyCopy)
+        try await pair.settle()
+        let pasteboard = pair.clipboard(.host).pasteboard
+        let type = PasteboardPairedClipboard.type(naming: "h1")
+
+        pasteboard.takeFromAnotherProcess()
+        if firstLook == .beforeItsType {
+            pair.poll()
+            try await pair.settle()
+        }
+        pasteboard.declareFromAnotherProcess([type])
+        pair.poll()
+        try await pair.settle()
+        let offer = try #require(pair.wire?.opened(.host).last)
+        #expect(Pair.name(of: offer.items) == "h1")
+        let host = pair.host
+
+        let (early, earlyRequest) = Self.pull(of: offer)
+        let unwritten = try await offCooperativePool { host.content(early, earlyRequest) }
+        guard case .failure(let error) = unwritten else {
+            Issue.record("a pull before the copy wrote its bytes was served \(unwritten)")
+            return
+        }
+        #expect(error.code == .readFailed)
+
+        pasteboard.writeDeclared([type: Data("h1".utf8)])
+        pair.poll()
+        try await pair.settle()
+        let (late, lateRequest) = Self.pull(of: offer, stream: 3)
+        let written = try await offCooperativePool { host.content(late, lateRequest) }
+        #expect(written == .success(.inline(Data("h1".utf8))))
+    }
 }

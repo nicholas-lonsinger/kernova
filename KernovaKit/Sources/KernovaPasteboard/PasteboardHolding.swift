@@ -58,20 +58,18 @@ final class PasteboardHolding: ClipboardHoldingSource {
     private let origins: [Origin]
     /// The pasteboard ``Origin/pasteboard(item:type:)`` reads, nil when the holding reads none of it.
     private let pasteboard: (any ClipboardReadPasteboard)?
-    /// The pasteboard change the holding was read at.
-    private let changeCount: Int
     private let promises: [any FilePromiseReceiving]
     private let promiseDestination: @MainActor () throws -> URL
     private var calledIn: [Int: Task<URL, any Error>] = [:]
-    /// The pasteboard the holding was read from, and its change then, whether or not it serves from it.
-    private let readFrom: (pasteboard: any ClipboardReadPasteboard, changeCount: Int)
+    /// The pasteboard the holding was read from, and its generation then, whether or not it serves from it.
+    private let readFrom: (pasteboard: any ClipboardReadPasteboard, generation: ClipboardGeneration)
     /// Watches the pasteboard the holding was read from while anything waits for it to move on.
     private var movedOnWatch: ClipboardPasteboardWatch.Observation?
     /// Hear the pasteboard the holding was read from move on from it (``whenMovedOn(_:)``).
     private var onMovedOn: [@MainActor () -> Void] = []
 
     init(
-        origins: [Origin], readFrom pasteboard: any ClipboardReadPasteboard, at changeCount: Int,
+        origins: [Origin], readFrom pasteboard: any ClipboardReadPasteboard, at generation: ClipboardGeneration,
         servingFrom served: (any ClipboardReadPasteboard)?, promises: [any FilePromiseReceiving] = [],
         promiseDestination: @escaping @MainActor () throws -> URL = { throw ClipboardServeError.unavailable },
         fileAccess: PasteboardFileAccess? = nil, fileGrants: SandboxFileGrants = .shared
@@ -80,16 +78,15 @@ final class PasteboardHolding: ClipboardHoldingSource {
         self.fileAccess = fileAccess
         self.fileGrants = fileGrants
         self.pasteboard = served
-        self.changeCount = changeCount
         self.promises = promises
         self.promiseDestination = promiseDestination
-        readFrom = (pasteboard, changeCount)
+        readFrom = (pasteboard, generation)
     }
 
-    /// Whether the pasteboard this holding was read from still holds what it was read from: nothing has changed
-    /// it since.
+    /// Whether the pasteboard this holding was read from still holds what it was read from: its generation has not
+    /// moved since. The one answer to whether it moved on, for its watch and its serves alike.
     private var standsOnItsPasteboard: Bool {
-        readFrom.pasteboard.changeCount == readFrom.changeCount
+        readFrom.pasteboard.generation == readFrom.generation
     }
 
     /// Runs `handler` once, at the first poll of the pasteboard this holding was read from to find it no longer
@@ -133,14 +130,18 @@ final class PasteboardHolding: ClipboardHoldingSource {
             items.append(.relayed(relayed))
         }
         let holding = PasteboardHolding(
-            origins: origins, readFrom: pasteboard, at: pasteboard.changeCount, servingFrom: nil)
+            origins: origins, readFrom: pasteboard, at: pasteboard.generation, servingFrom: nil)
         let glance = ClipboardGlance(isEmpty: false, marks: ClipboardMarks(concealed: publication.concealed))
         return ClipboardHolding(glance: glance, items: items, source: holding)
     }
 
     /// Serves what `route` names, reading its bytes now.
     ///
-    /// A pasteboard type is read only while the pasteboard still holds what was read. A drop's promise was called in
+    /// A pasteboard type is read only while the pasteboard still holds what was read, and its bytes are served only
+    /// if it still does once they are read: its change count only grows, so they are then the bytes of the copy read.
+    /// A pasteboard that moved on ends the serve as that move (``ClipboardServeError/movedOn``). A declared type that
+    /// yields no bytes while the copy stands, as while the app copying it is still writing them
+    /// (docs/research/2026-12-09-pasteboard-copy-stages.md), is a read that failed. A drop's promise was called in
     /// before its pasteboard was read, and a copy's is called in on its first serve, into a fresh directory from the
     /// reader's `promiseDestination`; every serve of a promised file serves what its call-in wrote, waiting for it as
     /// long as its source takes, or until the task serving it is cancelled. A file's INLINE bytes are read off the
@@ -153,11 +154,13 @@ final class PasteboardHolding: ClipboardHoldingSource {
         guard origins.indices.contains(route.number) else { throw .unavailable }
         switch origins[route.number] {
         case .pasteboard(let index, let type):
-            guard let pasteboard, pasteboard.changeCount == changeCount else { throw .unavailable }
+            guard let pasteboard else { throw .unavailable }
+            guard standsOnItsPasteboard else { throw .movedOn }
             let pasteboardItems = pasteboard.items
-            guard pasteboardItems.indices.contains(index),
-                let data = pasteboardItems[index].data(forType: NSPasteboard.PasteboardType(type))
-            else { throw .unavailable }
+            guard pasteboardItems.indices.contains(index) else { throw .unavailable }
+            let data = pasteboardItems[index].data(forType: NSPasteboard.PasteboardType(type))
+            guard standsOnItsPasteboard else { throw .movedOn }
+            guard let data else { throw .readFailed }
             return ClipboardServed(.bytes(data))
         case .fileContents(let reach):
             let grants = fileGrants

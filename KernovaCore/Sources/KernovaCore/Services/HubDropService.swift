@@ -323,7 +323,7 @@ package final class HubDropService: Sendable {
                 item: Int(request.item), representation: Int(request.representation), byteCeiling: request.byteCeiling)
         } catch {
             switch error {
-            case .unavailable:
+            case .unavailable, .movedOn:
                 return .init(
                     .failure(WireError(.itemRepresentationUnavailable, debugDetail: "the dropped item is gone")))
             case .readFailed:

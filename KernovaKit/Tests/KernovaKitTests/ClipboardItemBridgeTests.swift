@@ -189,15 +189,15 @@ struct ClipboardItemBridgeTests {
 
     // MARK: - Text and images
 
-    @Test("a pull after the pasteboard moved on is refused unavailable")
-    func pullAfterTheCopyIsReplacedIsUnavailable() async throws {
+    @Test("a pull after the pasteboard moved on is refused as moved on, reading nothing of what replaced it")
+    func pullAfterTheCopyIsReplacedIsMovedOn() async throws {
         let pasteboard = FakePasteboard()
         pasteboard.setString("first", forType: .string)
         let source = try await readOffer(pasteboard)
 
         pasteboard.setString("second", forType: .string)
 
-        await #expect(throws: ClipboardServeError.unavailable) {
+        await #expect(throws: ClipboardServeError.movedOn) {
             try await source.served(item: 0, representation: 0)
         }
         #expect(pasteboard.residentReads.isEmpty)

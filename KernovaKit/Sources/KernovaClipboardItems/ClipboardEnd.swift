@@ -80,10 +80,10 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         let remote: ClipboardRemoteOffer
         /// Tells this publication from a later one of the same offer.
         let id: Int
-        /// The room it was cut within (``ClipboardRemoteOffer/pasteRoom``) — files left out, or nothing published
-        /// — and the generation the clipboard stood at then: what ``ClipboardEnd/pasteCeilingChanged()`` publishes it
-        /// again over.
-        var cut: (room: UInt64, generation: ClipboardGeneration)?
+        /// The room it was cut within (``ClipboardRemoteOffer/pasteRoom``), and what
+        /// ``ClipboardEnd/pasteCeilingChanged()`` publishes it again over: this end's write with its files left out,
+        /// or, when nothing was published, the clipboard at `unwritten`, the generation it stood at then.
+        var cut: (room: UInt64, unwritten: ClipboardGeneration?)?
     }
 
     /// An end over `clipboard` offering as `gate` says, landing the far side's representations in clipboard staging
@@ -158,7 +158,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     /// has now, while it is still this end's clipboard and nothing has replaced what the clipboard held since.
     public func pasteCeilingChanged() {
         guard let published, let cut = published.cut, published.remote.pasteRoom.bytes > cut.room,
-            clipboard.generation == cut.generation
+            cut.unwritten.map({ clipboard.generation == $0 }) ?? clipboard.holdsOwnWrite
         else { return }
         logger.log(.notice, "The paste ceiling rose: the far side's clipboard it cut is written again")
         publish(published.remote)
@@ -208,7 +208,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     private func polled() {
         guard let poll else { return }
         let current = clipboard.generation
-        guard current != clipboard.ownGeneration else {
+        guard !clipboard.holdsOwnWrite else {
             self.poll?.settled = current
             return
         }
@@ -220,8 +220,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     /// which a far-side offer made meanwhile crosses and loses to.
     private var holdsUnsentCopy: Bool {
         guard let poll else { return false }
-        let current = clipboard.generation
-        return current != poll.settled && current != clipboard.ownGeneration && clipboard.glance.mayOfferSomething
+        return clipboard.generation != poll.settled && !clipboard.holdsOwnWrite && clipboard.glance.mayOfferSomething
     }
 
     /// The host asks for this side's clipboard: read and offered, unless this side may not offer.
@@ -350,7 +349,9 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         switch outcome {
         case .written:
             break
-        case .writtenWithoutFiles, .tooLarge:
+        case .writtenWithoutFiles:
+            published?.cut = (room.bytes, nil)
+        case .tooLarge:
             published?.cut = (room.bytes, clipboard.generation)
         case .nothingToWrite, .writeFailed:
             published = nil
