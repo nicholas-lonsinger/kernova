@@ -182,6 +182,6 @@ struct GuestClipboardTests {
         try await second.calledIn.wait { second.callIns == 1 }
         end.deliver(
             .offerEnded(.clipboard, .local, token: replacing.token, .resetLocally(WireError(.cancelled))), on: link)
-        #expect(failure(try await withdrawn.returned()) == .itemRepresentationUnavailable)
+        #expect(failure(try await withdrawn.returned()) == .itemOfferStale)
     }
 }
