@@ -1,8 +1,8 @@
 import AppKit
 import KernovaAppKitShared
 
-/// Content for the callout the status item shows when a transfer this guest
-/// took part in ends in a refusal: the dropdown's own line for it.
+/// Content for the callout the status item shows when a paste in this guest
+/// of the host's clipboard fails: the dropdown's own line for it.
 @MainActor
 final class AgentNoticeViewController: NSViewController {
     private let line: String

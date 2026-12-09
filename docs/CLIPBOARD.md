@@ -14,8 +14,14 @@ wait the consumer abandons.
 
 ## Pay on consume
 
-Bytes cross the boundary only when a paste consumes them, whether a copy
-or a clipboard command offered them. The source's own disk is paid the
+Bytes cross the boundary only when a consumer of the receiving clipboard
+asks for them, whether a copy or a clipboard command offered them: a
+paste, or another app reading the clipboard. On a GNOME desktop the
+desktop itself is one: its clipboard manager reads the text or image of
+every new clipboard owner at once, so a Mac copy's text or image crosses
+into a Linux guest as soon as it is offered
+([research note](research/2026-12-06-linux-background-clipboard.md)).
+The source's own disk is paid the
 same way: a file iCloud Drive or another File Provider evicted is
 downloaded by the pull that reads it (`DatalessMaterialization`). Given an optimization
 that reads, hashes, archives or sends a payload earlier for some subset —

@@ -6,7 +6,8 @@ import KernovaPasteboard
 import KernovaStaging
 
 /// The macOS guest's clipboard: the agents' ``SessionPeerClipboard`` over the guest's pasteboard, and what its end
-/// does shown as ``activity``. The end reports its refusals and its pastes' readouts on the agent's transfer reporter.
+/// does shown as ``activity``. The end reports its pastes' readouts on the agent's transfer reporter, and tells the
+/// host each refusal it raises.
 @MainActor
 final class GuestClipboard {
     /// The logger a clipboard logs through unless it is built with another.
@@ -20,7 +21,7 @@ final class GuestClipboard {
     private(set) var activity: ClipboardActivity = .disabled
 
     /// A clipboard over `pasteboard`, landing the host's representations and calling in copied promises under
-    /// `stagingRoot`, reporting as `reports` says and logging through `logger`.
+    /// `stagingRoot`, reporting its pastes' pulls as `reports` says and logging through `logger`.
     init(
         pasteboard: any ClipboardPasteboard, stagingRoot: ProcessStagingRoot, reports: ClipboardEndReports,
         logger: KernovaLogger = GuestClipboard.defaultLogger
@@ -54,7 +55,8 @@ final class GuestClipboard {
             activity = .sentToHost
         case .landed:
             activity = .receivedFromHost
-        case .readBegan, .readEnded, .notAdmitted, .published, .retracted, .requestRefused, .pasteRefused:
+        case .readBegan, .readEnded, .notAdmitted, .published, .retracted, .requestRefused, .pasteRefused,
+            .refusalTold:
             break
         }
     }

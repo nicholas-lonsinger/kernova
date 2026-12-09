@@ -11,10 +11,11 @@ import KernovaTransferProgress
 /// rebuilt on `menuNeedsUpdate` from the closures supplied at init; the icon is
 /// updated live so it tracks state while the menu is closed.
 ///
-/// The agent's transfers show as the host's do, from its one reporter: a
+/// The agent's pastes show as the host's transfers do, from its one reporter: a
 /// progress ring on the icon, the readout with its Cancel atop the dropdown and
-/// in the status item's callout, and each refusal in the callout and atop the
-/// dropdown while it stands.
+/// in the status item's callout, and a paste that failed in the callout and
+/// atop the dropdown while its failure stands. The Mac names every refusal the
+/// guest's clipboard raises.
 @MainActor
 final class AgentStatusItemController: NSObject, NSMenuDelegate {
     private static let logger = KernovaLogger(
@@ -117,14 +118,13 @@ final class AgentStatusItemController: NSObject, NSMenuDelegate {
         Self.logger.log(.notice, "Cancel found no live transfer for the readout it was shown on")
     }
 
-    /// Shows the refusal that now stands as a callout on the status item, as an
-    /// error: up until the user clicks it or the status item, or it stops
-    /// standing. Its transfer was one this guest's user is waiting on or made,
-    /// and a refusal produces no other signal in the guest — the paste yields
-    /// nothing — so the line is shown rather than left for the next time the
-    /// dropdown opens. The dropdown keeps the same line while it
-    /// stands, which is the fallback when the status item can't carry the
-    /// callout.
+    /// Shows the failed paste that now stands as a callout on the status item,
+    /// as an error: up until the user clicks it or the status item, or it stops
+    /// standing. This guest's user is waiting on the paste, and its failure
+    /// produces no other signal in the guest — the paste yields nothing — so
+    /// the line is shown rather than left for the next time the dropdown
+    /// opens. The dropdown keeps the same line while it stands, which is the
+    /// fallback when the status item can't carry the callout.
     private func refusalChanged(_ refusal: ClipboardTransferFinish?) {
         calloutSlot.failuresChanged()
         guard let refusal, let line = AgentMenuText.refusalLine(refusal) else { return }

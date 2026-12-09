@@ -146,6 +146,8 @@ struct ItemMachines: Sendable {
             } else {
                 drag.handleTake(event, items: &transfer, connection: &connection)
             }
+        case .clipboardRefusal:
+            clipboard.heard(event, items: &transfer, connection: &connection)
         case .power, .update, .logs:
             break
         #if DEBUG
@@ -169,6 +171,11 @@ struct ItemMachines: Sendable {
     /// Host: asks the peer to offer its clipboard, by a request of `token`; nil when opened, or why not.
     mutating func requestClipboardOffer(_ token: Data, connection: inout Connection) -> WireError? {
         clipboard.requestOffer(token, items: &transfer, connection: &connection)
+    }
+
+    /// Peer: tells the host `refusal`; nil when its stream opened, or why not.
+    mutating func tellClipboardRefusal(_ refusal: ClipboardRefusalValue, connection: inout Connection) -> WireError? {
+        clipboard.tell(refusal, connection: &connection)
     }
 
     /// Withdraws this side's offer or request of `token`, RESET with `code`.

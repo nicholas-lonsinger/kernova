@@ -120,7 +120,7 @@ public final class ClipboardEndPair<Clipboard: PairedClipboard> {
             deliver: { [weak host, weak guest] side, event, wire in
                 switch side {
                 case .host: host?.deliver(event, on: wire.hostLink)
-                case .guest: guest?.deliver(event, on: wire.link(.guest))
+                case .guest: guest?.deliver(event, on: wire.guestLink)
                 }
             },
             content: { [weak host, weak guest] side, id, request in
@@ -129,7 +129,7 @@ public final class ClipboardEndPair<Clipboard: PairedClipboard> {
             })
         self.wire = wire
         host.linkChanged(wire.hostLink)
-        guest.linkChanged(wire.link(.guest))
+        guest.linkChanged(wire.guestLink)
         work.mark()
     }
 

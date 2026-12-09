@@ -82,7 +82,7 @@ extension HubDropServiceTests {
         let board = pasteboard([dropped])
         #expect(instance.dropOnGuest(board, promises: []))
         let (request, offer) = try await sentOffer(probe)
-        probe.deliver(.itemReply(request, .offered(nil)), fromConnection: 0)
+        probe.deliver(.itemReply(request, .opened(nil)), fromConnection: 0)
         #expect(board.sandbox.grants(of: dropped) == 1)
 
         probe.deliver(.items(.offerEnded(.drop, .local, token: offer.token, ending)), fromConnection: 0)
@@ -117,7 +117,7 @@ extension HubDropServiceTests {
         #expect(instance.dropOnGuest(pasteboard([try file("a.txt", "a"), unreadable]), promises: []))
         let (request, offer) = try await sentOffer(probe)
         #expect(offer.items.count == 1)
-        probe.deliver(.itemReply(request, .offered(nil)), fromConnection: 0)
+        probe.deliver(.itemReply(request, .opened(nil)), fromConnection: 0)
         probe.deliver(
             .items(.offerEnded(.drop, .local, token: offer.token, .completed(remoteEndBody: Data()))),
             fromConnection: 0)
@@ -141,7 +141,7 @@ extension HubDropServiceTests {
         #expect(instance.dropOnGuest(pasteboard([try file("a.txt", "a"), folder]), promises: []))
         let (request, offer) = try await sentOffer(probe)
         #expect(offer.items.count == 2)
-        probe.deliver(.itemReply(request, .offered(nil)), fromConnection: 0)
+        probe.deliver(.itemReply(request, .opened(nil)), fromConnection: 0)
         var pull = PullRequest()
         pull.token = offer.token
         pull.item = 1
@@ -177,7 +177,7 @@ extension HubDropServiceTests {
         #expect(!readout.hasBegun && readout.isCancellable)
         #expect(instance.clipboardTransfers.cancel(readout.operationID))
 
-        probe.deliver(.itemReply(request, .offered(nil)), fromConnection: 0)
+        probe.deliver(.itemReply(request, .opened(nil)), fromConnection: 0)
 
         let withdrawal = HostCommand.items(.withdraw(token: offer.token, code: .cancelled))
         try await probe.changed.wait { probe.commands.contains(withdrawal) }

@@ -328,7 +328,7 @@ public final class AgentHub: Sendable {
             guard case .success(let peer) = route else { return completion(route) }
             awaitReply(
                 from: peer, command,
-                { if case .offered(let refusal) = $0 { refusal.map(Result.failure) ?? .success(peer) } else { nil } },
+                { if case .opened(let refusal) = $0 { refusal.map(Result.failure) ?? .success(peer) } else { nil } },
                 unanswered: .failure(Self.connectionEnded), completion)
         }
     }

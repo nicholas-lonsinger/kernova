@@ -24,17 +24,21 @@ public struct ItemRequestID: Hashable, Sendable {
 /// follows `.closed`.
 public enum ItemCommand: Sendable, Equatable {
     /// Offer on `feature`'s offer kind: CLIPBOARD, once it opens releasing every clipboard offer of the far side's
-    /// and withdrawing this side's previous one, DROP from the host, or DRAG from a peer; answered `.offered`, refused
+    /// and withdrawing this side's previous one, DROP from the host, or DRAG from a peer; answered `.opened`, refused
     /// `UNSUPPORTED_KIND` for a kind this side does not open.
     case offer(ItemRequestID, ItemOffer, feature: FeatureID)
     /// Host: ask the peer to offer its clipboard, by a request of `token`, 16 bytes no open offer or request of
-    /// this side holds, which withdraws no clipboard offer; answered `.offered`, refused `UNSUPPORTED_KIND`
+    /// this side holds, which withdraws no clipboard offer; answered `.opened`, refused `UNSUPPORTED_KIND`
     /// from a peer. The peer answers with a clipboard offer naming `token` in ``ItemOffer/request``; the
     /// request's one `.requestEnded(.local, token:)` closes `.completed` once the peer released it and that offer,
     /// if one opened, arrived whole — after its `.offerReceived` — or as that offer's stream closed when it ended
     /// before it was whole, or `.resetByPeer` with why the peer offers nothing. Withdrawing it before the peer
     /// released it calls it off.
     case requestClipboardOffer(ItemRequestID, token: Data)
+    /// Peer: tell the host what this side's clipboard did not do, on a `CLIPBOARD_REFUSAL` opened and ENDed at
+    /// once, which the host hears as `.clipboardRefused`; answered `.opened`, refused `UNSUPPORTED_KIND` from the
+    /// host.
+    case tellClipboardRefusal(ItemRequestID, ClipboardRefusalValue)
     /// Withdraw this side's offer or request of `token`, RESET with `code`; its `.offerEnded` or
     /// `.requestEnded` follows.
     case withdraw(token: Data, code: ErrorCode)
@@ -63,8 +67,8 @@ public enum ItemCommand: Sendable, Equatable {
 
 /// An endpoint's answer to an `ItemCommand`.
 public enum ItemReply: Sendable, Equatable {
-    /// The offer opened (nil), or why not.
-    case offered(WireError?)
+    /// The stream an offer, a clipboard offer request or a clipboard refusal opens opened (nil), or why not.
+    case opened(WireError?)
     /// The pull's id, whose one `.pullEnded` follows, or why it was not opened.
     case pulled(Result<ItemPullID, WireError>)
     /// The take's id, whose reports and one `.dragTake(.ended)` follow, or why it was not opened.
@@ -79,9 +83,11 @@ extension ItemMachines {
     mutating func perform(_ command: ItemCommand, connection: inout Connection) -> (ItemRequestID, ItemReply)? {
         switch command {
         case .offer(let id, let offer, let feature):
-            return (id, .offered(self.offer(offer, feature: feature, connection: &connection)))
+            return (id, .opened(self.offer(offer, feature: feature, connection: &connection)))
         case .requestClipboardOffer(let id, let token):
-            return (id, .offered(requestClipboardOffer(token, connection: &connection)))
+            return (id, .opened(requestClipboardOffer(token, connection: &connection)))
+        case .tellClipboardRefusal(let id, let refusal):
+            return (id, .opened(tellClipboardRefusal(refusal, connection: &connection)))
         case .withdraw(let token, let code):
             withdraw(token, code: code, connection: &connection)
         case .release(let token):

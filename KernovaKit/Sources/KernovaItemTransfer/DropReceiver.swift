@@ -106,7 +106,7 @@ final class DropReceiver: Sendable {
         case .pullEnded(_, let id, let result):
             pullEnded(id, result)
         case .offerEnded(_, .local, _, _), .serveAdvanced, .serveEnded, .offerRequested, .requestEnded,
-            .pullAdvanced:
+            .clipboardRefused, .pullAdvanced:
             break
         }
     }

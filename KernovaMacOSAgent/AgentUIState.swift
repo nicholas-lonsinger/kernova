@@ -5,8 +5,9 @@ import Foundation
 /// `enabled` / `disabled` say whether a connection carries the clipboard; every
 /// other case records the most recent flow event, each set at the moment it
 /// starts rather than on completion. A flow event overwrites `enabled`, and
-/// only the connection's end sets `disabled`. What fails is a refusal on the
-/// agent's transfer reporter, not an activity.
+/// only the connection's end sets `disabled`. What fails is no activity: a
+/// paste whose transfer failed is reported on the agent's transfer reporter,
+/// and every refusal the clipboard raises is told to the host.
 enum ClipboardActivity: Equatable, Sendable {
     /// A connection carries the clipboard, and nothing has crossed on it yet.
     case enabled

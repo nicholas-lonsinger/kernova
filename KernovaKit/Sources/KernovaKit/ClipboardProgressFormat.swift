@@ -21,7 +21,7 @@ public enum ClipboardProgressFormat {
         case .outbound:
             switch gesture {
             case .dragOut: return "Copying to “\(peerName)”…"
-            case .paste, .copy, .forward, .drop: return "Sending to “\(peerName)”…"
+            case .paste, .peerPaste, .copy, .forward, .drop: return "Sending to “\(peerName)”…"
             }
         }
     }

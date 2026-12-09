@@ -393,7 +393,8 @@ package struct Endpoint<Role: RoleMachines>: Sendable {
         case .power: role.power.handle(event, connection: &connection)
         case .update: role.update.handle(event, connection: &connection)
         case .logs: role.logs.handle(event, connection: &connection)
-        case .itemTransfer, .itemOffer, .dragTake: items.deliver(event, to: owner, connection: &connection)
+        case .itemTransfer, .itemOffer, .dragTake, .clipboardRefusal:
+            items.deliver(event, to: owner, connection: &connection)
         #if DEBUG
         case .testBulk: testSink.handle(event, connection: &connection)
         #endif

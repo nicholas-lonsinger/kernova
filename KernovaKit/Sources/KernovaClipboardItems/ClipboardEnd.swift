@@ -17,7 +17,8 @@ import KernovaWire
 /// clipboard, which it reads to offer and publishes the far side's offers on, and the exchange carrying both sides'
 /// offers.
 ///
-/// What crosses is always a live offer, read as metadata and pulled at paste. The gate decides only when this side
+/// What crosses is always a live offer, read as metadata, each flavor pulled once a consumer of the far side's clipboard
+/// asks for it. The gate decides only when this side
 /// offers (``ClipboardOfferGate``): every read that offers starts from a trigger the gate admits — a copy the poll
 /// saw, this side's command, or the host's request — and from there every offer is the same. An offer lives while
 /// the clipboard it was read from holds what it was read from, so a later copy withdraws it in either gate, and
@@ -26,7 +27,7 @@ import KernovaWire
 /// nothing is sent again when either returns.
 @MainActor
 public final class ClipboardEnd<Role: ClipboardEndRole> {
-    /// Hears what this end does, once the end has reported the refusal it carries.
+    /// Hears what this end does, once the end has raised or reported the refusal it carries.
     public var onEvent: ((ClipboardEndEvent) -> Void)?
 
     private let clipboard: any PlatformClipboard
@@ -88,8 +89,8 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
 
     /// An end over `clipboard` offering as `gate` says, landing the far side's representations in clipboard staging
     /// labelled `stagingLabel` under `stagingRoot`, under the paste ceiling `pasteCeiling` reads each time it is
-    /// needed, its refusals and its pastes' pulls reported as `reports` says. It offers nothing until a connection
-    /// carries the clipboard and it may offer.
+    /// needed, its pastes' pulls — and the host's refusals — reported as `reports` says. It offers nothing until a
+    /// connection carries the clipboard and it may offer.
     public init(
         clipboard: any PlatformClipboard, gate: ClipboardOfferGate, stagingLabel: String,
         stagingRoot: ProcessStagingRoot, pasteCeiling: @escaping @Sendable () -> Int, reports: ClipboardEndReports,
@@ -109,6 +110,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         exchange.onRequestRefused = { [weak self] in self?.emit(.requestRefused($0)) }
         exchange.onServed = { [weak self] in self?.emit(.served) }
         exchange.onLanded = { [weak self] in self?.emit(.landed) }
+        exchange.onRefusalTold = { [weak self] in self?.emit(.refusalTold($0)) }
         clipboard.onPasteRefused = { [weak self] in self?.emit(.pasteRefused) }
     }
 
@@ -375,15 +377,11 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         emit(.retracted(retraction, ending))
     }
 
-    /// Reports the refusal `event` carries, then hands it to ``onEvent``.
+    /// Raises the refusal `event` carries as this end's role does, reports what else the host reports of it, then
+    /// hands it to ``onEvent``.
     private func emit(_ event: ClipboardEndEvent) {
-        if let refusal = event.refusal {
-            // Each refusal is a gesture of its own, owed its message even when the one before raised the same.
-            reports.reporter.gestureBegan()
-            reports.reporter.finish(
-                ClipboardTransferFinish(
-                    gesture: refusal.gesture, outcome: .failed(refusal.failure), peerName: reports.peerName()))
-        }
+        if let refusal = event.refusal { Role.raise(refusal, over: link, reports: reports, logger: logger) }
+        if let report = event.hostReport { reports.record(report) }
         onEvent?(event)
     }
 }

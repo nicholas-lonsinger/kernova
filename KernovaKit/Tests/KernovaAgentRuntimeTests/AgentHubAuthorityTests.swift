@@ -167,7 +167,7 @@ struct AgentHubAuthorityTests {
         guard case .items(.offer(let id, _, _)) = sent.command else { Issue.record("sent \(sent)"); return }
 
         connector.deliver(.closed(.transportLost), 0)
-        connector.deliver(.itemReply(id, .offered(nil)), 0)
+        connector.deliver(.itemReply(id, .opened(nil)), 0)
         try await flush(scripted.hub.queue)
         guard case .failure(let error) = answers.elements.first, answers.elements.count == 1 else {
             Issue.record("answered \(answers.elements)"); return

@@ -254,6 +254,65 @@ public struct ClipboardPolicyValue: Sendable, Equatable {
     }
 }
 
+/// Something a side's clipboard did not do that no pull's ending carries — what a peer tells the host on
+/// `CLIPBOARD_REFUSAL`, and what the host's own clipboard end raises. Each is told from the raising side: "its offer"
+/// is the clipboard it read, "the far side's offer" the one it published.
+public enum ClipboardRefusalValue: Sendable, Equatable {
+    /// Its offer left out `count` items, each naming a file that is gone or that it could not read.
+    case copyItemsSkipped(count: Int)
+    /// Its clipboard named files, none of which it could read, and held nothing else: it offered nothing.
+    case copyUnreadable
+    /// It published the far side's offer without its `count` files: with them it is over `limitBytes`, its paste
+    /// ceiling.
+    case offerFilesLeftOut(count: Int, limitBytes: Int)
+    /// It published nothing of the far side's offer, whose files are over `limitBytes`, its paste ceiling.
+    case offerTooLarge(limitBytes: Int)
+    /// Its clipboard did not take the far side's offer.
+    case offerNotPublished
+    /// Its clipboard refused the bytes a paste of the far side's offer asked for: the paste got nothing.
+    case pasteRefused
+
+    /// A peer's `ClipboardRefusal`; nil for one `ClipboardRefusal`'s field comments say is reset
+    /// `MALFORMED_MESSAGE`.
+    init?(_ wire: Kernova_V2_ClipboardRefusal) {
+        let count = Int(wire.count)
+        let limit = Int(clamping: wire.limit)
+        switch wire.kind {
+        case .copyItemsSkipped where count > 0: self = .copyItemsSkipped(count: count)
+        case .copyUnreadable: self = .copyUnreadable
+        case .offerFilesLeftOut where count > 0: self = .offerFilesLeftOut(count: count, limitBytes: limit)
+        case .offerTooLarge: self = .offerTooLarge(limitBytes: limit)
+        case .offerNotPublished: self = .offerNotPublished
+        case .pasteRefused: self = .pasteRefused
+        case .copyItemsSkipped, .offerFilesLeftOut, .unspecified, .UNRECOGNIZED: return nil
+        }
+    }
+
+    /// The `ClipboardRefusal` that tells it.
+    var wire: Kernova_V2_ClipboardRefusal {
+        var wire = Kernova_V2_ClipboardRefusal()
+        switch self {
+        case .copyItemsSkipped(let count):
+            wire.kind = .copyItemsSkipped
+            wire.count = UInt32(clamping: count)
+        case .copyUnreadable:
+            wire.kind = .copyUnreadable
+        case .offerFilesLeftOut(let count, let limitBytes):
+            wire.kind = .offerFilesLeftOut
+            wire.count = UInt32(clamping: count)
+            wire.limit = UInt64(clamping: limitBytes)
+        case .offerTooLarge(let limitBytes):
+            wire.kind = .offerTooLarge
+            wire.limit = UInt64(clamping: limitBytes)
+        case .offerNotPublished:
+            wire.kind = .offerNotPublished
+        case .pasteRefused:
+            wire.kind = .pasteRefused
+        }
+        return wire
+    }
+}
+
 extension UpdateOffer {
     /// The advertised `UpdateCapability`.
     var encodedCapability: Data {

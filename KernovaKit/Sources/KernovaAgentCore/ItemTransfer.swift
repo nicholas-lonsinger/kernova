@@ -301,6 +301,9 @@ public enum ItemTransferEvent: Sendable, Equatable {
     /// ``ItemCommand/requestClipboardOffer(_:token:)`` says, or the host's to this side (`.remote`). Once per
     /// request.
     case requestEnded(ItemOfferOrigin, token: Data, StreamClosure)
+    /// The host: the peer tells this side what its clipboard did not do (`CLIPBOARD_REFUSAL`), told from the peer's
+    /// side.
+    case clipboardRefused(ClipboardRefusalValue)
     /// A pull this side opened, of an offer of `FeatureID`'s, landed further: its sink's latest report, at each
     /// change, before its `.pullEnded`.
     case pullAdvanced(FeatureID, ItemPullID, ItemLandingProgress)
@@ -319,7 +322,7 @@ public enum ItemTransferEvent: Sendable, Equatable {
     public var feature: FeatureID {
         switch self {
         case .offerReceived(let header): header.feature
-        case .offerRequested, .requestEnded: .clipboard
+        case .offerRequested, .requestEnded, .clipboardRefused: .clipboard
         case .offerEnded(let feature, _, _, _), .pullAdvanced(let feature, _, _), .pullEnded(let feature, _, _),
             .serveAdvanced(let feature, _, _, _), .serveEnded(let feature, _, _, _):
             feature
@@ -403,6 +406,12 @@ struct ItemTransfer: Sendable {
         case .sessionEstablished, .opened, .message, .deadline:
             break
         }
+    }
+
+    /// Hands the owner `event`, in order with every other output: an event of a feature's own stream kind, which
+    /// this machine does not serve.
+    mutating func emit(_ event: ItemTransferEvent) {
+        outbox.append(.event(event))
     }
 
     /// Handles an event on an item-set offer stream, whichever feature's kind it is.

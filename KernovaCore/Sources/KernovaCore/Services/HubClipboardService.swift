@@ -120,7 +120,8 @@ final class HubClipboardService {
                 return
             }
             Self.logger.log(.notice, "\(line, privacy: .public)")
-        case .readBegan, .readEnded, .notAdmitted, .published, .requestRefused, .served, .landed, .pasteRefused:
+        case .readBegan, .readEnded, .notAdmitted, .published, .requestRefused, .served, .landed, .pasteRefused,
+            .refusalTold:
             break
         }
     }

@@ -178,7 +178,8 @@ public enum DragItems {
 /// opens, it withdraws this side's previous one `ITEM_OFFER_REPLACED`, so a pull of it ends `ITEM_OFFER_STALE`,
 /// and releases every one of the far side's this side holds. So a far-side offer that arrives while this side's is
 /// still open was made before the far side saw this side's: the two crossed. The host's request that the peer
-/// offer its clipboard is no offer, and withdraws none.
+/// offer its clipboard is no offer, and withdraws none; nor is a peer's `CLIPBOARD_REFUSAL`, which tells the host
+/// what the peer's clipboard did not do and carries nothing else.
 struct ClipboardOffers: Sendable {
     /// CLIPBOARD.
     static let feature = FeatureID.clipboard
@@ -226,6 +227,23 @@ struct ClipboardOffers: Sendable {
     /// not: `UNSUPPORTED_KIND` from a peer.
     func requestOffer(_ token: Data, items: inout ItemTransfer, connection: inout Connection) -> WireError? {
         items.requestClipboardOffer(token, connection: &connection)
+    }
+
+    /// Peer: tells the host `refusal` on a CLIPBOARD_REFUSAL, ENDed at once; nil when opened, or why not:
+    /// `UNSUPPORTED_KIND` from the host.
+    func tell(_ refusal: ClipboardRefusalValue, connection: inout Connection) -> WireError? {
+        if let refused = connection.openRefusal(.clipboardRefusal) { return refused }
+        let stream = connection.open(.clipboardRefusal, body: refusal.wire.encoded)
+        guard stream != .session else { return WireError(.internal, debugDetail: "the open failed") }
+        if connection.canQueue(on: stream) { connection.end(stream, body: Data()) }
+        return nil
+    }
+
+    /// Handles an event on a CLIPBOARD_REFUSAL: the host hands the owner each one it accepts, and ENDs it.
+    func heard(_ event: FeatureEvent, items: inout ItemTransfer, connection: inout Connection) {
+        guard case .opened(let stream, .clipboardRefusal(let refusal)) = event else { return }
+        items.emit(.clipboardRefused(refusal))
+        if connection.canQueue(on: stream) { connection.end(stream, body: Data()) }
     }
 }
 

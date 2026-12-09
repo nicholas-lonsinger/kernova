@@ -27,7 +27,7 @@ package enum StreamDirection: Sendable, Equatable {
 /// Which machine of an endpoint serves a kind. Every item-set offer kind, whichever feature's, belongs to
 /// the offer registry the item-transfer machine keeps.
 package enum KindOwner: Sendable, Equatable {
-    case power, update, logs, itemTransfer, itemOffer, dragTake
+    case power, update, logs, itemTransfer, itemOffer, dragTake, clipboardRefusal
     #if DEBUG
     /// The simulation's bulk kinds, served by an endpoint's test sink.
     case testBulk
@@ -53,6 +53,9 @@ package enum KindOwner: Sendable, Equatable {
         case .dragTake:
             guard let take = try? Kernova_V2_DragTake(serializedBytes: body), take.token.count == 16 else { return nil }
             return .dragTake(token: take.token)
+        case .clipboardRefusal:
+            return (try? Kernova_V2_ClipboardRefusal(serializedBytes: body)).flatMap(ClipboardRefusalValue.init)
+                .map(OpenBody.clipboardRefusal)
         #if DEBUG
         case .testBulk:
             return .testBulk
@@ -71,6 +74,7 @@ package enum OpenBody: Sendable, Equatable {
     case itemSet(Kernova_V2_ItemSetHeader)
     /// The 16-byte token of the drag offer a take names.
     case dragTake(token: Data)
+    case clipboardRefusal(ClipboardRefusalValue)
     #if DEBUG
     case testBulk
     #endif
@@ -148,6 +152,9 @@ package struct StreamKindDescriptor: Sendable {
         StreamKindDescriptor(
             kind: .dragTake, feature: .drag, owner: .dragTake, openerRole: .host, openerToAcceptor: .messages,
             acceptorToOpener: .messages, maxPerConnection: nil, acceptorEndsFirst: true),
+        StreamKindDescriptor(
+            kind: .clipboardRefusal, feature: .clipboard, owner: .clipboardRefusal, openerRole: .peer,
+            openerToAcceptor: .nothing, acceptorToOpener: .nothing, maxPerConnection: nil),
     ]
 
     /// An item-set kind: an `ItemSetHeader` OPEN followed by `Item` messages — none on a kind whose opener sends
