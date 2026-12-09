@@ -310,7 +310,8 @@ package struct ClipboardTransferWording: Equatable {
             message = "\(subject) stopped transferring when the connection to the VM ended."
             menuLine = "Drop: the files didn't reach the VM"
         case .dropStopped(.turnedOff):
-            message = "\u{201C}Drag and drop files\u{201D} was off in the VM\u{2019}s settings, so the drop didn\u{2019}t finish."
+            message =
+                "\u{201C}Drag and drop files\u{201D} was off in the VM\u{2019}s settings, so the drop didn\u{2019}t finish."
             menuLine = "Drop: \u{201C}Drag and drop files\u{201D} was off"
         case .dropStopped(.noAgent):
             message = "No guest agent in the VM was taking drops, so the drop didn\u{2019}t finish."
@@ -367,7 +368,8 @@ package struct ClipboardTransferWording: Equatable {
         let refused = account.refused == 1 ? "it" : "them"
         if account.refused > 0 {
             sentences.append(
-                "This Mac didn\u{2019}t allow Kernova to save \(itemCount(account.refused)) where you dropped \(refused).")
+                "This Mac didn\u{2019}t allow Kernova to save \(itemCount(account.refused)) where you dropped \(refused)."
+            )
         }
         let (server, onServer) = dropped ? ("This Mac", "on this Mac") : ("The VM", "in the VM")
         sentences += sentence(
