@@ -147,7 +147,7 @@ struct ItemMachines: Sendable {
                 drag.handleTake(event, items: &transfer, connection: &connection)
             }
         case .clipboardRefusal:
-            clipboard.heard(event, items: &transfer, connection: &connection)
+            clipboard.heard(event, items: &transfer)
         case .power, .update, .logs:
             break
         #if DEBUG

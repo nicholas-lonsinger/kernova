@@ -68,7 +68,9 @@ public enum ClipboardGuest: ClipboardEndRole {
                 .notice, "The clipboard raised \(named, privacy: .public) with no connection to the host: not told")
         }
         link.tellRefusal(refusal) { error in
-            guard let error else { return logger.log(.notice, "Told the host \(named, privacy: .public)") }
+            guard let error else {
+                return logger.log(.notice, "Opened a refusal to the host: \(named, privacy: .public)")
+            }
             logger.log(
                 .notice,
                 "The host was not told \(named, privacy: .public): \(String(describing: error), privacy: .public)")
@@ -126,8 +128,9 @@ public enum ClipboardEndEvent: Sendable, Equatable {
     case served
     /// A pull of the far side's offer landed here.
     case landed
-    /// The platform refused a paste's bytes of this side's publication of the far side's offer.
-    case pasteRefused
+    /// Something on this side asked for this side's publication of the far side's offer, and the platform did not take
+    /// the bytes: over `limitBytes`, the most it takes, when that is why.
+    case askRefused(limitBytes: Int?)
     /// The host: the guest told it a refusal the guest's end raised.
     case refusalTold(ClipboardRefusalValue)
 }
@@ -151,8 +154,8 @@ extension ClipboardEndEvent {
             .offerTooLarge(limitBytes: limitBytes)
         case .published(.writeFailed):
             .offerNotPublished
-        case .pasteRefused:
-            .pasteRefused
+        case .askRefused(let limitBytes):
+            .offerAskRefused(limitBytes: limitBytes)
         case .linkChanged, .readBegan, .readEnded, .notAdmitted, .published, .retracted, .requestRefused, .served,
             .landed, .refusalTold:
             nil
@@ -175,7 +178,7 @@ extension ClipboardEndEvent {
         case .refusalTold(let refusal):
             refusal.reported(raisedBy: .guest)
         case .linkChanged, .readBegan, .readEnded, .notAdmitted, .published, .retracted, .served, .landed,
-            .pasteRefused:
+            .askRefused:
             nil
         }
     }
@@ -183,16 +186,15 @@ extension ClipboardEndEvent {
 
 extension ClipboardRefusalValue {
     /// How the host reports this refusal, raised by `side`'s end: the gesture it ended, in the host's frame — this
-    /// Mac's clipboard offered to the guest is `.forward`, the guest's written here `.copy`, a paste on the Mac
-    /// `.paste` and one in the guest `.peerPaste` — and why.
+    /// Mac's clipboard offered to the guest is `.forward`, the guest's written here `.copy` — and why.
     func reported(
         raisedBy side: ClipboardItemExchange.Side
     ) -> (gesture: ClipboardTransferGesture, failure: ClipboardTransferFailure) {
-        // The raising side's own copy, the far side's copy it published, and a paste on it.
-        let (ownCopy, farCopy, paste): (ClipboardTransferGesture, ClipboardTransferGesture, ClipboardTransferGesture) =
+        // The raising side's own copy, and the far side's copy it published.
+        let (ownCopy, farCopy): (ClipboardTransferGesture, ClipboardTransferGesture) =
             switch side {
-            case .host: (.forward, .copy, .paste)
-            case .guest: (.copy, .forward, .peerPaste)
+            case .host: (.forward, .copy)
+            case .guest: (.copy, .forward)
             }
         return switch self {
         case .copyItemsSkipped(let count): (ownCopy, .itemsSkipped(count: count))
@@ -201,7 +203,7 @@ extension ClipboardRefusalValue {
             (farCopy, .filesLeftOut(count: count, limitBytes: limitBytes))
         case .offerTooLarge(let limitBytes): (farCopy, .tooLarge(limitBytes: limitBytes))
         case .offerNotPublished: (farCopy, .transferFailed)
-        case .pasteRefused: (paste, .clipboardRefused)
+        case .offerAskRefused(let limitBytes): (farCopy, .askRefused(limitBytes: limitBytes))
         }
     }
 }

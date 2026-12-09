@@ -2540,8 +2540,10 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
   /// reset MALFORMED_MESSAGE. 0 on every other kind.
   public var count: UInt32 = 0
 
-  /// OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes. 0
-  /// on every other kind.
+  /// OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes.
+  /// OFFER_ASK_REFUSED: the most bytes the peer's clipboard takes, when that is
+  /// why it did not take them; 0 when the peer does not know why. 0 on every
+  /// other kind.
   public var limit: UInt64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2567,8 +2569,8 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
     /// its clipboard did not take the host's offer
     case offerNotPublished // = 5
 
-    /// its clipboard refused the bytes a paste of the host's offer asked for: the paste got nothing
-    case pasteRefused // = 6
+    /// something in the peer asked its clipboard for the host's published offer, and the clipboard did not take the bytes: the asker got nothing
+    case offerAskRefused // = 6
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -2583,7 +2585,7 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
       case 3: self = .offerFilesLeftOut
       case 4: self = .offerTooLarge
       case 5: self = .offerNotPublished
-      case 6: self = .pasteRefused
+      case 6: self = .offerAskRefused
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -2596,7 +2598,7 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
       case .offerFilesLeftOut: return 3
       case .offerTooLarge: return 4
       case .offerNotPublished: return 5
-      case .pasteRefused: return 6
+      case .offerAskRefused: return 6
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -2609,7 +2611,7 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
       .offerFilesLeftOut,
       .offerTooLarge,
       .offerNotPublished,
-      .pasteRefused,
+      .offerAskRefused,
     ]
 
   }
@@ -5070,7 +5072,7 @@ nonisolated extension Kernova_V2_ClipboardRefusal: SwiftProtobuf.Message, SwiftP
 }
 
 nonisolated extension Kernova_V2_ClipboardRefusal.Kind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0KIND_UNSPECIFIED\0\u{1}KIND_COPY_ITEMS_SKIPPED\0\u{1}KIND_COPY_UNREADABLE\0\u{1}KIND_OFFER_FILES_LEFT_OUT\0\u{1}KIND_OFFER_TOO_LARGE\0\u{1}KIND_OFFER_NOT_PUBLISHED\0\u{1}KIND_PASTE_REFUSED\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0KIND_UNSPECIFIED\0\u{1}KIND_COPY_ITEMS_SKIPPED\0\u{1}KIND_COPY_UNREADABLE\0\u{1}KIND_OFFER_FILES_LEFT_OUT\0\u{1}KIND_OFFER_TOO_LARGE\0\u{1}KIND_OFFER_NOT_PUBLISHED\0\u{1}KIND_OFFER_ASK_REFUSED\0")
 }
 
 nonisolated extension Kernova_V2_DropCapability: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

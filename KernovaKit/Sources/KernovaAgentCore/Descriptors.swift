@@ -100,6 +100,10 @@ package struct StreamKindDescriptor: Sendable {
     /// The opener's END answers the acceptor's: one the acceptor receives before its own END was handed out
     /// is a violation, which the connection resets `STREAM_PROTOCOL_ERROR`.
     package var acceptorEndsFirst: Bool
+    /// The OPEN is all the kind says: each side ENDs it, empty, as it opens — the opener with its OPEN, the acceptor
+    /// as it accepts — and the connection queues both ENDs itself, so no machine ends a stream of the kind. Such a
+    /// kind carries nothing either way.
+    package var endsAtOpen: Bool
     /// An OPEN of the kind takes a token from the acceptor's OPEN bucket. An item pull's does not: its opener
     /// cannot see when that bucket refills, and the 64-stream limit and credit already bound what a pull asks.
     package var spendsOpenBucket: Bool
@@ -110,9 +114,12 @@ package struct StreamKindDescriptor: Sendable {
     package init(
         kind: StreamKind, feature: FeatureID?, owner: KindOwner?, openerRole: OpenerRole,
         openerToAcceptor: StreamDirection, acceptorToOpener: StreamDirection, maxPerConnection: Int?,
-        duplicateCode: ErrorCode = .streamProtocolError, acceptorEndsFirst: Bool = false,
+        duplicateCode: ErrorCode = .streamProtocolError, acceptorEndsFirst: Bool = false, endsAtOpen: Bool = false,
         spendsOpenBucket: Bool = true
     ) {
+        precondition(
+            !endsAtOpen || (openerToAcceptor == .nothing && acceptorToOpener == .nothing && !acceptorEndsFirst),
+            "a kind that ends at its OPEN carries nothing and has no END order")
         self.kind = kind
         self.feature = feature
         self.owner = owner
@@ -122,6 +129,7 @@ package struct StreamKindDescriptor: Sendable {
         self.maxPerConnection = maxPerConnection
         self.duplicateCode = duplicateCode
         self.acceptorEndsFirst = acceptorEndsFirst
+        self.endsAtOpen = endsAtOpen
         self.spendsOpenBucket = spendsOpenBucket
     }
 
@@ -154,7 +162,7 @@ package struct StreamKindDescriptor: Sendable {
             acceptorToOpener: .messages, maxPerConnection: nil, acceptorEndsFirst: true),
         StreamKindDescriptor(
             kind: .clipboardRefusal, feature: .clipboard, owner: .clipboardRefusal, openerRole: .peer,
-            openerToAcceptor: .nothing, acceptorToOpener: .nothing, maxPerConnection: nil),
+            openerToAcceptor: .nothing, acceptorToOpener: .nothing, maxPerConnection: nil, endsAtOpen: true),
     ]
 
     /// An item-set kind: an `ItemSetHeader` OPEN followed by `Item` messages — none on a kind whose opener sends

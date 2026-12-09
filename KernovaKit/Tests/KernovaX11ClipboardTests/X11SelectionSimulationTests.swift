@@ -501,7 +501,7 @@ struct World: Hashable {
                     throw Violation(description: "(d) the generation moved with no other client's change read since")
                 }
                 unmovedChange = false
-            case .released, .pasteRefused, .closed:
+            case .released, .askRefused, .closed:
                 break
             }
         }

@@ -21,22 +21,14 @@ public enum ClipboardTransferGesture: Equatable, Sendable {
     /// Files dragged out of the VM display onto the Mac — the guest sends, the
     /// host receives.
     case dragOut
-    /// The peer's user pasted this side's offer: this side serves the bytes
-    /// the paste pulls.
-    case peerPaste
 
     /// Whether someone is waiting in front of a screen for this gesture to end,
     /// which is what earns its readout the callout that shows by itself.
     ///
-    /// A paste, on either side, holds the app it is pasting into; a drop or a
-    /// drag out leaves the files missing where the user put them until it
-    /// lands. The rest run behind whatever the user is doing.
-    public var isAwaited: Bool {
-        switch self {
-        case .paste, .peerPaste, .drop, .dragOut: true
-        case .copy, .forward: false
-        }
-    }
+    /// A paste holds the app it is pasting into; a drop or a drag out leaves
+    /// the files missing where the user put them until it lands. The rest run
+    /// behind whatever the user is doing.
+    public var isAwaited: Bool { self == .paste || self == .drop || self == .dragOut }
 
     /// Which of several concurrent readouts a single-value surface shows —
     /// higher wins, ties settled by which opened its bar last.
@@ -47,7 +39,7 @@ public enum ClipboardTransferGesture: Equatable, Sendable {
     /// front of.
     public var readoutRank: Int {
         switch self {
-        case .paste, .peerPaste: 2
+        case .paste: 2
         case .drop, .dragOut: 1
         case .copy, .forward: 0
         }
@@ -92,8 +84,10 @@ public enum ClipboardTransferFailure: Equatable, Sendable {
     case nothingToCopy
     /// A copy was written without its `count` files: with them, the copy is over the transfer ceiling `limitBytes`.
     case filesLeftOut(count: Int, limitBytes: Int)
-    /// The pasting side's clipboard refused the bytes the paste asked for, so the paste got nothing.
-    case clipboardRefused
+    /// Something on the receiving side asked its clipboard for the copy, and the clipboard did not take the bytes, so
+    /// the asker got nothing: over `limitBytes`, the most it takes, when that is why; nil when the receiving side does
+    /// not know why.
+    case askRefused(limitBytes: Int?)
 }
 
 /// What a drop's or a drag out's items came to once some of them failed, all of it observed: how many items came to

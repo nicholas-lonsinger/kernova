@@ -23,8 +23,9 @@ public protocol PlatformClipboard: AnyObject {
     /// What the clipboard holds now at a glance, from what it names, fetching nothing: a read of it can find it holds
     /// nothing.
     var glance: ClipboardGlance { get }
-    /// Hears each consumer's ask whose bytes the platform refused, so the consumer got nothing.
-    var onPasteRefused: (@MainActor () -> Void)? { get set }
+    /// Hears each consumer's ask of this adapter's publication whose bytes the platform did not take, so the consumer
+    /// got nothing: with the most bytes the platform takes, when that is why, else nil.
+    var onAskRefused: (@MainActor (_ limitBytes: Int?) -> Void)? { get set }
 
     /// Calls `changed` for as long as the observation is held: at least once after each replacement, and possibly when
     /// nothing replaced anything, so the observer tells a replacement by ``generation``. A call after a replacement

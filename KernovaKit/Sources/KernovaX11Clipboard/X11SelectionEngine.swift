@@ -89,8 +89,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
         /// A consumer asked for the representation `representation` of the far side's item `item`, which publication
         /// `publication` offers: its bytes come back as ``Input/pulled(id:_:)``.
         case pull(id: Int, publication: Int, item: Int, representation: Int)
-        /// A consumer's ask was refused because its bytes are more than one request can carry.
-        case pasteRefused
+        /// A consumer's ask was refused because its bytes are more than `limitBytes`, the most one request carries.
+        case askRefused(limitBytes: Int)
         /// The server has taken every request given before ``Input/close``, and its retraction.
         case closed
         /// The server broke the protocol, refused a request on this client's own resources, or left it no resource
@@ -677,7 +677,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         guard standingPublication == answer.publication, let bytes else { return refuse(answer.request, &outputs) }
         guard bytes.count <= answerLimit else {
             refuse(answer.request, &outputs)
-            return outputs.append(.pasteRefused)
+            return outputs.append(.askRefused(limitBytes: answerLimit))
         }
         deliver(answer.request, property: answer.property, type: answer.request.target, format: 8, bytes, &outputs)
     }

@@ -229,21 +229,19 @@ struct ClipboardOffers: Sendable {
         items.requestClipboardOffer(token, connection: &connection)
     }
 
-    /// Peer: tells the host `refusal` on a CLIPBOARD_REFUSAL, ENDed at once; nil when opened, or why not:
-    /// `UNSUPPORTED_KIND` from the host.
+    /// Peer: tells the host `refusal` on a CLIPBOARD_REFUSAL, which the connection ENDs as it opens; nil when opened,
+    /// or why not: `UNSUPPORTED_KIND` from the host.
     func tell(_ refusal: ClipboardRefusalValue, connection: inout Connection) -> WireError? {
         if let refused = connection.openRefusal(.clipboardRefusal) { return refused }
-        let stream = connection.open(.clipboardRefusal, body: refusal.wire.encoded)
-        guard stream != .session else { return WireError(.internal, debugDetail: "the open failed") }
-        if connection.canQueue(on: stream) { connection.end(stream, body: Data()) }
+        connection.open(.clipboardRefusal, body: refusal.wire.encoded)
         return nil
     }
 
-    /// Handles an event on a CLIPBOARD_REFUSAL: the host hands the owner each one it accepts, and ENDs it.
-    func heard(_ event: FeatureEvent, items: inout ItemTransfer, connection: inout Connection) {
-        guard case .opened(let stream, .clipboardRefusal(let refusal)) = event else { return }
+    /// Handles an event on a CLIPBOARD_REFUSAL, which the connection ENDs as it accepts it: the host hands the owner
+    /// each one it accepts.
+    func heard(_ event: FeatureEvent, items: inout ItemTransfer) {
+        guard case .opened(_, .clipboardRefusal(let refusal)) = event else { return }
         items.emit(.clipboardRefused(refusal))
-        if connection.canQueue(on: stream) { connection.end(stream, body: Data()) }
     }
 }
 

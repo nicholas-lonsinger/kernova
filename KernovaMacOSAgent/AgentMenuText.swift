@@ -41,7 +41,7 @@ enum AgentMenuText {
         switch finish.gesture {
         case .paste:
             return "Clipboard: \(pasteDetail(failure))"
-        case .copy, .forward, .drop, .dragOut, .peerPaste:
+        case .copy, .forward, .drop, .dragOut:
             return nil
         }
     }
@@ -66,7 +66,7 @@ enum AgentMenuText {
         case .itemFailed(.refused), .itemFailed(.unwritable(nil)):
             return "what was copied couldn't be saved here, so the paste didn't finish"
         case .itemFailed(.failed), .transferFailed, .shortfall, .itemsSkipped, .itemsUnreadable, .sendFailed,
-            .dropStopped, .nothingToCopy, .filesLeftOut, .clipboardRefused:
+            .dropStopped, .nothingToCopy, .filesLeftOut, .askRefused:
             return "paste failed"
         }
     }

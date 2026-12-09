@@ -25,6 +25,10 @@ extension Connection {
         var record = StreamRecord(
             id: id, descriptor: descriptor, isLocal: true, isAccepted: true, bulkTarget: policy.bulkReceiveTarget)
         record.enqueue(.open(openPayload(kind, body: body)))
+        if descriptor.endsAtOpen {
+            record.enqueue(.end(Data()))
+            record.phase = .localEnded
+        }
         raiseToBulkTarget(&record, viaQueue: true)
         record.wasWritable = sendPredicate(record)
         insert(record)

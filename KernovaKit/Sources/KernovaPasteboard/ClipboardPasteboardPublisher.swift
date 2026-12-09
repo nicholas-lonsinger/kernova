@@ -35,7 +35,7 @@ public protocol ClipboardWritePasteboard: AnyObject {
 }
 
 /// One pasteboard item a write places: the types written as data now, and the
-/// types its provider serves when a paste asks.
+/// types its provider serves when a consumer asks.
 public struct ClipboardWriteItem: Sendable {
     /// Each type written now, with its bytes.
     public let data: [(type: NSPasteboard.PasteboardType, bytes: Data)]
@@ -150,8 +150,9 @@ public final class ClipboardPasteboardPublisher {
     /// ``retractWrite(servingOffer:withdrawing:)`` retracts it by naming that offer, so no other offer's end reaches it.
     private weak var standing: ClipboardStandingWrite?
 
-    /// Hears each paste whose promised bytes the pasteboard refused to take, so the paste got nothing.
-    public var onPasteRefused: (@MainActor () -> Void)?
+    /// Hears each consumer's ask of a promised type whose bytes the pasteboard did not take, so the consumer got
+    /// nothing; the pasteboard says nothing of why.
+    public var onAskRefused: (@MainActor (_ limitBytes: Int?) -> Void)?
 
     /// Creates a publisher over `pasteboard`, recording each write in `ledger`.
     public init(
@@ -195,7 +196,7 @@ public final class ClipboardPasteboardPublisher {
             let provide = spec.provide
             let provider = LazyClipboardDataProvider(
                 provide: { Self.screened(provide($0.rawValue), servedAs: $0.rawValue) },
-                onRefused: { [weak self] _ in MainActorBridge.async { self?.onPasteRefused?() } },
+                onRefused: { [weak self] _ in MainActorBridge.async { self?.onAskRefused?(nil) } },
                 onProvided: { read.provided($0, item: index) },
                 onFinished: { registry.release($0) })
             providers.append(provider)

@@ -17,7 +17,7 @@ import KernovaWire
 /// clipboard, which it reads to offer and publishes the far side's offers on, and the exchange carrying both sides'
 /// offers.
 ///
-/// What crosses is always a live offer, read as metadata, each flavor pulled once a consumer of the far side's
+/// What crosses is always a live offer, read as metadata, each flavor pulled once a consumer of the receiving side's
 /// clipboard asks for it. The gate decides only when this side offers (``ClipboardOfferGate``): every read that offers
 /// starts from a trigger the gate admits — a copy the poll saw, this side's command, or the host's request — and from
 /// there every offer is the same. An offer lives while the clipboard it was read from holds what it was read from, so
@@ -110,7 +110,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         exchange.onServed = { [weak self] in self?.emit(.served) }
         exchange.onLanded = { [weak self] in self?.emit(.landed) }
         exchange.onRefusalTold = { [weak self] in self?.emit(.refusalTold($0)) }
-        clipboard.onPasteRefused = { [weak self] in self?.emit(.pasteRefused) }
+        clipboard.onAskRefused = { [weak self] in self?.emit(.askRefused(limitBytes: $0)) }
     }
 
     /// When this side offers.

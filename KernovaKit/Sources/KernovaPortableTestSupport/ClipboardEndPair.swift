@@ -228,9 +228,9 @@ private final class HeldReadClipboard: PlatformClipboard {
     var ownGeneration: ClipboardGeneration? { clipboard.ownGeneration }
     var glance: ClipboardGlance { clipboard.glance }
 
-    var onPasteRefused: (@MainActor () -> Void)? {
-        get { clipboard.onPasteRefused }
-        set { clipboard.onPasteRefused = newValue }
+    var onAskRefused: (@MainActor (_ limitBytes: Int?) -> Void)? {
+        get { clipboard.onAskRefused }
+        set { clipboard.onAskRefused = newValue }
     }
 
     func observe(_ changed: @escaping @MainActor () -> Void) -> any ClipboardObservation {

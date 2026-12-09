@@ -17,9 +17,10 @@ extension ClipboardPasteboardPublisher {
     nonisolated static let pasteRequesterDeadline: TimeInterval = 120
 
     /// Writes `publication`: one pasteboard item per published item, each flavor promised under its type and pulled
-    /// through the publication's puller only when a paste asks for it, the paste's thread held while the pull runs
-    /// (``ThreadHold/Wait``) for no longer than ``pasteRequesterDeadline``, after which the paste gets nothing and the
-    /// pull runs on. False when the pasteboard refused it.
+    /// through the publication's puller only when a consumer asks for it — a paste, or another app reading the
+    /// pasteboard — the consumer's thread held while the pull runs (``ThreadHold/Wait``) for no longer than
+    /// ``pasteRequesterDeadline``, after which the consumer gets nothing and the pull runs on. False when the
+    /// pasteboard refused it.
     ///
     /// A concealed offer marks each item with `org.nspasteboard.ConcealedType`. The write serves the offer the
     /// publication names, so ``retractWrite(servingOffer:withdrawing:)`` withdraws it once that offer ends;

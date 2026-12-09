@@ -55,7 +55,7 @@ final class GuestClipboard {
             activity = .sentToHost
         case .landed:
             activity = .receivedFromHost
-        case .readBegan, .readEnded, .notAdmitted, .published, .retracted, .requestRefused, .pasteRefused,
+        case .readBegan, .readEnded, .notAdmitted, .published, .retracted, .requestRefused, .askRefused,
             .refusalTold:
             break
         }

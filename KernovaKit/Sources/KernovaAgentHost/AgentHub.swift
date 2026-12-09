@@ -307,7 +307,7 @@ public final class AgentHub: Sendable {
     }
 
     /// Sends the command `command` builds, which opens an offer or request of `feature`'s and is answered
-    /// `.offered`, to `feature`'s console peer now — only when that is `expected`, if named — and calls
+    /// `.opened`, to `feature`'s console peer now — only when that is `expected`, if named — and calls
     /// `completion` once with that peer or why it was not opened.
     private func openOnConsolePeer(
         of feature: FeatureID, expecting expected: PeerHandle?,

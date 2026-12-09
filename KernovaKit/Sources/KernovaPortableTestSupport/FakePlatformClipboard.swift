@@ -31,7 +31,7 @@ public final class FakePlatformClipboard: PlatformClipboard {
     }
 
     public let vocabulary: any ClipboardTypeVocabulary
-    public var onPasteRefused: (@MainActor () -> Void)?
+    public var onAskRefused: (@MainActor (_ limitBytes: Int?) -> Void)?
     public private(set) var generation = ClipboardGeneration(0)
     public private(set) var ownGeneration: ClipboardGeneration?
     /// What the clipboard holds now.

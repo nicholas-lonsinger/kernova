@@ -53,9 +53,6 @@ package struct ClipboardTransferWording: Equatable {
         case (_, .drop):
             return dropWording(for: failure, vm: vm)
 
-        case (_, .peerPaste):
-            return peerPasteWording(for: failure, vm: vm)
-
         case (.diskFull(let needed, let available), let gesture):
             let detail = diskFullDetail(needed: needed, available: available)
             let base = "Not enough disk space to receive the clipboard payload"
@@ -133,11 +130,19 @@ package struct ClipboardTransferWording: Equatable {
                 message: "The Mac clipboard couldn\u{2019}t be copied to the VM.",
                 menuLine: "Clipboard: copy to the guest failed")
 
-        case (.clipboardRefused, _):
-            return ClipboardTransferWording(
-                headline: "Clipboard not pasted from \(vm).",
-                message: "This Mac\u{2019}s clipboard refused what was pasted, so the paste didn\u{2019}t finish.",
-                menuLine: "Clipboard: paste from the guest failed")
+        // What asks a clipboard for the far side's copy is any consumer, not only a paste: GNOME's clipboard manager
+        // asks for a new owner's text or image at once (docs/research/2026-12-06-linux-background-clipboard.md).
+        case (.askRefused(let limitBytes), .forward):
+            return askRefusedWording(
+                headline: "Clipboard not fully copied to \(vm).", asker: "Something in the VM",
+                copy: "the Mac\u{2019}s copy", clipboard: "the VM\u{2019}s clipboard",
+                menuClipboard: "the guest's clipboard", limitBytes: limitBytes)
+
+        case (.askRefused(let limitBytes), _):
+            return askRefusedWording(
+                headline: "Clipboard not fully copied from \(vm).", asker: "Something on this Mac",
+                copy: "the VM\u{2019}s copy", clipboard: "this Mac\u{2019}s clipboard",
+                menuClipboard: "this Mac's clipboard", limitBytes: limitBytes)
 
         case (.transferFailed, _), (.itemFailed(.failed), _), (.shortfall, _), (.dropStopped, _), (.sendFailed, _):
             return ClipboardTransferWording(
@@ -210,25 +215,24 @@ package struct ClipboardTransferWording: Equatable {
         case .drop: return "Files not copied to \(vm)."
         case .dragOut: return "Files not copied from \(vm)."
         case .paste: return "Clipboard not pasted from \(vm)."
-        case .peerPaste: return "Clipboard not pasted in \(vm)."
         }
     }
 
-    /// The wording for a paste in the VM of this Mac's clipboard that didn't finish.
-    private static func peerPasteWording(
-        for failure: ClipboardTransferFailure, vm: String
+    /// The wording for a copy that `asker` asked `clipboard` for, which the clipboard did not take: over
+    /// `limitBytes` when that is why, else for a reason the receiving side does not know.
+    private static func askRefusedWording(
+        headline: String, asker: String, copy: String, clipboard: String, menuClipboard: String, limitBytes: Int?
     ) -> ClipboardTransferWording {
-        let message: String
-        switch failure {
-        case .clipboardRefused:
-            message = "The VM\u{2019}s clipboard refused what was pasted, so the paste didn\u{2019}t finish."
-        case .diskFull, .tooLarge, .interrupted, .timedOut, .transferFailed, .itemFailed, .shortfall, .itemsSkipped,
-            .itemsUnreadable, .sendFailed, .dropStopped, .nothingToCopy, .filesLeftOut:
-            message = "The transfer to the VM failed, so the paste didn\u{2019}t finish."
+        guard let limitBytes else {
+            return ClipboardTransferWording(
+                headline: headline, message: "\(asker) asked for \(copy), and \(clipboard) didn\u{2019}t take it.",
+                menuLine: "Clipboard: \(menuClipboard) didn't take the copy")
         }
         return ClipboardTransferWording(
-            headline: headline(for: .peerPaste, vm: vm), message: message,
-            menuLine: "Clipboard: paste in the guest failed")
+            headline: headline,
+            message:
+                "\(asker) asked for \(copy), and what it asked for is over the \(ClipboardPasteLimit.displayLimit(limitBytes)) \(clipboard) takes.",
+            menuLine: "Clipboard: too large for \(menuClipboard)")
     }
 
     /// The wording for files dragged out of the VM display that did not reach
@@ -259,7 +263,7 @@ package struct ClipboardTransferWording: Equatable {
             message = "The drag holds more items than can be dragged out of the VM at once."
             menuLine = "Drag: too many items to drag out at once"
         case .transferFailed, .itemFailed, .itemsSkipped, .itemsUnreadable, .sendFailed, .dropStopped, .nothingToCopy,
-            .filesLeftOut, .clipboardRefused:
+            .filesLeftOut, .askRefused:
             message = "The transfer from the VM failed, so the drag didn't finish."
             menuLine = "Drag: the files didn't reach your Mac"
         }
@@ -322,7 +326,7 @@ package struct ClipboardTransferWording: Equatable {
         case .sendFailed:
             message = "The files couldn't be offered to the VM, so none were sent."
             menuLine = "Drop: the files didn't reach the VM"
-        case .transferFailed, .itemFailed, .itemsSkipped, .nothingToCopy, .filesLeftOut, .clipboardRefused:
+        case .transferFailed, .itemFailed, .itemsSkipped, .nothingToCopy, .filesLeftOut, .askRefused:
             message = "The drop didn't finish — some files may not have reached the VM."
             menuLine = "Drop: the files didn't reach the VM"
         }

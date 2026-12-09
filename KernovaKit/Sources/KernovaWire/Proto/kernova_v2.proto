@@ -949,14 +949,16 @@ message ClipboardRefusal {
     KIND_OFFER_FILES_LEFT_OUT = 3;  // it published the host's offer without its `count` files: with them it is over `limit`, its paste ceiling
     KIND_OFFER_TOO_LARGE = 4;       // it published nothing of the host's offer, whose files are over `limit`, its paste ceiling
     KIND_OFFER_NOT_PUBLISHED = 5;   // its clipboard did not take the host's offer
-    KIND_PASTE_REFUSED = 6;         // its clipboard refused the bytes a paste of the host's offer asked for: the paste got nothing
+    KIND_OFFER_ASK_REFUSED = 6;     // something in the peer asked its clipboard for the host's published offer, and the clipboard did not take the bytes: the asker got nothing
   }
   Kind kind = 1;
   // COPY_ITEMS_SKIPPED and OFFER_FILES_LEFT_OUT: at least 1, else the OPEN is
   // reset MALFORMED_MESSAGE. 0 on every other kind.
   uint32 count = 2;
-  // OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes. 0
-  // on every other kind.
+  // OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes.
+  // OFFER_ASK_REFUSED: the most bytes the peer's clipboard takes, when that is
+  // why it did not take them; 0 when the peer does not know why. 0 on every
+  // other kind.
   uint64 limit = 3;
 }
 
