@@ -45,6 +45,8 @@ public final class X11SelectionClipboard: PlatformClipboard {
     /// Every holding source waiting to hear the clipboard move on from it.
     private var waitingSources: [X11HoldingSource] = []
     private var observers: [(observation: Weak<Observation>, changed: @MainActor () -> Void)] = []
+    /// Ticks the engine while it waits on the clock.
+    private var clock: Task<Void, Never>?
 
     /// A serve waiting: what hears its end, the most bytes it keeps, and the file its `INCR` chunks go to.
     private struct Serve {
@@ -153,8 +155,8 @@ public final class X11SelectionClipboard: PlatformClipboard {
     /// Ends this clipboard as the connection's end would — every read and serve waiting ends, every publication is
     /// released, and every consumer waiting on a paste is refused — and gives the selection up; returns once the
     /// server has taken every request this clipboard sent and every `INCR` transfer has ended, the consumer's
-    /// streamed to its end and the owner's read and discarded to theirs, or once the connection has ended, and closes
-    /// the connection without calling `connectionLost`.
+    /// streamed to its end and the owner's read and discarded to theirs, or been cut off by the engine's closing
+    /// deadline, or once the connection has ended, and closes the connection without calling `connectionLost`.
     public func close() async {
         guard !ended else { return }
         drain()
@@ -245,6 +247,26 @@ public final class X11SelectionClipboard: PlatformClipboard {
                     [weak self] bytes in
                     inbox.send { self?.pulled(id, bytes) }
                 }
+            }
+        }
+        runClock()
+    }
+
+    /// Ticks the engine every period while it waits on the clock and the connection serves this clipboard or its
+    /// close; stops otherwise.
+    private func runClock() {
+        guard engine.waitsOnClock, !ended || closing != nil else {
+            clock?.cancel()
+            clock = nil
+            return
+        }
+        guard clock == nil else { return }
+        let period = engine.tickNanoseconds
+        clock = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: period)
+                guard !Task.isCancelled, let self else { return }
+                apply(engine.handle(.tick))
             }
         }
     }

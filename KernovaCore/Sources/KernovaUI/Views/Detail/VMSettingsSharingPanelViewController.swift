@@ -284,9 +284,6 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
             [
                 .body("Shares text and images between this Mac and the guest. Files don't cross."),
                 .body(
-                    "GNOME gives up on a paste that hasn't begun within 15 seconds, so a Mac copy that takes longer than that to reach the guest pastes nothing there."
-                ),
-                .body(
                     "Needs a GNOME desktop, and the session agent installed for the user logged in to it at the guest's screen."
                 ),
                 .body(

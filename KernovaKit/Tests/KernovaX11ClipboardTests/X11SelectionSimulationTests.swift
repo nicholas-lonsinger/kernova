@@ -20,12 +20,18 @@ import Testing
 /// - (f) a consumer's chunk is written only once it deleted the one before, and a serve's only once it took the one
 ///   before;
 /// - (g) every chunk a consumer is sent is at least ``X11IncrementalChunks/chunkBytes`` — so over the 262,144 bytes at
-///   which mutter#5158 strands a paste — and no more than one request carries;
-/// - (h) the engine reports itself closed only once no transfer is in flight;
+///   which mutter#5158 can strand a paste — and no more than one request carries;
+/// - (h) the engine reports itself closed only once no transfer with a live other side is in flight, or once the close
+///   is ``Simulation/deadlines``' closing ticks old;
+/// - (i) no answer of this client's writes into a consumer's property once the consumer's latest request there went to
+///   another owner;
 /// and wherever nothing is in flight:
 /// - (b) a read reports what the server's owner holds, no read or serve is left waiting, no `INCR` transfer either way
 ///   is left standing, and a close has ended; and when another client's change is the server's latest, the generation
-///   moved after this client read it.
+///   moved after this client read it;
+/// - (j) and where a consumer or Mutter has stalled, once the clock has passed every deadline: the engine waits on
+///   nothing, no read or serve waits, a close has ended, and Mutter, answering late, finds its windows and is read to
+///   its end.
 @Suite("X11 selection simulation")
 struct X11SelectionSimulationTests {
     @Test(
@@ -96,11 +102,37 @@ struct X11SelectionSimulationTests {
             Budget(copies: [.largeImage], reads: 1, serves: 2),
             Budget(copies: [.largeImage, .text], reads: 1, serves: 1, abandons: 1),
             Budget(copies: [.largeText], reads: 1),
-            Budget(copies: [.largeImage], reads: 1, serves: 1, serveCeiling: 3),
+            Budget(copies: [.largeImage], reads: 1, serves: 1, serveCeiling: 5),
+            Budget(copies: [.largeImage], reads: 1, serves: 1, serveCeiling: 4),
             Budget(copies: [.largeImage], reads: 1, serves: 1, serveCeiling: 1),
             Budget(copies: [.largeImage], reads: 1, serves: 1, closes: 1),
         ])
     func readsIncrementalAnswers(_ budget: Budget) throws {
+        var simulation = Simulation(budget: budget)
+        try simulation.run()
+    }
+
+    @Test(
+        "A consumer that gives an INCR transfer up and asks again into its property gets only the new answer's bytes",
+        arguments: [
+            Budget(publishes: 1, asks: 1, reasks: 1, publicationBytes: 2 * Budget.chunk + 1),
+            Budget(copies: [.text], publishes: 1, asks: 1, reasks: 1, publicationBytes: 2 * Budget.chunk + 1),
+        ])
+    func reasksIntoTheSameProperty(_ budget: Budget) throws {
+        var simulation = Simulation(budget: budget)
+        try simulation.run()
+    }
+
+    @Test(
+        "A consumer or an owner that stalls is given up at the deadline, and a close ends at its own",
+        arguments: [
+            Budget(publishes: 1, asks: 1, consumerStalls: 1, ticks: 2, publicationBytes: 2 * Budget.chunk),
+            Budget(publishes: 1, asks: 1, closes: 1, consumerStalls: 1, ticks: 1, publicationBytes: 2 * Budget.chunk),
+            Budget(copies: [.text], reads: 1, mutterStalls: 1, ticks: 2),
+            Budget(copies: [.largeImage], reads: 1, serves: 1, mutterStalls: 1, ticks: 2),
+            Budget(copies: [.largeImage], reads: 1, serves: 1, closes: 1, mutterStalls: 1, ticks: 1),
+        ])
+    func deadlines(_ budget: Budget) throws {
         var simulation = Simulation(budget: budget)
         try simulation.run()
     }
@@ -132,6 +164,15 @@ struct Budget: Hashable, Sendable, CustomTestStringConvertible {
     var closes = 0
     /// Deaths of a consumer whose answer streams.
     var consumerDeaths = 0
+    /// A consumer whose answer streams, with nothing of its own in flight, gives it up and asks again into the same
+    /// window and property, of whoever owns the selection then.
+    var reasks = 0
+    /// A consumer whose answer streams stops reading it for good.
+    var consumerStalls = 0
+    /// Mutter stops answering and writing chunks.
+    var mutterStalls = 0
+    /// Ticks of the clock, each where nothing but a stalled consumer or Mutter is left to move.
+    var ticks = 0
     /// How many bytes each publication's pull brings, a pattern of the publication's own; a short text when nil.
     var publicationBytes: Int?
     /// The most bytes a serve keeps.
@@ -149,6 +190,19 @@ struct Budget: Hashable, Sendable, CustomTestStringConvertible {
             + "\(asks) ask, \(reads) read, \(serves) serve, \(abandons) abandon, \(closes) close, "
             + "\(consumerDeaths) death\(publicationBytes.map { ", publications of \($0) bytes" } ?? "")"
             + (serveCeiling == .max ? "" : ", serves keep \(serveCeiling)")
+            + (reasks == 0 ? "" : ", \(reasks) reask")
+            + (consumerStalls == 0 ? "" : ", \(consumerStalls) consumer stall")
+            + (mutterStalls == 0 ? "" : ", \(mutterStalls) Mutter stall") + (ticks == 0 ? "" : ", \(ticks) tick")
+    }
+
+    /// This bound with no step left to take.
+    var spent: Budget {
+        var spent = self
+        spent.copies = []
+        (spent.publishes, spent.retracts, spent.asks, spent.reads, spent.serves) = (0, 0, 0, 0, 0)
+        (spent.abandons, spent.closes, spent.consumerDeaths, spent.reasks) = (0, 0, 0, 0)
+        (spent.consumerStalls, spent.mutterStalls, spent.ticks) = (0, 0, 0)
+        return spent
     }
 }
 
@@ -220,6 +274,9 @@ struct Violation: Error, CustomStringConvertible {
 
 struct Simulation {
     static let mutterWindow = X11Window(0x0040_0004)
+    /// The engine's deadlines, in as few ticks as tell them apart: a transfer quiet through two ends, and a close one
+    /// tick old ends every transfer.
+    static let deadlines = X11SelectionEngine.Deadlines(tickNanoseconds: 0, quietTicks: 2, closingTicks: 1)
     static let atoms: X11Atoms = {
         guard let atoms = X11Atoms(interned: X11Atoms.names.map(Atoms.named)) else { preconditionFailure("atoms") }
         return atoms
@@ -334,12 +391,18 @@ enum Step: Hashable, CustomStringConvertible {
     case close
     /// The consumer of the first answer streaming exits, its window destroyed.
     case consumerDies
+    case reask
+    case consumerStalls
+    case mutterStalls
+    case tick
 
     var isInternal: Bool {
         switch self {
         case .serverTakes, .clientReads, .mutterAnswers, .mutterSendsChunk, .pullCompletes, .consumerTakes, .sinkTakes:
             true
-        case .copy, .publish, .retract, .ask, .read, .serve, .abandon, .close, .consumerDies: false
+        case .copy, .publish, .retract, .ask, .read, .serve, .abandon, .close, .consumerDies, .reask, .consumerStalls,
+            .mutterStalls, .tick:
+            false
         }
     }
 
@@ -361,6 +424,10 @@ enum Step: Hashable, CustomStringConvertible {
         case .abandon: "abandon"
         case .close: "close"
         case .consumerDies: "consumerDies"
+        case .reask: "reask"
+        case .consumerStalls: "consumerStalls"
+        case .mutterStalls: "mutterStalls"
+        case .tick: "tick"
         }
     }
 }
@@ -389,8 +456,9 @@ struct World: Hashable {
         let time: UInt32
     }
 
+    /// A consumer's request: of this client's publication `publication`, or of Mutter when nil.
     private struct Ask: Hashable {
-        let publication: Int
+        let publication: Int?
         let target: X11Atom
     }
 
@@ -399,18 +467,31 @@ struct World: Hashable {
         let publication: Int
     }
 
-    /// A consumer's `INCR` transfer from this client: the publication bytes it expects, how many it has read, and
-    /// whether this client wrote its chunk of no bytes, which ends the transfer on this client's side.
+    /// A consumer's `INCR` transfer: the bytes it expects, how many it has read, and whether its owner wrote its chunk
+    /// of no bytes, which ends the transfer on the owner's side.
     private struct Stream: Hashable {
-        let publication: Int
+        let origin: Origin
         var offset = 0
         var ended = false
+
+        enum Origin: Hashable {
+            /// This client's publication.
+            case publication(Int)
+            /// What Mutter answered with.
+            case mutter(Data)
+        }
+
+        var isOurs: Bool {
+            if case .publication = origin { true } else { false }
+        }
     }
 
-    /// Mutter's `INCR` answer into a window of this client's: its bytes, how many it has written, and whether its
-    /// chunk of no bytes is written.
+    /// Mutter's `INCR` answer into `property` of a window, this client's or a consumer's: its bytes, how many it has
+    /// written, and whether its chunk of no bytes is written.
     private struct MutterTransfer: Hashable {
         let source: Data
+        let property: X11Atom
+        let type: X11Atom
         var sent = 0
         var ended = false
         /// The window's property was deleted since Mutter last wrote it: its next chunk is due.
@@ -442,8 +523,10 @@ struct World: Hashable {
     private var othersChanges: Set<UInt32> = []
     /// The server's latest owner change is one of those, not one of this client's.
     private var othersChangedLast = false
-    /// Mutter's `INCR` answers into this client's windows, until the property holding the chunk of no bytes is deleted.
+    /// Mutter's `INCR` answers, until the property holding the chunk of no bytes is deleted.
     private var mutterTransfers: [X11Window: MutterTransfer] = [:]
+    /// Mutter answers nothing and writes no chunk.
+    private var mutterStalled = false
 
     // What the engine reported.
     /// It read a notify of one of ``othersChanges`` and has not moved the generation since.
@@ -455,6 +538,8 @@ struct World: Hashable {
     private var mutterRequests: [X11SelectionRequest] = []
     private var asks: [X11Window: Ask] = [:]
     private var streams: [X11Window: Stream] = [:]
+    /// Consumers that read nothing more.
+    private var stalledConsumers: Set<X11Window> = []
     private var pulls: [Pull] = []
     private var publicationOf: [X11Window: Int] = [:]
     private var nextWindow: UInt32 = 0x0040_0100
@@ -471,12 +556,14 @@ struct World: Hashable {
     private var holdingTarget: X11Atom?
     /// ``Input/close`` was handed in; then whether ``Output/closed`` came.
     private var closing: Bool?
+    /// Ticks since ``Input/close``.
+    private var closingAge = 0
 
     init(budget: Budget, bytes: PublicationBytes) {
         self.budget = budget
         self.bytes = bytes
         setup = Simulation.setup(maximumRequestBytes: budget.maximumRequestBytes)
-        engine = X11SelectionEngine(setup: setup)
+        engine = X11SelectionEngine(setup: setup, deadlines: Simulation.deadlines)
         processed = setup.requestsSent
         history[Change(owner: owner, time: lastChange)] = mutterContent
     }
@@ -512,6 +599,9 @@ struct World: Hashable {
         hasher.combine(othersChangedLast)
         hasher.combine(unmovedChange)
         hasher.combine(closing)
+        hasher.combine(closingAge)
+        hasher.combine(mutterStalled)
+        hasher.combine(stalledConsumers)
         hasher.combine(serves.keys.sorted())
         if budget.publicationBytes == nil {
             hasher.combine(engine)
@@ -552,6 +642,7 @@ struct World: Hashable {
         }
         for (window, transfer) in mutterTransfers.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
             hasher.combine(window)
+            hasher.combine(transfer.property)
             hasher.combine(transfer.sent)
             hasher.combine(transfer.ended)
             hasher.combine(transfer.due)
@@ -574,7 +665,7 @@ struct World: Hashable {
             serves: serves.mapValues { Served(holder: $0.0, target: $0.1) }, received: received, sinking: sinking,
             holding: holding, holdingTarget: holdingTarget, othersChanges: othersChanges,
             othersChangedLast: othersChangedLast, unmovedChange: unmovedChange, mutterTransfers: mutterTransfers,
-            closing: closing)
+            mutterStalled: mutterStalled, stalledConsumers: stalledConsumers, closing: closing, closingAge: closingAge)
     }
 
     private struct Served: Hashable {
@@ -611,7 +702,10 @@ struct World: Hashable {
         let othersChangedLast: Bool
         let unmovedChange: Bool
         let mutterTransfers: [X11Window: MutterTransfer]
+        let mutterStalled: Bool
+        let stalledConsumers: Set<X11Window>
         let closing: Bool?
+        let closingAge: Int
     }
 
     /// The bytes `content` serves as `target`; nil when it does not offer it.
@@ -627,10 +721,40 @@ struct World: Hashable {
         }
     }
 
-    /// The first consumer whose answer streams and whose window holds a property for it to read.
+    /// The first consumer that reads, whose answer streams and whose window holds a property for it to read.
     private var readyConsumer: X11Window? {
         streams.keys.sorted { $0.rawValue < $1.rawValue }.first { window in
-            windows[window]?.properties[Atoms.metaSelection] != nil
+            !stalledConsumers.contains(window) && windows[window]?.properties[Atoms.metaSelection] != nil
+        }
+    }
+
+    /// The first consumer that reads whose answer from this client streams with nothing of it in flight: its last
+    /// change heard and every request to it taken, as a consumer finds it once it gives up waiting for the next chunk.
+    private var quietConsumer: X11Window? {
+        streams.keys.sorted { $0.rawValue < $1.rawValue }.first { window in
+            guard let stream = streams[window], stream.isOurs, !stream.ended, !stalledConsumers.contains(window) else {
+                return false
+            }
+            return !outbound.contains { Self.addressee(of: $0) == window }
+                && !inbound.contains { packet in
+                    if case .event(_, .propertyNotify(window, _, _, _)) = packet { true } else { false }
+                }
+        }
+    }
+
+    /// The first consumer that reads whose answer from this client streams, not yet ended.
+    private var streamingConsumer: X11Window? {
+        streams.keys.sorted { $0.rawValue < $1.rawValue }.first { window in
+            streams[window].map { $0.isOurs && !$0.ended } == true && !stalledConsumers.contains(window)
+        }
+    }
+
+    /// The window a request to a consumer's window addresses.
+    private static func addressee(of request: X11Request) -> X11Window? {
+        switch request {
+        case .changeProperty(let window, _, _, _, _, _), .selectInput(let window, _): window
+        case .sendSelectionNotify(let requestor, _, _, _, _): requestor
+        default: nil
         }
     }
 
@@ -639,17 +763,28 @@ struct World: Hashable {
         mutterTransfers.keys.sorted { $0.rawValue < $1.rawValue }.first { mutterTransfers[$0]?.due == true }
     }
 
+    /// Mutter's `INCR` answers into this client's windows.
+    private var mutterTransfersToUs: [X11Window] {
+        mutterTransfers.keys.filter { windows[$0]?.ours ?? true }.sorted { $0.rawValue < $1.rawValue }
+    }
+
+    /// This client's answers streaming to consumers that read them, not yet ended.
+    private var liveStreams: [X11Window] {
+        streams.filter { $0.value.isOurs && !$0.value.ended && !stalledConsumers.contains($0.key) }.map(\.key)
+    }
+
     var steps: [Step] {
         guard closing != true else { return [] }
         var steps: [Step] = []
         if !outbound.isEmpty { steps.append(.serverTakes) }
         if !inbound.isEmpty { steps.append(.clientReads) }
-        if !mutterRequests.isEmpty { steps.append(.mutterAnswers) }
-        if dueTransfer != nil { steps.append(.mutterSendsChunk) }
+        if !mutterStalled, !mutterRequests.isEmpty { steps.append(.mutterAnswers) }
+        if !mutterStalled, dueTransfer != nil { steps.append(.mutterSendsChunk) }
         steps += pulls.indices.map(Step.pullCompletes)
         if readyConsumer != nil { steps.append(.consumerTakes) }
         if !sinking.isEmpty { steps.append(.sinkTakes) }
-        if let copy = budget.copies.first { steps.append(.copy(copy)) }
+        if budget.ticks > 0, steps.isEmpty { steps.append(.tick) }
+        if !mutterStalled, let copy = budget.copies.first { steps.append(.copy(copy)) }
         if budget.publishes > 0, closing == nil { steps.append(.publish) }
         if budget.retracts > 0, closing == nil, engine.standingPublication != nil { steps.append(.retract) }
         if budget.asks > 0, publicationOf[owner] != nil { steps.append(.ask) }
@@ -657,7 +792,10 @@ struct World: Hashable {
         if budget.serves > 0, closing == nil, holdingTarget != nil { steps.append(.serve) }
         if budget.abandons > 0, !serves.isEmpty { steps.append(.abandon) }
         if budget.closes > 0, closing == nil { steps.append(.close) }
-        if budget.consumerDeaths > 0, !streams.isEmpty { steps.append(.consumerDies) }
+        if budget.consumerDeaths > 0, streams.values.contains(where: \.isOurs) { steps.append(.consumerDies) }
+        if budget.reasks > 0, quietConsumer != nil { steps.append(.reask) }
+        if budget.consumerStalls > 0, streamingConsumer != nil { steps.append(.consumerStalls) }
+        if budget.mutterStalls > 0, !mutterStalled { steps.append(.mutterStalls) }
         return steps
     }
 
@@ -724,9 +862,29 @@ struct World: Hashable {
             try drive(.close)
         case .consumerDies:
             budget.consumerDeaths -= 1
-            guard let window = streams.keys.min(by: { $0.rawValue < $1.rawValue }) else { return }
+            guard let window = streams.filter(\.value.isOurs).keys.min(by: { $0.rawValue < $1.rawValue }) else {
+                return
+            }
             consumerDies(window)
+        case .reask:
+            budget.reasks -= 1
+            if let window = quietConsumer { consumerReasks(window) }
+        case .consumerStalls:
+            budget.consumerStalls -= 1
+            if let window = streamingConsumer { stalledConsumers.insert(window) }
+        case .mutterStalls:
+            budget.mutterStalls -= 1
+            mutterStalled = true
+        case .tick:
+            budget.ticks -= 1
+            try tick()
         }
+    }
+
+    /// One tick of the engine's clock.
+    mutating func tick() throws {
+        if closing == false { closingAge += 1 }
+        try drive(.tick)
     }
 
     /// Serve `id` no longer waits: nothing more may be output for it.
@@ -800,10 +958,13 @@ struct World: Hashable {
                 unmovedChange = false
             case .closed:
                 guard closing == false else { throw Violation(description: "closed with no close") }
-                guard mutterTransfers.isEmpty, streams.values.allSatisfy(\.ended) else {
+                guard
+                    closingAge >= Simulation.deadlines.closingTicks
+                        || (mutterStalled || mutterTransfersToUs.isEmpty) && liveStreams.isEmpty
+                else {
                     throw Violation(
-                        description: "(h) closed with Mutter's INCR answers into \(mutterTransfers.keys) and "
-                            + "consumers' into \(streams.keys) in flight")
+                        description: "(h) closed with Mutter's INCR answers into \(mutterTransfersToUs) and "
+                            + "consumers' into \(liveStreams) in flight")
                 }
                 closing = true
             case .released:
@@ -878,14 +1039,45 @@ struct World: Hashable {
         while let step = steps.first(where: \.isInternal) { try take(step) }
     }
 
-    /// (b): a read now, run to its end with nothing else happening, reports what the server's owner holds; no read or
-    /// serve the end made is left waiting; no `INCR` transfer is left standing; and a close has ended.
+    /// (b), or, where a consumer or Mutter stalled, (j) and then (b) once Mutter answers late.
     func checkQuiescent() throws {
+        guard mutterStalled || streams.keys.contains(where: stalledConsumers.contains) else {
+            guard !engine.waitsOnClock else {
+                throw Violation(description: "(j) the engine waits on the clock with nothing in flight")
+            }
+            return try checkSettled()
+        }
+        var probe = self
+        probe.budget = budget.spent
+        for _ in 0..<Simulation.deadlines.quietTicks + Simulation.deadlines.closingTicks {
+            try probe.tick()
+            try probe.settle()
+            guard probe.closing != false || probe.closingAge < Simulation.deadlines.closingTicks else {
+                throw Violation(description: "(j) a close outlived its deadline")
+            }
+        }
+        guard !probe.engine.waitsOnClock, probe.reads.isEmpty, probe.serves.isEmpty, probe.closing != false else {
+            throw Violation(
+                description: "(j) past every deadline, the engine waits on the clock \(probe.engine.waitsOnClock), "
+                    + "reads \(probe.reads) and serves \(probe.serves.keys) wait, closed \(String(describing: probe.closing))"
+            )
+        }
+        guard probe.closing == nil else { return }
+        probe.mutterStalled = false
+        try probe.settle()
+        try probe.checkSettled()
+    }
+
+    /// (b): a read now, run to its end with nothing else happening, reports what the server's owner holds; no read or
+    /// serve the end made is left waiting; no `INCR` transfer is left standing but to a consumer that stalled; and a
+    /// close has ended.
+    private func checkSettled() throws {
         guard mutterTransfers.isEmpty else {
             throw Violation(description: "(b) Mutter's INCR answers into \(mutterTransfers.keys) wait for this client")
         }
-        guard streams.isEmpty || closing == true && streams.values.allSatisfy(\.ended) else {
-            throw Violation(description: "(b) consumers' INCR transfers into \(streams.keys) wait for this client")
+        let waiting = streams.filter { !stalledConsumers.contains($0.key) }
+        guard waiting.isEmpty || closing == true && waiting.values.allSatisfy(\.ended) else {
+            throw Violation(description: "(b) consumers' INCR transfers into \(waiting.keys) wait for this client")
         }
         guard closing == nil else {
             guard closing == true else { throw Violation(description: "(b) a close waits with nothing in flight") }
@@ -898,7 +1090,7 @@ struct World: Hashable {
             throw Violation(description: "(b) another client's change is the latest, and the generation did not move")
         }
         var probe = self
-        probe.budget = Budget()
+        probe.budget = budget.spent
         probe.nextCall += 1
         let id = probe.nextCall
         probe.reads.insert(id)
@@ -970,7 +1162,12 @@ struct World: Hashable {
             }
         case .changeProperty(let window, let property, let type, let format, let append, let data):
             guard var target = windows[window] else { return badWindow(window, request) }
-            if streams[window] != nil {
+            if !target.ours, streams[window].map(\.isOurs) ?? (asks[window]?.publication != nil) != true {
+                throw Violation(
+                    description: "(i) this client wrote into \(window), whose consumer's latest request it does not "
+                        + "answer")
+            }
+            if streams[window]?.isOurs == true {
                 guard target.properties[property] == nil else {
                     throw Violation(
                         description: "(f) a chunk was written to \(window) before its consumer deleted the last")
@@ -1040,13 +1237,13 @@ struct World: Hashable {
                             time: requested, requestor: requestor, selection: selection, target: target,
                             property: property)))
             }
-            guard let ask = asks.removeValue(forKey: requestor) else {
-                throw Violation(description: "a SelectionNotify to \(requestor), which asked nothing")
+            guard let ask = asks.removeValue(forKey: requestor), let publication = ask.publication else {
+                throw Violation(description: "a SelectionNotify to \(requestor), which asked this client nothing")
             }
             guard property != .none else { return }
-            let expected = bytes(of: .publication(ask.publication), target)
+            let expected = bytes(of: .publication(publication), target)
             guard target == ask.target, let answer = window.properties[property] else {
-                throw Violation(description: "(a) a consumer asking publication \(ask.publication) got nothing")
+                throw Violation(description: "(a) a consumer asking publication \(publication) got nothing")
             }
             if answer.type == Atoms.incr {
                 guard answer.format == 32, answer.value.count == 4,
@@ -1055,10 +1252,10 @@ struct World: Hashable {
                     throw Violation(
                         description: "(a) a consumer was answered INCR \(answer) for \(String(describing: expected))")
                 }
-                streams[requestor] = Stream(publication: ask.publication)
+                streams[requestor] = Stream(origin: .publication(publication))
             } else if answer.value != expected {
                 throw Violation(
-                    description: "(a) a consumer asking publication \(ask.publication) got \(answer.value.count) bytes")
+                    description: "(a) a consumer asking publication \(publication) got \(answer.value.count) bytes")
             }
         case .xfixesSelectSelectionInput:
             selecting = true
@@ -1082,7 +1279,7 @@ struct World: Hashable {
     /// window by `INCR`, writes its next chunk, or is done once the chunk of no bytes went.
     private mutating func propertyDeleted(_ window: X11Window, _ property: X11Atom) {
         if windows[window]?.propertyChanges == true { notifyProperty(window, property, deleted: true) }
-        guard var transfer = mutterTransfers[window], property == Atoms.property else { return }
+        guard var transfer = mutterTransfers[window], property == transfer.property else { return }
         if transfer.ended {
             mutterTransfers[window] = nil
         } else {
@@ -1124,12 +1321,14 @@ struct World: Hashable {
         guard var window = windows[request.requestor] else {
             throw Violation(description: "(e) Mutter answered into window \(request.requestor), which is gone")
         }
+        guard window.ours else { return mutterAnswersConsumer(request) }
         if content.answeredIncrementally(request.target), let source = bytes(of: content, request.target) {
             let lowerBound = UInt32(min(Self.mutterChunk, source.count))
             window.properties[request.property] = Property(
                 type: Atoms.incr, format: 32,
                 value: Data((0..<4).map { UInt8(truncatingIfNeeded: lowerBound >> (8 * $0)) }))
-            mutterTransfers[request.requestor] = MutterTransfer(source: source)
+            mutterTransfers[request.requestor] = MutterTransfer(
+                source: source, property: request.property, type: request.target)
             answered = request.property
         } else if request.target == Atoms.targets, !content.targets.isEmpty {
             let atoms = content.targets + [Atoms.targets, Atoms.timestamp]
@@ -1152,6 +1351,27 @@ struct World: Hashable {
                     target: request.target, property: answered)))
     }
 
+    /// Mutter answers a consumer's request from what it holds, if it still owns the selection: the consumer reads the
+    /// answer and deletes it, which, for an `INCR` answer, starts the transfer.
+    private mutating func mutterAnswersConsumer(_ request: X11SelectionRequest) {
+        let (requestor, property) = (request.requestor, request.property)
+        asks[requestor] = nil
+        guard owner == Simulation.mutterWindow, let source = bytes(of: mutterContent, request.target) else { return }
+        let incremental = mutterContent.answeredIncrementally(request.target)
+        windows[requestor]?.properties[property] =
+            incremental
+            ? Property(
+                type: Atoms.incr, format: 32, value: Data([UInt8(min(Self.mutterChunk, source.count)), 0, 0, 0]))
+            : Property(type: request.target, format: 8, value: source)
+        if windows[requestor]?.propertyChanges == true { notifyProperty(requestor, property, deleted: false) }
+        if incremental {
+            mutterTransfers[requestor] = MutterTransfer(source: source, property: property, type: request.target)
+            streams[requestor] = Stream(origin: .mutter(source))
+        }
+        windows[requestor]?.properties[property] = nil
+        propertyDeleted(requestor, property)
+    }
+
     /// Mutter writes its next chunk into `window`, or, once every byte went, its chunk of no bytes.
     private mutating func mutterSendsChunk(into window: X11Window) {
         guard var transfer = mutterTransfers[window], var target = windows[window] else { return }
@@ -1160,9 +1380,9 @@ struct World: Hashable {
         transfer.ended = chunk.isEmpty
         transfer.due = false
         mutterTransfers[window] = transfer
-        target.properties[Atoms.property] = Property(type: Atoms.png, format: 8, value: Data(chunk))
+        target.properties[transfer.property] = Property(type: transfer.type, format: 8, value: Data(chunk))
         windows[window] = target
-        if target.propertyChanges { notifyProperty(window, Atoms.property, deleted: false) }
+        if target.propertyChanges { notifyProperty(window, transfer.property, deleted: false) }
     }
 
     /// A consumer asks this client's publication, which owns the selection, for text.
@@ -1191,7 +1411,11 @@ struct World: Hashable {
         else { return }
         windows[window] = target
         time += 1
-        let expected = bytes(of: .publication(stream.publication), Atoms.utf8) ?? Data()
+        let expected: Data
+        switch stream.origin {
+        case .publication(let id): expected = bytes(of: .publication(id), Atoms.utf8) ?? Data()
+        case .mutter(let source): expected = source
+        }
         if value.type == Atoms.incr {
             guard stream.offset == 0 else { throw Violation(description: "(a) INCR again mid-transfer into \(window)") }
         } else if value.value.isEmpty {
@@ -1201,7 +1425,8 @@ struct World: Hashable {
             streams[window] = nil
         } else {
             let count = value.value.count
-            guard count >= X11IncrementalChunks.chunkBytes, count <= setup.maximumRequestBytes - 28 else {
+            guard !stream.isOurs || count >= X11IncrementalChunks.chunkBytes && count <= setup.maximumRequestBytes - 28
+            else {
                 throw Violation(description: "(g) a consumer was sent a chunk of \(count) bytes")
             }
             guard stream.offset + count <= expected.count,
@@ -1212,13 +1437,32 @@ struct World: Hashable {
             }
             streams[window]?.offset += count
         }
-        if target.propertyChanges { notifyProperty(window, Atoms.metaSelection, deleted: true) }
+        propertyDeleted(window, Atoms.metaSelection)
+    }
+
+    /// The consumer whose answer streams into `window` gives it up and asks again into the same property, of whoever
+    /// owns the selection now: this client's publication, or Mutter.
+    private mutating func consumerReasks(_ window: X11Window) {
+        streams[window] = nil
+        time += 1
+        let request = X11SelectionRequest(
+            time: lastChange, owner: owner, requestor: window, selection: Atoms.clipboard, target: Atoms.utf8,
+            property: Atoms.metaSelection)
+        if let publication = publicationOf[owner] {
+            asks[window] = Ask(publication: publication, target: Atoms.utf8)
+            inbound.append(.event(sequence: sequence, .selectionRequest(request)))
+        } else if owner == Simulation.mutterWindow {
+            asks[window] = Ask(publication: nil, target: Atoms.utf8)
+            mutterRequests.append(request)
+        }
     }
 
     /// The consumer whose answer streams into `window` exits: its window is destroyed.
     private mutating func consumerDies(_ window: X11Window) {
         guard let target = windows.removeValue(forKey: window) else { return }
         streams[window] = nil
+        stalledConsumers.remove(window)
+        mutterTransfers[window] = nil
         asks[window] = nil
         time += 1
         if target.structureNotify { inbound.append(.event(sequence: sequence, .destroyNotify(window: window))) }

@@ -17,7 +17,29 @@ import Foundation
 /// A flavor of more bytes than one request carries crosses by `INCR` (ICCCM §2.7.2) both ways, and a transfer begun
 /// runs to its end whatever changes meanwhile (ICCCM §2.2): an answer streams every chunk of the bytes its pull
 /// brought, and an owner's `INCR` answer is read to its chunk of no bytes, the chunks discarded once nothing wants them.
+/// An answer is its requestor's property: one stands in each, and it ends once the requestor asks into that property
+/// again or another client writes it. A transfer the other client leaves quiet through ``Deadlines/quietTicks`` ends
+/// as abandoned, and a close ends every transfer ``Deadlines/closingTicks`` after it began.
 public struct X11SelectionEngine: Hashable, Sendable {
+    /// How long a transfer waits on another client, in ``Input/tick``s, which come every ``tickNanoseconds`` while
+    /// ``waitsOnClock``.
+    public struct Deadlines: Hashable, Sendable {
+        public var tickNanoseconds: UInt64
+        /// A transfer whose other client is quiet through this many ticks ends as abandoned.
+        public var quietTicks: Int
+        /// This many ticks after ``Input/close``, every transfer still in flight ends as abandoned. A process stopping
+        /// waits on it, so it stays well under systemd's 90 s stop timeout and the update rollback's 120 s.
+        public var closingTicks: Int
+
+        public init(tickNanoseconds: UInt64, quietTicks: Int, closingTicks: Int) {
+            self.tickNanoseconds = tickNanoseconds
+            self.quietTicks = quietTicks
+            self.closingTicks = closingTicks
+        }
+
+        public static let standard = Deadlines(tickNanoseconds: 1_000_000_000, quietTicks: 30, closingTicks: 10)
+    }
+
     /// A target a publication is offered as, and the representation of the far side's item that serves it.
     public struct Offered: Hashable, Sendable {
         public let target: X11Atom
@@ -91,6 +113,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
         /// publication standing, and asks for ``Output/closed`` once the server has taken that and every request given
         /// before, and no transfer is in flight.
         case close
+        /// One ``Deadlines/tickNanoseconds`` passed.
+        case tick
     }
 
     public enum Output: Hashable, Sendable {
@@ -161,7 +185,16 @@ public struct X11SelectionEngine: Hashable, Sendable {
     private struct Conversion: Hashable {
         let requestor: X11Window
         var purpose: Purpose
-        var stage = Stage.converting
+        var stage = Stage.converting {
+            didSet { quiet = 0 }
+        }
+        /// Ticks since its stage last moved, while it waits on its owner; at ``Deadlines/quietTicks`` it is stale: kept
+        /// only so its owner never writes into a window that is gone, until the owner moves it on.
+        var quiet = 0
+
+        var waitsOnOwner: Bool {
+            stage == .converting || stage == .incremental(.awaitingChunk)
+        }
 
         enum Purpose: Hashable {
             case targets(Resolution)
@@ -201,25 +234,44 @@ public struct X11SelectionEngine: Hashable, Sendable {
         }
     }
 
+    /// The property of a consumer's window an answer goes into.
+    private struct Destination: Hashable {
+        let requestor: X11Window
+        let property: X11Atom
+    }
+
     /// A consumer's request of a publication: waiting for its pull, then, when its bytes are more than one request
     /// carries, streamed by `INCR`.
     private struct Answer: Hashable {
         let id: Int
         let publication: Int
         let request: X11SelectionRequest
-        let property: X11Atom
         var stage = Stage.pulling
 
         enum Stage: Hashable {
             case pulling
-            /// Chunk `next` of `bytes` goes once the requestor deletes the property; after the last, a chunk of no
-            /// bytes ends the transfer.
-            case streaming(Data, X11IncrementalChunks, next: Int)
+            case streaming(Stream)
         }
 
         var isStreaming: Bool {
             if case .streaming = stage { true } else { false }
         }
+    }
+
+    /// An `INCR` answer under way: chunk `next` of `bytes` goes once the requestor deletes the property; after the
+    /// last, a chunk of no bytes ends it.
+    private struct Stream: Hashable {
+        let bytes: Data
+        let chunks: X11IncrementalChunks
+        var next = 0
+        /// The request that wrote its `INCR` property: an event of its property numbered before it is from before it.
+        let began: UInt64
+        /// Its writes whose `PropertyNotify` has not come, oldest first. The server numbers each event with the latest
+        /// request of this client's it took, so an own write's event bears that write's number and precedes any other
+        /// client's that does: any other change is another client's write.
+        var writes: [UInt64]
+        /// Ticks since the requestor last deleted the property.
+        var quiet = 0
     }
 
     private struct Awaited: Hashable {
@@ -252,6 +304,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
         case serverTook(UInt64)
         case closed
     }
+
+    private let deadlines: Deadlines
 
     private static let ownerChangeMask: UInt32 = 0b111
     private static let propertyChangeMask: UInt32 = 0x0040_0000
@@ -290,15 +344,35 @@ public struct X11SelectionEngine: Hashable, Sendable {
     private var conversions: [Conversion] = []
     /// Reads waiting for the selection's holder to be resolved.
     private var waiting: [Int] = []
-    private var answers: [Answer] = []
+    /// One answer to each destination, the latest request into it.
+    private var answers: [Destination: Answer] = [:]
     private var nextAnswer = 0
     private var closing: Closing?
+    /// Ticks since ``Input/close``.
+    private var closingAge = 0
 
     /// An engine over the connection `setup` describes, whose maximum request is at least
     /// ``leastMaximumRequestBytes``.
-    public init(setup: X11Setup) {
+    public init(setup: X11Setup, deadlines: Deadlines = .standard) {
         self.setup = setup
+        self.deadlines = deadlines
         sent = setup.requestsSent
+    }
+
+    /// The period of ``Input/tick``.
+    public var tickNanoseconds: UInt64 { deadlines.tickNanoseconds }
+
+    /// Whether a transfer or a close is in flight, which ``Input/tick`` moves on.
+    public var waitsOnClock: Bool {
+        switch closing {
+        case .awaitingRetraction, .barrierSent, .serverTook: true
+        case .closed, nil: answers.values.contains(where: \.isStreaming) || conversions.contains(where: isLive)
+        }
+    }
+
+    /// Whether the conversion is not stale: whatever it waits on, a close waits for it.
+    private func isLive(_ conversion: Conversion) -> Bool {
+        conversion.quiet < deadlines.quietTicks
     }
 
     /// Counts replacements, this client's writes among them.
@@ -340,6 +414,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         case .abandon(let id): abandon(serve: id, &outputs)
         case .pulled(let id, let bytes): pulled(id, bytes, &outputs)
         case .close: close(&outputs)
+        case .tick: tick(&outputs)
         }
         return outputs
     }
@@ -427,7 +502,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
             }
             dropStreams(to: requestor, &outputs)
         case .event(let sequence, let event):
-            settle(through: unwrap(sequence))
+            let sequence = unwrap(sequence)
+            settle(through: sequence)
             switch event {
             case .ownerChanged(let owner, let selection, let timestamp) where selection == setup.atoms.clipboard:
                 ownerChanged(owner, timestamp, &outputs)
@@ -435,14 +511,15 @@ public struct X11SelectionEngine: Hashable, Sendable {
                 answer(request, &outputs)
             case .selectionNotify(_, let requestor, _, _, let property):
                 converted(requestor, property, &outputs)
+            case .propertyNotify(let window, let atom, _, let deleted)
+            where streams(Destination(requestor: window, property: atom), since: sequence):
+                streamChanged(Destination(requestor: window, property: atom), deleted: deleted, sequence, &outputs)
             case .propertyNotify(let window, let atom, let time, false) where atom == setup.atoms.property:
                 if let index = conversions.firstIndex(where: { $0.requestor == window }) {
                     chunkArrived(at: index, &outputs)
                 } else {
                     timed(window, time, &outputs)
                 }
-            case .propertyNotify(let window, let atom, _, true):
-                deleted(window, atom, &outputs)
             case .destroyNotify(let window):
                 dropStreams(to: window, &outputs)
             case .ownerChanged, .propertyNotify, .selectionClear, .other:
@@ -585,10 +662,12 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     /// Refuses every consumer waiting on a pull, abandons every serve and retracts the publication standing, then sends
     /// the barrier behind every request so far, or behind the retraction once its timestamp comes. Answers streaming
-    /// and `INCR` answers being read run on to their ends.
+    /// and `INCR` answers being read run on to their ends, or to ``Deadlines/closingTicks``.
     private mutating func close(_ outputs: inout [Output]) {
-        for answer in answers where !answer.isStreaming { refuse(answer.request, &outputs) }
-        answers.removeAll { !$0.isStreaming }
+        for answer in answers.values.sorted(by: { $0.id < $1.id }) where !answer.isStreaming {
+            refuse(answer.request, &outputs)
+        }
+        answers = answers.filter { $0.value.isStreaming }
         for index in conversions.indices where conversions[index].isServe { abandon(at: index, &outputs) }
         if let id = standingPublication { retract(id, &outputs) }
         if pendingWrite == nil {
@@ -603,16 +682,67 @@ public struct X11SelectionEngine: Hashable, Sendable {
         send(.getSelectionOwner(setup.atoms.clipboard), .barrier, &outputs)
     }
 
-    /// Outputs ``Output/closed`` once no transfer is in flight — no answer streams, and no conversion is left for its
-    /// owner to answer into or read to its end: its windows would go with the connection, and Mutter keeps a transfer
-    /// to a window that went for the rest of the session (#2264 §6.2) — and the server took every request, a barrier
-    /// following those the transfers' ends sent.
+    /// Outputs ``Output/closed`` once no transfer is in flight — no answer streams, and no live conversion is left for
+    /// its owner to answer into or read to its end: its windows would go with the connection, and Mutter keeps a
+    /// transfer to a window that went for the rest of the session (#2264 §6.2) — and the server took every request, a
+    /// barrier following those the transfers' ends sent.
     private mutating func finishClose(_ outputs: inout [Output]) {
-        guard case .serverTook(let through) = closing, !answers.contains(where: \.isStreaming), conversions.isEmpty
+        guard case .serverTook(let through) = closing, !answers.values.contains(where: \.isStreaming),
+            !conversions.contains(where: isLive)
         else { return }
         guard sent == through else { return sendBarrier(&outputs) }
         closing = .closed
         outputs.append(.closed)
+    }
+
+    // MARK: Deadlines
+
+    /// Ends each transfer its other client left quiet through ``Deadlines/quietTicks``, and, once a close is
+    /// ``Deadlines/closingTicks`` old, every transfer in flight.
+    private mutating func tick(_ outputs: inout [Output]) {
+        let overdue: Bool
+        switch closing {
+        case .awaitingRetraction, .barrierSent, .serverTook:
+            closingAge += 1
+            overdue = closingAge >= deadlines.closingTicks
+        case .closed, nil:
+            overdue = false
+        }
+        for (destination, answer) in answers {
+            guard case .streaming(var stream) = answer.stage else { continue }
+            stream.quiet += 1
+            if overdue || stream.quiet >= deadlines.quietTicks {
+                answers[destination] = nil
+            } else {
+                answers[destination]?.stage = .streaming(stream)
+            }
+        }
+        for index in conversions.indices where isLive(conversions[index]) {
+            if conversions[index].waitsOnOwner { conversions[index].quiet += 1 }
+            if overdue || !isLive(conversions[index]) { expire(at: index, &outputs) }
+        }
+        finishClose(&outputs)
+    }
+
+    /// The conversion at `index` goes stale: what it serves ends as its owner's refusal would end it, but a `TARGETS`
+    /// resolution stands for a late answer to resolve, the reads waiting on it ending with nothing carried.
+    private mutating func expire(at index: Int, _ outputs: inout [Output]) {
+        conversions[index].quiet = deadlines.quietTicks
+        switch conversions[index].purpose {
+        case .targets(let resolution):
+            guard self.resolution == resolution else { break }
+            let reads = waiting
+            waiting = []
+            for read in reads { outputs.append(.readEnded(id: read, .holds(nil, []))) }
+        case .size(let read, let holder, _):
+            conversions[index].purpose = .abandoned
+            outputs.append(.readEnded(id: read, .holds(holder, [])))
+        case .serve(let id, _, _):
+            conversions[index].purpose = .abandoned
+            outputs.append(.serveEnded(id: id, .readFailed))
+        case .abandoned:
+            break
+        }
     }
 
     /// Sets the owner to `owner` at `time`, confirmed by the `GetSelectionOwner` behind it; then destroys every
@@ -848,9 +978,13 @@ public struct X11SelectionEngine: Hashable, Sendable {
     }
 
     /// Answers read `read` from what the selection holds, measuring a holding of plain text alone first; while who
-    /// holds it is unresolved, it waits.
+    /// holds it is unresolved, it waits, or finds nothing carried once the `TARGETS` that would resolve it is stale.
     private mutating func evaluate(read: Int, _ outputs: inout [Output]) {
-        guard standing != .unresolved, resolution == nil else { return waiting.append(read) }
+        if let resolution {
+            let stale = conversions.contains { $0.purpose == .targets(resolution) && !isLive($0) }
+            return stale ? outputs.append(.readEnded(id: read, .holds(nil, []))) : waiting.append(read)
+        }
+        guard standing != .unresolved else { return waiting.append(read) }
         switch standing {
         case .unresolved:
             waiting.append(read)
@@ -878,8 +1012,12 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     // MARK: Answering consumers
 
+    /// Answers `request`, ending the answer into its destination before it: its requestor moved on from that one.
     private mutating func answer(_ request: X11SelectionRequest, _ outputs: inout [Output]) {
         let property = request.property == .none ? request.target : request.property
+        let destination = Destination(requestor: request.requestor, property: property)
+        let replaced = answers.removeValue(forKey: destination)
+        defer { if replaced?.isStreaming == true { finishClose(&outputs) } }
         guard request.selection == setup.atoms.clipboard, case .publication(let publication) = standing,
             publication.window == request.owner, let time = publication.time
         else { return refuse(request, &outputs) }
@@ -890,7 +1028,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
             deliver(request, property: property, type: .integer, format: 32, words([time]), &outputs)
         } else if let offered = publication.offered.first(where: { $0.target == request.target }) {
             nextAnswer += 1
-            answers.append(Answer(id: nextAnswer, publication: publication.id, request: request, property: property))
+            answers[destination] = Answer(id: nextAnswer, publication: publication.id, request: request)
             outputs.append(
                 .pull(
                     id: nextAnswer, publication: publication.id, item: offered.item,
@@ -903,60 +1041,78 @@ public struct X11SelectionEngine: Hashable, Sendable {
     /// Pull `id` brought `bytes`: one property answers them when they fit, and `INCR` streams them when they do not,
     /// the requestor's deletions pacing it, so nothing of the answer waits on the pull's side once it has begun.
     private mutating func pulled(_ id: Int, _ bytes: Data?, _ outputs: inout [Output]) {
-        guard let index = answers.firstIndex(where: { $0.id == id && !$0.isStreaming }) else { return }
-        let answer = answers[index]
+        guard let (destination, answer) = answers.first(where: { $0.value.id == id && !$0.value.isStreaming })
+        else { return }
         guard standingPublication == answer.publication, let bytes else {
-            answers.remove(at: index)
+            answers[destination] = nil
             return refuse(answer.request, &outputs)
         }
         guard bytes.count > answerLimit else {
-            answers.remove(at: index)
+            answers[destination] = nil
             return deliver(
-                answer.request, property: answer.property, type: answer.request.target, format: 8, bytes, &outputs)
+                answer.request, property: destination.property, type: answer.request.target, format: 8, bytes,
+                &outputs)
         }
-        let requestor = answer.request.requestor
+        let requestor = destination.requestor
         // Selected before the `INCR` property is written, so no deletion of it goes unheard.
         send(
             .selectInput(requestor, eventMask: Self.propertyChangeMask | Self.structureNotifyMask),
             .answer(requestor: requestor), &outputs)
         send(
             .changeProperty(
-                requestor, property: answer.property, type: setup.atoms.incr, format: 32, append: false,
+                requestor, property: destination.property, type: setup.atoms.incr, format: 32, append: false,
                 data: words([UInt32(clamping: bytes.count)])),
             .answer(requestor: requestor), &outputs)
-        notify(answer.request, property: answer.property, &outputs)
-        answers[index].stage = .streaming(bytes, X11IncrementalChunks(total: bytes.count), next: 0)
+        answers[destination]?.stage = .streaming(
+            Stream(bytes: bytes, chunks: X11IncrementalChunks(total: bytes.count), began: sent, writes: [sent]))
+        notify(answer.request, property: destination.property, &outputs)
     }
 
-    /// The requestor `window` deleted `property`: the streaming answer into it sends its next chunk, or ends.
-    private mutating func deleted(_ window: X11Window, _ property: X11Atom, _ outputs: inout [Output]) {
-        guard
-            let index = answers.firstIndex(where: {
-                $0.isStreaming && $0.request.requestor == window && $0.property == property
-            }),
-            case .streaming(let bytes, let chunks, let next) = answers[index].stage
-        else { return }
-        let type = answers[index].request.target
-        guard next < chunks.count else {
-            answers.remove(at: index)
+    /// Whether an answer streams into `destination`, begun by the request numbered `sequence` or one before it.
+    private func streams(_ destination: Destination, since sequence: UInt64) -> Bool {
+        guard case .streaming(let stream) = answers[destination]?.stage else { return false }
+        return sequence >= stream.began
+    }
+
+    /// The property of the answer streaming into `destination` changed: deleted by its requestor, the next chunk goes,
+    /// or a chunk of no bytes ends it; written, by this client's write, or by another client, which ends it.
+    private mutating func streamChanged(
+        _ destination: Destination, deleted: Bool, _ sequence: UInt64, _ outputs: inout [Output]
+    ) {
+        guard let answer = answers[destination], case .streaming(var stream) = answer.stage else { return }
+        guard deleted else {
+            guard stream.writes.first == sequence else {
+                answers[destination] = nil
+                return finishClose(&outputs)
+            }
+            stream.writes.removeFirst()
+            answers[destination]?.stage = .streaming(stream)
+            return
+        }
+        let (window, property, type) = (destination.requestor, destination.property, answer.request.target)
+        guard stream.next < stream.chunks.count else {
+            answers[destination] = nil
             send(
                 .changeProperty(window, property: property, type: type, format: 8, append: false, data: Data()),
                 .answer(requestor: window), &outputs)
             return finishClose(&outputs)
         }
-        let range = chunks.range(next)
-        let start = bytes.startIndex
+        let range = stream.chunks.range(stream.next)
+        let start = stream.bytes.startIndex
         send(
             .changeProperty(
                 window, property: property, type: type, format: 8, append: false,
-                data: bytes[start + range.lowerBound..<start + range.upperBound]),
+                data: stream.bytes[start + range.lowerBound..<start + range.upperBound]),
             .answer(requestor: window), &outputs)
-        answers[index].stage = .streaming(bytes, chunks, next: next + 1)
+        stream.writes.append(sent)
+        stream.next += 1
+        stream.quiet = 0
+        answers[destination]?.stage = .streaming(stream)
     }
 
     /// The consumer that created `window` is gone: its answers streaming end.
     private mutating func dropStreams(to window: X11Window, _ outputs: inout [Output]) {
-        answers.removeAll { $0.isStreaming && $0.request.requestor == window }
+        answers = answers.filter { !($0.value.isStreaming && $0.key.requestor == window) }
         finishClose(&outputs)
     }
 

@@ -3,9 +3,9 @@
 /// ``chunkBytes``, the remainder folded into the last, so every chunk, the last included, holds from ``chunkBytes``
 /// to twice that less one.
 ///
-/// No chunk is 262,144 bytes or less: Mutter 51.1 with GLib 2.90 then never ends the paste of an X11 owner's `INCR`
-/// answer, the last chunk's size counting too (mutter#5158, fix open as mutter!5505; observed on Fedora 45, #2264
-/// §6.1). Kernova carries this rule for it: #2280.
+/// No chunk is 262,144 bytes or less: Mutter 51.1 with GLib 2.90 can then leave the paste of an X11 owner's `INCR`
+/// answer without its end — observed every time every chunk was that small, and some of the time only the last was
+/// (mutter#5158; Fedora 45, #2280). Kernova carries this rule for it.
 public struct X11IncrementalChunks: Hashable, Sendable {
     /// Each chunk's size but the last's.
     public static let chunkBytes = 1 << 20

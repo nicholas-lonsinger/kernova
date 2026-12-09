@@ -4,14 +4,14 @@ import Testing
 
 /// How ``X11IncrementalChunks`` cuts every size an `INCR` answer can have on Xwayland, checked against what binds it
 /// from outside: ICCCM §2.5, "the size should be less than the maximum-request-size", and mutter#5158, under which
-/// Mutter 51.1 with GLib 2.90 never ends a paste one of whose chunks, the last included, is 262,144 bytes or less
-/// (#2264 §6.1, observed on Fedora 45).
+/// Mutter 51.1 with GLib 2.90 can leave a paste without its end when one of its chunks, the last included, is 262,144
+/// bytes or less (#2280, observed on Fedora 45).
 @Suite("X11 INCR chunks")
 struct X11IncrementalChunksTests {
     /// Xwayland's maximum request after `BigReqEnable`, less a `ChangeProperty`'s 28 bytes beside its data: the most
     /// one property answers with, past which an answer goes by `INCR` (research note 2026-12-06: 16,777,212).
     static let answerLimit = 16_777_212 - 28
-    /// The largest chunk Mutter 51.1 strands a paste on.
+    /// The largest chunk Mutter 51.1 can strand a paste on.
     static let strandingChunk = 262_144
 
     @Test("Every tail from one byte over a property through a mebibyte more is safe and closes chunks that cover it")
