@@ -31,9 +31,9 @@ public final class NSPasteboardClipboard: PlatformClipboard {
         promiseStaging = ClipboardFileStaging(label: "\(stagingLabel)-promises", root: stagingRoot)
     }
 
-    public var generation: ClipboardGeneration { ClipboardGeneration(pasteboard.changeCount) }
+    public var generation: ClipboardGeneration { pasteboard.generation }
 
-    public var ownGeneration: ClipboardGeneration? { publisher.lastWriteChangeCount.map(ClipboardGeneration.init) }
+    public var holdsOwnWrite: Bool { publisher.lastWriteChangeCount == pasteboard.changeCount }
 
     public var glance: ClipboardGlance { ClipboardSnapshotPolicy.glance(of: pasteboard.items) }
 

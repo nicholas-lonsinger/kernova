@@ -15,11 +15,12 @@ import KernovaWire
 public protocol PlatformClipboard: AnyObject {
     /// How this platform names the wire's types.
     var vocabulary: any ClipboardTypeVocabulary { get }
-    /// What the clipboard holds now: it moves at every replacement, this adapter's own included.
+    /// What the clipboard holds now: it moves at every replacement, this adapter's own included, and whenever the
+    /// clipboard comes to declare something it did not.
     var generation: ClipboardGeneration { get }
-    /// The generation this adapter's latest write left, a publication or a retraction, whether the platform took it or
-    /// refused it; nil before its first.
-    var ownGeneration: ClipboardGeneration? { get }
+    /// Whether the clipboard still holds this adapter's latest write, a publication or a retraction, whether the
+    /// platform took it or refused it: nothing has replaced it since. False before its first.
+    var holdsOwnWrite: Bool { get }
     /// What the clipboard holds now at a glance, from what it names, fetching nothing: a read of it can find it holds
     /// nothing.
     var glance: ClipboardGlance { get }
@@ -27,8 +28,8 @@ public protocol PlatformClipboard: AnyObject {
     /// got nothing.
     var onAskRefused: (@MainActor () -> Void)? { get set }
 
-    /// Calls `changed` for as long as the observation is held: at least once after each replacement, and possibly when
-    /// nothing replaced anything, so the observer tells a replacement by ``generation``. A call after a replacement
+    /// Calls `changed` for as long as the observation is held: at least once after each move of ``generation``, and
+    /// possibly when it did not move, so the observer tells a change by ``generation``. A call after a replacement
     /// comes once whatever the replacement ended — a publication, an offer's source
     /// (``ClipboardHoldingSource/whenMovedOn(_:)``) — has heard its end.
     func observe(_ changed: @escaping @MainActor () -> Void) -> any ClipboardObservation
@@ -45,13 +46,25 @@ public protocol PlatformClipboard: AnyObject {
     func retract(servingOffer token: Data, withdrawing withdrawal: ClipboardWithdrawal) -> ClipboardRetraction?
 }
 
-/// Names one state of a platform clipboard: two are equal exactly while nothing has replaced what it holds.
+/// Names one state of a platform clipboard: two are equal exactly while nothing has replaced what it holds and it
+/// declares nothing it did not. The bytes of a type it declares may still be on their way: no platform reports when
+/// they arrive.
 public struct ClipboardGeneration: Hashable, Sendable {
-    private let value: Int
+    private let count: Int
+    private let items: Int
+    private let declared: [String]
 
-    /// The generation the adapter counts as `value`.
-    public init(_ value: Int) {
-        self.value = value
+    /// The generation the adapter counts as `count`, where its count alone names what the clipboard holds.
+    public init(_ count: Int) {
+        self.init(count, items: 0, declaring: [])
+    }
+
+    /// The generation of a clipboard whose replacements the platform counts as `count`, holding `items` items, the
+    /// first declaring `declared`.
+    public init(_ count: Int, items: Int, declaring declared: [String]) {
+        self.count = count
+        self.items = items
+        self.declared = declared
     }
 }
 
@@ -276,8 +289,12 @@ public protocol ClipboardAccessHold: Sendable {
 
 /// Why a representation cannot be served.
 public enum ClipboardServeError: Error, Equatable, Sendable {
-    /// What the offer was read from is gone: the clipboard moved on, the file was removed, or the route names nothing.
-    /// The wire's `ITEM_REPRESENTATION_UNAVAILABLE`.
+    /// The clipboard no longer holds what the offer was read from (``ClipboardHoldingSource/whenMovedOn(_:)``): the
+    /// offer ends as at that move, whichever saw it first. The wire's `ITEM_OFFER_STALE`.
+    case movedOn
+    /// What the offer was read from cannot serve the route: the route names nothing, a file it names is gone, the
+    /// copy's owner refused the type, what another connection promised did not come, or the clipboard closed or the
+    /// serve was cancelled before it ended. The wire's `ITEM_REPRESENTATION_UNAVAILABLE`.
     case unavailable
     /// The source is there and could not be read, or what produces it on a pull failed to. The wire's `READ_FAILED`.
     case readFailed

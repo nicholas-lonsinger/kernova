@@ -2,11 +2,11 @@ import Foundation
 import KernovaClipboardItems
 
 /// The one poll of a pasteboard in this process: NSPasteboard posts no change notification, so whatever must hear
-/// that its change count moved observes this. A pasteboard is polled while anything observes it, and no longer
+/// that the pasteboard changed observes this. A pasteboard is polled while anything observes it, and no longer
 /// once nothing does.
 ///
 /// Each poll calls every observer, in ``Turn`` order and, within a turn, in the order they began observing; each
-/// compares the change count with a baseline of its own, which its own writes move.
+/// reads the pasteboard itself and compares what it reads with a baseline of its own.
 @MainActor
 public final class ClipboardPasteboardWatch {
     /// When an observer hears a poll, relative to the others.
@@ -53,8 +53,7 @@ public final class ClipboardPasteboardWatch {
     /// How often a pasteboard is polled.
     private static let interval: TimeInterval = 0.5
 
-    /// Held so its identity names no other pasteboard while it is watched; each observer reads its change count
-    /// itself.
+    /// Held so its identity names no other pasteboard while it is watched; each observer reads it itself.
     private let pasteboard: AnyObject
     private var observers: [Observer] = []
     private var nextID = 0

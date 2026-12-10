@@ -541,6 +541,9 @@ public final class ClipboardItemExchange {
             }
         } catch {
             switch error {
+            case .movedOn:
+                movedOn(from: source)
+                return .init(.failure(WireError(.itemOfferStale, debugDetail: "the clipboard moved on")))
             case .unavailable:
                 // What the offer was read from is gone, so it can serve nothing more: it ends.
                 if openLocal?.source === source { withdrawLocal(.unavailable) }

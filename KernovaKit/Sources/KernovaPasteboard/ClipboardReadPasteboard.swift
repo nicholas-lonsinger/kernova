@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import KernovaClipboardItems
 import KernovaKit
 
 /// The reads one pasteboard item answers, item-scoped rather than resolved
@@ -22,8 +23,9 @@ extension NSPasteboardItem: ClipboardPasteboardItemReading {}
 
 /// The read half of an `NSPasteboard`, paired with ``ClipboardWritePasteboard``.
 public protocol ClipboardReadPasteboard: AnyObject {
-    /// Monotonically increasing count of pasteboard changes — what a poll
-    /// compares to know a new snapshot is standing.
+    /// Monotonically increasing count of the pasteboard's changes of
+    /// ownership: a copy moves it as it takes the pasteboard, before it
+    /// declares or writes anything there.
     var changeCount: Int { get }
 
     /// Every item currently on the pasteboard, in order; empty when it holds
@@ -37,6 +39,20 @@ public protocol ClipboardReadPasteboard: AnyObject {
     /// What holds the grants of access to files that reading this pasteboard's `public.file-url`s takes
     /// (``PasteboardFileAccess``).
     var fileGrants: SandboxFileGrants { get }
+}
+
+extension ClipboardReadPasteboard {
+    /// What the pasteboard holds now, as a clipboard generation: its change count, then how many items it holds and
+    /// the types its first item declares, the one item a type added at the same count lands in
+    /// (`addTypes(_:owner:)`, `setData(_:forType:)`). The count is read first, so a copy landing between the reads
+    /// leaves a generation no later one equals. Nothing here moves when the bytes of a declared type arrive, nor when
+    /// a promise's receiver sets the pasteboard's paste location (docs/research/2026-12-09-pasteboard-copy-stages.md).
+    var generation: ClipboardGeneration {
+        let count = changeCount
+        let items = items
+        return ClipboardGeneration(
+            count, items: items.count, declaring: (items.first?.types ?? []).map(\.rawValue))
+    }
 }
 
 extension NSPasteboard: ClipboardReadPasteboard {

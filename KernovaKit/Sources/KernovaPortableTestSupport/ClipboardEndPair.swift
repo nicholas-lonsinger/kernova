@@ -223,7 +223,7 @@ private final class HeldReadClipboard: PlatformClipboard {
 
     var vocabulary: any ClipboardTypeVocabulary { clipboard.vocabulary }
     var generation: ClipboardGeneration { clipboard.generation }
-    var ownGeneration: ClipboardGeneration? { clipboard.ownGeneration }
+    var holdsOwnWrite: Bool { clipboard.holdsOwnWrite }
     var glance: ClipboardGlance { clipboard.glance }
 
     var onAskRefused: (@MainActor () -> Void)? {

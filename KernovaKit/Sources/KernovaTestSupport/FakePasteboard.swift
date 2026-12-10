@@ -10,7 +10,8 @@ import KernovaSynchronization
 /// the shared double both ends of the wire use. Added here: the read half, and
 /// the resident setup
 /// (`setItem`/`setItems`/`setString`) that models a *user* copying, another
-/// process's write, which an outbound poll reads. A promise
+/// process's write, which an outbound poll reads, whole or in the stages a
+/// copy reaches the pasteboard in (``takeFromAnotherProcess()``). A promise
 /// write leaves no resident bytes; a fired provider's bytes are what its item
 /// serves from afterwards, as a real `NSPasteboardItem` retains them.
 ///
@@ -19,8 +20,9 @@ import KernovaSynchronization
 /// main actor.
 public final class FakePasteboard: ClipboardPasteboard, Sendable {
     private struct State: Sendable {
-        /// Resident items — a user's own copy, one entry per pasteboard item.
-        var residents: [[(type: NSPasteboard.PasteboardType, data: Data)]] = []
+        /// Resident items — a user's own copy, one entry per pasteboard item; a type with no data is declared and
+        /// not yet written.
+        var residents: [[(type: NSPasteboard.PasteboardType, data: Data?)]] = []
         /// Bytes a fired provider resolved, which a promised item serves from.
         var resolved: [NSPasteboard.PasteboardType: Data] = [:]
         /// Every type a resident item was read for, in order.
@@ -62,10 +64,11 @@ public final class FakePasteboard: ClipboardPasteboard, Sendable {
         let writer = writer
         let sandbox = sandbox
         return state.withLock { $0.residents }.enumerated().map { index, representations in
-            let file = representations.first { $0.type == .fileURL }.flatMap {
-                URL(string: String(decoding: $0.data, as: UTF8.self))
-            }
-            return FakePasteboardItem(representations) { type in
+            let written = Dictionary(
+                representations.compactMap { representation in representation.data.map { (representation.type, $0) } },
+                uniquingKeysWith: { _, latest in latest })
+            let file = written[.fileURL].flatMap { URL(string: String(decoding: $0, as: UTF8.self)) }
+            return FakePasteboardItem(types: representations.map(\.type), bytes: written) { type in
                 state.withLock { $0.reads.append(type) }
                 guard type == .fileURL, let file else { return }
                 sandbox.read(fileURL: file, ofItem: index, at: writer.changeCount)
@@ -155,11 +158,43 @@ public final class FakePasteboard: ClipboardPasteboard, Sendable {
     @discardableResult
     public func setItems(_ items: [[(type: NSPasteboard.PasteboardType, data: Data)]]) -> Bool {
         state.withLock { state in
-            state.residents = items
+            state.residents = items.map { item in item.map { (type: $0.type, data: Optional($0.data)) } }
             state.resolved.removeAll()
         }
         writer.replaceFromAnotherProcess()
         return true
+    }
+
+    // MARK: - A copy in stages (docs/research/2026-12-09-pasteboard-copy-stages.md)
+
+    /// Another process's copy takes the pasteboard, as `declareTypes(_:owner:)` and `clearContents()` begin: the
+    /// change count moves, and the pasteboard holds no item until the copy declares one.
+    public func takeFromAnotherProcess() {
+        clearResidents()
+        writer.replaceFromAnotherProcess()
+    }
+
+    /// The copy that took the pasteboard declares `types` on its first item, after any it declared already, as
+    /// `addTypes(_:owner:)` and `setData(_:forType:)` do (`declareTypes(_:owner:)` clears the contents first),
+    /// writing none of their bytes: each reads as nothing until ``writeDeclared(_:)``. The change count stays where
+    /// the take moved it.
+    public func declareFromAnotherProcess(_ types: [NSPasteboard.PasteboardType]) {
+        state.withLock { state in
+            let declared = types.map { (type: $0, data: Data?.none) }
+            if state.residents.isEmpty { state.residents = [declared] } else { state.residents[0] += declared }
+        }
+        changed.notify()
+    }
+
+    /// The copy writes `bytes` for the types it declared: what each reads as changes, and nothing else a reader sees
+    /// does — not the change count, the items or their types.
+    public func writeDeclared(_ bytes: [NSPasteboard.PasteboardType: Data]) {
+        state.withLock { state in
+            state.residents = state.residents.map { item in
+                item.map { (type: $0.type, data: bytes[$0.type] ?? $0.data) }
+            }
+        }
+        changed.notify()
     }
 
     /// Places one item per URL, each its file URL alone — a Finder drag of

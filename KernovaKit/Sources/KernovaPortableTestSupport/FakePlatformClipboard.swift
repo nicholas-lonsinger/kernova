@@ -33,13 +33,15 @@ public final class FakePlatformClipboard: PlatformClipboard {
     public let vocabulary: any ClipboardTypeVocabulary
     public var onAskRefused: (@MainActor () -> Void)?
     public private(set) var generation = ClipboardGeneration(0)
-    public private(set) var ownGeneration: ClipboardGeneration?
+    public var holdsOwnWrite: Bool { ownGeneration == generation }
     /// What the clipboard holds now.
     public private(set) var contents = Contents.held(glance: ClipboardGlance(isEmpty: true), items: [])
     /// Every publication the clipboard took, in order.
     public private(set) var publications: [ClipboardPublication] = []
 
     private var count = 0
+    /// The generation this clipboard's latest publish or retract left.
+    private var ownGeneration: ClipboardGeneration?
     /// The holding serving what another program copied, while the clipboard holds it.
     private var holding: Holding?
     /// The publication standing, and what hears it stop standing.
@@ -206,7 +208,7 @@ public final class FakePlatformClipboard: PlatformClipboard {
 
         func serve(_ route: ClipboardRoute, byteCeiling _: UInt64) async throws(ClipboardServeError) -> ClipboardServed
         {
-            guard stands else { throw .unavailable }
+            guard stands else { throw .movedOn }
             return try await serving(route)
         }
 

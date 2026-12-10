@@ -123,13 +123,15 @@ extension ClipboardPasteboardReader {
         calledIn: [CalledInFilePromise], rule: Rule, sizeOf: (@Sendable (URL) -> Int)?,
         promiseDestination: @escaping @MainActor () throws -> URL
     ) async -> (holding: ClipboardHolding, fileAccess: PasteboardFileAccess?) {
+        // Before the items, so a copy landing meanwhile leaves the holding moved on from at once.
+        let generation = pasteboard.generation
         let pasteboardItems = pasteboard.items
         let changeCount = pasteboard.changeCount
         let grants = pasteboard.fileGrants
         let glance = ClipboardSnapshotPolicy.glance(of: pasteboardItems)
         guard glance.mayOfferSomething else {
             let nothing = PasteboardHolding(
-                origins: [], readFrom: pasteboard, at: changeCount, servingFrom: pasteboard, fileGrants: grants)
+                origins: [], readFrom: pasteboard, at: generation, servingFrom: pasteboard, fileGrants: grants)
             return (ClipboardHolding(glance: glance, items: [], source: nothing), nil)
         }
 
@@ -181,7 +183,7 @@ extension ClipboardPasteboardReader {
             }
         }.value
         let holding = PasteboardHolding(
-            origins: origins, readFrom: pasteboard, at: changeCount, servingFrom: pasteboard, promises: promises,
+            origins: origins, readFrom: pasteboard, at: generation, servingFrom: pasteboard, promises: promises,
             promiseDestination: promiseDestination, fileAccess: fileAccess, fileGrants: grants)
         return (ClipboardHolding(glance: glance, items: items, source: holding), fileAccess)
     }

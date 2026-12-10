@@ -31,7 +31,12 @@ final class PasteboardPairedClipboard: PairedClipboard {
     }
 
     func copy(_ name: String) {
-        pasteboard.setItem([(type: NSPasteboard.PasteboardType(Self.typePrefix + name), data: Data(name.utf8))])
+        pasteboard.setItem([(type: Self.type(naming: name), data: Data(name.utf8))])
+    }
+
+    /// The type of the one flavor of the copy `name` names.
+    static func type(naming name: String) -> NSPasteboard.PasteboardType {
+        NSPasteboard.PasteboardType(typePrefix + name)
     }
 
     /// A tick of the pasteboard's watch.

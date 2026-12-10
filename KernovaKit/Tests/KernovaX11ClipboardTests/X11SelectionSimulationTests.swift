@@ -1094,7 +1094,7 @@ struct World: Hashable {
                 description: "(a) serve \(id) ended after \(offset) bytes of \(String(describing: expected))")
         case .tooLarge where (expected?.count ?? 0) <= budget.serveCeiling:
             throw Violation(description: "(a) serve \(id) failed as too large, of \(String(describing: expected))")
-        case .bytes, .incremental, .tooLarge, .unavailable, .readFailed:
+        case .bytes, .incremental, .tooLarge, .movedOn, .unavailable, .readFailed:
             break
         }
     }
