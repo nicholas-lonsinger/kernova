@@ -186,6 +186,19 @@ struct ItemAdapterTests {
         #expect(error?.limit == 1_000)
     }
 
+    @Test("an INLINE pull of a file whose name is longer than NAME_MAX delivers the file's bytes")
+    func inlineFileWithLongNameDelivered() async throws {
+        let bench = try Bench()
+        try bench.makeDirectory("source")
+        // 765 bytes of UTF-8, which APFS takes as a name.
+        let path = bench.path("source/" + String(repeating: "\u{6F22}", count: 255))
+        let contents = Data("a picture's bytes".utf8)
+        guard FileManager.default.createFile(atPath: path, contents: contents) else {
+            try Test.cancel("this file system refuses a name past NAME_MAX")
+        }
+        #expect(try await bench.inlinePull(of: path) == .inline(contents))
+    }
+
     @Test("an exact path's order asks its volume through the path alone, leaving nothing there or beside it")
     func exactPathOrder() throws {
         let bench = try Bench()
@@ -353,6 +366,47 @@ final class Bench: Sendable {
         var unsent: [Data] = []
         for _ in 0..<more { unsent.append(try await read()) }
         return (sink, unsent)
+    }
+
+    /// What an INLINE pull of the file at `path`, served and landed in memory, publishes.
+    func inlinePull(of path: String) async throws -> LandedItem? {
+        let fileSystem = POSIXTreeFileSystem()
+        let source = ItemSourceAdapter(fileSystem: fileSystem, logger: Self.logger) { _, _, _, _ in
+            .success(.tree(path: path))
+        }
+        let sink = ItemSinkAdapter(fileSystem: fileSystem, decodingWorkers: 1)
+        let order = try sink.order(
+            token: Data(count: 16), item: 0, representation: 0, byteCeiling: 1 << 30, landing: .memory)
+        var representation = Representation()
+        representation.storage = .inline
+        let (sources, sourceReporter) = Inbox<ItemSourceInput>.make {
+            ItemSourceReporter(ItemConnection(role: .sessionPeer), $0)
+        }
+        let (sinks, sinkReporter) = Inbox<ItemSinkInput>.make { ItemSinkReporter(ItemConnection(role: .host), $0) }
+        source.handle(.serve(Self.id, .clipboard, order.request, representation), reporter: sourceReporter)
+        defer { source.handle(.release(Self.id), reporter: sourceReporter) }
+        sink.handle(.begin(Self.id, order, representation), reporter: sinkReporter)
+        while true {
+            source.handle(.read(Self.id, maxBytes: WireConstants.maxRawDataPayload), reporter: sourceReporter)
+            let read = try await sources.next()
+            switch read {
+            case .bytes(_, let bytes, _)?:
+                sink.handle(.bytes(Self.id, bytes), reporter: sinkReporter)
+            case .finished?:
+                sink.handle(.finish(Self.id), reporter: sinkReporter)
+            default:
+                throw SourceEnded(read: read)
+            }
+            let report = try await sinks.next()
+            guard case .consumed? = report else { throw UnexpectedReport(report: report) }
+            guard case .finished? = read else { continue }
+            let verified = try await sinks.next()
+            guard case .verified? = verified else { throw UnexpectedReport(report: verified) }
+            sink.handle(.commit(Self.id), reporter: sinkReporter)
+            let published = try await sinks.next()
+            guard case .published(_, let landed)? = published else { throw UnexpectedReport(report: published) }
+            return landed
+        }
     }
 
     /// The source answered a read with no bytes.

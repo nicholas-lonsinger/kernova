@@ -62,31 +62,30 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     ///
     /// - Parameters:
     ///   - fileSystem: The calls the reader makes.
-    ///   - root: The item's absolute path, its last component the item's name.
+    ///   - root: The item's absolute path, its last component the item's name (``ItemRootPath``).
     ///   - acceptance: What the pull accepts: its storage, its byte ceiling, and whether files go as LZ4
     ///     storage.
-    /// - Throws: ``TreeReadFailure`` when the item cannot be opened or is not one `acceptance` names.
+    /// - Throws: ``TreeReadFailure`` when `root` is not an ``ItemRootPath``, or the item cannot be opened or is not
+    ///   one `acceptance` names.
     public init(fileSystem: FileSystem, root: [UInt8], accepting acceptance: ContainerAcceptance)
         throws(TreeReadFailure)
     {
         self.fileSystem = fileSystem
         self.acceptance = acceptance
         step = .ended
-        let slash = UInt8(ascii: "/")
-        let name = Array(root.split(separator: slash, omittingEmptySubsequences: false).last ?? [])
-        let path = [name]
-        // The path's last component is the one name not read from a directory, so it is held to one path
-        // component, and the path to an absolute one, before anything resolves it.
-        guard root.first == slash, PathComponent.isValid(name) else {
-            throw TreeReadFailure(path: path, reason: .notCarried(.entry(.invalidName)))
+        guard let item = ItemRootPath(root) else {
+            let name = root.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).last ?? []
+            throw TreeReadFailure(path: [Array(name)], reason: .notCarried(.entry(.invalidName)))
         }
+        let name = item.name
+        let path = [name]
         let parent = treeRootDirectory
         let status = try Self.system(path) { () throws(TreeFileSystemError) in
-            try fileSystem.status(of: root, in: parent)
+            try fileSystem.status(of: item.bytes, in: parent)
         }
         switch (status.kind, acceptance.storage) {
         case (.directory, .folder):
-            let opened = try openDirectory(root, in: parent, listed: status, depth: 0, path: path)
+            let opened = try openDirectory(item.bytes, in: parent, listed: status, depth: 0, path: path)
             cursor = DirectoryCursor(
                 fileSystem: fileSystem, descriptor: opened.descriptor, status: opened.status, names: opened.names,
                 frame: ())
@@ -95,7 +94,7 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
             step = .walking
         case (.regular, .file), (.regular, .inline):
             let type: EntryHeader.TypeEnum = acceptance.storage == .inline ? .data : .file
-            let (read, header) = try openFile(root, in: parent, listed: status, depth: 0, path: path, as: type)
+            let (read, header) = try openFile(item.bytes, in: parent, listed: status, depth: 0, path: path, as: type)
             rootEvent = .beginFile(header)
             step = .reading(read)
         default:
@@ -573,5 +572,23 @@ extension Kernova_V2_Timespec {
         self.init()
         seconds = time.seconds
         nanoseconds = UInt32(clamping: time.nanoseconds)
+    }
+}
+
+/// The path a ``TreeReader`` opens an item by: absolute, holding no NUL, which would end it early as a C string,
+/// and its last component naming one entry — not empty, `.` or `..`. That component is held to no length:
+/// the item's own header carries no name, and APFS takes names longer than `PathComponent.maxByteCount`.
+struct ItemRootPath {
+    let bytes: [UInt8]
+    /// The last component: the item's name.
+    let name: [UInt8]
+
+    init?(_ bytes: [UInt8]) {
+        let slash = UInt8(ascii: "/")
+        guard bytes.first == slash, !bytes.contains(0), let last = bytes.lastIndex(of: slash) else { return nil }
+        let name = Array(bytes[(last + 1)...])
+        guard !name.isEmpty, name != [0x2E], name != [0x2E, 0x2E] else { return nil }
+        self.bytes = bytes
+        self.name = name
     }
 }
