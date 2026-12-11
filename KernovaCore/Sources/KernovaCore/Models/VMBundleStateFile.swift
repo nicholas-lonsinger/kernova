@@ -634,7 +634,7 @@ struct VMBundleFiles: Sendable {
         try access.watchBundleLockReleases(at: url, released)
     }
 
-    // periphery:ignore:parameters key - an access token: its type admits the caller
+    // swiffery:ignore:parameters key - an access token: its type admits the caller
     /// Applies `change` to what `file` holds on disk and replaces the file with
     /// the result, answering the value the file now holds — the commit a
     /// ``VMBundle`` makes, which only it can mint `key` for.

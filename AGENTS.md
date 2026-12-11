@@ -132,7 +132,7 @@ Every review finding — your own reading of adjacent code included — gets one
 |---|---|
 | **Fix now** | Clears the severity bar and is not separate work — fix it in this change, however much restructuring that takes |
 | **Fix later** | Clears the severity bar and is separate work: different code or logic whose fix would make this change about two things — file a GitHub issue immediately from `.github/ISSUE_TEMPLATE/review-debt.md` |
-| **Dismiss** | Everything else; a dead-code-scan false positive is dismissed with `// periphery:ignore - <reason>` on the symbol |
+| **Dismiss** | Everything else; a dead-code-scan false positive is dismissed with `// swiffery:ignore - <reason>` on the symbol |
 
 **The severity bar.** A defect clears it only if it is both **reachable** (a user doing normal things, or a supported automated flow, can actually hit it) and **consequential** (worse than cosmetic, and recovered by neither the code nor an obvious user action).
 One a user would almost never hit clears it only as a redesign that removes it by construction, never as an added check, gate, or flag; with no such redesign found it is **Dismiss**, unless it can lose user data — a disk image, a save file, a user's file — which is **Fix later** with its traced path.

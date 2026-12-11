@@ -153,7 +153,7 @@ package actor VMSession: VMSessionOperating {
 
     // MARK: - Lifecycle
 
-    // periphery:ignore:parameters execution - a capability: its type admits the caller
+    // swiffery:ignore:parameters execution - a capability: its type admits the caller
     /// Starts the guest, which `execution` admits only once its session is
     /// marked unsettled.
     func start(
@@ -220,7 +220,6 @@ package actor VMSession: VMSessionOperating {
         try vm.requestStop()
     }
 
-    // periphery:ignore:parameters grant - a capability: its type admits the caller
     package func pause(_ grant: borrowing VMGuestPause) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             vm.pause { result in
@@ -246,7 +245,6 @@ package actor VMSession: VMSessionOperating {
         return true
     }
 
-    // periphery:ignore:parameters execution - a capability: its type admits the caller
     package func resume(_ execution: borrowing VMGuestExecution) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             vm.resume { result in
@@ -288,7 +286,7 @@ package actor VMSession: VMSessionOperating {
     /// `init(virtualMachine:restoringFromImageAt:)` and `install` to be called
     /// on the virtual machine's queue — this method is where Kernova satisfies
     /// that.
-    // periphery:ignore:parameters execution - a capability: its type admits the caller
+    // swiffery:ignore:parameters execution - a capability: its type admits the caller
     func installMacOS(
         from url: URL, execution: borrowing VMGuestExecution,
         onProgress: @escaping @Sendable (Double) -> Void

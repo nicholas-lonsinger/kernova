@@ -103,9 +103,6 @@ public struct Backstop: Sendable {
                 + backstopDiagnosis(timeout: timeout, continuousElapsed: elapsed, uptimeElapsed: uptimeElapsed))
     }
 
-    // `isolation` uses the Swift `isolated` keyword to run `start` in the
-    // caller's isolation, so it is never referenced by name.
-    // periphery:ignore:parameters isolation
     /// Suspends until `start`'s `resume` runs, answering the value it was
     /// given; throws ``failure(_:)`` once the deadline passes first.
     ///

@@ -52,9 +52,6 @@ public struct OffTaskWaits: Sendable {
         }
     }
 
-    // `isolation` uses the Swift `isolated` keyword to run `wait` in the
-    // caller's isolation, so it is never referenced by name.
-    // periphery:ignore:parameters isolation
     /// Runs `wait` as the blocking overload does, suspending instead of
     /// blocking.
     @discardableResult
