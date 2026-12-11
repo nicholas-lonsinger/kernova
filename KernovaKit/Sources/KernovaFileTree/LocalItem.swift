@@ -33,11 +33,12 @@ public enum LocalItem {
             let opened = listedDirectory(path, in: treeRootDirectory, fileSystem)
         else { return 0 }
         var cursor = DirectoryCursor(
-            fileSystem: fileSystem, descriptor: opened.descriptor, status: opened.status, frame: opened.names)
+            fileSystem: fileSystem, descriptor: opened.descriptor, status: opened.status, names: opened.names,
+            frame: ())
         var total = 0
         var visited = 0
         while true {
-            guard let name = cursor.frame.popLast() else {
+            guard let name = cursor.nextName() else {
                 if cursor.isAtTop { return total }
                 guard (try? cursor.ascend()) != nil else { return total }
                 continue
@@ -50,7 +51,7 @@ public enum LocalItem {
                 total &+= Int(clamping: status.size)
             case .directory:
                 guard let child = listedDirectory(name, in: cursor.descriptor, fileSystem) else { continue }
-                cursor.descend(into: child.descriptor, status: child.status, frame: child.names)
+                cursor.descend(into: child.descriptor, status: child.status, names: child.names, frame: ())
             default:
                 continue
             }

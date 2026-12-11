@@ -455,7 +455,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
             let (descriptor, status) = try open(stagingName, in: destination, path: path)
             root = FolderBatch.Identity(status)
             cursor = DirectoryCursor(
-                fileSystem: fileSystem, descriptor: descriptor, status: status,
+                fileSystem: fileSystem, descriptor: descriptor, status: status, names: [],
                 frame: Frame(identity: FolderBatch.Identity(status), metadata: metadata))
         } else {
             try withCursor { cursor throws(TreeWriteFailure) in
@@ -464,7 +464,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
                 try system(path) { () throws(TreeFileSystemError) in try fileSystem.makeDirectory(name, in: parent) }
                 let (descriptor, status) = try open(name, in: parent, path: path)
                 cursor.descend(
-                    into: descriptor, status: status,
+                    into: descriptor, status: status, names: [],
                     frame: Frame(identity: FolderBatch.Identity(status), metadata: metadata))
             }
         }

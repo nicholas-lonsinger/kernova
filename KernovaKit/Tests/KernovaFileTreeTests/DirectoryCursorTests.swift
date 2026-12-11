@@ -14,10 +14,10 @@ struct DirectoryCursorTests {
 
         var cursor = DirectoryCursor(
             fileSystem: fileSystem, descriptor: fileSystem.hand(fileSystem.root), status: fileSystem.root.status,
-            frame: "top")
+            names: [], frame: "top")
         for name in ["a", "b"] {
             let child = try fileSystem.openDirectory(Array(name.utf8), in: cursor.descriptor)
-            cursor.descend(into: child, status: try fileSystem.status(of: child), frame: name)
+            cursor.descend(into: child, status: try fileSystem.status(of: child), names: [], frame: name)
         }
         let at = cursor.descriptor
         #expect(throws: DirectoryCursorFailure.moved) { _ = try cursor.ascend() }

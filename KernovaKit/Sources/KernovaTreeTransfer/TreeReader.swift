@@ -48,14 +48,9 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     private var step: Step
     /// The item's own entry, not yet taken.
     private var rootEvent: TreeEvent?
-    private var cursor: DirectoryCursor<FileSystem, Frame>?
+    private var cursor: DirectoryCursor<FileSystem, Void>?
     /// The names of the directories the reader is inside, the item's own first.
     private var entered: [[UInt8]] = []
-
-    /// A directory entered: the names in it not yet read, the next one last.
-    private struct Frame {
-        var pending: [[UInt8]]
-    }
 
     /// A reader of the item at the absolute path `root`, which must be what `acceptance`'s storage names: a
     /// directory for FOLDER, a regular file for FILE. The item is opened by its own path, never through the
@@ -92,8 +87,8 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
         case (.directory, .folder):
             let opened = try openDirectory(root, in: parent, listed: status, depth: 0, path: path)
             cursor = DirectoryCursor(
-                fileSystem: fileSystem, descriptor: opened.descriptor, status: opened.status,
-                frame: Frame(pending: opened.names))
+                fileSystem: fileSystem, descriptor: opened.descriptor, status: opened.status, names: opened.names,
+                frame: ())
             entered = [name]
             rootEvent = .enterDirectory(opened.header)
             step = .walking
@@ -153,7 +148,7 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     /// The event for the next name in the current directory, or for leaving it once none is left.
     private func walk() throws(TreeReadFailure) -> TreeEvent {
         guard var held = cursor.take() else { preconditionFailure("walking with no directory entered") }
-        let name = held.frame.pending.popLast()
+        let name = held.nextName()
         if name == nil && held.isAtTop {
             _ = consume held
             entered.removeLast()
@@ -178,7 +173,7 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     }
 
     /// Reads the entry `name` in the cursor's directory, entering it when it is a directory.
-    private func visit(_ name: [UInt8], in cursor: inout DirectoryCursor<FileSystem, Frame>) throws(TreeReadFailure)
+    private func visit(_ name: [UInt8], in cursor: inout DirectoryCursor<FileSystem, Void>) throws(TreeReadFailure)
         -> TreeEvent
     {
         let path = entered + [name]
@@ -190,7 +185,7 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
         switch status.kind {
         case .directory:
             let opened = try openDirectory(name, in: directory, listed: status, depth: depth, path: path)
-            cursor.descend(into: opened.descriptor, status: opened.status, frame: Frame(pending: opened.names))
+            cursor.descend(into: opened.descriptor, status: opened.status, names: opened.names, frame: ())
             entered.append(name)
             return .enterDirectory(opened.header)
         case .regular:
@@ -213,7 +208,7 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     }
 
     /// Moves the cursor up out of the directory it is in.
-    private func leave(_ cursor: inout DirectoryCursor<FileSystem, Frame>) throws(TreeReadFailure) {
+    private func leave(_ cursor: inout DirectoryCursor<FileSystem, Void>) throws(TreeReadFailure) {
         let path = entered
         do {
             _ = try cursor.ascend()
