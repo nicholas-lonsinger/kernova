@@ -163,7 +163,7 @@ struct ItemAdapterTests {
                     records.withLock { $0.append((level, segments)) }
                 })
             let error = try await bench.serveFailure(
-                .success(.tree(path: bench.path(content))), storage, logger: logger)
+                .success(.tree(path: bench.path(content))), storage, on: POSIXTreeFileSystem(), logger: logger)
             #expect(error?.code == .readFailed, "\(content)")
             #expect(error?.debugDetail == reason.description, "\(content)")
             let logged = records.withLock { $0 }
@@ -173,6 +173,17 @@ struct ItemAdapterTests {
             #expect(segments.contains(LogSegment(text: path, isPrivate: true)), "\(content): \(segments)")
             #expect(segments.contains(LogSegment(text: reason.description, isPrivate: false)), "\(content)")
         }
+    }
+
+    @Test("an INLINE pull of a file past its byte ceiling is refused TOO_LARGE before any of the file is read")
+    func inlineFilePastCeilingRefusedUnread() async throws {
+        let bench = try Bench()
+        try bench.write(Data(repeating: 7, count: 4_096), to: "source/photo.png")
+        let error = try await bench.serveFailure(
+            .success(.tree(path: bench.path("source/photo.png"))), .inline, ceiling: 1_000,
+            on: InterposedFileSystem(readFailure: EIO))
+        #expect(error?.code == .tooLarge)
+        #expect(error?.limit == 1_000)
     }
 
     @Test("an exact path's order asks its volume through the path alone, leaving nothing there or beside it")
@@ -354,12 +365,13 @@ final class Bench: Sendable {
         let report: ItemSinkInput?
     }
 
-    /// The error a serve of `content` as a representation of `storage` fails with, or nil when it does not.
+    /// The error a serve of `content` as a representation of `storage`, read through `fileSystem`, fails with, or nil
+    /// when it does not.
     func serveFailure(
         _ content: Result<ItemContent, WireError>, _ storage: Representation.Storage, ceiling: UInt64 = 1 << 30,
-        logger: KernovaLogger = Bench.logger
+        on fileSystem: some TreeFileSystem & Sendable, logger: KernovaLogger = Bench.logger
     ) async throws -> WireError? {
-        let source = ItemSourceAdapter(fileSystem: POSIXTreeFileSystem(), logger: logger) { _, _, _, _ in content }
+        let source = ItemSourceAdapter(fileSystem: fileSystem, logger: logger) { _, _, _, _ in content }
         var request = PullRequest()
         request.byteCeiling = ceiling
         var representation = Representation()

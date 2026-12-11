@@ -262,11 +262,11 @@ extension ClipboardPasteboardReader {
             let contents: ClipboardRoute?
             switch facts.kind {
             case .folder:
-                route = routes.route(.folder(origin))
+                route = routes.route(.local(origin, .folder))
                 contents = nil
             case .file:
-                route = routes.route(.file(origin))
-                contents = routes.route(.fileContents(origin))
+                route = routes.route(.local(origin, .file))
+                contents = routes.route(.local(origin, .inline))
             }
             let file = ClipboardHeldFile(
                 name: url.lastPathComponent, type: facts.type, kind: facts.kind, isImage: facts.isImage,

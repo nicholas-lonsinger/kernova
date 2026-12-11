@@ -10,9 +10,10 @@ import KernovaWire
 
 /// What an offered representation's container is made from, as its owner produces it when a pull names it.
 public enum ItemContent: Sendable, Equatable {
-    /// A FILE or FOLDER: the entry at the absolute path `path`, read through that path itself.
+    /// The entry at the absolute path `path`, read through that path itself as the pull's storage names: a FILE or
+    /// FOLDER, or an INLINE representation's bytes from a regular file, read as a FILE's are.
     case tree(path: String)
-    /// An INLINE representation's bytes.
+    /// An INLINE representation's bytes, in memory.
     case inline(Data)
 }
 

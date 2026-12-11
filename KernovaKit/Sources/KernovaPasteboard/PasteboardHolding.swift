@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import KernovaClipboardItems
-import KernovaFileTree
 import KernovaKit
 import KernovaSynchronization
 import KernovaWire
@@ -32,12 +31,8 @@ final class PasteboardHolding: ClipboardHoldingSource {
     enum Origin: Sendable {
         /// A type of a pasteboard item, read while the pasteboard still holds what was read.
         case pasteboard(item: Int, type: String)
-        /// A file's bytes, served INLINE.
-        case fileContents(ClipboardFileReach)
-        /// A regular file.
-        case file(ClipboardFileReach)
-        /// A directory.
-        case folder(ClipboardFileReach)
+        /// A file or folder, served as `storage` names it.
+        case local(ClipboardFileReach, Representation.Storage)
         /// A file promise, by its index in ``PasteboardHolding/promises``, called in on its first pull and served
         /// as `storage` names it.
         case promise(Int, Representation.Storage)
@@ -144,12 +139,11 @@ final class PasteboardHolding: ClipboardHoldingSource {
     /// (docs/research/2026-12-09-pasteboard-copy-stages.md), is a read that failed. A drop's promise was called in
     /// before its pasteboard was read, and a copy's is called in on its first serve, into a fresh directory from the
     /// reader's `promiseDestination`; every serve of a promised file serves what its call-in wrote, waiting for it as
-    /// long as its source takes, or until the task serving it is cancelled. A file's INLINE bytes are read off the
-    /// main actor, downloading the file when it is dataless (``DatalessMaterialization/on``); a FILE or FOLDER is read
-    /// by the item source serving the pull, under the grant served beside it. A copied file or folder is served from
-    /// wherever its bookmark resolves now; one whose bookmark no longer resolves is gone. What another connection
-    /// promised is pulled through that connection's puller now. Each is read whole, so the pull holds it to its
-    /// ceiling.
+    /// long as its source takes, or until the task serving it is cancelled. A file or folder, a file's INLINE bytes
+    /// included, is read by the item source serving the pull, under the grant served beside it. A copied file or
+    /// folder is served from wherever its bookmark resolves now; one whose bookmark no longer resolves is gone. What
+    /// another connection promised is pulled through that connection's puller now. A pasteboard type or another
+    /// connection's bytes are read whole, so the pull holds them to its ceiling.
     func serve(_ route: ClipboardRoute, byteCeiling _: UInt64) async throws(ClipboardServeError) -> ClipboardServed {
         guard origins.indices.contains(route.number) else { throw .unavailable }
         switch origins[route.number] {
@@ -164,22 +158,8 @@ final class PasteboardHolding: ClipboardHoldingSource {
             // The item count is part of the generation, so a pasteboard that stands still holds item `index`.
             guard let data else { throw .readFailed }
             return ClipboardServed(.bytes(data))
-        case .fileContents(let reach):
-            let grants = fileGrants
-            let read = await Task.detached { () -> Result<Data, ClipboardServeError> in
-                guard let reached = reach.reached(through: grants),
-                    (try? reached.url.checkResourceIsReachable()) == true
-                else { return .failure(.unavailable) }
-                let data = withExtendedLifetime(reached.grant) {
-                    DatalessMaterialization.on.during { try? Data(contentsOf: reached.url, options: .mappedIfSafe) }
-                }
-                return data.map { .success($0) } ?? .failure(.readFailed)
-            }.value
-            return ClipboardServed(.bytes(try read.get()))
-        case .file(let reach):
-            return try await Self.served(reach, as: .file, through: fileGrants)
-        case .folder(let reach):
-            return try await Self.served(reach, as: .folder, through: fileGrants)
+        case .local(let reach, let storage):
+            return try await Self.served(reach, as: storage, through: fileGrants)
         case .promise(let index, let storage):
             return ClipboardServed(try await Self.served(landing: callIn(index), as: storage))
         case .landing(let file, let storage):

@@ -6,7 +6,6 @@ import Foundation
 #endif
 
 import KernovaClipboardItems
-import KernovaFileTree
 import KernovaLogging
 import KernovaStaging
 import KernovaSynchronization
@@ -169,11 +168,11 @@ public final class X11SelectionClipboard: PlatformClipboard {
             case .folder:
                 ClipboardHeldFile(
                     name: file.name, type: file.type, kind: file.kind, isImage: false, promised: false,
-                    route: route(.folder(file.url)), contents: nil)
+                    route: route(.local(file.url, .folder)), contents: nil)
             case .file:
                 ClipboardHeldFile(
                     name: file.name, type: file.type, kind: file.kind, isImage: file.type.mime.hasPrefix("image/"),
-                    promised: false, route: route(.file(file.url)), contents: route(.fileContents(file.url)))
+                    promised: false, route: route(.local(file.url, .file)), contents: route(.local(file.url, .inline)))
             }
         }
         let lost = files?.lost ?? []
@@ -460,12 +459,8 @@ private final class X11HoldingSource: ClipboardHoldingSource {
     enum Origin: Sendable {
         /// A target of the holder's.
         case target(X11Atom)
-        /// A regular file the copy names.
-        case file(URL)
-        /// A folder the copy names.
-        case folder(URL)
-        /// The bytes of a regular file the copy names, served INLINE.
-        case fileContents(URL)
+        /// A file or folder the copy names, served as the storage names it.
+        case local(URL, Representation.Storage)
     }
 
     let generation: Int
@@ -487,8 +482,9 @@ private final class X11HoldingSource: ClipboardHoldingSource {
     private var stands: Bool { clipboard?.currentGeneration == generation }
 
     /// A target is read from the holder through the selection, which fails once the selection has moved on from it; a
-    /// file or folder is served from where it is now, off the main actor, as the Mac serves its own copy's
-    /// (``ClipboardServedRepresentation/local(_:as:)``), and a file's bytes read mapped.
+    /// file or folder, a file's INLINE bytes included, is served from where it is now, checked off the main actor and
+    /// read by the item source serving the pull, as the Mac serves its own copy's
+    /// (``ClipboardServedRepresentation/local(_:as:)``).
     func serve(_ route: ClipboardRoute, byteCeiling: UInt64) async throws(ClipboardServeError) -> ClipboardServed {
         guard origins.indices.contains(route.number) else { throw .unavailable }
         switch origins[route.number] {
@@ -496,12 +492,8 @@ private final class X11HoldingSource: ClipboardHoldingSource {
             guard let clipboard, let holder else { throw .unavailable }
             return ClipboardServed(
                 .bytes(try await clipboard.serve(holder, target: target, byteCeiling: byteCeiling).get()))
-        case .file(let url):
-            return ClipboardServed(try await Self.local(url, as: .file))
-        case .folder(let url):
-            return ClipboardServed(try await Self.local(url, as: .folder))
-        case .fileContents(let url):
-            return ClipboardServed(.bytes(try await Self.contents(of: url)))
+        case .local(let url, let storage):
+            return ClipboardServed(try await Self.local(url, as: storage))
         }
     }
 
@@ -523,17 +515,6 @@ private final class X11HoldingSource: ClipboardHoldingSource {
     ) async throws(ClipboardServeError) -> ClipboardServedRepresentation {
         try await Task.detached { () -> Result<ClipboardServedRepresentation, ClipboardServeError> in
             Result { () throws(ClipboardServeError) in try ClipboardServedRepresentation.local(url, as: storage) }
-        }.value.get()
-    }
-
-    /// The bytes of the regular file at `url`: ``ClipboardServeError/unavailable`` when nothing is there.
-    private static func contents(of url: URL) async throws(ClipboardServeError) -> Data {
-        try await Task.detached { () -> Result<Data, ClipboardServeError> in
-            guard (try? POSIXTreeFileSystem().status(of: Array(url.path.utf8), in: treeRootDirectory)) != nil else {
-                return .failure(.unavailable)
-            }
-            guard let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) else { return .failure(.readFailed) }
-            return .success(bytes)
         }.value.get()
     }
 }

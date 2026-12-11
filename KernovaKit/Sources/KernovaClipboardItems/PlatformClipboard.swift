@@ -262,20 +262,21 @@ public protocol ClipboardHoldingSource: AnyObject {
 public enum ClipboardServedRepresentation: Equatable, Sendable {
     /// An INLINE representation's bytes.
     case bytes(Data)
-    /// A FILE representation's regular file. Its own name is not the item's: the offer carries that.
+    /// A regular file: a FILE representation's, or the one an INLINE representation's bytes are read from as the
+    /// pull reads them. Its own name is not the item's: the offer carries that.
     case file(URL)
     /// A FOLDER representation's directory. Its own name is not the item's.
     case folder(URL)
 
-    /// What is at `url` now, served as `storage` names it: ``ClipboardServeError/unavailable`` when nothing is there,
-    /// ``ClipboardServeError/readFailed`` when it is not what `storage` names — a symlink is neither a file nor a
-    /// folder.
+    /// What is at `url` now, served as `storage` names it — a regular file for FILE or INLINE, a directory for
+    /// FOLDER: ``ClipboardServeError/unavailable`` when nothing is there, ``ClipboardServeError/readFailed`` when it
+    /// is not what `storage` names — a symlink is neither a file nor a folder.
     public static func local(_ url: URL, as storage: Representation.Storage) throws(ClipboardServeError) -> Self {
         guard let status = try? POSIXTreeFileSystem().status(of: Array(url.path.utf8), in: treeRootDirectory) else {
             throw .unavailable
         }
         switch (storage, status.kind) {
-        case (.file, .regular): return .file(url)
+        case (.file, .regular), (.inline, .regular): return .file(url)
         case (.folder, .directory): return .folder(url)
         default: throw .readFailed
         }
