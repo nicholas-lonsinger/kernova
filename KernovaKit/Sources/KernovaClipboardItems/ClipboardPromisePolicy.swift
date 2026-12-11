@@ -5,59 +5,30 @@ import FoundationEssentials
 import Foundation
 #endif
 
-import KernovaTransferProgress
 import KernovaWire
 
 /// How the far side's offer is published on this side's clipboard, decided from its metadata alone — no byte of it has
-/// crossed — before the platform's clipboard is called: which representations it publishes, under which flavor each,
-/// and whether its files fit within the bytes its pulls may still land.
+/// crossed — before the platform's clipboard is called: which representations it publishes, and under which flavor
+/// each.
 public enum ClipboardPromisePolicy {
-    /// What publishing an offer comes to.
-    public enum Plan {
-        /// Its files are over the room, and nothing else is in it: nothing is published.
-        case tooLarge
-        /// It holds nothing this clipboard carries: nothing is published.
-        case nothingToPublish
-        /// `publication`, without `filesLeftOut` files that are over the room.
-        case publish(ClipboardPublication, filesLeftOut: Int)
-    }
-
-    /// How the far side's offer `offer` of `items`, marked `concealed` and pulled through `puller`, is published when
-    /// its files may land at most `room` bytes, `vocabulary` naming its flavors.
+    /// The publication of the far side's offer `offer` of `items`, marked `concealed` and pulled through `puller`, as
+    /// `vocabulary` names its flavors; nil when it holds nothing this clipboard carries.
     ///
     /// Each item is published as each type of its representations `vocabulary` names, served by the first that has it,
     /// and, where the clipboard carries files, as its first FILE, FOLDER or FILE_OR_FOLDER; an item with none of
-    /// either is left out, and on a clipboard of one item every item after the first left in. One paste is one
-    /// operation against the consumer's deadline, so its files are measured together, each by its size estimate: a
-    /// set over the room is left out whole rather than landing 2 of 3 files, the sum saturating so an absurd total
-    /// fails rather than wraps.
-    public static func plan(
-        _ items: [OfferedItem], offer: Data, concealed: Bool, puller: any ClipboardItemPulling, room: Int,
+    /// either is left out, and on a clipboard of one item every item after the first left in.
+    public static func publication(
+        of items: [OfferedItem], offer: Data, concealed: Bool, puller: any ClipboardItemPulling,
         vocabulary: any ClipboardTypeVocabulary
-    ) -> Plan {
-        let carried = items.indices.compactMap { index in
+    ) -> ClipboardPublication? {
+        let carried = items.indices.compactMap { index -> ClipboardPublication.Item? in
             let flavors = flavors(of: items[index], servingFiles: vocabulary.carriesFiles, vocabulary)
-            return flavors.isEmpty ? nil : (index: index, flavors: flavors)
+            guard !flavors.isEmpty else { return nil }
+            return ClipboardPublication.Item(index: index, offered: items[index], flavors: flavors)
         }
-        let whole = vocabulary.carriesSeveralItems ? carried : Array(carried.prefix(1))
-        var files = 0
-        var total: UInt64 = 0
-        for (index, flavors) in whole {
-            for case .file(let representation) in flavors {
-                files += 1
-                total = total.saturatingAdding(items[index].representations[representation].sizeEstimate)
-            }
-        }
-        let fits = files == 0 || total <= UInt64(max(room, 0))
-        let published =
-            fits ? whole : whole.map { ($0.index, flavors(of: items[$0.index], servingFiles: false, vocabulary)) }
-        let publishedItems = published.compactMap { index, flavors in
-            flavors.isEmpty ? nil : ClipboardPublication.Item(index: index, offered: items[index], flavors: flavors)
-        }
-        guard !publishedItems.isEmpty else { return fits ? .nothingToPublish : .tooLarge }
-        return .publish(
-            ClipboardPublication(offer: offer, concealed: concealed, items: publishedItems, puller: puller),
-            filesLeftOut: fits ? 0 : files)
+        let published = vocabulary.carriesSeveralItems ? carried : Array(carried.prefix(1))
+        guard !published.isEmpty else { return nil }
+        return ClipboardPublication(offer: offer, concealed: concealed, items: published, puller: puller)
     }
 
     /// The flavors `item` is published as, in its order: each type `vocabulary` names among its INLINE representations,
@@ -91,14 +62,9 @@ public enum ClipboardPromisePolicy {
 public enum ClipboardOfferPublishOutcome: Equatable, Sendable {
     /// The offer holds nothing the clipboard carries: the clipboard is untouched.
     case nothingToWrite
-    /// The offer is files alone, over the paste ceiling `limitBytes`: refused whole, the clipboard untouched.
-    case tooLarge(limitBytes: Int)
     /// The clipboard holds what of the offer it carries: of every item, or on a clipboard of one item of the first it
     /// carries anything of.
     case written
-    /// The clipboard holds the offer without its `count` files: with them, the offer is over the paste ceiling
-    /// `limitBytes`.
-    case writtenWithoutFiles(count: Int, limitBytes: Int)
     /// The clipboard refused the publication: nothing of the offer was placed, and what it held is gone.
     case writeFailed
 }

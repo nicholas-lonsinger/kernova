@@ -950,20 +950,15 @@ message ClipboardPolicy {
 message ClipboardRefusal {
   enum Kind {
     KIND_UNSPECIFIED = 0;           // fallback: the OPEN is reset MALFORMED_MESSAGE
-    KIND_COPY_ITEMS_SKIPPED = 1;    // the peer offered its clipboard without `count` items, each naming a file that is gone or that it could not read
-    KIND_COPY_UNREADABLE = 2;       // its clipboard held nothing it could read — only files, none of which it could read, or a holder that did not answer: it offered nothing
-    KIND_OFFER_FILES_LEFT_OUT = 3;  // it published the host's offer without its `count` files: with them it is over `limit`, its paste ceiling
-    KIND_OFFER_TOO_LARGE = 4;       // it published nothing of the host's offer, whose files are over `limit`, its paste ceiling
+    KIND_COPY_UNREADABLE = 2;       // what holds its clipboard did not answer: it offered nothing
     KIND_OFFER_NOT_PUBLISHED = 5;   // its clipboard did not take the host's offer
     KIND_OFFER_ASK_REFUSED = 6;     // something in the peer asked its clipboard for the host's published offer, and the clipboard did not take the bytes: the asker got nothing
+    reserved 1, 3, 4;
+    reserved "KIND_COPY_ITEMS_SKIPPED", "KIND_OFFER_FILES_LEFT_OUT", "KIND_OFFER_TOO_LARGE";
   }
   Kind kind = 1;
-  // COPY_ITEMS_SKIPPED and OFFER_FILES_LEFT_OUT: at least 1, else the OPEN is
-  // reset MALFORMED_MESSAGE. 0 on every other kind.
-  uint32 count = 2;
-  // OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes. 0
-  // on every other kind.
-  uint64 limit = 3;
+  reserved 2, 3;
+  reserved "count", "limit";
 }
 
 // FeatureAdvert.params for DROP, both sides.

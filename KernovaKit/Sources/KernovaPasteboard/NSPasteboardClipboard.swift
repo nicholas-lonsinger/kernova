@@ -7,7 +7,7 @@ import KernovaStaging
 ///
 /// Several ends share one pasteboard on the host, one per VM. The watch calls each poll's observers in turns
 /// (``ClipboardPasteboardWatch/Turn``), so every end's standing write, its holdings' sources and the grants kept for
-/// what was read hear the change before any read that poll starts.
+/// what was served hear the change before any read that poll starts.
 @MainActor
 public final class NSPasteboardClipboard: PlatformClipboard {
     public let vocabulary: any ClipboardTypeVocabulary = PasteboardTypeVocabulary()
@@ -47,19 +47,15 @@ public final class NSPasteboardClipboard: PlatformClipboard {
         ClipboardPasteboardWatch.observe(pasteboard, in: .newCopies, changed)
     }
 
-    /// What the pasteboard holds (``ClipboardPasteboardReader/readCopy(from:publisher:promises:promiseDestination:sizeOf:)``),
-    /// its promises called in under a staging generation of the read's own. The grants reading it took are kept while
-    /// the pasteboard still holds the generation the read read (``PasteboardFileAccess/keepWhileStanding()``),
-    /// whatever becomes of the holding.
+    /// What the pasteboard holds (``ClipboardPasteboardReader/readCopy(from:publisher:promiseDestination:)``), its
+    /// promises called in, when served, under a staging generation of the read's own.
     public func read() async -> ClipboardReading {
         let staging = promiseStaging
         let generation = nextPromiseGeneration
         nextPromiseGeneration += 1
-        let copy = await ClipboardPasteboardReader.readCopy(
-            from: pasteboard, publisher: publisher, promises: pasteboard.filePromiseReceivers,
+        return ClipboardPasteboardReader.readCopy(
+            from: pasteboard, publisher: publisher,
             promiseDestination: { try staging.reserveScratchDirectory(generation: generation) })
-        copy.fileAccess?.keepWhileStanding()
-        return copy.reading
     }
 
     public func publish(

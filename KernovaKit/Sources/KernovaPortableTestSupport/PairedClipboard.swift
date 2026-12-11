@@ -70,7 +70,7 @@ public final class FakePairedClipboard: PairedClipboard {
         case .held(let glance, let items):
             guard !glance.isEmpty else { return .nothing }
             let types = items.flatMap { item -> [TypeDescriptor] in
-                guard case .copied(let flavors, _, _) = item else { return [] }
+                guard case .copied(let flavors, _) = item else { return [] }
                 return flavors.map(\.type)
             }
             return .user(types.map(Self.copyName).joined(separator: "+"))
@@ -88,7 +88,7 @@ public final class FakePairedClipboard: PairedClipboard {
         let bytes = Data(name.utf8)
         fake.hold(
             ClipboardGlance(isEmpty: false),
-            items: [.copied(flavors: [ClipboardHeldFlavor(type: type, route: ClipboardRoute(0))], files: [], lost: [])]
+            items: [.copied(flavors: [ClipboardHeldFlavor(type: type, route: ClipboardRoute(0))], files: [])]
         ) { route throws(ClipboardServeError) in
             guard route == ClipboardRoute(0) else { throw .unavailable }
             return ClipboardServed(.bytes(bytes))

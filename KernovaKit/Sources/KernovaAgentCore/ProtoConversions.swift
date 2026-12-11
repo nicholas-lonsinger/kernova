@@ -258,16 +258,8 @@ public struct ClipboardPolicyValue: Sendable, Equatable {
 /// `CLIPBOARD_REFUSAL`, and what the host's own clipboard end raises. Each is told from the raising side: "its offer"
 /// is the clipboard it read, "the far side's offer" the one it published.
 public enum ClipboardRefusalValue: Sendable, Equatable {
-    /// Its offer left out `count` items, each naming a file that is gone or that it could not read.
-    case copyItemsSkipped(count: Int)
-    /// Its clipboard held nothing it could read — only files, none of which it could read, or a holder that did not
-    /// answer: it offered nothing.
+    /// What holds its clipboard did not answer: it offered nothing.
     case copyUnreadable
-    /// It published the far side's offer without its `count` files: with them it is over `limitBytes`, its paste
-    /// ceiling.
-    case offerFilesLeftOut(count: Int, limitBytes: Int)
-    /// It published nothing of the far side's offer, whose files are over `limitBytes`, its paste ceiling.
-    case offerTooLarge(limitBytes: Int)
     /// Its clipboard did not take the far side's offer.
     case offerNotPublished
     /// Something on its side asked its clipboard for the far side's published offer, and the clipboard did not take
@@ -276,16 +268,11 @@ public enum ClipboardRefusalValue: Sendable, Equatable {
 
     /// A peer's `ClipboardRefusal`; nil for one the schema has reset `MALFORMED_MESSAGE`.
     init?(_ wire: Kernova_V2_ClipboardRefusal) {
-        let count = Int(wire.count)
-        let limit = Int(clamping: wire.limit)
         switch wire.kind {
-        case .copyItemsSkipped where count > 0: self = .copyItemsSkipped(count: count)
         case .copyUnreadable: self = .copyUnreadable
-        case .offerFilesLeftOut where count > 0: self = .offerFilesLeftOut(count: count, limitBytes: limit)
-        case .offerTooLarge: self = .offerTooLarge(limitBytes: limit)
         case .offerNotPublished: self = .offerNotPublished
         case .offerAskRefused: self = .offerAskRefused
-        case .copyItemsSkipped, .offerFilesLeftOut, .unspecified, .UNRECOGNIZED: return nil
+        case .unspecified, .UNRECOGNIZED: return nil
         }
     }
 
@@ -293,22 +280,9 @@ public enum ClipboardRefusalValue: Sendable, Equatable {
     var wire: Kernova_V2_ClipboardRefusal {
         var wire = Kernova_V2_ClipboardRefusal()
         switch self {
-        case .copyItemsSkipped(let count):
-            wire.kind = .copyItemsSkipped
-            wire.count = UInt32(clamping: count)
-        case .copyUnreadable:
-            wire.kind = .copyUnreadable
-        case .offerFilesLeftOut(let count, let limitBytes):
-            wire.kind = .offerFilesLeftOut
-            wire.count = UInt32(clamping: count)
-            wire.limit = UInt64(clamping: limitBytes)
-        case .offerTooLarge(let limitBytes):
-            wire.kind = .offerTooLarge
-            wire.limit = UInt64(clamping: limitBytes)
-        case .offerNotPublished:
-            wire.kind = .offerNotPublished
-        case .offerAskRefused:
-            wire.kind = .offerAskRefused
+        case .copyUnreadable: wire.kind = .copyUnreadable
+        case .offerNotPublished: wire.kind = .offerNotPublished
+        case .offerAskRefused: wire.kind = .offerAskRefused
         }
         return wire
     }

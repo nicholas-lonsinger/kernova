@@ -2546,14 +2546,6 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
 
   public var kind: Kernova_V2_ClipboardRefusal.Kind = .unspecified
 
-  /// COPY_ITEMS_SKIPPED and OFFER_FILES_LEFT_OUT: at least 1, else the OPEN is
-  /// reset MALFORMED_MESSAGE. 0 on every other kind.
-  public var count: UInt32 = 0
-
-  /// OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes. 0
-  /// on every other kind.
-  public var limit: UInt64 = 0
-
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum Kind: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -2562,17 +2554,8 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
     /// fallback: the OPEN is reset MALFORMED_MESSAGE
     case unspecified // = 0
 
-    /// the peer offered its clipboard without `count` items, each naming a file that is gone or that it could not read
-    case copyItemsSkipped // = 1
-
-    /// its clipboard held nothing it could read — only files, none of which it could read, or a holder that did not answer: it offered nothing
+    /// what holds its clipboard did not answer: it offered nothing
     case copyUnreadable // = 2
-
-    /// it published the host's offer without its `count` files: with them it is over `limit`, its paste ceiling
-    case offerFilesLeftOut // = 3
-
-    /// it published nothing of the host's offer, whose files are over `limit`, its paste ceiling
-    case offerTooLarge // = 4
 
     /// its clipboard did not take the host's offer
     case offerNotPublished // = 5
@@ -2588,10 +2571,7 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
     public init?(rawValue: Int) {
       switch rawValue {
       case 0: self = .unspecified
-      case 1: self = .copyItemsSkipped
       case 2: self = .copyUnreadable
-      case 3: self = .offerFilesLeftOut
-      case 4: self = .offerTooLarge
       case 5: self = .offerNotPublished
       case 6: self = .offerAskRefused
       default: self = .UNRECOGNIZED(rawValue)
@@ -2601,10 +2581,7 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
     public var rawValue: Int {
       switch self {
       case .unspecified: return 0
-      case .copyItemsSkipped: return 1
       case .copyUnreadable: return 2
-      case .offerFilesLeftOut: return 3
-      case .offerTooLarge: return 4
       case .offerNotPublished: return 5
       case .offerAskRefused: return 6
       case .UNRECOGNIZED(let i): return i
@@ -2614,10 +2591,7 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
     // The compiler won't synthesize support with the UNRECOGNIZED case.
     public static let allCases: [Kernova_V2_ClipboardRefusal.Kind] = [
       .unspecified,
-      .copyItemsSkipped,
       .copyUnreadable,
-      .offerFilesLeftOut,
-      .offerTooLarge,
       .offerNotPublished,
       .offerAskRefused,
     ]
@@ -5041,7 +5015,7 @@ nonisolated extension Kernova_V2_ClipboardPolicy: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Kernova_V2_ClipboardRefusal: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ClipboardRefusal"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}count\0\u{1}limit\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{b}count\0\u{b}limit\0\u{c}\u{2}\u{1}\u{c}\u{3}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5050,8 +5024,6 @@ nonisolated extension Kernova_V2_ClipboardRefusal: SwiftProtobuf.Message, SwiftP
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularEnumField(value: &self.kind) }()
-      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.count) }()
-      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.limit) }()
       default: break
       }
     }
@@ -5061,26 +5033,18 @@ nonisolated extension Kernova_V2_ClipboardRefusal: SwiftProtobuf.Message, SwiftP
     if self.kind != .unspecified {
       try visitor.visitSingularEnumField(value: self.kind, fieldNumber: 1)
     }
-    if self.count != 0 {
-      try visitor.visitSingularUInt32Field(value: self.count, fieldNumber: 2)
-    }
-    if self.limit != 0 {
-      try visitor.visitSingularUInt64Field(value: self.limit, fieldNumber: 3)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Kernova_V2_ClipboardRefusal, rhs: Kernova_V2_ClipboardRefusal) -> Bool {
     if lhs.kind != rhs.kind {return false}
-    if lhs.count != rhs.count {return false}
-    if lhs.limit != rhs.limit {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
 nonisolated extension Kernova_V2_ClipboardRefusal.Kind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0KIND_UNSPECIFIED\0\u{1}KIND_COPY_ITEMS_SKIPPED\0\u{1}KIND_COPY_UNREADABLE\0\u{1}KIND_OFFER_FILES_LEFT_OUT\0\u{1}KIND_OFFER_TOO_LARGE\0\u{1}KIND_OFFER_NOT_PUBLISHED\0\u{1}KIND_OFFER_ASK_REFUSED\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0KIND_UNSPECIFIED\0\u{2}\u{2}KIND_COPY_UNREADABLE\0\u{2}\u{3}KIND_OFFER_NOT_PUBLISHED\0\u{1}KIND_OFFER_ASK_REFUSED\0")
 }
 
 nonisolated extension Kernova_V2_DropCapability: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

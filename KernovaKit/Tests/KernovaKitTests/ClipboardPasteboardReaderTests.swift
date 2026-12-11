@@ -57,26 +57,30 @@ struct ClipboardPasteboardReaderTests {
         "PXPasteboardItemDataFileURLCookieType", "public.tiff", "NeXT TIFF v4.0 pasteboard type",
     ]
 
+    /// The offer a copy of `pasteboard` makes.
+    private func copyOffer(_ pasteboard: FakePasteboard) throws -> ClipboardLocalOffer {
+        guard case .holds(let holding) = ClipboardPasteboardReader.readCopy(from: pasteboard, publisher: .elsewhere()),
+            case .offer(let offer) = ClipboardOfferComposer.copy(of: holding, vocabulary: PasteboardTypeVocabulary())
+        else { throw TestFailure("no offer") }
+        return offer
+    }
+
     @Test(
-        "an item whose file cannot be opened, with no promise, crosses as its other types, its file and aliases left out"
+        "an item whose file cannot be opened, with no promise, still serves its other types: its file's pull fails alone"
     )
-    func unreadableFileItemCrossesAsItsData() async throws {
+    func unreadableFileItemStillServesItsData() async throws {
         let pasteboard = FakePasteboard()
         #expect(pasteboard.setItem(Self.photosCopy(naming: try unreadableFile("derivative.jpeg"))))
-        guard
-            case .holds(let holding) = await ClipboardPasteboardReader.readCopy(
-                from: pasteboard, publisher: .elsewhere(), sizeOf: nil
-            ).reading,
-            case .offer(let source, let lost) = ClipboardOfferComposer.copy(
-                of: holding, vocabulary: PasteboardTypeVocabulary())
-        else { throw TestFailure("no offer") }
-        #expect(lost.count == 1)
+        let source = try copyOffer(pasteboard)
+
         let item = try #require(source.items.first)
         #expect(source.items.count == 1)
         #expect(item.representations.compactMap(\.type.appleUTI) == Self.photosCrossing)
-        #expect(item.representations.allSatisfy { $0.storage == .inline })
+        await #expect(throws: ClipboardServeError.readFailed) {
+            try await source.serve(item: 0, representation: 0, byteCeiling: .max)
+        }
         #expect(
-            try await source.serve(item: 0, representation: 1, byteCeiling: .max).representation
+            try await source.serve(item: 0, representation: 2, byteCeiling: .max).representation
                 == .bytes(Data("jpeg".utf8)))
     }
 }

@@ -16,33 +16,26 @@ public enum ClipboardOfferComposer {
         case empty
         /// Its marks suppress an offer (``ClipboardMarks/suppressesOffer``).
         case suppressed
-        /// The offer, and the name of each file the holding names that the offer leaves out, gone or unreadable.
-        case offer(ClipboardLocalOffer, lost: [String])
-        /// It holds items, none of them offerable; `lost` names each file they name that is gone or unreadable.
-        case nothingOfferable(lost: [String])
+        /// The offer.
+        case offer(ClipboardLocalOffer)
+        /// It holds items, none of them offerable.
+        case nothingOfferable
     }
 
-    /// What a copy offers. Each file a held item names is an item of its own: its FILE or FOLDER under the name the
-    /// copy gave it, and an image file's bytes INLINE beside it when they can be served as bytes
-    /// (``ClipboardHeldFile/contents``). The held item's flavors go INLINE beside its first file — but the type that
-    /// file's image bytes serve already — or are the item alone when it holds no file; each file it lost is counted
-    /// lost either way. A relayed item is offered as it was published.
+    /// What a copy offers. Each file or folder a held item names is an item of its own, its FILE, FOLDER or
+    /// FILE_OR_FOLDER as its description says; the held item's flavors go INLINE beside its first, or are the item
+    /// alone when it names none. A relayed item is offered as it was published.
     @MainActor
     public static func copy(of holding: ClipboardHolding, vocabulary: any ClipboardTypeVocabulary) -> Outcome {
         compose(holding) { held in
             switch held {
             case .relayed(let representations):
                 return [Composed(representations.map(\.representation), routes: representations.map(\.route))]
-            case .copied(let flavors, let files, _):
+            case .copied(let flavors, let files):
                 guard !files.isEmpty else { return [Composed(inline: flavors)] }
                 return files.enumerated().map { index, file in
                     var composed = Composed(file, vocabulary: vocabulary)
-                    let inlinedImage = file.isImage ? file.contents : nil
-                    if let inlinedImage {
-                        composed.append(.inline(file.type, size: file.kind.bytes), route: inlinedImage)
-                    }
-                    guard index == 0 else { return composed }
-                    composed.append(inline: flavors.filter { inlinedImage == nil || $0.type != file.type })
+                    if index == 0 { composed.append(inline: flavors) }
                     return composed
                 }
             }
@@ -53,7 +46,7 @@ public enum ClipboardOfferComposer {
     @MainActor
     public static func drop(of holding: ClipboardHolding, vocabulary: any ClipboardTypeVocabulary) -> Outcome {
         compose(holding) { held in
-            guard case .copied(_, let files, _) = held else { return [] }
+            guard case .copied(_, let files) = held else { return [] }
             return files.map { Composed($0, vocabulary: vocabulary) }
         }
     }
@@ -72,16 +65,25 @@ public enum ClipboardOfferComposer {
             append(inline: flavors)
         }
 
-        /// `file`, FILE or FOLDER as its kind says, named as `vocabulary` names an unnamed one.
+        /// `file`: a FILE or FOLDER as its known kind says, named as `vocabulary` names an unnamed one, or a
+        /// FILE_OR_FOLDER of a file told only when served.
         init(_ file: ClipboardHeldFile, vocabulary: any ClipboardTypeVocabulary) {
-            let storage: Representation.Storage
-            switch file.kind {
-            case .file: storage = .file
-            case .folder: storage = .folder
+            switch file.description {
+            case .known(let name, let type, let kind):
+                let storage: Representation.Storage
+                switch kind {
+                case .file: storage = .file
+                case .folder: storage = .folder
+                }
+                append(
+                    .named(type, storage, size: kind.bytes, name: name, promised: file.promised, vocabulary),
+                    route: file.route)
+            case .toldWhenServed:
+                var representation = Representation()
+                representation.storage = .fileOrFolder
+                representation.promised = file.promised
+                append(representation, route: file.route)
             }
-            append(
-                .named(file.type, storage, size: file.kind.bytes, name: file.name, promised: file.promised, vocabulary),
-                route: file.route)
         }
 
         mutating func append(_ representation: Representation, route: ClipboardRoute) {
@@ -102,9 +104,7 @@ public enum ClipboardOfferComposer {
         guard holding.glance.mayOfferSomething else { return holding.glance.isEmpty ? .empty : .suppressed }
         var offered: [OfferedItem] = []
         var routes: [[ClipboardRoute]] = []
-        var lost: [String] = []
         for held in holding.items {
-            if case .copied(_, _, let itemLost) = held { lost += itemLost }
             for composed in items(held) where !composed.representations.isEmpty {
                 var item = OfferedItem()
                 item.representations = composed.representations
@@ -112,10 +112,10 @@ public enum ClipboardOfferComposer {
                 routes.append(composed.routes)
             }
         }
-        guard !offered.isEmpty else { return .nothingOfferable(lost: lost) }
-        let offer = ClipboardLocalOffer(
-            items: offered, routes: routes, concealed: holding.glance.marks.concealed, source: holding.source)
-        return .offer(offer, lost: lost)
+        guard !offered.isEmpty else { return .nothingOfferable }
+        return .offer(
+            ClipboardLocalOffer(
+                items: offered, routes: routes, concealed: holding.glance.marks.concealed, source: holding.source))
     }
 }
 

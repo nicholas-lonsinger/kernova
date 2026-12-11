@@ -38,8 +38,8 @@ struct ClipboardItemPullMainThreadTests {
         var item = OfferedItem()
         item.representations = [text]
         guard
-            case .publish(let publication, _) = ClipboardPromisePolicy.plan(
-                [item], offer: Data(repeating: 1, count: 16), concealed: false, puller: RunLoopPuller(), room: .max,
+            let publication = ClipboardPromisePolicy.publication(
+                of: [item], offer: Data(repeating: 1, count: 16), concealed: false, puller: RunLoopPuller(),
                 vocabulary: PasteboardTypeVocabulary())
         else {
             Issue.record("the text is not published")

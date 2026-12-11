@@ -69,8 +69,8 @@ public final class SessionPeerClipboard {
     }
 
     /// Takes the paste ceiling the host's policy sets, the default when it sets none, at once from any thread —
-    /// every publish and pull reads it from then on — and has the end offer at every copy while the policy runs
-    /// passthrough, otherwise only at the host's request (``ClipboardEnd/policyChanged(gate:ceilingChanged:)``).
+    /// every pull reads it from then on — and has the end offer at every copy while the policy runs passthrough,
+    /// otherwise only at the host's request (``ClipboardEnd/policyChanged(gate:)``).
     nonisolated public func apply(_ policy: PolicySnapshot) {
         let value = ClipboardPolicyValue(policy)
         let ceiling = ClipboardPasteLimit.fromPolicy(value?.maxPasteBytes ?? 0)
@@ -79,7 +79,7 @@ public final class SessionPeerClipboard {
             return held != ceiling
         }
         if changed { logger.log(.notice, "The host sets the paste ceiling to \(ceiling, privacy: .public) bytes") }
-        end.policyChanged(gate: value?.passthrough == true ? .everyCopy : .onCommand, ceilingChanged: changed)
+        end.policyChanged(gate: value?.passthrough == true ? .everyCopy : .onCommand)
     }
 
     /// Whether this session owns the console now: only then does this side offer.

@@ -84,10 +84,6 @@ public enum ClipboardTransferFailure: Equatable, Sendable {
     case itemFailed(ItemPullFailure)
     /// Some of a drop's or a drag out's items did not land, each for a reason of its own, and the others did.
     case shortfall(ItemAccount)
-    /// Items the sending side did not send whole, and the rest crossed whole;
-    /// `count` is how many. A read of a pasteboard leaves out a file it cannot
-    /// read or that is gone, the rest of its item crossing.
-    case itemsSkipped(count: Int)
     /// None of the gesture's items could be read, so nothing was sent.
     case itemsUnreadable
     /// The drop offer itself could not be sent.
@@ -96,8 +92,6 @@ public enum ClipboardTransferFailure: Equatable, Sendable {
     case dropStopped(ClipboardDropStop)
     /// The source's clipboard held nothing a copy could carry.
     case nothingToCopy
-    /// A copy was written without its `count` files: with them, the copy is over the transfer ceiling `limitBytes`.
-    case filesLeftOut(count: Int, limitBytes: Int)
     /// Something on the receiving side asked its clipboard for the copy, and the clipboard did not take the bytes, so
     /// the asker got nothing.
     case askRefused
@@ -183,7 +177,6 @@ extension ClipboardTransferFailure {
     /// missing.
     public var deliveredTheRest: Bool {
         switch self {
-        case .itemsSkipped, .filesLeftOut: true
         case .shortfall(let account): account.landed > 0
         default: false
         }

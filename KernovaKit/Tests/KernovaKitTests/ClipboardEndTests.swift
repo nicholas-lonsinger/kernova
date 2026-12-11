@@ -53,28 +53,64 @@ struct ClipboardEndTests {
         return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
     }
 
-    /// How a pull's serve comes to its end.
-    enum ServeEnding: CaseIterable, Sendable {
-        /// Its end alone.
-        case served
-        /// Its offer ending first.
-        case offerEndedFirst
-        /// The connection leaving first.
-        case linkDownFirst
+    @Test("A copy of files is offered reading none of its types' bytes and taking no grant of its files")
+    func copyReadsNothingOfItsFiles() async throws {
+        let photo = scratch.url.appendingPathComponent("photo.jpeg")
+        let document = scratch.url.appendingPathComponent("document.txt")
+        try Data("jpeg".utf8).write(to: photo)
+        try Data("text".utf8).write(to: document)
+        let pair = Pair(staging: staging.root, gate: .everyCopy)
+        try await pair.settle()
+        let pasteboard = pair.clipboard(.host).pasteboard
+        // A Photos copy, its file URL beside the image's own bytes, and a Finder copy, beside the file's name.
+        pasteboard.setItems([
+            [
+                (type: .fileURL, data: Data(photo.absoluteString.utf8)),
+                (type: NSPasteboard.PasteboardType("public.jpeg"), data: Data("jpeg".utf8)),
+            ],
+            [(type: .fileURL, data: Data(document.absoluteString.utf8)), (type: .string, data: Data("text".utf8))],
+        ])
+        pair.poll()
+        try await pair.settle()
+
+        #expect(pair.wire?.opened(.host).last?.items.count == 2)
+        #expect(pasteboard.residentReads.isEmpty)
+        #expect([photo, document].map(pasteboard.sandbox.grants(of:)) == [0, 0])
     }
 
-    @Test("A pull of a copied file holds its grant exactly until its serve ends", arguments: ServeEnding.allCases)
-    func pullHoldsItsGrantUntilItsServeEnds(ending: ServeEnding) async throws {
+    /// What comes before a pull's serve of a copied file ends.
+    enum ServeEnding: CaseIterable, Sendable {
+        /// Nothing.
+        case served
+        /// Its offer ending.
+        case offerEndedFirst
+        /// The connection leaving.
+        case linkDownFirst
+        /// A new copy replacing the one it serves.
+        case copyReplacedFirst
+    }
+
+    @Test(
+        "A pull of a copied file takes its grant, held while the copy stands and while a serve of it runs",
+        arguments: ServeEnding.allCases)
+    func pullHoldsItsGrantWhileItsCopyStandsAndItsServeRuns(ending: ServeEnding) async throws {
         let copied = scratch.url.appendingPathComponent("copied.txt")
         let (pair, offer) = try await openCopy(copied, gate: .everyCopy)
-        let sandbox = pair.clipboard(.host).pasteboard.sandbox
+        let pasteboard = pair.clipboard(.host).pasteboard
+        let sandbox = pasteboard.sandbox
         let link = try #require(pair.wire).hostLink
         let (id, request) = Self.pull(of: offer)
         let host = pair.host
+        #expect(sandbox.grants(of: copied) == 0)
 
         let served = try await offCooperativePool { host.content(id, request) }
         #expect(Self.treePath(served) == copied.resolvingSymlinksInPath().path)
         #expect(sandbox.grants(of: copied) == 1)
+        let replace = {
+            pasteboard.setString("next", forType: .string)
+            pair.poll()
+            try await pair.settle()
+        }
         switch ending {
         case .served:
             break
@@ -85,13 +121,19 @@ struct ClipboardEndTests {
         case .linkDownFirst:
             pair.linkDown()
             try await pair.settle()
+        case .copyReplacedFirst:
+            try await replace()
         }
         #expect(sandbox.grants(of: copied) == 1)
 
         host.deliver(.serveEnded(.clipboard, id, PullRequest(), .landed), on: link)
         try await drainMainQueue()
+        if ending != .copyReplacedFirst {
+            #expect(sandbox.grants(of: copied) == 1)
+            try await replace()
+        }
 
-        #expect(sandbox.grants(of: copied) == 0)
+        try await sandbox.changed.wait { sandbox.grants(of: copied) == 0 }
         #expect(sandbox.unheldGiveBacks.isEmpty)
     }
 
@@ -145,23 +187,6 @@ struct ClipboardEndTests {
     }
 
     // MARK: - The poll
-
-    @Test("A copied zero-byte file is offered like any other, with nothing left out")
-    func zeroByteFileIsOffered() async throws {
-        let pair = Pair(staging: staging.root, gate: .everyCopy)
-        try await pair.settle()
-        let empty = scratch.url.appendingPathComponent("empty.txt")
-        try Data().write(to: empty)
-        pair.clipboard(.host).pasteboard.setFiles([empty])
-        pair.poll()
-        try await pair.settle()
-
-        let offer = try #require(pair.wire?.opened(.host).last)
-        let files = offer.items.flatMap(\.representations).filter { $0.storage != .inline }
-        #expect(files.map { String(decoding: $0.name, as: UTF8.self) } == ["empty.txt"])
-        #expect(files.first?.sizeEstimate == 0)
-        #expect(readOutcomes(pair, .host) == [.offered(skipped: 0)])
-    }
 
     /// Where the poll first looks at a copy reaching the pasteboard in stages.
     enum FirstLook: CaseIterable, Sendable {

@@ -43,8 +43,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     private var poll: Poll?
     private var read: Read?
     private var nextRead = 0
-    /// The far side's offer this end published, or held back over the paste ceiling, while it is this end's
-    /// clipboard.
+    /// The far side's offer this end published, while it is this end's clipboard.
     private var published: Publication?
     private var nextPublication = 0
 
@@ -80,15 +79,11 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         let remote: ClipboardRemoteOffer
         /// Tells this publication from a later one of the same offer.
         let id: Int
-        /// The room it was cut within (``ClipboardRemoteOffer/pasteRoom``), and what
-        /// ``ClipboardEnd/pasteCeilingChanged()`` publishes it again over: this end's write with its files left out,
-        /// or, when nothing was published, the clipboard at `unwritten`, the generation it stood at then.
-        var cut: (room: UInt64, unwritten: ClipboardGeneration?)?
     }
 
     /// An end over `clipboard` offering as `gate` says, landing the far side's representations in clipboard staging
-    /// labelled `stagingLabel` under `stagingRoot`, under the paste ceiling `pasteCeiling` reads each time it is
-    /// needed, reporting on `reports`. It offers nothing until a connection carries the clipboard and it may offer.
+    /// labelled `stagingLabel` under `stagingRoot`, under the paste ceiling `pasteCeiling` reads at each pull,
+    /// reporting on `reports`. It offers nothing until a connection carries the clipboard and it may offer.
     private init(
         clipboard: any PlatformClipboard, gate: ClipboardOfferGate, stagingLabel: String,
         stagingRoot: ProcessStagingRoot, pasteCeiling: @escaping @Sendable () -> Int,
@@ -154,16 +149,6 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         rearmPoll()
     }
 
-    /// The paste ceiling may have risen: the far side's offer a lower one cut is published again, within the room it
-    /// has now, while it is still this end's clipboard and nothing has replaced what the clipboard held since.
-    public func pasteCeilingChanged() {
-        guard let published, let cut = published.cut, published.remote.pasteRoom.bytes > cut.room,
-            cut.unwritten.map({ clipboard.generation == $0 }) ?? clipboard.holdsOwnWrite
-        else { return }
-        logger.log(.notice, "The paste ceiling rose: the far side's clipboard it cut is written again")
-        publish(published.remote)
-    }
-
     // MARK: The connection, from any thread
 
     /// ``setLink(_:)``, in order with the events sent before and after it.
@@ -177,14 +162,9 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         exchange.deliver(event, on: Role.itemCalls(link))
     }
 
-    /// The far side's policy: ``setGate(_:)`` with `gate`, then — when `ceilingChanged` — ``pasteCeilingChanged()``,
-    /// in order with the events sent before and after it.
-    nonisolated public func policyChanged(gate: ClipboardOfferGate, ceilingChanged: Bool) {
-        inbox.send { [weak self] in
-            guard let self else { return }
-            setGate(gate)
-            if ceilingChanged { pasteCeilingChanged() }
-        }
+    /// The far side's policy: ``setGate(_:)`` with `gate`, in order with the events sent before and after it.
+    nonisolated public func policyChanged(gate: ClipboardOfferGate) {
+        inbox.send { [weak self] in self?.setGate(gate) }
     }
 
     /// The content of the representation of this side's offer that pull `id`'s `request` pulls
@@ -284,18 +264,15 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
             holding = held
         }
         switch ClipboardOfferComposer.copy(of: holding, vocabulary: clipboard.vocabulary) {
-        case .offer(let offer, let lost):
+        case .offer(let offer):
             let offered = exchange.offer(offer, answering: request)
-            emit(.readEnded(trigger, offered ? .offered(skipped: lost.count) : .superseded))
+            emit(.readEnded(trigger, offered ? .offered : .superseded))
         case .empty, .suppressed:
             if let request { exchange.refuseRequest(request, WireError(.clipboardNothingToCopy)) }
             emit(.readEnded(trigger, .nothingToCopy))
-        case .nothingOfferable(let lost) where lost.isEmpty:
+        case .nothingOfferable:
             if let request { exchange.refuseRequest(request, WireError(.clipboardNothingToCopy)) }
             emit(.readEnded(trigger, .nothingCarriable))
-        case .nothingOfferable:
-            if let request { exchange.refuseRequest(request, WireError(.readFailed)) }
-            emit(.readEnded(trigger, .unreadable))
         }
     }
 
@@ -309,51 +286,26 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
 
     // MARK: The far side's offer
 
-    /// Publishes the far side's offer on the clipboard, promised, within the room its pulls may still land, as
-    /// ``ClipboardPromisePolicy/plan(_:offer:concealed:puller:room:vocabulary:)`` decides: files over it are left
-    /// out, and an offer of nothing else is not published but held, for a raised ceiling to publish. The offer is let
-    /// go once its publication no longer stands — a copy over it, or a later publication — or at once when nothing
-    /// of it can be published.
+    /// Publishes the far side's offer on the clipboard, promised, as
+    /// ``ClipboardPromisePolicy/publication(of:offer:concealed:puller:vocabulary:)`` decides. Each pull lands within
+    /// the paste ceiling as it stands then. The offer is let go once its publication no longer stands — a copy over it,
+    /// or a later publication — or at once when nothing of it can be published.
     private func publish(_ remote: ClipboardRemoteOffer) {
         let id = nextPublication
         nextPublication += 1
         published = Publication(remote: remote, id: id)
-        let room = remote.pasteRoom
-        let ceiling = Int(clamping: room.ceiling)
-        let roomBytes = Int(clamping: room.bytes)
         let outcome: ClipboardOfferPublishOutcome
-        switch ClipboardPromisePolicy.plan(
-            remote.items, offer: remote.token, concealed: remote.concealed, puller: remote, room: roomBytes,
+        if let publication = ClipboardPromisePolicy.publication(
+            of: remote.items, offer: remote.token, concealed: remote.concealed, puller: remote,
             vocabulary: clipboard.vocabulary)
         {
-        case .tooLarge:
-            logger.log(
-                .notice, "An offer's files are over the \(ceiling, privacy: .public)-byte paste ceiling: not written")
-            outcome = .tooLarge(limitBytes: ceiling)
-        case .nothingToPublish:
+            let written = clipboard.publish(publication, released: { [weak self] in self?.publicationEnded(id) })
+            outcome = written ? .written : .writeFailed
+        } else {
             logger.log(.notice, "An offer promises nothing this clipboard carries: not written")
             outcome = .nothingToWrite
-        case .publish(let publication, let filesLeftOut):
-            if !clipboard.publish(publication, released: { [weak self] in self?.publicationEnded(id) }) {
-                outcome = .writeFailed
-            } else if filesLeftOut > 0 {
-                logger.log(
-                    .notice,
-                    "An offer's \(filesLeftOut, privacy: .public) file(s) are over the \(roomBytes, privacy: .public) bytes it may still land under the \(ceiling, privacy: .public)-byte paste ceiling: written without them"
-                )
-                outcome = .writtenWithoutFiles(count: filesLeftOut, limitBytes: ceiling)
-            } else {
-                outcome = .written
-            }
         }
-        switch outcome {
-        case .written:
-            break
-        case .writtenWithoutFiles:
-            published?.cut = (room.bytes, nil)
-        case .tooLarge:
-            published?.cut = (room.bytes, clipboard.generation)
-        case .nothingToWrite, .writeFailed:
+        if outcome != .written {
             published = nil
             exchange.release(remote)
         }

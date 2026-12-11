@@ -1,6 +1,5 @@
 import Foundation
 import KernovaKit
-import KernovaLogging
 import KernovaSynchronization
 
 /// The App Sandbox's grants of access to paths, counted as a Mac counts them: one count per exact path, which every
@@ -17,10 +16,6 @@ public final class FakeSandbox: Sendable {
         var readGeneration = 0
         /// The items whose file URL was read in `readGeneration`.
         var readItems: Set<Int> = []
-        var bookmarksAsked = 0
-        /// The paths whose file or folder refuses a bookmark.
-        var refusingBookmarks: Set<String> = []
-        var logged: [String] = []
     }
 
     private let state: Locked<State>
@@ -29,8 +24,7 @@ public final class FakeSandbox: Sendable {
     public let changed: AsyncGate
 
     /// The process's grants as ``SandboxFileGrants`` holds them over this sandbox: a start takes a grant and
-    /// answers that it did; a bookmark is made only of a path holding a grant whose file or folder doesn't refuse
-    /// one, and resolves to wherever its file or folder has moved since.
+    /// answers that it did.
     public let fileGrants: SandboxFileGrants
 
     /// A sandbox granting nothing yet.
@@ -54,24 +48,6 @@ public final class FakeSandbox: Sendable {
                         state.counts[path] = count - 1
                     }
                     changed.notify()
-                },
-                bookmark: { url in
-                    let path = Self.path(of: url)
-                    let made = state.withLock { state in
-                        defer { state.bookmarksAsked += 1 }
-                        return (state.counts[path] ?? 0) > 0 && !state.refusingBookmarks.contains(path)
-                    }
-                    guard made else { throw CocoaError(.fileReadUnknown) }
-                    return try url.bookmarkData()
-                },
-                resolve: { bookmark in
-                    var stale = false
-                    return try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale)
-                }),
-            logger: KernovaLogger(
-                subsystem: "app.kernova", category: "SandboxFileGrants",
-                sink: KernovaLogger.ForwardingSink { _, _, _, segments in
-                    state.withLock { $0.logged.append(segments.map(\.text).joined()) }
                 }))
     }
 
@@ -93,12 +69,6 @@ public final class FakeSandbox: Sendable {
         if first { grant(url) }
     }
 
-    /// The file or folder at `url` refuses a bookmark from now on, granted or not, as one a Mac can't open for the
-    /// access a bookmark asks does.
-    public func refuseBookmarks(of url: URL) {
-        state.withLock { _ = $0.refusingBookmarks.insert(Self.path(of: url)) }
-    }
-
     /// How many grants of `url`'s path the process holds.
     public func grants(of url: URL) -> Int {
         state.withLock { $0.counts[Self.path(of: url)] ?? 0 }
@@ -106,12 +76,6 @@ public final class FakeSandbox: Sendable {
 
     /// Each path given back while it held no grant, in order.
     public var unheldGiveBacks: [String] { state.withLock { $0.unheldGiveBacks } }
-
-    /// The text of each record the grants logged, in order.
-    public var logged: [String] { state.withLock { $0.logged } }
-
-    /// How many bookmarks were asked for, made or not.
-    public var bookmarksAsked: Int { state.withLock { $0.bookmarksAsked } }
 
     private static func take(_ url: URL, in state: Locked<State>, _ changed: AsyncGate) {
         state.withLock { $0.counts[path(of: url), default: 0] += 1 }

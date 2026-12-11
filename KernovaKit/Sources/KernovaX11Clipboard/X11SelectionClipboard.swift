@@ -119,7 +119,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
             return .holds(
                 ClipboardHolding(
                     glance: ClipboardGlance(isEmpty: held.isEmpty),
-                    items: held.isEmpty ? [] : [.copied(flavors: held, files: [], lost: [])], source: source))
+                    items: held.isEmpty ? [] : [.copied(flavors: held, files: [])], source: source))
         }
     }
 

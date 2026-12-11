@@ -466,7 +466,6 @@ if declaresAppleTargets {
         .target(
             name: "KernovaKit",
             dependencies: [
-                "KernovaLogging",
                 "KernovaSynchronization",
                 "KernovaTransferProgress",
                 "KernovaStaging",

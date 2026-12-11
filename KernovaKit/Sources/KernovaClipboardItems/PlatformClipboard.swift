@@ -159,9 +159,8 @@ public struct ClipboardMarks: Equatable, Sendable {
 /// What one item a platform clipboard holds can offer, as facts.
 public enum ClipboardHeldItem: Sendable {
     /// What a copy put there: the flavors whose bytes cross as they are, in fidelity order, none of them a mark or a
-    /// reference to a file; each file it names that this side can read; and the name of each it names that is gone or
-    /// that this side cannot read.
-    case copied(flavors: [ClipboardHeldFlavor], files: [ClipboardHeldFile], lost: [String])
+    /// reference to a file; and each file or folder it names.
+    case copied(flavors: [ClipboardHeldFlavor], files: [ClipboardHeldFile])
     /// Representations another end of this process published there, offered as they are, promised.
     case relayed([ClipboardHeldRepresentation])
 }
@@ -189,33 +188,26 @@ public struct ClipboardHeldFile: Sendable {
         case folder(estimatedBytes: Int)
     }
 
-    /// The name the copy gave it.
-    public let name: String
-    /// Its type.
-    public let type: TypeDescriptor
-    /// Whether it is a file or a folder, and its size.
-    public let kind: Kind
-    /// Whether its type is an image's.
-    public let isImage: Bool
-    /// Whether it is produced only when pulled, its size unknown until then.
+    /// What is known of it before it is served.
+    public enum Description: Sendable, Equatable {
+        /// The name it was given, its type and its kind.
+        case known(name: String, type: TypeDescriptor, kind: Kind)
+        /// Nothing: whether it is a file or a folder, and its name, are told only once it is served.
+        case toldWhenServed
+    }
+
+    /// What is known of it before it is served.
+    public let description: Description
+    /// Whether it is produced only when pulled.
     public let promised: Bool
     /// Where the file or folder is served from.
     public let route: ClipboardRoute
-    /// Where its bytes are served from as bytes; nil for a folder, or a file produced only when pulled.
-    public let contents: ClipboardRoute?
 
-    /// A file or folder named `name`, of `type`, as `kind` says, served by `route`, its bytes by `contents`.
-    public init(
-        name: String, type: TypeDescriptor, kind: Kind, isImage: Bool, promised: Bool, route: ClipboardRoute,
-        contents: ClipboardRoute?
-    ) {
-        self.name = name
-        self.type = type
-        self.kind = kind
-        self.isImage = isImage
+    /// A file or folder as `description` says, served by `route`.
+    public init(_ description: Description, promised: Bool, route: ClipboardRoute) {
+        self.description = description
         self.promised = promised
         self.route = route
-        self.contents = contents
     }
 }
 
@@ -264,6 +256,9 @@ public enum ClipboardServedRepresentation: Equatable, Sendable {
     case file(URL)
     /// A FOLDER representation's directory. Its own name is not the item's.
     case folder(URL)
+    /// A FILE_OR_FOLDER representation's regular file or directory, and the item's name, which the offer does not
+    /// carry.
+    case item(URL, name: String)
 }
 
 /// A served representation, and the hold on access its file or folder is read under: whatever reads it keeps the hold
@@ -292,11 +287,12 @@ public enum ClipboardServeError: Error, Equatable, Sendable {
     /// The clipboard no longer holds what the offer was read from (``ClipboardHoldingSource/whenMovedOn(_:)``): the
     /// offer ends as at that move, whichever saw it first. The wire's `ITEM_OFFER_STALE`.
     case movedOn
-    /// What the offer was read from cannot serve the route: the route names nothing, a file it names is gone, the
+    /// What the offer was read from cannot serve the route: the route names nothing, a dropped file is gone, the
     /// copy's owner refused the type, what another connection promised did not come, or the clipboard closed or the
     /// serve was cancelled before it ended. The wire's `ITEM_REPRESENTATION_UNAVAILABLE`.
     case unavailable
-    /// The source is there and could not be read, or what produces it on a pull failed to. The wire's `READ_FAILED`.
+    /// The source is there and could not be read, a file a copy names is gone or cannot be opened, or what produces
+    /// it on a pull failed to. The wire's `READ_FAILED`.
     case readFailed
     /// The source holds more than the pull takes, `limitBytes`. The wire's `TOO_LARGE`.
     case tooLarge(limitBytes: UInt64)

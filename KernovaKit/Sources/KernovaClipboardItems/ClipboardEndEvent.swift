@@ -106,15 +106,13 @@ public enum ClipboardOfferTrigger: Sendable, Equatable {
 
 /// What a read of a side's clipboard came to.
 public enum ClipboardReadOutcome: Sendable, Equatable {
-    /// It is offered, but for `skipped` of its items, each naming a file that is gone or could not be read.
-    case offered(skipped: Int)
+    /// It is offered.
+    case offered
     /// The clipboard is empty, or marked transient or auto-generated.
     case nothingToCopy
-    /// The clipboard holds items, none of them anything an offer carries, and none naming a file that is
-    /// gone or could not be read.
+    /// The clipboard holds items, none of them anything an offer carries.
     case nothingCarriable
-    /// Nothing the clipboard holds could be read: its items name files, none of which could be read, and hold nothing
-    /// else, or what holds it did not answer.
+    /// What holds the clipboard did not answer.
     case unreadable
     /// The clipboard holds this end's publication of the far side's offer, which the far side holds already.
     case heldByFarSide
@@ -161,14 +159,8 @@ extension ClipboardEndEvent {
     /// it — the host's own pull, or its serve of the guest's; a retraction is logged, never reported.
     var refusal: ClipboardRefusalValue? {
         switch self {
-        case .readEnded(_, .offered(let skipped)) where skipped > 0:
-            .copyItemsSkipped(count: skipped)
         case .readEnded(.copy, .unreadable), .readEnded(.command, .unreadable):
             .copyUnreadable
-        case .published(.writtenWithoutFiles(let count, let limitBytes)):
-            .offerFilesLeftOut(count: count, limitBytes: limitBytes)
-        case .published(.tooLarge(let limitBytes)):
-            .offerTooLarge(limitBytes: limitBytes)
         case .published(.writeFailed):
             .offerNotPublished
         case .askRefused:
@@ -214,11 +206,7 @@ extension ClipboardRefusalValue {
             case .guest: (.copy, .forward)
             }
         return switch self {
-        case .copyItemsSkipped(let count): (ownCopy, .itemsSkipped(count: count))
         case .copyUnreadable: (ownCopy, .itemsUnreadable)
-        case .offerFilesLeftOut(let count, let limitBytes):
-            (farCopy, .filesLeftOut(count: count, limitBytes: limitBytes))
-        case .offerTooLarge(let limitBytes): (farCopy, .tooLarge(limitBytes: limitBytes))
         case .offerNotPublished: (farCopy, .transferFailed)
         case .offerAskRefused: (farCopy, .askRefused)
         }

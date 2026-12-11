@@ -1,5 +1,4 @@
 import Foundation
-import KernovaLogging
 import KernovaSynchronization
 
 /// The grants of sandbox access to files and folders this process starts and takes, counted by path: a
@@ -21,39 +20,16 @@ public final class SandboxFileGrants: Sendable {
         public var start: @Sendable (URL) -> Bool
         /// Gives back one grant of the URL's path.
         public var stop: @Sendable (URL) -> Void
-        /// A security-scoped bookmark granting read access to the file or folder at the URL, or the error this
-        /// process can't make one for.
-        public var bookmark: @Sendable (URL) throws -> Data
-        /// The security-scoped URL of the file or folder a bookmark names now, or nil when it no longer resolves.
-        public var resolve: @Sendable (Data) -> URL?
 
-        /// Calls that make `start`, `stop`, `bookmark` and `resolve`.
-        public init(
-            start: @escaping @Sendable (URL) -> Bool, stop: @escaping @Sendable (URL) -> Void,
-            bookmark: @escaping @Sendable (URL) throws -> Data, resolve: @escaping @Sendable (Data) -> URL?
-        ) {
+        /// Calls that make `start` and `stop`.
+        public init(start: @escaping @Sendable (URL) -> Bool, stop: @escaping @Sendable (URL) -> Void) {
             self.start = start
             self.stop = stop
-            self.bookmark = bookmark
-            self.resolve = resolve
         }
 
         /// The App Sandbox's.
         public static let system = Platform(
-            start: { $0.startAccessingSecurityScopedResource() }, stop: { $0.stopAccessingSecurityScopedResource() },
-            // A bookmark of `.withSecurityScope` alone asks for read-write access, which a file the process can only
-            // read refuses (docs/research/2026-11-18-pasteboard-file-grants.md).
-            bookmark: {
-                try $0.bookmarkData(
-                    options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
-                    includingResourceValuesForKeys: nil)
-            },
-            resolve: { bookmark in
-                var stale = false
-                return try? URL(
-                    resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI, .withoutMounting],
-                    relativeTo: nil, bookmarkDataIsStale: &stale)
-            })
+            start: { $0.startAccessingSecurityScopedResource() }, stop: { $0.stopAccessingSecurityScopedResource() })
     }
 
     /// One grant this process holds of `url`'s path, given back once: at ``release()``, or once nothing holds it.
@@ -97,16 +73,10 @@ public final class SandboxFileGrants: Sendable {
 
     private let platform: Platform
     private let paths = Locked<[String: Holders]>([:])
-    /// Where a grant held for a file that couldn't be bookmarked is reported.
-    package let logger: KernovaLogger
 
-    /// Grants that `platform` takes and gives back, reported through `logger`.
-    public init(
-        _ platform: Platform,
-        logger: KernovaLogger = KernovaLogger(subsystem: "app.kernova", category: "SandboxFileGrants")
-    ) {
+    /// Grants that `platform` takes and gives back.
+    public init(_ platform: Platform) {
         self.platform = platform
-        self.logger = logger
     }
 
     /// Starts access to the security-scoped `url`: the grant it took, or nil when it took none.
@@ -117,20 +87,6 @@ public final class SandboxFileGrants: Sendable {
             paths[path, default: Holders()].count += 1
             return Grant(url: url, path: path, grants: self, started: true)
         }
-    }
-
-    /// A security-scoped bookmark granting read access to the file or folder at `url`, which this process makes only
-    /// while it holds a grant of it.
-    public func bookmark(of url: URL) throws -> Data {
-        try platform.bookmark(url)
-    }
-
-    /// The file or folder `bookmark` names now, wherever it has moved since: its URL, and the grant started for it,
-    /// nil for one that needs none, which whatever reads it holds until it has. Nil when the bookmark no longer
-    /// resolves.
-    public func reach(_ bookmark: Data) -> (url: URL, grant: Grant?)? {
-        guard let url = platform.resolve(bookmark) else { return nil }
-        return (url, startAccessing(url))
     }
 
     /// The grant a pasteboard read took of the file or folder `url` names.
@@ -156,7 +112,7 @@ public final class SandboxFileGrants: Sendable {
         }
     }
 
-    /// `url`'s path as it stands, its links resolved, so a bookmark's URL and a pasteboard's name one path alike.
+    /// `url`'s path as it stands, its links resolved, so a started access's URL and a pasteboard's name one path alike.
     private static func path(of url: URL) -> String {
         url.resolvingSymlinksInPath().path
     }

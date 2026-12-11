@@ -63,16 +63,20 @@ public final class FakePasteboard: ClipboardPasteboard, Sendable {
         }
         let writer = writer
         let sandbox = sandbox
+        let fetchedAt = writer.changeCount
         return state.withLock { $0.residents }.enumerated().map { index, representations in
             let written = Dictionary(
                 representations.compactMap { representation in representation.data.map { (representation.type, $0) } },
                 uniquingKeysWith: { _, latest in latest })
             let file = written[.fileURL].flatMap { URL(string: String(decoding: $0, as: UTF8.self)) }
-            return FakePasteboardItem(types: representations.map(\.type), bytes: written) { type in
-                state.withLock { $0.reads.append(type) }
-                guard type == .fileURL, let file else { return }
-                sandbox.read(fileURL: file, ofItem: index, at: writer.changeCount)
-            }
+            return FakePasteboardItem(
+                types: representations.map(\.type), bytes: written,
+                onRead: { type in
+                    state.withLock { $0.reads.append(type) }
+                    guard type == .fileURL, let file else { return }
+                    sandbox.read(fileURL: file, ofItem: index, at: fetchedAt)
+                },
+                standing: { writer.changeCount == fetchedAt })
         }
     }
 

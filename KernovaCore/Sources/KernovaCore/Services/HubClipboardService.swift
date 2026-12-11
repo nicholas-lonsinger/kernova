@@ -93,11 +93,6 @@ final class HubClipboardService {
         withMutation(keyPath: \.gate) { end.setGate(gate) }
     }
 
-    /// The paste ceiling may have risen.
-    func pasteCeilingChanged() {
-        end.pasteCeilingChanged()
-    }
-
     nonisolated private func link(to peer: PeerHandle) -> HubClipboardLink? {
         guard let hub = hub.withLock({ $0 }) else {
             assertionFailure("a console peer before the hub was attached")

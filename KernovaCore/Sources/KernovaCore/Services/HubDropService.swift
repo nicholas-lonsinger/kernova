@@ -124,12 +124,11 @@ package final class HubDropService: Sendable {
             promised = promises.flatMap(\.files)
         }
         Task { @MainActor [self, staging, promises, promised] in
-            let outcome = ClipboardOfferComposer.drop(
-                of: await ClipboardPasteboardReader.readDrop(from: pasteboard, promises: promises),
-                vocabulary: PasteboardTypeVocabulary())
-            guard case .offer(let source, let lost) = outcome else {
+            let (holding, lost) = await ClipboardPasteboardReader.readDrop(from: pasteboard, promises: promises)
+            let outcome = ClipboardOfferComposer.drop(of: holding, vocabulary: PasteboardTypeVocabulary())
+            guard case .offer(let source) = outcome else {
                 release(staging, after: promised)
-                guard case .nothingOfferable(let lost) = outcome, !lost.isEmpty else {
+                guard case .nothingOfferable = outcome, !lost.isEmpty else {
                     return report(.itemsUnreadable, to: peerName)
                 }
                 let account = Self.tally(leavingOut: lost, after: 0).account(items: lost.count)
@@ -344,6 +343,8 @@ package final class HubDropService: Sendable {
         switch served.representation {
         case .file(let url), .folder(let url):
             return .init(.success(.tree(path: url.path)), access: served.access)
+        case .item(let url, let name):
+            return .init(.success(.tree(path: url.path, name: Data(name.utf8))), access: served.access)
         case .bytes(let data):
             return .init(.success(.inline(data)))
         }

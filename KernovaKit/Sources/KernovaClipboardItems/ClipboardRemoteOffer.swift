@@ -21,8 +21,8 @@ import KernovaWire
 ///
 /// A representation is pulled once and kept for every later ask whose limit admits it, so a paste served before
 /// the offer ended still serves after. Its pulls together land no more than the paste ceiling as it stands when
-/// each lands: one budget the sink charges each landed byte to, which is also the room its write is planned
-/// within (``pasteRoom``). Ending the offer here cancels every pull still running and fails everyone waiting on one.
+/// each lands: one budget the sink charges each landed byte to. Ending the offer here cancels every pull still
+/// running and fails everyone waiting on one.
 ///
 /// Given readouts — at the host, which shows every transfer of a VM's clipboard — its pulls report as a paste, on one
 /// readout per run of them
@@ -156,13 +156,6 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         self.readouts = readouts
         self.landed = landed
         self.cancelled = cancelled
-    }
-
-    /// The paste ceiling as it stands now, and the bytes the offer's pulls may still land under it — that ceiling,
-    /// less what they landed — from one read of the ceiling.
-    var pasteRoom: (ceiling: UInt64, bytes: UInt64) {
-        let standing = budget.standing
-        return (standing.limit, standing.remaining)
     }
 
     // MARK: ClipboardItemPulling
