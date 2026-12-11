@@ -1,6 +1,5 @@
 import Cocoa
 import KernovaCommandModel
-import KernovaCore
 import KernovaLogging
 
 /// One shared directory, as a verb a script runs names it: the VM that shares
@@ -12,8 +11,8 @@ struct VMSharedDirectoryAddress: Sendable {
 }
 
 /// One folder a VM shares with its guest, as the scripting dictionary's
-/// `shared directory`, each ``SharedDirectorySummary`` field read by the key
-/// ``key(carrying:)`` names.
+/// `shared directory`, each ``SharedDirectorySummary`` field read by a key
+/// of its own.
 ///
 /// A copy of one read, like ``VMScriptObject``: the VM lists its shares afresh
 /// on every specifier evaluation. Every property is read only.
@@ -40,17 +39,6 @@ package final class VMSharedDirectoryScriptObject: NSObject {
     @objc var path: String { share.path }
 
     @objc var readOnly: Bool { share.readOnly }
-
-    /// The Cocoa key of the property the dictionary reads `field` by — the key
-    /// `Kernova.sdef` gives that term, which `KernovaScriptingDefinitionTests`
-    /// checks.
-    static func key(carrying field: SharedDirectorySummary.Field) -> String {
-        switch field {
-        case .name: #keyPath(VMSharedDirectoryScriptObject.name)
-        case .path: #keyPath(VMSharedDirectoryScriptObject.path)
-        case .readOnly: #keyPath(VMSharedDirectoryScriptObject.readOnly)
-        }
-    }
 
     // MARK: - Specifier
 

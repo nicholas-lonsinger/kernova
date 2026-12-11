@@ -8,7 +8,7 @@ import Foundation
 /// its sender is owed the version answer, not a decoding failure.
 public struct VMCommandVersionHeader: Decodable, Sendable {
     /// The vocabulary the frame is written in.
-    public let protocolVersion: Int
+    let protocolVersion: Int
 
     /// Reads the version of the frame in `data`.
     public static func protocolVersion(of data: Data) throws -> Int {

@@ -9,7 +9,7 @@ import Foundation
 /// all. Every caller refuses the same way rather than truncating.
 public enum UnixSocketAddress {
     /// Largest path `sockaddr_un.sun_path` holds, including the NUL terminator.
-    public static let maxPathLength = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
+    static let maxPathLength = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
 
     /// Why a path cannot become an address.
     public enum Failure: Error, Sendable, Equatable {

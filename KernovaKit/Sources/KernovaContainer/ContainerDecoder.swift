@@ -11,9 +11,9 @@ import SwiftProtobuf
 /// yet decompressed.
 public struct AdmittedLZ4Chunk: Equatable, Sendable {
     /// The LZ4 block.
-    public let block: Data
+    let block: Data
     /// The bytes it decompresses to, which the sequence admitted.
-    public let decompressedSize: Int
+    let decompressedSize: Int
 
     /// The chunk's bytes. Pure, so it may run on any thread; it allocates `decompressedSize` bytes and no more.
     ///

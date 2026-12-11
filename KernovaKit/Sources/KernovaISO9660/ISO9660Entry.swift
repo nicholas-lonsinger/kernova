@@ -5,17 +5,17 @@ public struct ISO9660Entry: Sendable {
 
     /// The name a Rock Ridge reader shows: any bytes but `/` and NUL, at most
     /// ``maximumNameLength`` of them in UTF-8, and neither `.` nor `..`.
-    public var name: String
+    var name: String
     /// The POSIX permission bits, at most `0o7777`.
-    public var permissions: UInt16
+    var permissions: UInt16
     /// How many bytes ``contents`` writes.
-    public var size: UInt64
+    var size: UInt64
     /// Writes the file's bytes, in order and in pieces of any size, to the sink it is handed. The writer
     /// calls it once, when the file's turn in the image comes, so the file is never held whole.
-    public var contents: @Sendable (_ sink: Sink) throws -> Void
+    var contents: @Sendable (_ sink: Sink) throws -> Void
 
     /// The longest name, in UTF-8 bytes: the most a directory record holds beside its other entries.
-    public static let maximumNameLength = 128
+    static let maximumNameLength = 128
 
     /// A file named `name` with `permissions`, whose `size` bytes `contents` writes.
     public init(
@@ -36,17 +36,17 @@ public struct ISO9660Entry: Sendable {
 /// A moment an image records, in UTC.
 public struct ISO9660Date: Sendable, Equatable {
     /// The year, 1900 to 2155.
-    public var year: Int
+    var year: Int
     /// The month, 1 to 12.
-    public var month: Int
+    var month: Int
     /// The day of the month, from 1.
-    public var day: Int
+    var day: Int
     /// The hour, 0 to 23.
-    public var hour: Int
+    var hour: Int
     /// The minute, 0 to 59.
-    public var minute: Int
+    var minute: Int
     /// The second, 0 to 59.
-    public var second: Int
+    var second: Int
 
     /// The moment `year`-`month`-`day` `hour`:`minute`:`second` UTC; `year` from 1900 to 2155.
     public init(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0, second: Int = 0) {

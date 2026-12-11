@@ -89,11 +89,6 @@ package final class VMNetworkDirectory {
         return networks
     }
 
-    /// The network `id` identifies, `nil` when the library lists none.
-    func network(withID id: UUID) -> VMNamedNetwork? {
-        state.listed?.first { $0.id == id }
-    }
-
     /// The listed network a VM under `configuration` joins, `nil` where it
     /// joins none — a mode's common network, its own, or a named network the
     /// library does not list in the VM's mode.

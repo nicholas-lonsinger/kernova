@@ -21,18 +21,18 @@ import KernovaWire
 /// runs the slot its install runs. It exits 0, staying stopped, once `current` is gone with its install.
 public final class MacAgentPeer: Sendable {
     /// The status a peer exits with to relaunch.
-    public static let relaunchStatus: Int32 = 75
+    static let relaunchStatus: Int32 = 75
 
     /// The lander of the macOS agent's payloads: the app bundle, an update's checked against the running agent's
     /// launch requirement and then self-tested through its executable.
-    public static let lander = ContainerTreeLander(
+    static let lander = ContainerTreeLander(
         itemName: MacInstallLayout.appName, selfTestExecutable: MacInstallLayout.executable,
         system: ContainerTreeLander.System(launchRefusal: { LaunchRequirement.refusal(ofBundleAt: $0) }))
 
     private static let logger = KernovaLogger(subsystem: "app.kernova.macosagent", category: "Peer")
 
     /// What it claims.
-    public let claim: PeerClaim
+    let claim: PeerClaim
     private let runtime: PeerAgentRuntime
     private let power: MacPowerAdapter
     private let watcher: Locked<SlotLinkWatcher?> = Locked(nil)

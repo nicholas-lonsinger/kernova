@@ -193,13 +193,13 @@ public enum TreeEntryTarget: Hashable, Sendable {
 /// created.
 public struct TreeEntryAttributes: Hashable, Sendable {
     /// The permission and set-id bits, `0o7777` at most.
-    public var permissions: UInt32?
+    var permissions: UInt32?
     /// The BSD file flags.
-    public var flags: UInt32?
+    var flags: UInt32?
     /// When the contents last changed.
-    public var modificationTime: FileTime?
+    var modificationTime: FileTime?
     /// When the entry was created.
-    public var birthTime: FileTime?
+    var birthTime: FileTime?
 
     /// Attributes of the given values.
     public init(
@@ -216,7 +216,7 @@ public struct TreeEntryAttributes: Hashable, Sendable {
     public var isEmpty: Bool { self == TreeEntryAttributes() }
 
     /// Each attribute on its own, so a target refusing one refuses no other.
-    public var separated: [TreeEntryAttributes] {
+    var separated: [TreeEntryAttributes] {
         [
             permissions.map { TreeEntryAttributes(permissions: $0) },
             flags.map { TreeEntryAttributes(flags: $0) },
@@ -251,7 +251,7 @@ public enum FileKind: Hashable, Sendable {
 
     /// The kind the type bits of a POSIX `st_mode` name — the same values on
     /// every POSIX system.
-    public init(mode: UInt32) {
+    init(mode: UInt32) {
         switch mode & 0o170000 {
         case 0o100000: self = .regular
         case 0o040000: self = .directory
@@ -296,7 +296,7 @@ public struct FileStatus: Hashable, Sendable {
     /// The owning group's ID.
     public var group: UInt32
     /// The device a character or block device names, as the OS encodes it.
-    public var specialDevice: UInt64
+    var specialDevice: UInt64
     /// The BSD file flags; `0` where the OS keeps none.
     public var flags: UInt32
     /// Whether the file is stored compressed: Darwin's `UF_COMPRESSED`.

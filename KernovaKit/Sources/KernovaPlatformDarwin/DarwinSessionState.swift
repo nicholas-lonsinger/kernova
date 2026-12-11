@@ -25,7 +25,7 @@ public enum DarwinSessionState {
     }
 
     /// The process's audit session id, the macOS session identifier (`getaudit_addr(2)`).
-    public static var auditSessionID: Int32? {
+    static var auditSessionID: Int32? {
         var info = auditinfo_addr()
         guard getaudit_addr(&info, Int32(MemoryLayout<auditinfo_addr>.size)) == 0 else { return nil }
         return info.ai_asid
@@ -36,7 +36,7 @@ public enum DarwinSessionState {
     ///
     /// On names no session: the console's audit session id, which the session peers report as theirs, is not
     /// among what `SCDynamicStoreCopyConsoleUser` returns (a user name, uid and gid).
-    public static func systemPeer(consoleUser: String?) -> PeerSessionState {
+    static func systemPeer(consoleUser: String?) -> PeerSessionState {
         guard let consoleUser, !consoleUser.isEmpty, consoleUser != loginWindowUser else {
             return PeerSessionState(console: .off)
         }
@@ -47,14 +47,14 @@ public enum DarwinSessionState {
     static let loginWindowUser = "loginwindow"
 
     /// The console's user and uid now; nil with none.
-    public static func consoleUser() -> (name: String, uid: uid_t)? {
+    static func consoleUser() -> (name: String, uid: uid_t)? {
         var uid: uid_t = 0
         guard let name = SCDynamicStoreCopyConsoleUser(nil, &uid, nil) as String? else { return nil }
         return (name, uid)
     }
 
     /// The uid of the user at the console now; nil at the login window or with no user.
-    public static func consoleUserID() -> uid_t? {
+    static func consoleUserID() -> uid_t? {
         guard let user = consoleUser(), user.name != loginWindowUser, user.uid != 0 else { return nil }
         return user.uid
     }

@@ -191,5 +191,5 @@ public final class PasteboardFileAccess {
     }
 
     /// Whether this holds any grant.
-    public var holdsGrants: Bool { !granted.isEmpty }
+    var holdsGrants: Bool { !granted.isEmpty }
 }

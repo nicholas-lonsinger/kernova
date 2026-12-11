@@ -153,7 +153,7 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
     /// which `assemble` turns into the value; absence reads as `empty()`, or
     /// as no file at all when `empty` is `nil`.
     private static func coded<Record: Codable & Sendable>(
-        _ id: VMBundleStateFileID, as record: Record.Type, empty: (@Sendable () -> Value)?,
+        _ id: VMBundleStateFileID, empty: (@Sendable () -> Value)?,
         assemble: @escaping @Sendable (Record, any VMBundleFileReading) -> Value,
         encode: @escaping @Sendable (Value) -> Record
     ) -> Self {
@@ -179,7 +179,7 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
     private static func coded(
         _ id: VMBundleStateFileID, empty: (@Sendable () -> Value)?
     ) -> Self where Value: Codable {
-        coded(id, as: Value.self, empty: empty, assemble: { record, _ in record }, encode: { $0 })
+        coded(id, empty: empty, assemble: { record, _ in record }, encode: { $0 })
     }
 }
 
@@ -189,7 +189,7 @@ extension VMBundleStateFile where Value == VMConfiguration {
     /// The configuration snapshot `id` was taken under.
     static func snapshotConfiguration(id: UUID) -> Self {
         coded(
-            .snapshotConfiguration(id), as: VMSnapshotConfigurationRecord.self, empty: nil,
+            .snapshotConfiguration(id), empty: nil,
             assemble: { record, _ in record.configuration },
             encode: { VMSnapshotConfigurationRecord(configuration: $0) })
     }
@@ -291,7 +291,7 @@ extension VMBundleStateFile where Value == VMSnapshotManifest {
     /// manifest does not repeat it.
     static var snapshotManifest: Self {
         coded(
-            .snapshotManifest, as: VMSnapshotManifestRecord.self, empty: { VMSnapshotManifest() },
+            .snapshotManifest, empty: { VMSnapshotManifest() },
             assemble: { record, files in
                 assembled(record, reads: record.snapshots.map { VMSnapshotConfigurationRead(of: $0.id, in: files) })
             },
@@ -634,7 +634,7 @@ struct VMBundleFiles: Sendable {
         try access.watchBundleLockReleases(at: url, released)
     }
 
-    // periphery:ignore:parameters key - an access token: its type admits the caller
+    // swiffery:ignore:parameters key - an access token: its type admits the caller
     /// Applies `change` to what `file` holds on disk and replaces the file with
     /// the result, answering the value the file now holds — the commit a
     /// ``VMBundle`` makes, which only it can mint `key` for.

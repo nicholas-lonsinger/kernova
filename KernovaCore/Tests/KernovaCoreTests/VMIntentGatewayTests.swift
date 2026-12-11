@@ -162,7 +162,6 @@ struct VMIntentGatewayTests {
         }
         for status in VMAgentLineStatus.allCases {
             #expect(VMGuestAgentLineStatus(status).rawValue == status.rawValue)
-            #expect(VMGuestAgentLineStatus(status).lineStatus == status)
         }
         for role in VMAgentRole.allCases {
             #expect(VMGuestAgentRole(role).rawValue == role.rawValue)

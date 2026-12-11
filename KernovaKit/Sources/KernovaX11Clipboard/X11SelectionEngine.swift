@@ -25,7 +25,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
     /// How long a transfer waits on another client, in ``Input/tick``s, which come every ``tickNanoseconds`` while
     /// ``waitsOnClock``.
     public struct Deadlines: Hashable, Sendable {
-        public var tickNanoseconds: UInt64
+        var tickNanoseconds: UInt64
         /// A transfer whose other client is quiet through this many ticks ends as abandoned.
         public var quietTicks: Int
         /// This many ticks after ``Input/close``, every transfer still in flight ends as abandoned and the close
@@ -44,9 +44,9 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     /// A target a publication is offered as, and the representation of the far side's item that serves it.
     public struct Offered: Hashable, Sendable {
-        public let target: X11Atom
-        public let item: Int
-        public let representation: Int
+        let target: X11Atom
+        let item: Int
+        let representation: Int
 
         public init(target: X11Atom, item: Int, representation: Int) {
             self.target = target
@@ -71,7 +71,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     /// One flavor a holding offers, and the target that serves it.
     public struct Flavor: Hashable, Sendable {
-        public let mime: String
+        let mime: String
         public let target: X11Atom
     }
 
@@ -396,7 +396,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
     }
 
     /// The period of ``Input/tick``.
-    public var tickNanoseconds: UInt64 { deadlines.tickNanoseconds }
+    var tickNanoseconds: UInt64 { deadlines.tickNanoseconds }
 
     /// Whether a transfer or a close is in flight, which ``Input/tick`` moves on.
     public var waitsOnClock: Bool {
@@ -419,7 +419,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
     public var ownGeneration: Int? { ownCount }
 
     /// Whether the selection holds nothing carried, and whether what it holds is concealed.
-    public var glance: (isEmpty: Bool, concealed: Bool) {
+    var glance: (isEmpty: Bool, concealed: Bool) {
         switch standing {
         case .publication(let publication): (false, publication.concealed)
         case .others(let holder): (flavors(of: holder).isEmpty && !holder.listsFiles, false)

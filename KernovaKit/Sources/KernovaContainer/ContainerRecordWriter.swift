@@ -10,10 +10,10 @@ import KernovaWire
 /// when its record comes out smaller than the raw chunk's.
 public struct ChunkCompressionPolicy: Equatable, Sendable {
     /// Whether any chunk is tried.
-    public var attemptsLZ4: Bool
+    var attemptsLZ4: Bool
     /// After this many tried chunks of one entry in a row that LZ4 did not shrink, the entry's remaining chunks
     /// go raw; nil keeps trying.
-    public var abandonAfterUnshrunkChunks: Int?
+    var abandonAfterUnshrunkChunks: Int?
 
     /// A policy of the given rules.
     ///

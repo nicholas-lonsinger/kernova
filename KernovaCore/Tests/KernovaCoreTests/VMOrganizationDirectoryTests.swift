@@ -5,7 +5,6 @@ import KernovaTestSupport
 import Testing
 
 @testable import KernovaCore
-@testable import KernovaCoreTestSupport
 
 @Suite("VMOrganizationDirectory Tests", .caseScoped)
 @MainActor

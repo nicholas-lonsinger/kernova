@@ -23,9 +23,9 @@ public final class PeerAgentRuntime: Sendable {
         /// A connection's event for the shell, but for an `.itemReply`, which answers its item call instead.
         public var event: @Sendable (PeerEvent) -> Void
         /// The agent stops for good, its item sink's unpublished landings removed; the shell exits with status 0.
-        public var stop: @Sendable (StopReason) -> Void
+        var stop: @Sendable (StopReason) -> Void
         /// ``PeerAgentRuntime/hostConnection`` changed to this.
-        public var hostConnectionChanged: @Sendable (HostConnectionState) -> Void
+        var hostConnectionChanged: @Sendable (HostConnectionState) -> Void
 
         /// Creates the handlers.
         public init(

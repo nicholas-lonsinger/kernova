@@ -5,7 +5,6 @@ import Glibc
 import Musl
 #endif
 
-import KernovaAgentCore
 import KernovaAgentInstall
 import KernovaWire
 

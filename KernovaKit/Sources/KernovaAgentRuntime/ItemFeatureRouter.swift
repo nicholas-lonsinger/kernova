@@ -51,9 +51,9 @@ public struct ItemFeatureOwner<Peer: Sendable>: Sendable {
 /// DRAG's owner: an item feature's owner that also hears the takes of drags.
 public struct DragFeatureOwner<Peer: Sendable>: Sendable {
     /// DRAG's item events and content.
-    public var items: ItemFeatureOwner<Peer>
+    var items: ItemFeatureOwner<Peer>
     /// Hears each `DragTakeEvent`, as `ItemFeatureOwner.events` hears item events.
-    public var takes: @Sendable (Peer, DragTakeEvent) -> Void
+    var takes: @Sendable (Peer, DragTakeEvent) -> Void
 
     /// Creates DRAG's owner.
     public init(items: ItemFeatureOwner<Peer>, takes: @escaping @Sendable (Peer, DragTakeEvent) -> Void) {

@@ -55,6 +55,7 @@ package struct VMLifecycle: Sendable {
         /// sent (``VMActivity/requestStop(_:)``).
         package fileprivate(set) var stopRequestInFlight = false
 
+        // swiffery:ignore:parameters execution - a capability: its type admits the caller
         /// The session `id` names, whose guest the call `execution` was minted
         /// for has just had execute for the first time.
         fileprivate init(firstExecutionOf id: UUID, _ execution: borrowing VMGuestExecution) {
@@ -487,6 +488,7 @@ package struct VMLifecycle: Sendable {
         }
     }
 
+    // swiffery:ignore:parameters pause - a capability: its type admits the caller
     /// Records the guest of the operation's session as paused, as the call
     /// `pause` was minted for has just returned — the session `sessionID`
     /// names, or whichever the operation holds when `nil`. Changes nothing

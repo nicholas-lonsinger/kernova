@@ -27,9 +27,9 @@ public struct PeerHandle: Hashable, Comparable, Sendable {
 /// The parts of a connection the conflict rule reads.
 public struct ConflictParty: Sendable, Equatable {
     /// The peer's claim.
-    public var claim: PeerClaim
+    var claim: PeerClaim
     /// Its session state (the session id is part of a session peer's key).
-    public var state: PeerSessionState
+    var state: PeerSessionState
 
     /// Creates a party.
     public init(claim: PeerClaim, state: PeerSessionState) {
@@ -51,13 +51,13 @@ public enum ConflictResolution: Sendable, Equatable {
 /// The host's rule for two connections claiming one identity.
 public enum PeerConflict {
     /// A lower-rank install stays quiet this long.
-    public static let lowerRankRetry = CoreDuration.milliseconds(60_000)
+    static let lowerRankRetry = CoreDuration.milliseconds(60_000)
     /// An equal-rank duplicate retries after this.
-    public static let duplicateRetry = CoreDuration.milliseconds(20_000)
+    static let duplicateRetry = CoreDuration.milliseconds(20_000)
 
     /// Whether the two claim the same identity key: the role, plus the session id
     /// for a session peer.
-    public static func sameKey(_ a: ConflictParty, _ b: ConflictParty) -> Bool {
+    static func sameKey(_ a: ConflictParty, _ b: ConflictParty) -> Bool {
         guard a.claim.role == b.claim.role else { return false }
         return a.claim.role != .sessionPeer || a.state.sessionID == b.state.sessionID
     }
@@ -118,7 +118,7 @@ public enum FeatureStatus {
 
     /// The order an absence wins the merge in: what an update fixes, then what
     /// the user can change, the nearest fix first; reasons that name no fix last.
-    public static let absencePrecedence: [AbsenceReason] = [
+    static let absencePrecedence: [AbsenceReason] = [
         .protocolMismatch, .versionMismatch, .disabledByPolicy, .turnedOffInGuest, .notPermitted, .notOnConsole,
         .noUserSession, .missingOsComponent, .notServedByRole, .notImplemented, .unspecified, .noAgent,
     ]
@@ -178,7 +178,7 @@ public struct RoutingPeer: ConsolePeer, Sendable, Equatable {
     /// The actions its `PowerCapability` lists.
     public var actions: [PowerAction]
     /// The actions its `PowerCapability` lists as performed without waiting for apps.
-    public var ignoringAppsActions: [PowerAction]
+    var ignoringAppsActions: [PowerAction]
 
     /// The view of a peer from its latest `featuresChanged` table: POWER usable
     /// when the table says so, the actions its `PowerCapability` lists.
@@ -194,7 +194,7 @@ public struct RoutingPeer: ConsolePeer, Sendable, Equatable {
     }
 
     /// Creates a view.
-    public init(
+    init(
         handle: PeerHandle, role: PeerRole, state: PeerSessionState, connectedOrder: UInt64, powerUsable: Bool,
         actions: [PowerAction], ignoringAppsActions: [PowerAction] = []
     ) {
@@ -242,12 +242,12 @@ public enum RoutingOutput: Sendable, Equatable {
 /// One peer's refusal during routing.
 public struct PeerRefusal: Sendable, Equatable {
     /// The peer.
-    public var peer: PeerHandle
+    var peer: PeerHandle
     /// Why.
     public var error: WireError
 
     /// Creates a refusal.
-    public init(peer: PeerHandle, error: WireError) {
+    init(peer: PeerHandle, error: WireError) {
         self.peer = peer
         self.error = error
     }

@@ -23,7 +23,7 @@ public struct InstallDirectory<Failure: InstallFileFailure>: ~Copyable, Sendable
     /// The directory, open until this ends.
     let descriptor: Int32
     /// Its path, for messages.
-    public let path: String
+    let path: String
     /// Who everything made in it belongs to; nil for this process.
     let owner: Installer.Owner?
     let fileSystem: any MutableTreeFileSystem
@@ -333,7 +333,7 @@ public struct StagedFile<Failure: InstallFileFailure>: ~Copyable {
     }
 
     /// Appends all of `bytes`.
-    public mutating func write(_ bytes: [UInt8]) throws(Failure) {
+    mutating func write(_ bytes: [UInt8]) throws(Failure) {
         // `withUnsafeBytes` rethrows untyped, so the failure comes out as a value.
         var outcome = Result<Void, Failure>.success(())
         bytes.withUnsafeBytes { buffer in outcome = Result { () throws(Failure) in try write(buffer) } }
@@ -342,7 +342,7 @@ public struct StagedFile<Failure: InstallFileFailure>: ~Copyable {
 
     /// Replaces the destination in the directory it was staged in with the file written, with `mode` and
     /// belonging to the directory's owner.
-    public consuming func publish(mode: UInt16) throws(Failure) {
+    consuming func publish(mode: UInt16) throws(Failure) {
         _ = try publish(mode: mode) { _ -> Never? in nil }
     }
 

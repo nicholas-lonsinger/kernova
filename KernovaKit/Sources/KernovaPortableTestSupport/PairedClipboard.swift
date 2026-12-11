@@ -51,12 +51,11 @@ public enum PairedClipboardHolding: Equatable, Sendable, CustomStringConvertible
     }
 }
 
-// periphery:ignore - used by the Linux-only test targets, which the dead-code scan does not build
 /// A paired side over ``FakePlatformClipboard``, whose copies carry a MIME type naming them.
 @MainActor
 public final class FakePairedClipboard: PairedClipboard {
     /// The clipboard the side's end runs over.
-    public let fake = FakePlatformClipboard()
+    let fake = FakePlatformClipboard()
 
     private static let typePrefix = "application/x-kernova-test-copy."
 

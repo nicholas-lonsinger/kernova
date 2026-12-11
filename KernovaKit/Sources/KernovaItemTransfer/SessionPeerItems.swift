@@ -99,9 +99,9 @@ public struct LandedDrop: Sendable {
 /// The owners of the item features a session peer serves besides DROP, which ``SessionPeerItems`` owns itself.
 public struct ItemFeatureOwners: Sendable {
     /// CLIPBOARD's owner; none leaves it absent.
-    public let clipboard: ItemFeatureOwner<Void>?
+    let clipboard: ItemFeatureOwner<Void>?
     /// DRAG's owner; none leaves it absent.
-    public let drag: DragFeatureOwner<Void>?
+    let drag: DragFeatureOwner<Void>?
 
     /// Owners for CLIPBOARD and DRAG.
     public init(clipboard: ItemFeatureOwner<Void>? = nil, drag: DragFeatureOwner<Void>? = nil) {

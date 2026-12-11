@@ -22,7 +22,7 @@ public final class TestEngineClock: EngineClock, Sendable {
     }
 
     /// Moves the reading forward by `seconds`.
-    public func advance(seconds: TimeInterval) {
+    func advance(seconds: TimeInterval) {
         let span = schedulable(seconds)
         nanoseconds.withLock { $0 &+= UInt64(span * 1_000_000_000) }
     }

@@ -10,7 +10,6 @@ import KernovaAgentRuntime
 import KernovaLogging
 import KernovaStaging
 import KernovaSynchronization
-import KernovaTransferProgress
 import KernovaWire
 
 /// One side's whole clipboard over the agent connection, the same at the host and a guest agent: its platform's
@@ -120,7 +119,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     /// Runs over `link` from now on, or over nothing: everything the connection before carried ends — the read in
     /// flight, both sides' offers, this end's publication of the far side's, retracted as at a link's end — and the
     /// new one is offered only what is copied after it.
-    public func setLink(_ link: Role.Link?) {
+    func setLink(_ link: Role.Link?) {
         voidRead(refusing: WireError(.cancelled, debugDetail: "the connection left"))
         self.link = link
         exchange.setLink(link.map { Role.itemCalls($0) })
@@ -179,7 +178,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
 
     /// The far side's policy: ``setGate(_:)`` with `gate`, then — when `ceilingChanged` — ``pasteCeilingChanged()``,
     /// in order with the events sent before and after it.
-    nonisolated public func policyChanged(gate: ClipboardOfferGate, ceilingChanged: Bool) {
+    nonisolated func policyChanged(gate: ClipboardOfferGate, ceilingChanged: Bool) {
         inbox.send { [weak self] in
             guard let self else { return }
             setGate(gate)

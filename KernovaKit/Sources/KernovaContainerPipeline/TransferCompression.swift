@@ -52,7 +52,7 @@ public struct TransferCompression: Equatable, Sendable {
 
     /// The most lanes a sender tries chunks on. At the host's per-core rates, eight lanes put code, text and binaries
     /// past the link's rate divided by their ratio, so a ninth lane cannot raise throughput (the note's finding 3).
-    public static let maximumEncodingWorkers = 8
+    static let maximumEncodingWorkers = 8
 
     /// Tried chunks of one entry in a row that did not shrink, after which its remaining chunks go raw. With 4, media
     /// still encodes at 1,400 MiB/s or more in every guest measured, so it never holds a transfer below the link (the
@@ -61,7 +61,7 @@ public struct TransferCompression: Equatable, Sendable {
 
     /// The most lanes a receiver decompresses on. Four keep the host's decode at 1.98 times the link's rate divided
     /// by the ratio or more, for every compressible payload measured (the note's finding 5).
-    public static let maximumDecodingWorkers = 4
+    static let maximumDecodingWorkers = 4
 
     /// The compression a sender uses for one transfer.
     ///

@@ -1,7 +1,6 @@
 import AppKit
 import KernovaAppKitShared
 import KernovaCore
-import KernovaKit
 import KernovaTransferProgress
 
 /// The Transfers toolbar item's popover: a row for each entry of one VM's

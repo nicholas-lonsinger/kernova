@@ -1,5 +1,4 @@
 import Cocoa
-import KernovaCommandModel
 import KernovaCore
 import KernovaLogging
 import KernovaVirtualization

@@ -15,7 +15,6 @@ import KernovaContainer
 import KernovaDigest
 import KernovaFileTree
 import KernovaPortableTestSupport
-import KernovaWire
 import Testing
 
 @testable import KernovaTreeTransfer

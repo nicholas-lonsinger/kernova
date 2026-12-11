@@ -3,12 +3,9 @@ import Compression
 import Darwin
 import Foundation
 import KernovaContainer
-import KernovaDigest
 import KernovaFileTree
 import KernovaPortableTestSupport
 import Testing
-
-@testable import KernovaTreeTransfer
 
 /// A file's decmpfs storage: its `com.apple.decmpfs` attribute and its resource fork, and the plain bytes
 /// they read back as.

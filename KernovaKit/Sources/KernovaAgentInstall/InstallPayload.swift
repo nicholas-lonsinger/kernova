@@ -24,7 +24,7 @@ public enum InstallPayloadSource: Sendable, Equatable {
     case packedDirectory(String)
 
     /// The file or directory, for messages.
-    public var path: String {
+    var path: String {
         switch self {
         case .file(let path), .packedDirectory(let path): path
         }
@@ -41,7 +41,7 @@ public final class InstallPayloadReader {
     private var isRead = false
 
     /// The payload's file or directory, for messages.
-    public var path: String { source.path }
+    var path: String { source.path }
 
     init(_ source: InstallPayloadSource, descriptor: Int32) {
         self.source = source

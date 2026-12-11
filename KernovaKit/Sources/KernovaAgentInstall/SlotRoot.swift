@@ -29,10 +29,10 @@ public final class SlotRoot: Sendable {
         /// Its errno; 0 when the failure was not a call's, as for metadata that does not parse.
         public var errno: Int32
         /// What failed, when `errno` is 0.
-        public var detail: String
+        var detail: String
 
         /// `operation` on `path` failing with `errno`, or with `detail` when `errno` is 0.
-        public init(operation: String, path: String, errno: Int32, detail: String) {
+        init(operation: String, path: String, errno: Int32, detail: String) {
             self.operation = operation
             self.path = path
             self.errno = errno
@@ -53,7 +53,7 @@ public final class SlotRoot: Sendable {
     private let root: InstallDirectory<Failure>
 
     /// The root's path, for messages.
-    public var path: String { root.path }
+    var path: String { root.path }
 
     /// The root at `path`, a path `realpath(3)` gives, opened through `fileSystem`.
     public init(path: String, fileSystem: any MutableTreeFileSystem = POSIXTreeFileSystem()) throws(Failure) {

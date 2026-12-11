@@ -59,9 +59,9 @@ public struct VMGroupActionReport: Codable, Sendable, Hashable {
     /// The action taken.
     public let action: VMGroupAction
     /// What kind of group it was taken on.
-    public let groupKind: VMGroupKind
+    let groupKind: VMGroupKind
     /// The group's identifier.
-    public let groupID: UUID
+    let groupID: UUID
     /// The group's name, as the library holds it.
     public let groupName: String
     /// One per VM in the group, in the group's order.
@@ -286,7 +286,7 @@ public enum VMGroupActionOutcome: Codable, Sendable, Hashable {
     }
 
     /// Whether the action concerned the VM and left it undone.
-    public var isUndone: Bool {
+    var isUndone: Bool {
         switch self {
         case .needsAnswer, .failed: true
         case .done, .asked, .withdrawn, .passedOver: false

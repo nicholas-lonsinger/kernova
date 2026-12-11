@@ -65,7 +65,7 @@ public struct LinuxVsockDialer: TransportDialer {
     /// How a failed dial's error number reads: `EAFNOSUPPORT` (no vsock in the kernel) and `ENODEV` (no
     /// transport, as on a VM with no socket device) are permanent; anything else — `ECONNREFUSED` and
     /// `ECONNRESET` when the host has no listener yet or is at its connection cap — is worth retrying.
-    public static func failure(errno: Int32) -> DialFailure {
+    static func failure(errno: Int32) -> DialFailure {
         switch errno {
         case EAFNOSUPPORT, ENODEV: .permanent
         default: .transient

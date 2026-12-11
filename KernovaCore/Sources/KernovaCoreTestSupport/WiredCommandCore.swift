@@ -1,7 +1,6 @@
 import Foundation
 import KernovaAgentHost
 import KernovaCommandModel
-import KernovaKit
 
 #if SWIFT_PACKAGE
 import KernovaTestSupport

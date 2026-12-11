@@ -14,7 +14,7 @@ import System
 /// capability is then absent rather than broken.
 public enum KernovaAppGroup {
     /// What both entitlement files claim behind `$(TeamIdentifierPrefix)`.
-    public static let identifierSuffix = "app.kernova"
+    static let identifierSuffix = "app.kernova"
 
     /// What the command-line tool is called, on disk and on a command line.
     public static let commandLineToolName = "kernova"
@@ -29,7 +29,7 @@ public enum KernovaAppGroup {
     /// A match is a team prefix followed by ``identifierSuffix``: everything
     /// after the first `.` must equal the suffix exactly, so an unprefixed
     /// `app.kernova` — which no container is granted for — is not one.
-    public static func identifier(fromEntitlementGroups groups: [String]) -> String? {
+    static func identifier(fromEntitlementGroups groups: [String]) -> String? {
         groups.first { group in
             guard let separator = group.firstIndex(of: ".") else { return false }
             return group[group.index(after: separator)...] == identifierSuffix
@@ -40,7 +40,7 @@ public enum KernovaAppGroup {
     /// none.
     ///
     /// Read once per process; the answer cannot change while it runs.
-    public static func resolvedIdentifier() -> String? { resolved }
+    static func resolvedIdentifier() -> String? { resolved }
 
     /// The group container's URL, `nil` when this build resolves no group.
     public static func containerURL() -> URL? {

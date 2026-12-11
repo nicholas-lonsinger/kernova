@@ -18,14 +18,14 @@ public final class SandboxFileGrants: Sendable {
     /// The calls into the sandbox the grants make.
     public struct Platform: Sendable {
         /// Starts access to a security-scoped URL, true when it took a grant.
-        public var start: @Sendable (URL) -> Bool
+        var start: @Sendable (URL) -> Bool
         /// Gives back one grant of the URL's path.
-        public var stop: @Sendable (URL) -> Void
+        var stop: @Sendable (URL) -> Void
         /// A security-scoped bookmark granting read access to the file or folder at the URL, or the error this
         /// process can't make one for.
-        public var bookmark: @Sendable (URL) throws -> Data
+        var bookmark: @Sendable (URL) throws -> Data
         /// The security-scoped URL of the file or folder a bookmark names now, or nil when it no longer resolves.
-        public var resolve: @Sendable (Data) -> URL?
+        var resolve: @Sendable (Data) -> URL?
 
         /// Calls that make `start`, `stop`, `bookmark` and `resolve`.
         public init(
@@ -59,7 +59,7 @@ public final class SandboxFileGrants: Sendable {
     /// One grant this process holds of `url`'s path, given back once: at ``release()``, or once nothing holds it.
     public final class Grant: Sendable {
         /// The URL the grant was taken through.
-        public let url: URL
+        let url: URL
         /// The path the grant was counted under as it was taken, which its give-back is counted under too.
         private let path: String
         private let grants: SandboxFileGrants

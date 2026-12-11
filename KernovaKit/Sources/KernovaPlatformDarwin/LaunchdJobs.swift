@@ -80,7 +80,7 @@ extension InstallPlan {
     /// its own are loaded: they are stopped and their property lists removed, so that user never runs two
     /// session peers. The jobs go whatever wrote them, an earlier per-user install under the same labels
     /// included; the user's own root stays.
-    public static func install(
+    static func install(
         _ layout: MacInstallLayout, stopTool: String, replacing user: MacInstallLayout? = nil
     ) -> InstallPlan {
         var plan = InstallPlan.install(
@@ -96,14 +96,14 @@ extension InstallPlan {
     }
 
     /// The uninstall of `layout`'s scope.
-    public static func uninstall(_ layout: MacInstallLayout, stopTool: String) -> InstallPlan {
+    static func uninstall(_ layout: MacInstallLayout, stopTool: String) -> InstallPlan {
         .uninstall(root: layout.installRoot, definitions: LaunchdJobs(layout, stopTool: stopTool))
     }
 
     /// What a user-scope agent rewrites as it confirms an update to itself, so its property lists are always
     /// the ones its own binary writes; launchd reads them at the next login. The system scope's are root's,
     /// written only by `install --system`.
-    public static func refreshJobs(_ layout: MacInstallLayout) -> InstallPlan {
+    static func refreshJobs(_ layout: MacInstallLayout) -> InstallPlan {
         precondition(layout.scope == .user, "only the user scope rewrites its own jobs")
         return .refresh(root: layout.installRoot, definitions: LaunchdJobs(layout, stopTool: ""))
     }

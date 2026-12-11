@@ -28,7 +28,7 @@ public struct X11Atom: Hashable, Sendable {
     /// Predefined `ATOM`.
     public static let atom = X11Atom(4)
     /// Predefined `INTEGER`.
-    public static let integer = X11Atom(19)
+    static let integer = X11Atom(19)
 }
 
 /// A request this client sends, as the X11 protocol encodes it in LSB-first byte order (``X11Wire/encode(_:)``).
@@ -67,12 +67,12 @@ public enum X11Packet: Hashable, Sendable {
 
 /// An error packet.
 public struct X11Error: Hashable, Sendable {
-    public let code: UInt8
-    public let sequence: UInt16
+    let code: UInt8
+    let sequence: UInt16
     /// The bad resource, atom or value, as the code says.
-    public let value: UInt32
-    public let minorOpcode: UInt16
-    public let majorOpcode: UInt8
+    let value: UInt32
+    let minorOpcode: UInt16
+    let majorOpcode: UInt8
 
     public init(code: UInt8, sequence: UInt16, value: UInt32, minorOpcode: UInt16, majorOpcode: UInt8) {
         self.code = code
@@ -98,7 +98,7 @@ public enum X11Event: Hashable, Sendable {
 /// A `SelectionRequest`: `requestor` asks `owner` to convert `selection` to `target` into `property`.
 public struct X11SelectionRequest: Hashable, Sendable {
     public let time: UInt32
-    public let owner: X11Window
+    let owner: X11Window
     public let requestor: X11Window
     public let selection: X11Atom
     public let target: X11Atom
@@ -118,17 +118,17 @@ public struct X11SelectionRequest: Hashable, Sendable {
 }
 
 /// A `GetProperty` reply.
-public struct X11PropertyValue: Hashable, Sendable {
+struct X11PropertyValue: Hashable, Sendable {
     /// None when the property does not exist.
-    public let type: X11Atom
-    public let format: UInt8
+    let type: X11Atom
+    let format: UInt8
     /// What the read left unread, in bytes.
-    public let bytesAfter: UInt32
-    public let value: Data
+    let bytesAfter: UInt32
+    let value: Data
 }
 
 /// What the server answered the connection setup with.
-public enum X11SetupReply: Hashable, Sendable {
+enum X11SetupReply: Hashable, Sendable {
     case refused(reason: String)
     case authenticate(reason: String)
     case accepted(root: X11Window, resourceBase: UInt32, resourceMask: UInt32)
@@ -137,7 +137,7 @@ public enum X11SetupReply: Hashable, Sendable {
 /// The X11 protocol's encoding, LSB first, of what this client sends and reads.
 public enum X11Wire {
     /// `bytes` as the opening of a connection: protocol 11.0, LSB first, authorized by `name` and `data`.
-    public static func setupRequest(authorizationName name: Data, data: Data) -> Data {
+    static func setupRequest(authorizationName name: Data, data: Data) -> Data {
         var writer = Writer()
         writer.u8(0x6C)
         writer.u8(0)
@@ -152,7 +152,7 @@ public enum X11Wire {
     }
 
     /// The setup reply whose first 8 bytes are `header` and whose additional data is `body`; nil when malformed.
-    public static func setupReply(header: Data, body: Data) -> X11SetupReply? {
+    static func setupReply(header: Data, body: Data) -> X11SetupReply? {
         let header = Reader(header)
         let body = Reader(body)
         guard header.count >= 8 else { return nil }
@@ -328,13 +328,13 @@ public enum X11Wire {
     }
 
     /// The owner a `GetSelectionOwner` reply names.
-    public static func selectionOwner(_ reply: Data) -> X11Window? {
+    static func selectionOwner(_ reply: Data) -> X11Window? {
         let reply = Reader(reply)
         return reply.count >= 32 ? X11Window(reply.u32(8)) : nil
     }
 
     /// The property a `GetProperty` reply carries.
-    public static func property(_ reply: Data) -> X11PropertyValue? {
+    static func property(_ reply: Data) -> X11PropertyValue? {
         let reply = Reader(reply)
         guard reply.count >= 32 else { return nil }
         let format = reply.u8(1)
@@ -346,26 +346,26 @@ public enum X11Wire {
     }
 
     /// The atom an `InternAtom` reply names.
-    public static func internedAtom(_ reply: Data) -> X11Atom? {
+    static func internedAtom(_ reply: Data) -> X11Atom? {
         let reply = Reader(reply)
         return reply.count >= 32 ? X11Atom(reply.u32(8)) : nil
     }
 
     /// A `QueryExtension` reply's major opcode and first event; nil when the extension is absent.
-    public static func extensionPresent(_ reply: Data) -> (opcode: UInt8, firstEvent: UInt8)? {
+    static func extensionPresent(_ reply: Data) -> (opcode: UInt8, firstEvent: UInt8)? {
         let reply = Reader(reply)
         guard reply.count >= 32, reply.u8(8) == 1 else { return nil }
         return (reply.u8(9), reply.u8(10))
     }
 
     /// The major version an XFIXES `QueryVersion` reply names.
-    public static func xfixesMajorVersion(_ reply: Data) -> UInt32? {
+    static func xfixesMajorVersion(_ reply: Data) -> UInt32? {
         let reply = Reader(reply)
         return reply.count >= 32 ? reply.u32(8) : nil
     }
 
     /// The longest request, in bytes, a `BigReqEnable` reply allows.
-    public static func bigRequestsMaximum(_ reply: Data) -> Int? {
+    static func bigRequestsMaximum(_ reply: Data) -> Int? {
         let reply = Reader(reply)
         return reply.count >= 32 ? 4 * Int(reply.u32(8)) : nil
     }

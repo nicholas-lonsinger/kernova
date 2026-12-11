@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import KernovaAgentHost
 import KernovaCommandModel
 import KernovaPasteboard
 import KernovaTestSupport

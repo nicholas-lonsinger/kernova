@@ -3,7 +3,6 @@ import KernovaTestSupport
 import Testing
 
 @testable import KernovaCore
-@testable import KernovaCoreTestSupport
 
 /// Linking the bundled `kernova` tool somewhere a shell will find it.
 @Suite("Command line tool installer", .caseScoped)

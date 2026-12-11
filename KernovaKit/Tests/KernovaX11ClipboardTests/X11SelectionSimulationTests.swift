@@ -299,7 +299,6 @@ enum Atoms {
     static let plainUTF8 = named("text/plain;charset=utf-8")
     static let png = named("image/png")
     static let incr = named("INCR")
-    static let property = named("KERNOVA_SELECTION_0000000000000000")
     /// Mutter's conversion property, which this client never interns.
     static let metaSelection = X11Atom(900)
 }
@@ -1224,12 +1223,12 @@ struct World: Hashable {
         case .createWindow(let window, _, let mask):
             windows[window] = Window(ours: true, propertyChanges: mask & 0x0040_0000 != 0)
         case .selectInput(let window, let mask):
-            guard var target = windows[window] else { return badWindow(window, request) }
+            guard var target = windows[window] else { return badWindow(window) }
             target.propertyChanges = mask & 0x0040_0000 != 0
             target.structureNotify = mask & 0x0002_0000 != 0
             windows[window] = target
         case .destroyWindow(let window):
-            guard windows.removeValue(forKey: window) != nil else { return badWindow(window, request) }
+            guard windows.removeValue(forKey: window) != nil else { return badWindow(window) }
             guard mutterTransfers[window] == nil else {
                 throw Violation(description: "(e) window \(window) was destroyed under Mutter's INCR answer")
             }
@@ -1241,7 +1240,7 @@ struct World: Hashable {
                 setOwner(Simulation.mutterWindow, at: time, holding: mutterContent, byOthers: true)
             }
         case .changeProperty(let window, let property, let type, let format, let append, let data):
-            guard var target = windows[window] else { return badWindow(window, request) }
+            guard var target = windows[window] else { return badWindow(window) }
             if !target.ours, streams[window].map(\.isOurs) ?? (asks[window]?.publication != nil) != true {
                 throw Violation(
                     description: "(i) this client wrote into \(window), whose consumer's latest request it does not "
@@ -1263,12 +1262,12 @@ struct World: Hashable {
             windows[window] = target
             if target.propertyChanges { notifyProperty(window, property, deleted: false) }
         case .deleteProperty(let window, let property):
-            guard var target = windows[window] else { return badWindow(window, request) }
+            guard var target = windows[window] else { return badWindow(window) }
             guard target.properties.removeValue(forKey: property) != nil else { return }
             windows[window] = target
             propertyDeleted(window, property)
         case .getProperty(let window, let property, let delete, let longLength):
-            guard var target = windows[window] else { return badWindow(window, request) }
+            guard var target = windows[window] else { return badWindow(window) }
             let value = target.properties[property]
             let bytes = value?.value ?? Data()
             let read = bytes.prefix(Int(longLength) * 4)
@@ -1307,7 +1306,7 @@ struct World: Hashable {
                 inbound.append(.event(sequence: sequence, .selectionRequest(request)))
             }
         case .sendSelectionNotify(let requestor, let requested, let selection, let target, let property):
-            guard let window = windows[requestor] else { return badWindow(requestor, request) }
+            guard let window = windows[requestor] else { return badWindow(requestor) }
             guard !window.ours else {
                 // This client answering its own conversion.
                 return inbound.append(
@@ -1352,7 +1351,7 @@ struct World: Hashable {
         }
     }
 
-    private mutating func badWindow(_ window: X11Window, _ request: X11Request) {
+    private mutating func badWindow(_ window: X11Window) {
         inbound.append(
             .error(X11Error(code: 3, sequence: sequence, value: window.rawValue, minorOpcode: 0, majorOpcode: 0)))
     }

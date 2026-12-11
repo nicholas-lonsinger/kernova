@@ -30,7 +30,7 @@ public struct TreeWriteFailure: Error, Equatable, Sendable {
     /// The entry's path as byte components, first the item's own name: the entry that failed, or, for a
     /// container the decoder refused, the file or directory the writer was in when it did — the item itself
     /// before its own entry begins.
-    public let path: [[UInt8]]
+    let path: [[UInt8]]
     /// What went wrong.
     public let reason: Reason
 
@@ -39,7 +39,7 @@ public struct TreeWriteFailure: Error, Equatable, Sendable {
     /// - Parameters:
     ///   - path: The entry's path as byte components, first the item's own name.
     ///   - reason: What went wrong.
-    public init(path: [[UInt8]], reason: Reason) {
+    init(path: [[UInt8]], reason: Reason) {
         self.path = path
         self.reason = reason
     }

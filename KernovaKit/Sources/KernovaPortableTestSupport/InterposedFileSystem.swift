@@ -24,13 +24,13 @@ public struct InterposedFileSystem: MutableTreeFileSystem {
     let base = POSIXTreeFileSystem()
     /// A flag write leaves the flags as they are: the result the confirmation after `UF_COMPRESSED` exists to
     /// catch.
-    public var dropsCompressedFlags: Bool
+    var dropsCompressedFlags: Bool
     /// How the volume renames without replacing.
-    public var exclusiveRename: ExclusiveRename
+    var exclusiveRename: ExclusiveRename
     /// Every write fails with this errno, as a full volume fails it `ENOSPC`.
-    public var writeFailure: Int32?
+    var writeFailure: Int32?
     /// Every read of a file's data fails with this errno.
-    public var readFailure: Int32?
+    var readFailure: Int32?
 
     /// The volumes as they are, but for the behaviors given.
     public init(

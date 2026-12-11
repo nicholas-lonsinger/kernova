@@ -9,7 +9,7 @@ import KernovaWire
 /// One DRAG_TAKE: the connection it runs on and its stream, on either side.
 public struct DragTakeID: Hashable, Sendable {
     /// The connection the take belongs to.
-    public var generation: ConnectionGeneration
+    var generation: ConnectionGeneration
     /// The take's stream.
     public var stream: StreamID
 
@@ -120,7 +120,7 @@ public enum DragTakeEvent: Sendable, Equatable {
 /// The one rule for which offers a take carries, and what a delivering drop may say of them.
 public enum DragItems {
     /// The most a drag's size estimates may sum to: a byte count of one volume's files.
-    public static let maxTotalEstimate = UInt64(Int64.max)
+    static let maxTotalEstimate = UInt64(Int64.max)
 
     /// The representation each of `items` is carried by, its first FILE or FOLDER one, with its index in the
     /// item, by item; nil unless every item has one and their estimates sum to at most ``maxTotalEstimate``.
@@ -153,7 +153,7 @@ public enum DragItems {
 
     /// `names`, one per promised item of `items` in order, by item index; nil unless the count matches, each is
     /// one path component, and none collides with another or with any unpromised item's name.
-    public static func checkedNames(_ names: [Data], of items: [Representation]) -> [Int: Data]? {
+    static func checkedNames(_ names: [Data], of items: [Representation]) -> [Int: Data]? {
         let promised = items.indices.filter { items[$0].promised }
         guard names.count == promised.count, names.allSatisfy(PathComponent.isValid) else { return nil }
         var keys = Set(items.indices.filter { !items[$0].promised }.map { nameKey(items[$0].name) })

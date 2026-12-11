@@ -11,7 +11,7 @@ public struct X11IncrementalChunks: Hashable, Sendable {
     public static let chunkBytes = 1 << 20
 
     /// The bytes cut.
-    public let total: Int
+    let total: Int
 
     /// The cut of `total` bytes, at least ``chunkBytes``.
     public init(total: Int) {

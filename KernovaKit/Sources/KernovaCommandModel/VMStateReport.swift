@@ -81,7 +81,7 @@ public struct VMFailureReport: Codable, Sendable, Hashable {
     public let message: String
 
     /// Every field, by the key the JSON names it with.
-    public enum Field: String, CodingKey, CaseIterable, Sendable {
+    enum Field: String, CodingKey, CaseIterable, Sendable {
         case kind, title, message
     }
 
@@ -143,7 +143,7 @@ public enum VMHoldingOperation: String, Codable, CaseIterable, Sendable {
     case cancelling
 
     /// What a person reads for it.
-    public var displayName: String {
+    var displayName: String {
         switch self {
         case .starting: "Starting"
         case .restoringSavedState: "Restoring"
@@ -223,7 +223,7 @@ public enum VMOwedWork: String, Codable, CaseIterable, Sendable {
     case clone
 
     /// What a person reads for it.
-    public var displayName: String {
+    var displayName: String {
         switch self {
         case .start: "Start Requested"
         case .resume: "Resume Requested"
@@ -250,7 +250,7 @@ public struct VMSessionReport: Codable, Sendable, Hashable {
     public let shutdownRequestInFlight: Bool
 
     /// Every field, by the key the JSON names it with.
-    public enum Field: String, CodingKey, CaseIterable, Sendable {
+    enum Field: String, CodingKey, CaseIterable, Sendable {
         case id, guest, pendingStop, shutdownRequestInFlight
     }
 
@@ -294,7 +294,7 @@ public enum VMNetworkAttachment: String, Codable, CaseIterable, Sendable {
     case detachedRetrying
 
     /// Whether the device is on the network the user chose.
-    public var isOnChosenNetwork: Bool { self == .attached }
+    var isOnChosenNetwork: Bool { self == .attached }
 
     /// What a person reads for it.
     public var displayName: String {

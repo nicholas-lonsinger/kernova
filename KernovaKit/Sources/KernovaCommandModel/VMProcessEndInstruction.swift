@@ -23,7 +23,7 @@ public struct VMProcessEndInstruction: Codable, Sendable, Hashable {
 
     /// The explanation, then the command on a line of its own — the form a
     /// refusal's message carries it in.
-    public var text: String { explanation + "\n  " + command }
+    var text: String { explanation + "\n  " + command }
 
     /// The command that ends the Virtualization process holding files inside
     /// the bundle at `bundlePath` open.
@@ -33,7 +33,7 @@ public struct VMProcessEndInstruction: Codable, Sendable, Hashable {
     /// (docs/research/2026-11-17-sandboxed-app-cannot-end-vm-process.md). The
     /// path is one single-quoted shell word, so no character in it is read by
     /// the shell.
-    public static func command(endingProcessOfBundleAt bundlePath: String) -> String {
+    static func command(endingProcessOfBundleAt bundlePath: String) -> String {
         "kill -9 $(lsof -t -c com.apple.Virtualization -a +D \(shellWord(bundlePath)))"
     }
 

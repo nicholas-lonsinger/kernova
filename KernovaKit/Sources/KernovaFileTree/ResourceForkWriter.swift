@@ -2,9 +2,9 @@
 /// fork is written in more than one call.
 public struct ResourceForkWriter: Sendable {
     /// The fork's declared length.
-    public let length: UInt64
+    let length: UInt64
     /// The bytes written so far.
-    public private(set) var byteCount: UInt64 = 0
+    private(set) var byteCount: UInt64 = 0
 
     /// A writer for a fork of `length` bytes, none written yet.
     public init(length: UInt64) {

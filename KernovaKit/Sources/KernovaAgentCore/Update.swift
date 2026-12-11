@@ -62,7 +62,7 @@ public struct UpdateResultValue: Sendable, Equatable {
     public var error: WireError?
 
     /// Creates a result.
-    public init(kind: Kind, error: WireError? = nil) {
+    init(kind: Kind, error: WireError? = nil) {
         self.kind = kind
         self.error = error
     }

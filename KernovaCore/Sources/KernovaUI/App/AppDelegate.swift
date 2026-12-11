@@ -318,13 +318,12 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
     }
 
     @objc func showAboutPanel(_ sender: Any?) {
+        var options: [NSApplication.AboutPanelOptionKey: Any] = [:]
         #if DEBUG
         let buildNumber = viewModel.library.bundleProducts.buildNumber ?? ""
-        let versionAnnotation = buildNumber.isEmpty ? "Debug" : "\(buildNumber) | Debug"
-        focus.showAboutPanel(options: [.version: versionAnnotation])
-        #else
-        focus.showAboutPanel(options: [:])
+        options[.version] = buildNumber.isEmpty ? "Debug" : "\(buildNumber) | Debug"
         #endif
+        focus.showAboutPanel(options: options)
     }
 
     /// Shows Settings on the pane it was last left on.

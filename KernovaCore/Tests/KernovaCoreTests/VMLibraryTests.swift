@@ -213,7 +213,7 @@ struct VMLibraryTests {
         let renamed = vmsDir.appendingPathComponent("After.kernova", isDirectory: true)
         try FileManager.default.moveItem(at: bundle.url, to: renamed)
 
-        await library.reconcileWithDisk().settled()
+        for read in library.reconcileWithDisk().reads { await read.land() }
 
         #expect(library.instances.count == 1)
         #expect(library.instances.first === instance)

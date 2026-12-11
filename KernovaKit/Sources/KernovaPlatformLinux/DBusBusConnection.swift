@@ -38,7 +38,7 @@ public final class DBusBusConnection: Sendable {
         case user
 
         /// The bus's address from the environment, or its default.
-        public func address() throws(DBusConnectError) -> String {
+        func address() throws(DBusConnectError) -> String {
             switch self {
             case .system:
                 return Self.environment("DBUS_SYSTEM_BUS_ADDRESS") ?? "unix:path=/run/dbus/system_bus_socket"

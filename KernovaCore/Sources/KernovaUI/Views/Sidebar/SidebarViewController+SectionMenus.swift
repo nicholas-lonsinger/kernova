@@ -1,7 +1,6 @@
 import AppKit
 import KernovaCommandModel
 import KernovaCore
-import KernovaLogging
 
 /// Each section header's count and menu, what the View menu reads of the
 /// sidebar, and the commands their picks — and a VM row's folder items — run.

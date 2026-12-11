@@ -5,7 +5,7 @@ import KernovaLogging
 
 /// One of the library's smart groups or folders, as the scripting
 /// dictionary's `smart group` or `folder`, each ``GroupSummary`` field read
-/// by the key ``key(carrying:)`` names.
+/// by a key of its own.
 ///
 /// A copy of one read, like ``VMNetworkScriptObject``: the application
 /// rebuilds the list on every specifier evaluation. Every property is read
@@ -59,20 +59,6 @@ package class VMGroupScriptObject: NSObject {
     func valueInVirtualMachines(withName name: String) -> VMScriptObject? {
         gateway?.virtualMachine(
             named: name, among: members, placement: "in the \(group.kind.noun) \u{201C}\(group.name)\u{201D}")
-    }
-
-    /// The Cocoa key of the property or element the dictionary reads `field`
-    /// by — the key `Kernova.sdef` gives that term, which
-    /// `KernovaScriptingDefinitionTests` checks — or `nil` for a field no term
-    /// reads.
-    static func key(carrying field: GroupSummary.Field) -> String? {
-        switch field {
-        case .id: #keyPath(VMGroupScriptObject.uniqueID)
-        case .name: #keyPath(VMGroupScriptObject.name)
-        // The class a group is: `class of` answers smart group or folder.
-        case .kind: nil
-        case .members: #keyPath(VMGroupScriptObject.virtualMachines)
-        }
     }
 
     // MARK: - Elements

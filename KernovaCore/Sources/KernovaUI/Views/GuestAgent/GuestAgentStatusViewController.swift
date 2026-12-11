@@ -2,7 +2,6 @@ import AppKit
 import KernovaAgentHost
 import KernovaCommandModel
 import KernovaCore
-import KernovaKit
 
 /// One VM's guest-agent status: the popover the sidebar's agent-status badge
 /// opens, and the content of the Guest Agent Status window

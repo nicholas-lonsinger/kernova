@@ -1,6 +1,5 @@
 import Cocoa
 import CoreServices
-import KernovaCommandModel
 import KernovaCore
 
 /// `attach <USB accessory or list of them> to <virtual machine>`

@@ -11,7 +11,6 @@ import FoundationEssentials
 #else
 import Foundation
 #endif
-import KernovaContainer
 import KernovaFileTree
 import KernovaPortableTestSupport
 import KernovaWire

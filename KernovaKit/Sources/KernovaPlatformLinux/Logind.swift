@@ -38,21 +38,21 @@ public struct Logind: Sendable {
     /// The peers run as services — a user service in `user@UID.service`, a
     /// system service — so they belong to no session of their own; their
     /// user's or their seat's is what names the session they serve.
-    public func user(_ uid: UInt32) throws(DBusServiceError) -> DBusObjectPath {
+    func user(_ uid: UInt32) throws(DBusServiceError) -> DBusObjectPath {
         let body = try call(Self.managerPath, Self.managerInterface, "GetUser", [.uint32(uid)], expecting: "o")
         return try DBusServiceError.read { () throws(DBusValueMismatch) in try body[0].objectPath() }
     }
 
     /// The user's `Display`: the graphical session logind names the user's
     /// primary display; nil when it names none.
-    public func displaySession(ofUser user: DBusObjectPath) throws(DBusServiceError) -> LogindSessionReference? {
+    func displaySession(ofUser user: DBusObjectPath) throws(DBusServiceError) -> LogindSessionReference? {
         try LogindSessionReference(try property("Display", of: user, Self.userInterface))
     }
 
     /// The user's `Name`: their login name, as logind holds it. A static
     /// binary has no NSS to look a uid up with, so this is how the agent
     /// learns it.
-    public func userName(_ user: DBusObjectPath) throws(DBusServiceError) -> String {
+    func userName(_ user: DBusObjectPath) throws(DBusServiceError) -> String {
         let value = try property("Name", of: user, Self.userInterface)
         return try DBusServiceError.read { () throws(DBusValueMismatch) in try value.string() }
     }
@@ -66,7 +66,7 @@ public struct Logind: Sendable {
     /// finalized (systemd's `session_start` and `session_finalize`). A
     /// session that stops re-elects `Display` at once but emits nothing until
     /// it is finalized, which waits on its last process.
-    public func observeUser(
+    func observeUser(
         _ user: DBusObjectPath, onChange: @escaping @Sendable (Result<LogindUserChange, DBusServiceError>) -> Void
     ) throws(DBusServiceError) -> DBusSubscription {
         try observeProperties(of: user, Self.userInterface, onChange: onChange) {
@@ -81,19 +81,19 @@ public struct Logind: Sendable {
 
     /// `GetSeat(id)`: the seat's object, as `seat0` for the console. logind
     /// answers with an ERROR for a seat that does not exist.
-    public func seat(_ id: String) throws(DBusServiceError) -> DBusObjectPath {
+    func seat(_ id: String) throws(DBusServiceError) -> DBusObjectPath {
         let body = try call(Self.managerPath, Self.managerInterface, "GetSeat", [.string(id)], expecting: "o")
         return try DBusServiceError.read { () throws(DBusValueMismatch) in try body[0].objectPath() }
     }
 
     /// The seat's `ActiveSession`: the session in its foreground, a greeter's
     /// or a user's; nil when it has none.
-    public func activeSession(onSeat seat: DBusObjectPath) throws(DBusServiceError) -> LogindSessionReference? {
+    func activeSession(onSeat seat: DBusObjectPath) throws(DBusServiceError) -> LogindSessionReference? {
         try LogindSessionReference(try property("ActiveSession", of: seat, Self.seatInterface))
     }
 
     /// The session's `Id`, `Active`, `State`, `Class` and `Seat`.
-    public func sessionProperties(_ session: DBusObjectPath) throws(DBusServiceError) -> LogindSessionProperties {
+    func sessionProperties(_ session: DBusObjectPath) throws(DBusServiceError) -> LogindSessionProperties {
         let body = try call(
             session, Self.propertiesInterface, "GetAll", [.string(Self.sessionInterface)], expecting: "a{sv}")
         let properties = try DBusServiceError.read { () throws(DBusValueMismatch) in try body[0].stringKeyedEntries() }
@@ -123,7 +123,7 @@ public struct Logind: Sendable {
     /// Subscribe before reading `sessionProperties(_:)`, so no change falls
     /// between the read and the first notification. `onChange` runs on the
     /// connection's reader thread.
-    public func observeSession(
+    func observeSession(
         _ session: DBusObjectPath, onChange: @escaping @Sendable (Result<LogindSessionChange, DBusServiceError>) -> Void
     ) throws(DBusServiceError) -> DBusSubscription {
         try observeProperties(of: session, Self.sessionInterface, onChange: onChange) {
@@ -140,7 +140,7 @@ public struct Logind: Sendable {
     ///
     /// Takes a seat's own object, as `seat(_:)` returns it: logind emits no
     /// signals on `seat/self` or `seat/auto`.
-    public func observeSeat(
+    func observeSeat(
         _ seat: DBusObjectPath, onChange: @escaping @Sendable (Result<LogindSeatChange, DBusServiceError>) -> Void
     ) throws(DBusServiceError) -> DBusSubscription {
         try observeProperties(of: seat, Self.seatInterface, onChange: onChange) {
@@ -211,40 +211,40 @@ public struct Logind: Sendable {
 }
 
 /// A session's state: `online`, `active` or `closing`.
-public struct LogindSessionState: RawRepresentable, Sendable, Hashable {
+struct LogindSessionState: RawRepresentable, Sendable, Hashable {
     /// The state as logind spells it.
-    public var rawValue: String
+    var rawValue: String
 
     /// The state logind spells `rawValue`.
-    public init(rawValue: String) {
+    init(rawValue: String) {
         self.rawValue = rawValue
     }
 }
 
 /// A session's class: `user`, `greeter`, `lock-screen`, among others.
-public struct LogindSessionClass: RawRepresentable, Sendable, Hashable {
+struct LogindSessionClass: RawRepresentable, Sendable, Hashable {
     /// The class as logind spells it.
-    public var rawValue: String
+    var rawValue: String
 
     /// The class logind spells `rawValue`.
-    public init(rawValue: String) {
+    init(rawValue: String) {
         self.rawValue = rawValue
     }
 
     /// `user`: a normal user session.
-    public static let user = LogindSessionClass(rawValue: "user")
+    static let user = LogindSessionClass(rawValue: "user")
 }
 
 /// The session properties a `LogindSessionChange` carries: those logind
 /// emits `PropertiesChanged` for that the agent reads.
-public enum LogindSessionProperty: Sendable, Hashable, CaseIterable {
+enum LogindSessionProperty: Sendable, Hashable, CaseIterable {
     /// `Active`.
     case active
     /// `Class`.
     case sessionClass
 
     /// The property's D-Bus name.
-    public var name: String {
+    var name: String {
         switch self {
         case .active: "Active"
         case .sessionClass: "Class"
@@ -253,21 +253,21 @@ public enum LogindSessionProperty: Sendable, Hashable, CaseIterable {
 }
 
 /// A session's `Id`, `Active`, `State` and `Class`.
-public struct LogindSessionProperties: Sendable, Hashable {
+struct LogindSessionProperties: Sendable, Hashable {
     /// The session's ID.
-    public var id: String
+    var id: String
     /// Whether the session is in the foreground.
-    public var active: Bool
+    var active: Bool
     /// The session's state.
-    public var state: LogindSessionState
+    var state: LogindSessionState
     /// The session's class.
-    public var sessionClass: LogindSessionClass
+    var sessionClass: LogindSessionClass
     /// The seat the session is attached to, as `seat0`; nil for a session on no seat, as one over SSH is.
     /// logind reports a seatless session as always active.
-    public var seat: String?
+    var seat: String?
 
     /// Properties of these values.
-    public init(
+    init(
         id: String, active: Bool, state: LogindSessionState, sessionClass: LogindSessionClass, seat: String?
     ) {
         self.id = id
@@ -281,13 +281,13 @@ public struct LogindSessionProperties: Sendable, Hashable {
 /// What one `PropertiesChanged` says of `Active` and `Class`: the
 /// new values it carries, and those it invalidated without a value, which a
 /// reader rereads with `Logind.sessionProperties(_:)`.
-public struct LogindSessionChange: Sendable, Hashable {
+struct LogindSessionChange: Sendable, Hashable {
     /// The new `Active`, if it carries one.
-    public var active: Bool?
+    var active: Bool?
     /// The new `Class`, if it carries one.
-    public var sessionClass: LogindSessionClass?
+    var sessionClass: LogindSessionClass?
     /// The properties changed without a value.
-    public var invalidated: Set<LogindSessionProperty>
+    var invalidated: Set<LogindSessionProperty>
 
     var isEmpty: Bool { active == nil && sessionClass == nil && invalidated.isEmpty }
 
@@ -337,7 +337,7 @@ public struct LogindSessionReference: Sendable, Hashable {
 }
 
 /// What one `PropertiesChanged` on a user says of its `Display`.
-public enum LogindUserChange: Sendable, Hashable {
+enum LogindUserChange: Sendable, Hashable {
     /// The user's display session is now this one, or none.
     case display(LogindSessionReference?)
     /// The property changed without a value; reread it with
@@ -346,7 +346,7 @@ public enum LogindUserChange: Sendable, Hashable {
 }
 
 /// What one `PropertiesChanged` on a seat says of its `ActiveSession`.
-public enum LogindSeatChange: Sendable, Hashable {
+enum LogindSeatChange: Sendable, Hashable {
     /// The seat's foreground session is now this one, or none.
     case activeSession(LogindSessionReference?)
     /// The property changed without a value; reread it with

@@ -97,10 +97,10 @@ public final class MacPowerAdapter: PowerAdapter {
     private let callQueue: DispatchQueue
 
     /// The session peer's adapter.
-    public static func sessionPeer() -> MacPowerAdapter { MacPowerAdapter(.loginWindow()) }
+    static func sessionPeer() -> MacPowerAdapter { MacPowerAdapter(.loginWindow()) }
 
     /// The system peer's adapter.
-    public static func systemPeer() -> MacPowerAdapter { MacPowerAdapter(.shutdownCommand()) }
+    static func systemPeer() -> MacPowerAdapter { MacPowerAdapter(.shutdownCommand()) }
 
     init(
         _ mechanism: MacPowerMechanism, queue: DispatchQueue = DispatchQueue(label: "app.kernova.macosagent.power"),
@@ -112,7 +112,7 @@ public final class MacPowerAdapter: PowerAdapter {
     }
 
     /// The peer's console state is now `console`.
-    public func consoleChanged(_ console: ConsoleState) {
+    func consoleChanged(_ console: ConsoleState) {
         queue.async { [self] in
             let reporter = state.withLock { state -> PowerReporter? in
                 guard state.console != console else { return nil }

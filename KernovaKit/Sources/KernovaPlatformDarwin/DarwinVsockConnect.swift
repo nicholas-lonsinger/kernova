@@ -344,16 +344,16 @@ final class BlockingConnectHandoff: Sendable {
 /// completion also ends the episode, so the next wedge is rationed from the floor again rather than from wherever
 /// the last one escalated to — parked threads are never reclaimed, so an escalation carried across episodes would
 /// only ratchet.
-public final class BlockingConnectGate: Sendable {
+final class BlockingConnectGate: Sendable {
     /// Parked attempts tolerated before admission rides the backoff.
-    public static let maxParkedAttempts = 3
+    static let maxParkedAttempts = 3
     /// Wait before the first admission past the cap, doubled per parked attempt beyond it.
-    public static let backoffFloor: TimeInterval = 10
+    static let backoffFloor: TimeInterval = 10
     /// The longest wait between admissions past the cap.
-    public static let backoffCeiling: TimeInterval = 600
+    static let backoffCeiling: TimeInterval = 600
 
     /// The process's gate, which every connect shares unless it is given its own.
-    public static let process = BlockingConnectGate()
+    static let process = BlockingConnectGate()
 
     private struct LabelState: Sendable {
         /// Attempts abandoned past their deadline whose syscall has not returned.
@@ -370,13 +370,13 @@ public final class BlockingConnectGate: Sendable {
     private let now: @Sendable () -> CoreInstant
 
     /// A gate reading monotonic time from `now`.
-    public init(now: @escaping @Sendable () -> CoreInstant = { SystemScheduler().now }) {
+    init(now: @escaping @Sendable () -> CoreInstant = { SystemScheduler().now }) {
         self.now = now
     }
 
     /// Whether `label` may start a blocking connect now: yes unless the label is over its parked cap with
     /// nothing completed since and its current backoff has not elapsed.
-    public func admit(_ label: String) -> Bool {
+    func admit(_ label: String) -> Bool {
         let instant = now()
         return states.withLock { states in
             var state = states[label] ?? LabelState()
@@ -395,7 +395,7 @@ public final class BlockingConnectGate: Sendable {
     /// Charges `label` for an attempt whose deadline passed with the syscall still in the kernel. Called
     /// *before* `BlockingConnectHandoff.abandon()`, so that every `markParkReturned` — which only a worker that
     /// saw the abandoned flag can reach — is preceded by its own increment.
-    public func markParked(_ label: String) {
+    func markParked(_ label: String) {
         states.withLock { states in
             var state = states[label] ?? LabelState()
             state.parked += 1
@@ -406,7 +406,7 @@ public final class BlockingConnectGate: Sendable {
 
     /// Undoes a `markParked` whose syscall turned out to have beaten the deadline, leaving the attempt counted
     /// as completed.
-    public func revertPark(_ label: String) {
+    func revertPark(_ label: String) {
         states.withLock { states in
             var state = states[label] ?? LabelState()
             state.parked = max(0, state.parked - 1)
@@ -417,7 +417,7 @@ public final class BlockingConnectGate: Sendable {
 
     /// Discharges a parked attempt whose syscall has finally returned — including from the current wedge's
     /// escalation, so a later wedge is not rationed for threads no longer stranded.
-    public func markParkReturned(_ label: String) {
+    func markParkReturned(_ label: String) {
         states.withLock { states in
             guard var state = states[label] else { return }
             state.parked = max(0, state.parked - 1)
@@ -428,7 +428,7 @@ public final class BlockingConnectGate: Sendable {
 
     /// Records that an attempt completed inside its deadline, whatever its outcome — the host is answering, so
     /// rationing lifts and the wedge episode ends.
-    public func markCompleted(_ label: String) {
+    func markCompleted(_ label: String) {
         states.withLock { states in
             var state = states[label] ?? LabelState()
             state.parksThisEpisode = 0

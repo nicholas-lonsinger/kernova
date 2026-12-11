@@ -41,14 +41,12 @@ final class VMSettingsOverviewViewController: NSViewController {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         cards.removeAll()
         for category in VMSettingsCategory.allCases {
-            let card = makeCard(for: category, instance: instance)
+            let card = makeCard(for: category)
             addGroupedFormFullWidth(card, to: stack)
         }
     }
 
-    private func makeCard(for category: VMSettingsCategory, instance: VMInstance)
-        -> VMOverviewCardView
-    {
+    private func makeCard(for category: VMSettingsCategory) -> VMOverviewCardView {
         let toggles = VMOverviewSummary.toggleKinds(for: category)
         let card = VMOverviewCardView(category: category, toggles: toggles)
         card.onShow = { [weak self] in self?.onShow?(category) }

@@ -35,7 +35,7 @@ public enum LogPrivacy: Sendable {
 /// `LogMessage` keeps its own runs' marks.
 public struct LogMessage: ExpressibleByStringInterpolation, Sendable, Equatable {
     /// The message's literal runs and rendered interpolations, in order.
-    public let segments: [LogSegment]
+    let segments: [LogSegment]
 
     /// Creates a message from segments already split and marked.
     public init(segments: [LogSegment]) {

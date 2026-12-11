@@ -55,7 +55,7 @@ public enum VMAgentLineStatus: String, Codable, CaseIterable, Sendable {
     case current, connected, outdated, reinstallNeeded, updating, disconnected
 
     /// What a person reads for it: the Guest Agent Status window's heading.
-    public var title: String {
+    var title: String {
         switch self {
         case .current: "Guest agent up to date"
         case .connected: "Guest agent connected"

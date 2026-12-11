@@ -88,7 +88,7 @@ extension EngineClock {
     /// The longest span any clock here will suspend for — decades of wall
     /// clock, past every wait a caller means and far below where the
     /// arithmetic below it wraps.
-    public static var maximumSleepInterval: TimeInterval { 1_000_000_000 }
+    static var maximumSleepInterval: TimeInterval { 1_000_000_000 }
 
     /// `interval` reduced to a span this clock can schedule — what every
     /// ``sleep(for:)`` does with the number it is handed, before anything else.

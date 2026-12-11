@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import KernovaAgentCore
-import KernovaAgentHost
 import KernovaAgentRuntime
 import KernovaClipboardItems
 import KernovaCommandModel

@@ -1,14 +1,11 @@
 import AppKit
-import KernovaAgentHost
 import Foundation
-import KernovaCommandModel
 import KernovaTestSupport
 import Testing
 
 @testable import KernovaCore
 @testable import KernovaCoreTestSupport
 @testable import KernovaUI
-@testable import KernovaVirtualization
 
 /// Inline rename in the AppKit sidebar.
 @Suite("Sidebar Tests", .serialized, .caseScoped, .scopedWindows)

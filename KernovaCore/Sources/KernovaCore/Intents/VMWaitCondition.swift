@@ -33,7 +33,7 @@ enum VMWaitCondition: String, AppEnum {
         }
     }
 
-    // periphery:ignore - never called: an exhaustive switch, so a condition added stops compiling here
+    // swiffery:ignore - never called: an exhaustive switch, so a condition added stops compiling here
     /// The case naming `condition`.
     init(_ condition: WaitCondition) {
         self =
