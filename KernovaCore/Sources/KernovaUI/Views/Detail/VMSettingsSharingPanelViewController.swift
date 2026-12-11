@@ -343,6 +343,9 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         .body(
             "Because the guest then continuously reads whatever you copy (including passwords), turning it on asks for confirmation."
         ),
+        .body(
+            "To offer each file you copy on this Mac to the guest, Kernova reads it, and macOS may ask you to allow Kernova access to where the file is, such as your photo library."
+        ),
     ]
 
     /// The Guest Agent group: a row for each setting the guest agent carries.
