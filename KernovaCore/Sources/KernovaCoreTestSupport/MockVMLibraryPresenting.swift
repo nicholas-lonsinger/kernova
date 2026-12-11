@@ -91,7 +91,6 @@ final class MockVMLibraryPresenting: VMLibraryPresenting, LibraryWindowPresentin
 
     var showError: Bool { !errors.isEmpty }
     var errorMessage: String? { errors.last }
-    var errorTitle: String? { errorTitles.last }
     var errorSubject: AlertSubject? { errorSubjects.last }
     var errorSettingsDestination: SettingsDestination? {
         for case .openSettings(let destination) in errorSteps.last ?? [] { return destination }

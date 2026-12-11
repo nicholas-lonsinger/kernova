@@ -15,7 +15,7 @@ public struct CalledInFilePromise {
     }
 
     /// The promise.
-    public let receiver: any FilePromiseReceiving
+    let receiver: any FilePromiseReceiving
     /// One per name the receiver gives once called in, in its order, or a single unnamed one when it gives
     /// none.
     public let files: [File]

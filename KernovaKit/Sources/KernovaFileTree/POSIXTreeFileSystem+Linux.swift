@@ -191,7 +191,7 @@ extension POSIXTreeFileSystem {
 extension FileStatus {
     /// The status `stat(2)` reported, which on Linux carries no birth time
     /// and no file flags.
-    public init(_ status: stat) {
+    init(_ status: stat) {
         self.init(
             kind: FileKind(mode: UInt32(status.st_mode)), permissions: UInt32(status.st_mode) & 0o7777,
             device: UInt64(status.st_dev), inode: UInt64(status.st_ino), size: Int64(status.st_size),

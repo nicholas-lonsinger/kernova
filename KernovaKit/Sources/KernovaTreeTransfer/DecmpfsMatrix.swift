@@ -13,18 +13,18 @@ public enum DecmpfsMatrix {
     /// A Darwin kernel's release, as `uname -r` reports it, to its minor version.
     public struct Kernel: Hashable, Sendable {
         /// The major version: 27 for macOS 27.
-        public let major: Int
+        let major: Int
         /// The minor version.
-        public let minor: Int
+        let minor: Int
 
         /// The kernel `major`.`minor`.
-        public init(major: Int, minor: Int) {
+        init(major: Int, minor: Int) {
             self.major = major
             self.minor = minor
         }
 
         /// The kernel `release` names, `"27.2.0"` for 27.2; nil when it does not start with two numbers.
-        public init?(release: String) {
+        init?(release: String) {
             let parts = release.split(separator: ".", maxSplits: 2)
             guard parts.count >= 2, let major = Int(parts[0]), let minor = Int(parts[1]) else { return nil }
             self.init(major: major, minor: minor)
@@ -39,7 +39,7 @@ public enum DecmpfsMatrix {
     ]
 
     /// The types `kernel` reads back: its row, or none for a kernel without one.
-    public static func types(for kernel: Kernel?) -> Set<UInt32> {
+    static func types(for kernel: Kernel?) -> Set<UInt32> {
         kernel.flatMap { rows[$0] } ?? []
     }
 

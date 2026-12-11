@@ -126,7 +126,7 @@ public final class ClipboardLocalOffer {
     /// The items, in the order they are offered.
     public let items: [OfferedItem]
     /// The content is confidential.
-    public let concealed: Bool
+    let concealed: Bool
     /// What it was composed from, which serves it.
     public let source: any ClipboardHoldingSource
     private let routes: [[ClipboardRoute]]
@@ -151,7 +151,7 @@ public final class ClipboardLocalOffer {
 
     /// Runs `handler` once the clipboard the offer was read from moves on from it
     /// (``ClipboardHoldingSource/whenMovedOn(_:)``).
-    public func whenMovedOn(_ handler: @escaping @MainActor () -> Void) {
+    func whenMovedOn(_ handler: @escaping @MainActor () -> Void) {
         source.whenMovedOn(handler)
     }
 }

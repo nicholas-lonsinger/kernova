@@ -25,7 +25,7 @@ public struct InstallPlan: Equatable, Sendable {
         /// The command and its arguments.
         public var arguments: [String]
         /// The command runs only when this path exists.
-        public var onlyIfPresent: String?
+        var onlyIfPresent: String?
 
         /// Runs `arguments`, only when `onlyIfPresent` exists if it is set.
         public init(_ arguments: [String], onlyIfPresent: String? = nil) {
@@ -35,11 +35,11 @@ public struct InstallPlan: Equatable, Sendable {
     }
 
     /// The agent's own root, which ``treeRemovals`` and ``treeWrites`` stay inside.
-    public var root: String
+    var root: String
     /// Commands run before anything is written or removed.
     public var before: [Command] = []
     /// What is removed under ``root`` before anything is written.
-    public var treeRemovals: [String] = []
+    var treeRemovals: [String] = []
     /// What is written under ``root``, in order.
     public var treeWrites: [Write] = []
     /// What is written outside ``root``, in order.
@@ -47,12 +47,12 @@ public struct InstallPlan: Equatable, Sendable {
     /// What is removed outside ``root``, files and links singly; a missing one is skipped.
     public var removals: [String] = []
     /// Whether ``root`` is emptied and removed.
-    public var removesRoot = false
+    var removesRoot = false
     /// Commands run after.
     public var after: [Command] = []
 
     /// One thing the installer does.
-    public enum Step: Equatable, Sendable {
+    enum Step: Equatable, Sendable {
         /// Runs a command; skipped when its ``Command/onlyIfPresent`` path is absent.
         case run(Command)
         /// Removes a path under ``root``, a directory with everything in it.
@@ -72,7 +72,7 @@ public struct InstallPlan: Equatable, Sendable {
     /// The plan in the order it is carried out: ``before``, ``treeRemovals``, the agent's own ``root`` made,
     /// ``treeWrites``, ``writes``, ``removals``, the root emptied and removed when ``removesRoot``, then
     /// ``after``.
-    public var steps: [Step] {
+    var steps: [Step] {
         var steps = before.map(Step.run) + treeRemovals.map(Step.removeBelowRoot)
         if !treeWrites.isEmpty { steps += [.makeRoot(root)] + treeWrites.map(Step.writeBelowRoot) }
         steps += writes.map(Step.write) + removals.map(Step.remove)
@@ -128,7 +128,7 @@ public struct InstallPlan: Equatable, Sendable {
 
 extension InstallPlan.Step: CustomStringConvertible {
     /// The step as one line: what a dry run lists, and what the installer prints as it takes it.
-    public var description: String {
+    var description: String {
         switch self {
         case .run(let command):
             let line = "run " + command.arguments.map(Self.quoted).joined(separator: " ")

@@ -1,5 +1,4 @@
 import Foundation
-import KernovaCommandModel
 
 /// How a failure Virtualization reported is classified: which is the running-VM
 /// cap, and what a log line says about the chain beneath one.

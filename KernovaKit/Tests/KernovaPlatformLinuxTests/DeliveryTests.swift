@@ -1,6 +1,5 @@
 #if os(Linux)
 import Foundation
-import KernovaDBus
 import KernovaPlatformLinux
 import KernovaPortableTestSupport
 import Testing

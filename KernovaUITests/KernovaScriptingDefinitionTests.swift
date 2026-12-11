@@ -434,3 +434,184 @@ struct KernovaScriptingDefinitionTests {
             try values("class[@name='snapshot']/property[@name='kind']", "type", in: suite) == ["snapshot kind"])
     }
 }
+
+// MARK: - The key carrying each field
+
+extension VMGroupScriptObject {
+    /// The Cocoa key of the property or element the dictionary reads `field`
+    /// by — the key `Kernova.sdef` gives that term, which
+    /// `KernovaScriptingDefinitionTests` checks — or `nil` for a field no term
+    /// reads.
+    static func key(carrying field: GroupSummary.Field) -> String? {
+        switch field {
+        case .id: #keyPath(VMGroupScriptObject.uniqueID)
+        case .name: #keyPath(VMGroupScriptObject.name)
+        // The class a group is: `class of` answers smart group or folder.
+        case .kind: nil
+        case .members: #keyPath(VMGroupScriptObject.virtualMachines)
+        }
+    }
+}
+
+extension VMGuestAgentScriptObject {
+    /// The Cocoa key of the property the dictionary reads `field` by — the key
+    /// `Kernova.sdef` gives that term, which `KernovaScriptingDefinitionTests`
+    /// checks.
+    static func key(carrying field: VMAgentLine.Field) -> String {
+        switch field {
+        case .role: #keyPath(VMGuestAgentScriptObject.role)
+        case .user: #keyPath(VMGuestAgentScriptObject.user)
+        case .status: #keyPath(VMGuestAgentScriptObject.status)
+        case .version: #keyPath(VMGuestAgentScriptObject.version)
+        }
+    }
+}
+
+extension VMNetworkScriptObject {
+    /// The Cocoa key of the property or element the dictionary reads `field`
+    /// by — the key `Kernova.sdef` gives that term, which
+    /// `KernovaScriptingDefinitionTests` checks.
+    static func key(carrying field: NetworkSummary.Field) -> String {
+        switch field {
+        case .id: #keyPath(VMNetworkScriptObject.uniqueID)
+        case .name: #keyPath(VMNetworkScriptObject.name)
+        case .kind: #keyPath(VMNetworkScriptObject.kind)
+        case .members: #keyPath(VMNetworkScriptObject.virtualMachines)
+        }
+    }
+}
+
+extension VMScriptObject {
+    /// The Cocoa key of the property or element the dictionary reads `field`
+    /// by — the key `Kernova.sdef` gives that term, which
+    /// `KernovaScriptingDefinitionTests` checks — or `nil` for a field no term
+    /// reads.
+    static func key(carrying field: VMInfo.Field) -> String? {
+        switch field {
+        case .id: #keyPath(VMScriptObject.uniqueID)
+        case .name: #keyPath(VMScriptObject.name)
+        // Each of its fields is a property of its own (`keys(carrying:)`).
+        case .state: nil
+        case .guestOS: #keyPath(VMScriptObject.guestOperatingSystem)
+        case .cpuCount: #keyPath(VMScriptObject.processorCount)
+        case .memoryBytes: #keyPath(VMScriptObject.memory)
+        case .networkMode: #keyPath(VMScriptObject.networkMode)
+        case .networkMembership: #keyPath(VMScriptObject.networkMembership)
+        case .networkName: #keyPath(VMScriptObject.networkName)
+        case .macAddress: #keyPath(VMScriptObject.macAddress)
+        case .hasSavedState: #keyPath(VMScriptObject.hasSavedState)
+        case .savedStateKernovaVersion: #keyPath(VMScriptObject.savedStateVersion)
+        case .isEphemeral: #keyPath(VMScriptObject.ephemeral)
+        case .snapshotCount: #keyPath(VMScriptObject.snapshotCount)
+        case .hasSnapshots: #keyPath(VMScriptObject.hasSnapshots)
+        case .guestAgent: #keyPath(VMScriptObject.agentVersion)
+        case .bundlePath: #keyPath(VMScriptObject.bundlePath)
+        case .agents: Self.guestAgentsKey
+        case .tags: #keyPath(VMScriptObject.tags)
+        case .createdAt: #keyPath(VMScriptObject.creationDate)
+        case .lastRunAt: #keyPath(VMScriptObject.lastRunDate)
+        }
+    }
+}
+
+extension VMScriptObject {
+    /// The Cocoa keys of the properties the dictionary reads `field` of a
+    /// VM's state by, as ``key(carrying:)`` gives one for a ``VMInfo`` field.
+    static func keys(carrying field: VMStateReport.Field) -> [String] {
+        switch field {
+        case .status: [#keyPath(VMScriptObject.state), #keyPath(VMScriptObject.stateGroup)]
+        case .failure: [#keyPath(VMScriptObject.failureKind), #keyPath(VMScriptObject.failureMessage)]
+        case .operation: [#keyPath(VMScriptObject.operation)]
+        case .owed: [#keyPath(VMScriptObject.owedWork)]
+        case .session:
+            [
+                #keyPath(VMScriptObject.sessionID), #keyPath(VMScriptObject.guestState),
+                #keyPath(VMScriptObject.pendingStop), #keyPath(VMScriptObject.shutdownRequestInFlight),
+            ]
+        case .network: [#keyPath(VMScriptObject.networkAttachment)]
+        case .agentStatus: [#keyPath(VMScriptObject.agentStatus)]
+        case .address: [#keyPath(VMScriptObject.ipAddress)]
+        }
+    }
+}
+
+extension VMSharedDirectoryScriptObject {
+    /// The Cocoa key of the property the dictionary reads `field` by — the key
+    /// `Kernova.sdef` gives that term, which `KernovaScriptingDefinitionTests`
+    /// checks.
+    static func key(carrying field: SharedDirectorySummary.Field) -> String {
+        switch field {
+        case .name: #keyPath(VMSharedDirectoryScriptObject.name)
+        case .path: #keyPath(VMSharedDirectoryScriptObject.path)
+        case .readOnly: #keyPath(VMSharedDirectoryScriptObject.readOnly)
+        }
+    }
+}
+
+extension VMSnapshotScriptObject {
+    /// The Cocoa key of the property the dictionary reads `field` by — the key
+    /// `Kernova.sdef` gives that term, which `KernovaScriptingDefinitionTests`
+    /// checks.
+    static func key(carrying field: SnapshotSummary.Field) -> String {
+        switch field {
+        case .id: #keyPath(VMSnapshotScriptObject.uniqueID)
+        case .name: #keyPath(VMSnapshotScriptObject.name)
+        case .notes: #keyPath(VMSnapshotScriptObject.notes)
+        case .kind: #keyPath(VMSnapshotScriptObject.kind)
+        case .createdAt: #keyPath(VMSnapshotScriptObject.creationDate)
+        case .isCurrent: #keyPath(VMSnapshotScriptObject.current)
+        case .isEphemeralBaseline: #keyPath(VMSnapshotScriptObject.ephemeralBaseline)
+        }
+    }
+}
+
+extension VMStorageDiskScriptObject {
+    /// The Cocoa key of the property the dictionary reads `field` by — the key
+    /// `Kernova.sdef` gives that term, which `KernovaScriptingDefinitionTests`
+    /// checks.
+    static func key(carrying field: StorageDiskSummary.Field) -> String {
+        switch field {
+        case .id: #keyPath(VMStorageDiskScriptObject.uniqueID)
+        case .label: #keyPath(VMStorageDiskScriptObject.name)
+        case .kind: #keyPath(VMStorageDiskScriptObject.kind)
+        case .readOnly: #keyPath(VMStorageDiskScriptObject.readOnly)
+        case .path: #keyPath(VMStorageDiskScriptObject.path)
+        case .notes: #keyPath(VMStorageDiskScriptObject.notes)
+        case .capacityBytes: #keyPath(VMStorageDiskScriptObject.capacity)
+        case .usedBytes: #keyPath(VMStorageDiskScriptObject.usedSpace)
+        }
+    }
+}
+
+extension VMUSBAccessoryScriptObject {
+    /// The Cocoa key of the property the dictionary reads `field` by — the key
+    /// `Kernova.sdef` gives that term, which `KernovaScriptingDefinitionTests`
+    /// checks — or `nil` for a field no term reads.
+    static func key(carrying field: USBAccessorySummary.Field) -> String? {
+        switch field {
+        case .registryID: #keyPath(VMUSBAccessoryScriptObject.uniqueID)
+        case .name: #keyPath(VMUSBAccessoryScriptObject.name)
+        case .vendorID: #keyPath(VMUSBAccessoryScriptObject.vendorID)
+        case .productID: #keyPath(VMUSBAccessoryScriptObject.productID)
+        case .key: #keyPath(VMUSBAccessoryScriptObject.key)
+        // Names the attachment `detach` ends, which it reads off the guest's
+        // own listing (``Place``).
+        case .deviceID: nil
+        }
+    }
+}
+
+extension VMRememberedUSBAccessoryScriptObject {
+    /// The Cocoa key of the property the dictionary reads `field` by — the key
+    /// `Kernova.sdef` gives that term, which `KernovaScriptingDefinitionTests`
+    /// checks — or `nil` for a field no term reads.
+    static func key(carrying field: USBPairingSummary.Field) -> String? {
+        switch field {
+        case .name: #keyPath(VMRememberedUSBAccessoryScriptObject.name)
+        case .key: #keyPath(VMRememberedUSBAccessoryScriptObject.key)
+        case .pairedAt: #keyPath(VMRememberedUSBAccessoryScriptObject.dateRemembered)
+        // The VM the read named, which is the element's container.
+        case .vm: nil
+        }
+    }
+}

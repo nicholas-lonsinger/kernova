@@ -19,7 +19,7 @@ import KernovaSynchronization
 /// application and global domains — where nothing written here appears.
 public final class MemoryUserDefaults: UserDefaults {
     /// The suite every instance opens, which nothing ever writes to.
-    public static let suiteName =
+    static let suiteName =
         "test.kernova.memory.pid\(ProcessInfo.processInfo.processIdentifier)"
 
     private let storage = Locked<[String: Data]>([:])

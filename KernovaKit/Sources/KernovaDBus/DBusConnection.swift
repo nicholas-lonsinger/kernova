@@ -23,7 +23,7 @@ public struct DBusConnection: Sendable {
     }
 
     /// Where the connection is.
-    public enum Phase: Sendable, Hashable {
+    enum Phase: Sendable, Hashable {
         /// Waiting for the server to accept the authentication.
         case authenticating
         /// Authenticated, and waiting for the reply to `Hello`.
@@ -35,7 +35,7 @@ public struct DBusConnection: Sendable {
     }
 
     /// Where the connection is.
-    public private(set) var phase: Phase = .authenticating
+    private(set) var phase: Phase = .authenticating
 
     private let byteOrder: DBusByteOrder
     private var authenticator = DBusAuthenticator()

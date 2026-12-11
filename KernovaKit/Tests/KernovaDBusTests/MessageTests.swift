@@ -29,14 +29,17 @@ let sampleMessages: [DBusMessage] = {
     error.header.errorName = "org.freedesktop.DBus.Error.AccessDenied"
     error.body = [.string("No.")]
 
-    let signal = DBusMessage.signal(
-        path: "/org/freedesktop/login1/session/_32", interface: "org.freedesktop.DBus.Properties",
-        member: "PropertiesChanged",
-        body: [
-            .string("org.freedesktop.login1.Session"),
-            .dictionary(key: .string, value: .variant, [(.string("Active"), .variant(.boolean(true)))]),
-            .array(elementType: .string, [.string("State")]),
-        ])
+    var signal = DBusMessage(header: DBusMessageHeader(kind: .signal))
+    signal.header.path = "/org/freedesktop/login1/session/_32"
+    signal.header.interface = "org.freedesktop.DBus.Properties"
+    signal.header.member = "PropertiesChanged"
+    signal.body = [
+        .string("org.freedesktop.login1.Session"),
+        .array(
+            elementType: .dictEntry(key: .string, value: .variant),
+            [.dictEntry(key: .string("Active"), value: .variant(.boolean(true)))]),
+        .array(elementType: .string, [.string("State")]),
+    ]
     return [call, reply, error, signal, .methodCall(destination: nil, path: "/", interface: nil, member: "Ping")]
 }()
 

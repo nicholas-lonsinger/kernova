@@ -48,7 +48,7 @@ public func armTestSessionActivity() {
 /// A test failure with a diagnostic message, thrown by the wait helpers.
 public struct TestFailure: Error, CustomStringConvertible {
     /// The diagnostic text describing what condition was not met.
-    public let message: String
+    let message: String
 
     /// Creates a failure carrying `message`.
     public init(_ message: String) { self.message = message }
@@ -70,7 +70,7 @@ public struct TestFailure: Error, CustomStringConvertible {
 /// waits on does, abandoning it.
 public struct Backstop: Sendable {
     /// Seconds from creation to the deadline.
-    public let timeout: TimeInterval
+    let timeout: TimeInterval
     /// The wait's name and where it was armed, as its failure leads with them.
     private let wait: String
     private let continuousStart = kernova_monotonic_nanoseconds()

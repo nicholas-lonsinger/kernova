@@ -118,4 +118,11 @@ package struct TestBulkSink: Sendable {
         }
     }
 }
+
+extension Connection {
+    /// The phase of `id`, nil once the stream is gone or for an unknown id.
+    fileprivate func phase(of id: StreamID) -> StreamPhase? {
+        index(of: id).map { streams[$0].phase }
+    }
+}
 #endif

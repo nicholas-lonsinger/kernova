@@ -591,11 +591,6 @@ extension VMLibrary {
     struct ReconcilePass {
         /// The read of each listed bundle this copy does not hold.
         let reads: [BundleRead]
-
-        /// Waits until every read has landed.
-        func settled() async {
-            for read in reads { await read.land() }
-        }
     }
 
     /// Brings the library in step with the bundles listed on disk.

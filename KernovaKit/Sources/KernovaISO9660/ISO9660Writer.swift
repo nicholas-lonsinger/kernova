@@ -7,12 +7,12 @@
 /// file's bytes go from its ``ISO9660Entry/contents`` to the sink as they come.
 public struct ISO9660Writer: Sendable {
     /// The logical block size, and the size of every sector the writer emits.
-    public static let blockSize = 2048
+    static let blockSize = 2048
 
     /// The primary volume descriptor's volume identifier: what a reader shows as the disk's label.
-    public let volumeIdentifier: String
+    let volumeIdentifier: String
     /// The date every record carries.
-    public let date: ISO9660Date
+    let date: ISO9660Date
 
     /// A writer of images labelled `volumeIdentifier`, every timestamp in them `date`.
     public init(volumeIdentifier: String, date: ISO9660Date) {

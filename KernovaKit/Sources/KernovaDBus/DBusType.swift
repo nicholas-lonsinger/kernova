@@ -40,7 +40,7 @@ public indirect enum DBusType: Sendable, Hashable {
     case variant
 
     /// Whether this is a basic type, the only kind a dict entry's key may be.
-    public var isBasic: Bool {
+    var isBasic: Bool {
         switch self {
         case .array, .struct, .dictEntry, .variant: false
         default: true

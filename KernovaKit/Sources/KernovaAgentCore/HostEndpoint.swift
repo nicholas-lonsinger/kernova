@@ -11,11 +11,11 @@ public struct HostConfiguration: Sendable {
     /// The host's claim: role HOST, Kernova's version label.
     public var claim: PeerClaim
     /// The 16 random bytes the runtime drew for this connection.
-    public var sessionToken: Data
+    var sessionToken: Data
     /// The VM's policy for policy-governed features.
-    public var policy: PolicySnapshot
+    var policy: PolicySnapshot
     /// The payloads the host bundles.
-    public var bundles: [BundledPayload]
+    var bundles: [BundledPayload]
     /// The receiver policy the peer is judged by.
     public var receiverPolicy: ReceiverPolicy = .production
     /// What this side serves of item transfer, clipboard, drop and drag.

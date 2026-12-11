@@ -44,7 +44,7 @@ public struct CoreDuration: Comparable, Hashable, Sendable {
     }
 
     /// No time at all.
-    public static let zero = CoreDuration(nanoseconds: 0)
+    static let zero = CoreDuration(nanoseconds: 0)
 
     /// A span of whole seconds, saturating.
     public static func seconds(_ seconds: Int64) -> CoreDuration {

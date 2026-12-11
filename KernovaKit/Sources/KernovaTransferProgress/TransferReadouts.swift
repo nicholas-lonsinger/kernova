@@ -9,7 +9,7 @@ import Foundation
 public struct TransferReadouts: Sendable {
     public let reporter: ClipboardTransferReporter
     public let peerName: String
-    public let revealDelay: TimeInterval
+    let revealDelay: TimeInterval
     public let clock: any EngineClock
 
     public init(

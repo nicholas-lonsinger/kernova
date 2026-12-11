@@ -348,7 +348,7 @@ extension TreeFileSystemError: CustomStringConvertible {
 
 extension FileTime {
     /// The instant `time` holds.
-    public init(_ time: timespec) {
+    init(_ time: timespec) {
         self.init(seconds: Int64(time.tv_sec), nanoseconds: Int64(time.tv_nsec))
     }
 }

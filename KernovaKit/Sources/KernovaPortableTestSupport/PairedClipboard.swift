@@ -55,7 +55,7 @@ public enum PairedClipboardHolding: Equatable, Sendable, CustomStringConvertible
 @MainActor
 public final class FakePairedClipboard: PairedClipboard {
     /// The clipboard the side's end runs over.
-    public let fake = FakePlatformClipboard()
+    let fake = FakePlatformClipboard()
 
     private static let typePrefix = "application/x-kernova-test-copy."
 

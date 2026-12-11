@@ -26,12 +26,12 @@ public enum MacAgentCommand: Equatable, Sendable {
     /// How an install or uninstall was asked for.
     public struct InstallRequest: Equatable, Sendable {
         /// `.user` by default, `.system` with `--system`.
-        public var scope: InstallScope = .user
+        var scope: InstallScope = .user
         /// `--dry-run`: print what it would do, and change nothing.
-        public var dryRun = false
+        var dryRun = false
 
         /// A request for `scope`, a dry run when `dryRun`.
-        public init(scope: InstallScope = .user, dryRun: Bool = false) {
+        init(scope: InstallScope = .user, dryRun: Bool = false) {
             self.scope = scope
             self.dryRun = dryRun
         }
@@ -49,7 +49,7 @@ public enum MacAgentCommand: Equatable, Sendable {
 
     /// The command `arguments` — those after the program name — ask for, or nil when they ask for none. A
     /// `-psn_…` argument, which Launch Services passes an app it opens, is ignored.
-    public static func parse(_ arguments: [String]) -> MacAgentCommand? {
+    static func parse(_ arguments: [String]) -> MacAgentCommand? {
         let arguments = arguments.filter { !$0.hasPrefix("-psn_") }
         switch arguments.first {
         case "install": return parseInstall(arguments.dropFirst()).map(Self.install)

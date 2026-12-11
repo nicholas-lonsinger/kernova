@@ -5,17 +5,17 @@ import KernovaSynchronization
 public struct KernovaLogger: Sendable {
     /// The subsystem the local log files each record under, also tagged on
     /// each forwarded record.
-    public let subsystem: String
+    let subsystem: String
 
     /// The category the local log files each record under, also tagged on
     /// each forwarded record.
-    public let category: String
+    let category: String
 
     private let localLog: LocalLogDestination
 
     /// This logger's own sink, which `forwardingSink` prefers over the
     /// `processSink`.
-    public let sink: ForwardingSink?
+    let sink: ForwardingSink?
 
     /// Creates a logger for a subsystem and category with `sink` as its own
     /// sink — how a test captures what the component it builds logs.
@@ -66,7 +66,7 @@ public struct KernovaLogger: Sendable {
         }
 
         /// Forwards one emission.
-        public func callAsFunction(
+        func callAsFunction(
             _ level: KernovaLogLevel, _ subsystem: String, _ category: String, _ segments: [LogSegment]
         ) {
             forward(level, subsystem, category, segments)
@@ -84,7 +84,7 @@ public struct KernovaLogger: Sendable {
     /// The sink every logger without its own forwards to: what
     /// `bootstrapProcessSink(_:)` installed, or `nil` before that and in any
     /// process that never calls it.
-    public static var processSink: ForwardingSink? {
+    static var processSink: ForwardingSink? {
         processSinkStorage.withLock { $0 }
     }
 

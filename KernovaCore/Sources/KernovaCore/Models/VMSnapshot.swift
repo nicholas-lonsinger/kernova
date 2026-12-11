@@ -245,11 +245,6 @@ package struct VMCapturedDiskImages: Sendable, Equatable, Codable {
     var storageDisks: NamedList<StorageDisk>?
     var removableMedia: [RemovableMediaItem]?
 
-    package init(storageDisks: [StorageDisk]?, removableMedia: [RemovableMediaItem]?) {
-        self.storageDisks = storageDisks.map(NamedList.init(repairing:))
-        self.removableMedia = removableMedia
-    }
-
     /// What `configuration` carries.
     package init(_ configuration: VMConfiguration) {
         storageDisks = configuration.storageDisks

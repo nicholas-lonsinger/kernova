@@ -77,3 +77,18 @@ struct MarshalTests {
         }
     }
 }
+
+extension DBusMarshal {
+    /// Encodes `values` in `byteOrder`, validating each against the
+    /// specification's rules.
+    fileprivate static func encode(
+        _ values: [DBusValue], byteOrder: DBusByteOrder
+    ) throws(DBusProtocolError) -> [UInt8] {
+        _ = try DBusSignature(values.map(\.type))
+        var writer = DBusWriter(byteOrder: byteOrder)
+        for value in values {
+            try writer.write(value, depth: 0)
+        }
+        return writer.bytes
+    }
+}

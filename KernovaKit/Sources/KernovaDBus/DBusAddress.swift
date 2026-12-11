@@ -6,7 +6,7 @@ public struct DBusAddress: Sendable, Hashable {
     public var parameters: [String: String]
 
     /// An address of `transport` with `parameters`.
-    public init(transport: String, parameters: [String: String]) {
+    init(transport: String, parameters: [String: String]) {
         self.transport = transport
         self.parameters = parameters
     }

@@ -110,7 +110,7 @@ public enum NetworkModeChoice: Hashable, Sendable, Codable {
     }
 
     /// The choice `rawValue` spells, `nil` for a string that spells none.
-    public init?(rawValue: String) {
+    init?(rawValue: String) {
         if rawValue == Self.noneValue {
             self = .none
             return
@@ -134,7 +134,7 @@ public enum NetworkModeChoice: Hashable, Sendable, Codable {
     }
 
     /// The coded spelling.
-    public var rawValue: String {
+    var rawValue: String {
         switch self {
         case .none: Self.noneValue
         case .bridged(nil): Self.bridgedValue

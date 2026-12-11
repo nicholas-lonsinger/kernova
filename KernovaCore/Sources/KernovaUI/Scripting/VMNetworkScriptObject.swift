@@ -1,11 +1,10 @@
 import Cocoa
 import CoreServices
 import KernovaCommandModel
-import KernovaCore
 import KernovaLogging
 
 /// One named network as the scripting dictionary's `network`, each
-/// ``NetworkSummary`` field read by the key ``key(carrying:)`` names.
+/// ``NetworkSummary`` field read by a key of its own.
 ///
 /// A copy of one read, like ``VMScriptObject``: the container rebuilds the
 /// list on every specifier evaluation. `name` is its one writable property,
@@ -51,18 +50,6 @@ package final class VMNetworkScriptObject: NSObject {
     @objc(valueInVirtualMachinesWithName:)
     func valueInVirtualMachines(withName name: String) -> VMScriptObject? {
         gateway?.virtualMachine(named: name, among: members, placement: "on \u{201C}\(network.name)\u{201D}")
-    }
-
-    /// The Cocoa key of the property or element the dictionary reads `field`
-    /// by — the key `Kernova.sdef` gives that term, which
-    /// `KernovaScriptingDefinitionTests` checks.
-    static func key(carrying field: NetworkSummary.Field) -> String {
-        switch field {
-        case .id: #keyPath(VMNetworkScriptObject.uniqueID)
-        case .name: #keyPath(VMNetworkScriptObject.name)
-        case .kind: #keyPath(VMNetworkScriptObject.kind)
-        case .members: #keyPath(VMNetworkScriptObject.virtualMachines)
-        }
     }
 
     // MARK: - Elements

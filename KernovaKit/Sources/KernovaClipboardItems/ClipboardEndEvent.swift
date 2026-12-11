@@ -2,7 +2,6 @@
 import KernovaAgentCore
 import KernovaLogging
 import KernovaTransferProgress
-import KernovaWire
 
 /// When a side offers its clipboard to the other: the one thing the clipboard setting gates. Everything after an
 /// offer is the same either way, and so is its end: a later copy on the side that offered withdraws it.

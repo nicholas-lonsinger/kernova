@@ -48,7 +48,7 @@ public enum ClipboardTransferGesture: Equatable, Sendable {
     /// of the drop or drag whose files have not landed yet: a drop started
     /// mid-paste never takes the bar off the transfer someone is sitting in
     /// front of.
-    public var readoutRank: Int {
+    var readoutRank: Int {
         switch self {
         case .paste, .peerAsk: 2
         case .drop, .dragOut: 1
@@ -181,7 +181,7 @@ public enum ClipboardDropStop: Equatable, Sendable {
 extension ClipboardTransferFailure {
     /// Whether the rest of what the gesture carried reached its destination and stays there: only this part is
     /// missing.
-    public var deliveredTheRest: Bool {
+    var deliveredTheRest: Bool {
         switch self {
         case .itemsSkipped, .filesLeftOut: true
         case .shortfall(let account): account.landed > 0
@@ -204,19 +204,19 @@ public struct ClipboardTransferEnd: Equatable, Sendable {
     public let ending: Ending
     /// Its last readout: at 100 % for one that completed, where the bar stopped for one cancelled. An ended
     /// readout moves no more, so it has no speed and no time left.
-    public let final: ClipboardProgressSnapshot
+    let final: ClipboardProgressSnapshot
     /// When it ended, which orders it among other ended transfers.
-    public let date: Date
+    let date: Date
 
     /// Records a transfer that ended as `ending`, its last readout `final`.
-    public init(ending: Ending, final: ClipboardProgressSnapshot, date: Date = Date()) {
+    init(ending: Ending, final: ClipboardProgressSnapshot, date: Date = Date()) {
         self.ending = ending
         self.final = final
         self.date = date
     }
 
     /// The transfer it ended, by the identity its readouts carried.
-    public var operationID: ClipboardTransferOperationID { final.operationID }
+    var operationID: ClipboardTransferOperationID { final.operationID }
 }
 
 /// A transfer, or a gesture that never opened one, that did not deliver what the gesture asked for, with
@@ -227,7 +227,7 @@ public struct ClipboardTransferRefusal: Equatable, Sendable {
     /// Why it did not deliver.
     public let failure: ClipboardTransferFailure
     /// Display name of the machine on the other end.
-    public let peerName: String
+    let peerName: String
     /// Re-fire identity: two refusals of the same kind from separate events
     /// compare unequal, so a surface can re-show a message it already dismissed.
     public let date: Date
@@ -253,7 +253,7 @@ public struct ClipboardTransferRefusal: Equatable, Sendable {
     ///
     /// The N pasteboard fires of one refused multi-file paste each report the
     /// same refusal; this is what lets them collapse into one.
-    public func isSameNews(as other: ClipboardTransferRefusal) -> Bool {
+    func isSameNews(as other: ClipboardTransferRefusal) -> Bool {
         gesture == other.gesture && failure == other.failure && peerName == other.peerName
     }
 }
@@ -318,7 +318,7 @@ public struct ClipboardTransferReport: Equatable, Sendable {
     /// Whether `lhs` reads before `rhs`: the higher
     /// ``ClipboardTransferGesture/readoutRank``, then the one begun later —
     /// across peers too, since operation identities are minted in one order.
-    public static func readsBefore(_ lhs: ClipboardProgressSnapshot, _ rhs: ClipboardProgressSnapshot) -> Bool {
+    static func readsBefore(_ lhs: ClipboardProgressSnapshot, _ rhs: ClipboardProgressSnapshot) -> Bool {
         (lhs.gesture.readoutRank, lhs.operationID) > (rhs.gesture.readoutRank, rhs.operationID)
     }
 }

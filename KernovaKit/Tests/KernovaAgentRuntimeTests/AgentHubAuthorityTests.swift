@@ -7,7 +7,6 @@ import Foundation
 import Dispatch
 @testable import KernovaAgentCore
 @testable import KernovaAgentHost
-import KernovaAgentRuntime
 import KernovaAgentSimulation
 import KernovaWire
 import Testing

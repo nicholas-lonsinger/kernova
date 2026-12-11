@@ -45,7 +45,7 @@ public struct ClipboardWriteItem: Sendable {
     public let provider: (any NSPasteboardItemDataProvider & Sendable)?
 
     /// An item of `data` now and `promised` served by `provider`.
-    public init(
+    init(
         data: [(type: NSPasteboard.PasteboardType, bytes: Data)] = [], promised: [NSPasteboard.PasteboardType],
         provider: (any NSPasteboardItemDataProvider & Sendable)?
     ) {
@@ -98,22 +98,22 @@ public final class ClipboardPasteboardPublisher {
     /// One pasteboard item to write: the types written as data now, the types
     /// it promises, by uniform type identifier, and a closure that lazily
     /// serves the bytes for each promised type.
-    public struct ItemSpec: Sendable {
+    struct ItemSpec: Sendable {
         /// The type identifier an item promises a file URL under.
-        public static let fileURLType = NSPasteboard.PasteboardType.fileURL.rawValue
+        static let fileURLType = NSPasteboard.PasteboardType.fileURL.rawValue
 
         /// Each type identifier written as data now, with its bytes.
-        public let data: [(type: String, bytes: Data)]
+        let data: [(type: String, bytes: Data)]
 
         /// The type identifiers this item promises.
-        public let types: [String]
+        let types: [String]
 
         /// Produces the bytes for a requested type identifier, or `nil` to leave
         /// it empty.
-        public let provide: @Sendable (String) -> Data?
+        let provide: @Sendable (String) -> Data?
 
         /// Creates one item: `data` written now, and `types` promised.
-        public init(
+        init(
             data: [(type: String, bytes: Data)] = [], types: [String],
             provide: @escaping @Sendable (String) -> Data?
         ) {
@@ -138,7 +138,7 @@ public final class ClipboardPasteboardPublisher {
     /// Recorded whether or not the write succeeded: a failed one still cleared
     /// the pasteboard and bumped the count, and that change must never read as
     /// the user's own copy to something polling the same pasteboard.
-    public private(set) var lastWriteChangeCount: Int?
+    private(set) var lastWriteChangeCount: Int?
 
     /// The pasteboard's change count right after the most recent write it took, retractions included; nil
     /// before one, or after a write that failed, which left the prepare's empty pasteboard behind.
@@ -152,7 +152,7 @@ public final class ClipboardPasteboardPublisher {
 
     /// Hears each consumer's ask of a promised type whose bytes the pasteboard did not take, so the consumer got
     /// nothing; the pasteboard says nothing of why.
-    public var onAskRefused: (@MainActor () -> Void)?
+    var onAskRefused: (@MainActor () -> Void)?
 
     /// Creates a publisher over `pasteboard`, recording each write in `ledger`.
     public init(
@@ -269,7 +269,7 @@ public final class ClipboardPasteboardPublisher {
     /// had is read back from the pasteboard, which holds each provided type as data, so the write keeps no second
     /// copy of it while it stands.
     @discardableResult
-    public func retractWrite(
+    func retractWrite(
         servingOffer token: Data, withdrawing withdrawal: ClipboardWithdrawal
     ) -> ClipboardRetraction? {
         guard let held = standing, held.withdrawable, held.servingOffer == token,
@@ -324,7 +324,7 @@ public final class ClipboardPasteboardPublisher {
     }
 
     /// Empties the pasteboard, whatever it holds, as this publisher's own write.
-    public func clear() {
+    func clear() {
         pasteboard.clearContents()
         endStanding()
         lastWriteChangeCount = pasteboard.changeCount

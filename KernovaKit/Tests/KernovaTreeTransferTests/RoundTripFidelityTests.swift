@@ -16,8 +16,6 @@ import KernovaFileTree
 import KernovaWire
 import Testing
 
-@testable import KernovaTreeTransfer
-
 /// Reader → encoder → decoder → writer on a generated tree, compared entry by entry with what it was read
 /// from: the receiver-writer parity note's method (docs/research/2026-10-24-receiver-writer-parity.md) as a
 /// test.

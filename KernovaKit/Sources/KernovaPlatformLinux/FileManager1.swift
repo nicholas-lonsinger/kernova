@@ -6,9 +6,9 @@ import KernovaDBus
 /// name, or the bus starts for it.
 public struct FileManager1: Sendable {
     /// `org.freedesktop.FileManager1`, the bus name and the interface.
-    public static let name = "org.freedesktop.FileManager1"
+    static let name = "org.freedesktop.FileManager1"
     /// `/org/freedesktop/FileManager1`.
-    public static let path: DBusObjectPath = "/org/freedesktop/FileManager1"
+    static let path: DBusObjectPath = "/org/freedesktop/FileManager1"
 
     private let connection: DBusBusConnection
 

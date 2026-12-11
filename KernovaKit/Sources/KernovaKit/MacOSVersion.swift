@@ -8,11 +8,11 @@ import Foundation
 /// `"26.0"` equals `"26.0.0"`.
 public struct MacOSVersion: Sendable, Hashable, Comparable, LosslessStringConvertible {
     /// The first component: 26 in 26.6.1.
-    public let major: Int
+    let major: Int
     /// The second component: 6 in 26.6.1.
-    public let minor: Int
+    let minor: Int
     /// The third component: 1 in 26.6.1, 0 for a release with none.
-    public let patch: Int
+    let patch: Int
 
     /// The version `major.minor.patch`.
     public init(major: Int, minor: Int, patch: Int = 0) {

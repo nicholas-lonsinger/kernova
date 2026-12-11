@@ -123,7 +123,7 @@ public enum ContainerError: Error, Equatable, Sendable {
     /// A container's entry and byte counts.
     public struct Counts: Equatable, Sendable {
         /// Entries.
-        public var entries: UInt64
+        var entries: UInt64
         /// Bytes the entries' chunks carried, after decompression.
         public var bytes: UInt64
 

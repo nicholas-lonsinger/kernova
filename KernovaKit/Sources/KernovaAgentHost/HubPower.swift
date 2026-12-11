@@ -53,7 +53,7 @@ public struct PowerRoutingProgress: Sendable, Equatable {
     }
 
     /// The action routed.
-    public var action: PowerAction
+    var action: PowerAction
     /// Whether it is performed without waiting for apps.
     public var ignoringApps: Bool
     /// The role of the peer asked now.

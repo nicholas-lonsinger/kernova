@@ -100,7 +100,7 @@ public final class ClipboardTransferReporter {
     /// vanishing at 99 %, and the status-item ring stays up across the gap
     /// between two sequentially-fired pasteboard promises, because the next
     /// fire's operation opens its bar inside it.
-    public static let dwellSeconds: TimeInterval = 2
+    static let dwellSeconds: TimeInterval = 2
 
     /// What the dwell is measured on.
     nonisolated private let clock: any EngineClock
@@ -151,7 +151,7 @@ public final class ClipboardTransferReporter {
     /// Records that a transfer of `gesture` begun at `startedAt` delivered
     /// everything it asked for with no readout to dwell on: it clears the
     /// refusal it answers (``answers(_:gesture:startedAt:)``).
-    public func completed(_ gesture: ClipboardTransferGesture, startedAt: Date) {
+    func completed(_ gesture: ClipboardTransferGesture, startedAt: Date) {
         clearRefusal(answeredBy: gesture, startedAt: startedAt)
         recompute()
     }

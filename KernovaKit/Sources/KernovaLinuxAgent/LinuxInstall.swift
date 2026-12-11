@@ -7,7 +7,6 @@ import Musl
 
 import KernovaAgentCore
 import KernovaAgentInstall
-import KernovaDBus
 import KernovaPlatformLinux
 
 /// What an install on Linux checks and reads before it has a plan: systemd running, the user manager's

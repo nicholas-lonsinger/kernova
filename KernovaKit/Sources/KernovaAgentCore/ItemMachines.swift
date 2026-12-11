@@ -12,11 +12,11 @@ public struct ItemFeatureAvailability: Sendable, Equatable {
     /// serve them.
     public var itemTransfer: Availability<NoParams>
     /// CLIPBOARD.
-    public var clipboard: Availability<NoParams>
+    var clipboard: Availability<NoParams>
     /// DROP.
-    public var drop: Availability<NoParams>
+    var drop: Availability<NoParams>
     /// DRAG.
-    public var drag: Availability<NoParams>
+    var drag: Availability<NoParams>
 
     /// Every item feature absent `NOT_IMPLEMENTED`.
     public static let notImplemented = ItemFeatureAvailability(

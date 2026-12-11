@@ -10,7 +10,7 @@ public enum VMCommandNotice: Codable, Sendable, Hashable {
 /// What one ``VMCommandRequest`` answered with.
 public struct VMCommandResponse: Codable, Sendable, Hashable {
     /// The vocabulary this response is written in.
-    public var protocolVersion: Int
+    var protocolVersion: Int
     /// What the verb answered with.
     public var result: Result
     /// What the requester is told beside the answer, which is complete

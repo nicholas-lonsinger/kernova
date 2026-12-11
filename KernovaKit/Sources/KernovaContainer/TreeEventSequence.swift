@@ -23,28 +23,28 @@ public struct TreeEventSequence: Sendable {
     }
 
     /// The file whose bytes are arriving.
-    public struct OpenFile: Sendable {
+    struct OpenFile: Sendable {
         /// Its header.
-        public let entry: ValidatedEntry
+        let entry: ValidatedEntry
         /// The part its bytes now count against.
-        public fileprivate(set) var part: FilePart = .data
+        fileprivate(set) var part: FilePart = .data
         /// The bytes that part still owes.
-        public fileprivate(set) var remaining: UInt64
+        fileprivate(set) var remaining: UInt64
 
         /// The bytes still owed, the resource fork's included while the data's are arriving.
-        public var owed: UInt64 {
+        var owed: UInt64 {
             guard part == .data else { return remaining }
             let (sum, overflow) = remaining.addingReportingOverflow(entry.resourceForkByteCount)
             return overflow ? .max : sum
         }
 
         /// Whether the data has all its bytes and the resource fork's are next.
-        public var resourceForkFollows: Bool {
+        var resourceForkFollows: Bool {
             part == .data && remaining == 0 && entry.resourceForkByteCount > 0
         }
 
         /// Whether every byte has arrived, so `finishFile` is next.
-        public var isWhole: Bool { owed == 0 }
+        var isWhole: Bool { owed == 0 }
     }
 
     /// What an admitted event asks of its consumer.
@@ -58,11 +58,11 @@ public struct TreeEventSequence: Sendable {
     }
 
     /// What the pull accepts.
-    public let acceptance: ContainerAcceptance
+    let acceptance: ContainerAcceptance
     /// The directories entered and not yet left.
-    public private(set) var enteredDirectories = 0
+    private(set) var enteredDirectories = 0
     /// The file whose bytes are arriving, from its `beginFile` to its `finishFile`.
-    public private(set) var openFile: OpenFile?
+    private(set) var openFile: OpenFile?
     /// The entries admitted, and the bytes their files carried.
     public private(set) var counts = ContainerError.Counts(entries: 0, bytes: 0)
     /// The bytes the entries admitted declare their chunks carry, data and resource fork: what `counts.bytes`
@@ -124,7 +124,7 @@ public struct TreeEventSequence: Sendable {
     /// - Parameter count: The bytes, as a chunk or event carries them.
     /// - Returns: The part they belong to.
     /// - Throws: `ContainerError` naming the rule they break.
-    public mutating func admitContent(_ count: UInt64) throws(ContainerError) -> Admitted {
+    mutating func admitContent(_ count: UInt64) throws(ContainerError) -> Admitted {
         guard !isEnded else { throw .bytesAfterEnd }
         guard var file = openFile else { throw .chunkOutsideEntry }
         guard count > 0 else { throw .emptyChunk }

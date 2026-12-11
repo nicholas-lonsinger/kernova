@@ -45,7 +45,7 @@ public enum X11ConnectFailure: Error, Equatable, Sendable {
 /// yet read past the handshake: ``start(received:ended:)`` hands it to the channel that reads and writes it.
 public final class X11Connection: Sendable {
     /// What the handshake learned.
-    public let setup: X11Setup
+    let setup: X11Setup
     /// XFIXES' first event code.
     private let xfixesFirstEvent: UInt8
     /// The socket, until it is started.
@@ -86,7 +86,7 @@ public final class X11Connection: Sendable {
     /// Reads the server's packets from now on: each read's whole packets go to `received`, in order; `ended` hears
     /// once, after the last of them, why the connection ended. Once only: the channel it returns writes the
     /// connection, and ends it.
-    public func start(
+    func start(
         received: @escaping @Sendable ([X11Packet]) -> Void, ended: @escaping @Sendable (String) -> Void
     ) -> X11Channel {
         let stream = self.stream.withLock { stream in
@@ -125,7 +125,7 @@ public final class X11Connection: Sendable {
 }
 
 /// A started connection: packets framed in and requests encoded out on one serial queue.
-public final class X11Channel: Sendable {
+final class X11Channel: Sendable {
     private let stream: POSIXByteStream
     private let xfixesFirstEvent: UInt8
     private let queue = DispatchQueue(label: "app.kernova.x11")
@@ -157,7 +157,7 @@ public final class X11Channel: Sendable {
     }
 
     /// Sends `requests`, in order after every request sent before.
-    public func send(_ requests: [X11Request]) {
+    func send(_ requests: [X11Request]) {
         guard !requests.isEmpty else { return }
         queue.async { [weak self] in
             guard let self else { return }
@@ -168,7 +168,7 @@ public final class X11Channel: Sendable {
     }
 
     /// Ends the connection once every request sent before is written.
-    public func close() {
+    func close() {
         queue.async { [weak self] in
             guard let self else { return }
             state.withLock { $0.closing = true }

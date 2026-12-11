@@ -94,7 +94,7 @@ public enum PowerRequestResult: Sendable, Equatable {
 /// process scope whatever the adapter does.
 public struct PowerLedger: Sendable, Equatable {
     /// The request the adapter holds; nil when it holds none.
-    public private(set) var held: PowerRequestID?
+    private(set) var held: PowerRequestID?
 
     /// A ledger for a process whose adapter holds nothing.
     public init() {}

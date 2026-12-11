@@ -26,12 +26,12 @@ public enum VMLibrarySort: String, Codable, CaseIterable, Sendable {
     /// What an order reads of one VM.
     public struct Keys: Sendable {
         /// The VM's display name.
-        public var name: String
+        var name: String
         /// When the VM was created; `nil` for a VM whose configuration
         /// can't be read, which sorts after every dated one.
-        public var createdAt: Date?
+        var createdAt: Date?
         /// When the VM last ran.
-        public var lastRun: LastRun
+        var lastRun: LastRun
 
         /// Keys reading as given.
         public init(name: String, createdAt: Date?, lastRun: LastRun) {

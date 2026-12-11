@@ -598,7 +598,7 @@ public final class ClipboardTransferOperation: Sendable {
     /// anything. One that nothing can stop is left alone.
     @MainActor
     @discardableResult
-    public func requestCancel() -> Bool {
+    func requestCancel() -> Bool {
         onCancelRequested?(self) ?? false
     }
 

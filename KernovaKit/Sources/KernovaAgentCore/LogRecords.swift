@@ -41,14 +41,14 @@ public struct LogSegmentValue: Sendable, Equatable {
 /// One guest log record, bounded when it is created.
 public struct LogRecordValue: Sendable, Equatable {
     /// Subsystem and category: at most this many UTF-8 bytes each.
-    public static let maxLabelBytes = 128
+    static let maxLabelBytes = 128
     /// At most this many segments.
-    public static let maxSegments = 256
+    static let maxSegments = 256
     /// Segment text: at most this many UTF-8 bytes in total.
-    public static let maxTextBytes = 16_384
+    static let maxTextBytes = 16_384
 
     /// Wall clock at emission, milliseconds since the Unix epoch.
-    public private(set) var timestampMilliseconds: Int64
+    private(set) var timestampMilliseconds: Int64
     /// The record's level.
     public private(set) var level: LogLevelValue
     /// An opaque subsystem label.
@@ -58,7 +58,7 @@ public struct LogRecordValue: Sendable, Equatable {
     /// The message's runs, in emission order.
     public private(set) var segments: [LogSegmentValue]
     /// A bound cut the record.
-    public private(set) var truncated: Bool
+    private(set) var truncated: Bool
 
     /// Creates a record clipped to the type's bounds, `truncated` when one cut it.
     public init(
@@ -135,12 +135,12 @@ public struct LogRecordValue: Sendable, Equatable {
 /// One batch taken from the ring.
 public struct LogBatchValue: Sendable, Equatable {
     /// The records, oldest first.
-    public var records: [LogRecordValue]
+    var records: [LogRecordValue]
     /// Records the ring evicted, unsent, just before `records[0]`.
-    public var droppedBefore: UInt64
+    var droppedBefore: UInt64
 
     /// Creates a batch.
-    public init(records: [LogRecordValue], droppedBefore: UInt64) {
+    init(records: [LogRecordValue], droppedBefore: UInt64) {
         self.records = records
         self.droppedBefore = droppedBefore
     }
@@ -176,7 +176,7 @@ public struct LogRing: Sendable, Equatable {
     private var records: [LogRecordValue] = []
     private var head = 0
     /// Records evicted since the last batch.
-    public private(set) var droppedCount: UInt64 = 0
+    private(set) var droppedCount: UInt64 = 0
     /// What appends do.
     public private(set) var mode = LogRingMode.buffering
 

@@ -3,17 +3,17 @@
 /// matches, and messages addressed to it, on one stream.
 public struct DBusMatchRule: Sendable, Hashable {
     /// The message type; nil matches any.
-    public var kind: DBusMessageKind?
+    var kind: DBusMessageKind?
     /// The sender, a unique or well-known bus name; nil matches any.
     public var sender: String?
     /// The object path; nil matches any.
-    public var path: DBusObjectPath?
+    var path: DBusObjectPath?
     /// The interface; nil matches any.
-    public var interface: String?
+    var interface: String?
     /// The member; nil matches any.
-    public var member: String?
+    var member: String?
     /// The first argument, which must then be a string; nil matches any.
-    public var arg0: String?
+    var arg0: String?
 
     /// A rule matching what each non-nil key names.
     public init(

@@ -39,13 +39,6 @@ public enum DBusValue: Sendable, Hashable {
     /// VARIANT.
     indirect case variant(DBusValue)
 
-    /// An array of dict entries: a D-Bus dictionary.
-    public static func dictionary(key: DBusType, value: DBusType, _ entries: [(DBusValue, DBusValue)]) -> DBusValue {
-        .array(
-            elementType: .dictEntry(key: key, value: value),
-            entries.map { .dictEntry(key: $0.0, value: $0.1) })
-    }
-
     /// This value's type.
     public var type: DBusType {
         switch self {
@@ -137,9 +130,9 @@ extension DBusValue {
 /// struct or a dict entry, `expected` stands for the container kind alone.
 public struct DBusValueMismatch: Error, Hashable, Sendable {
     /// The type the read wanted.
-    public var expected: DBusType
+    var expected: DBusType
     /// The value's type.
-    public var actual: DBusType
+    var actual: DBusType
 
     /// A read wanting `expected` of a value of type `actual`.
     public init(expected: DBusType, actual: DBusType) {

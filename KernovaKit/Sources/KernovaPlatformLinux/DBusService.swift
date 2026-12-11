@@ -15,7 +15,7 @@ public enum DBusServiceError: Error, Hashable, Sendable {
 
     /// The ERROR the service, or the bus on its behalf, answered with; nil
     /// for every other failure.
-    public var remoteError: DBusRemoteError? {
+    var remoteError: DBusRemoteError? {
         guard case .call(.remote(let error)) = self else { return nil }
         return error
     }

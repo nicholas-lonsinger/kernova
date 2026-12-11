@@ -6,7 +6,6 @@ import Testing
 
 @testable import KernovaCore
 @testable import KernovaCoreTestSupport
-@testable import KernovaUI
 @testable import KernovaVirtualization
 
 /// The folder membership the library's lifecycle keeps.

@@ -242,11 +242,6 @@ package struct Connection: Sendable {
         return nil
     }
 
-    /// The phase of `id`, nil once the stream is gone or for an unknown id.
-    package func phase(of id: StreamID) -> StreamPhase? {
-        index(of: id).map { streams[$0].phase }
-    }
-
     /// Whether `feature` is usable on this connection, with the far
     /// side's params when it is, or the first failing condition's reason.
     package func usability(_ feature: FeatureID) -> Availability<Data> {

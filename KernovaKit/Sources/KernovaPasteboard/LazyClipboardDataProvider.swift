@@ -49,7 +49,7 @@ public final class LazyClipboardDataProvider: NSObject, NSPasteboardItemDataProv
     ///     from then on.
     ///   - onFinished: called when the pasteboard no longer needs this provider,
     ///     so the owner can drop its strong reference.
-    public init(
+    init(
         provide: @escaping @Sendable (NSPasteboard.PasteboardType) -> Data?,
         onRefused: @escaping @Sendable (NSPasteboard.PasteboardType) -> Void = { _ in },
         onProvided: @escaping @Sendable (NSPasteboard.PasteboardType) -> Void = { _ in },

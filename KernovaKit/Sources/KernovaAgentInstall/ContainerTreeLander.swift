@@ -26,10 +26,10 @@ public struct ContainerTreeLander: PayloadLander {
     /// The calls the lander makes into the system, replaced in tests.
     public struct System: Sendable {
         /// Runs the executable at a path through its `self-test`.
-        public var selfTest: @Sendable (String) -> SelfTest.Outcome
+        var selfTest: @Sendable (String) -> SelfTest.Outcome
         /// Why the guest OS would not launch the item at a path in place of the running agent, or nil when it
         /// would: the OS's own check, which the platform's agent supplies.
-        public var launchRefusal: @Sendable (String) -> PayloadRefusal?
+        var launchRefusal: @Sendable (String) -> PayloadRefusal?
 
         /// Runs `SelfTest.run(_:)`, and `launchRefusal` for the launch check.
         public init(
@@ -42,9 +42,9 @@ public struct ContainerTreeLander: PayloadLander {
     }
 
     /// The name the item lands under in its slot.
-    public let itemName: String
+    let itemName: String
     /// The executable in the item that an update's self-test runs, relative to the item.
-    public let selfTestExecutable: String
+    let selfTestExecutable: String
     let system: System
 
     /// The lander of items published as `itemName`, an update's checked by `system`'s launch check and then by

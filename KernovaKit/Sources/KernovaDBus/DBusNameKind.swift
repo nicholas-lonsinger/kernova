@@ -12,7 +12,7 @@ public enum DBusNameKind: Sendable, Hashable {
     case bus
 
     /// Whether `name` follows this kind's rules.
-    public func isValid(_ name: String) -> Bool {
+    func isValid(_ name: String) -> Bool {
         let utf8 = Array(name.utf8)
         guard !utf8.isEmpty, utf8.count <= DBusLimits.maximumNameLength else { return false }
         switch self {

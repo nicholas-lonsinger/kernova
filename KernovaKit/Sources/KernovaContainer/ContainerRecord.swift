@@ -22,7 +22,7 @@ public enum ContainerRecordKind: UInt8, Sendable, CaseIterable {
 
     /// The payload lengths a record of this kind may declare. The decoder refuses any other from the
     /// record's prefix, before it waits for or holds the payload.
-    public var payloadLengths: ClosedRange<Int> {
+    var payloadLengths: ClosedRange<Int> {
         switch self {
         case .header: 0...ContainerRecord.maxHeaderPayload
         case .chunk: 1...ContainerRecord.maxChunkPayload
@@ -46,10 +46,10 @@ public enum ContainerRecord {
     public static let maxChunkPayload = WireConstants.maxRawDataPayload
 
     /// The largest end payload. An `EndRecord` is two varints, at most 22 bytes.
-    public static let maxEndPayload = 64
+    static let maxEndPayload = 64
 
     /// The bytes before an LZ4 chunk's block that state its decompressed size.
-    public static let lz4SizeByteCount = 4
+    static let lz4SizeByteCount = 4
 
     /// Appends one record of `kind` holding `payload` to `container`.
     ///

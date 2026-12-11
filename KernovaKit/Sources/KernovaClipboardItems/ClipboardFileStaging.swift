@@ -30,10 +30,10 @@ import KernovaSynchronization
 /// launch's ``ProcessStagingRoot/reclaimAbandonedRoots()``.
 public final class ClipboardFileStaging: Sendable {
     /// Number of recent generation directories kept alive.
-    public static let maxGenerations = 3
+    static let maxGenerations = 3
 
     /// The process root everything this staging makes is under.
-    public let stagingRoot: ProcessStagingRoot
+    let stagingRoot: ProcessStagingRoot
     private let root: URL
 
     /// The lock also serializes every filesystem change under ``root``, so the

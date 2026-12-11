@@ -18,7 +18,6 @@ import KernovaAgentCore
 import KernovaAgentInstall
 import KernovaAgentRuntime
 import KernovaConsole
-import KernovaDBus
 import KernovaDigest
 import KernovaFileTree
 import KernovaItemTransfer

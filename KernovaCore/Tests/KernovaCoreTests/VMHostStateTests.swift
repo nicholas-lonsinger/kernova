@@ -3,7 +3,6 @@ import KernovaTestSupport
 import Testing
 
 @testable import KernovaCore
-@testable import KernovaCoreTestSupport
 
 /// The host-state model and its coding: what a round trip preserves, and what
 /// a key the JSON does not carry decodes to.

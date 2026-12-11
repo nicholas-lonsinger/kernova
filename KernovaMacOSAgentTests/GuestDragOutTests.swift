@@ -2,7 +2,6 @@ import AppKit
 import Foundation
 import KernovaAgentCore
 import KernovaAgentRuntime
-import KernovaKit
 import KernovaSynchronization
 import KernovaTestSupport
 import KernovaWire

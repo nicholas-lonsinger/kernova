@@ -265,7 +265,7 @@ public final class ClipboardProgressReadoutView: NSView {
     #if DEBUG
     /// Test seam: the Cancel button, so a test can assert its visibility and
     /// drive its action without a live surface.
-    public var cancelButtonForTesting: NSButton { cancelButton }
+    var cancelButtonForTesting: NSButton { cancelButton }
     #endif
 
     /// The Cancel button, taking the click that also activates its app.

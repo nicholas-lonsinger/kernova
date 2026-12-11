@@ -163,7 +163,7 @@ public final class AgentHub: Sendable {
     /// `ConsoleAuthority`'s console peers newest first, then the system peer — and calls
     /// `completion` once, on the hub's queue, with how it ended. The hub never presses the ACPI button:
     /// `.untaken` hands that back to the caller.
-    public func requestPower(
+    func requestPower(
         _ action: PowerAction, ignoringApps: Bool = false,
         _ completion: @escaping @Sendable (PowerRoutingOutcome) -> Void
     ) {

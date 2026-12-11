@@ -28,7 +28,7 @@ public final class LazyClipboardProviderRegistry: Sendable {
 
     /// Retains `providers` for the lifetime of their pasteboard promise — until
     /// each is individually released when the pasteboard finishes with it.
-    public func retain(_ providers: [LazyClipboardDataProvider]) {
+    func retain(_ providers: [LazyClipboardDataProvider]) {
         let count = live.withLock { live in
             live.formUnion(providers)
             return live.count
@@ -41,7 +41,7 @@ public final class LazyClipboardProviderRegistry: Sendable {
 
     /// Drops the strong reference to a single provider the pasteboard is done
     /// with.
-    public func release(_ provider: LazyClipboardDataProvider) {
+    func release(_ provider: LazyClipboardDataProvider) {
         let count = live.withLock { live in
             live.remove(provider)
             return live.count

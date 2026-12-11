@@ -276,7 +276,7 @@ extension timespec {
 extension FileStatus {
     /// The status `stat(2)` reported. A birth time of zero is a volume that
     /// keeps none.
-    public init(_ status: stat) {
+    init(_ status: stat) {
         let birth = status.st_birthtimespec
         self.init(
             kind: FileKind(mode: UInt32(status.st_mode)), permissions: UInt32(status.st_mode) & 0o7777,

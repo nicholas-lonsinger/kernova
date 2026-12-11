@@ -14,7 +14,7 @@ public final class CompressedFile<FileSystem: MutableTreeFileSystem> {
     /// The open file; nil once it is closed.
     private var descriptor: Int32?
     /// The logical size its `com.apple.decmpfs` attribute declares.
-    public let logicalSize: UInt64
+    let logicalSize: UInt64
     /// The resource fork, written as it arrives.
     private var resourceFork: ResourceForkWriter
 
