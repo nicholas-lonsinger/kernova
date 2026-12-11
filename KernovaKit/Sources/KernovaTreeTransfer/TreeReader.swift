@@ -46,7 +46,8 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     }
 
     private var step: Step
-    /// The name the item's own header carries: the item's name for FILE_OR_FOLDER, none for any other storage.
+    /// The name the item's own header carries: the one it was read naming for FILE_OR_FOLDER, none for any other
+    /// storage.
     private let rootName: [UInt8]?
     /// The item's own entry, not yet taken.
     private var rootEvent: TreeEvent?
@@ -65,19 +66,20 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     /// may not open
     /// ([App Sandbox in Depth](https://developer.apple.com/library/archive/documentation/Security/Conceptual/AppSandboxDesignGuide/AppSandboxInDepth/AppSandboxInDepth.html)).
     /// Every entry beneath it is reached by one name from its directory's descriptor. The item's own header
-    /// carries no name, except under FILE_OR_FOLDER, where it carries the item's; the path's last component is
-    /// the first component of every ``TreeReadFailure``'s path.
+    /// carries no name, except under FILE_OR_FOLDER, where it carries `name`; the path's last component is the
+    /// first component of every ``TreeReadFailure``'s path.
     ///
     /// - Parameters:
     ///   - fileSystem: The calls the reader makes.
     ///   - root: The item's absolute path, its last component the item's name.
     ///   - acceptance: What the pull accepts: its storage, its byte ceiling, and whether files go as LZ4
     ///     storage.
-    ///   - name: The name a FILE_OR_FOLDER item's own header carries, one path component; nil for the path's
-    ///     last component. Ignored under any other storage.
+    ///   - name: The name a FILE_OR_FOLDER item's own header carries, which its container must carry. Ignored
+    ///     under any other storage.
     /// - Throws: ``TreeReadFailure`` when the item cannot be opened or is not one `acceptance` names.
     public init(
-        fileSystem: FileSystem, root: [UInt8], accepting acceptance: ContainerAcceptance, naming name: [UInt8]? = nil
+        fileSystem: FileSystem, root: [UInt8], accepting acceptance: ContainerAcceptance,
+        naming name: PathComponent? = nil
     ) throws(TreeReadFailure) {
         self.fileSystem = fileSystem
         self.acceptance = acceptance
@@ -91,7 +93,7 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
         guard root.first == slash, PathComponent.namesOneEntry(last) else {
             throw TreeReadFailure(path: path, reason: .notCarried(.entry(.invalidName)))
         }
-        rootName = acceptance.storage == .fileOrFolder ? name ?? last : nil
+        rootName = acceptance.storage == .fileOrFolder ? name?.bytes : nil
         let parent = treeRootDirectory
         let status = try Self.system(path) { () throws(TreeFileSystemError) in
             try fileSystem.status(of: root, in: parent)

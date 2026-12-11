@@ -1177,16 +1177,19 @@ package final class GuestDragTake: GuestDragTaking {
         for write in waiting.values { write.completion(Self.error(for: terminal)) }
     }
 
-    /// The size estimate of each item a run that item `beginning`'s write
-    /// starts may write — `beginning`, and every item no write has landed — as
-    /// delivered when the drag was.
-    private func estimates(beginning: Int) -> [UInt64] {
+    /// The unit of each item a run that item `beginning`'s write starts may
+    /// write — `beginning`, and every item no write has landed — with its size
+    /// estimate as delivered when the drag was.
+    private func estimates(beginning: Int) -> [UInt64: UInt64] {
         var delivered: [DraggedOutItem] = []
         if case .delivered(let items)? = delivery.settled { delivered = items }
-        return items.indices.compactMap { index in
-            if index != beginning, case .landed? = tally.outcomes[index] { return nil }
-            return (delivered.indices.contains(index) ? delivered[index] : items[index]).sizeEstimate
+        var estimates: [UInt64: UInt64] = [:]
+        for index in items.indices {
+            if index != beginning, case .landed? = tally.outcomes[index] { continue }
+            let item = delivered.indices.contains(index) ? delivered[index] : items[index]
+            estimates[UInt64(index)] = item.sizeEstimate
         }
+        return estimates
     }
 
     private static func error(for terminal: Terminal) -> any Error {

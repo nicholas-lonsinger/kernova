@@ -47,9 +47,13 @@ struct ClipboardEndTests {
         return (ItemPullID(generation: ConnectionGeneration(rawValue: 1), stream: StreamID(rawValue: stream)), request)
     }
 
-    /// The path `content` serves its tree from, its links resolved.
+    /// The path `content` serves its tree or item from, its links resolved.
     private static func treePath(_ content: Result<ItemContent, WireError>) -> String? {
-        guard case .success(.tree(let path, _)) = content else { return nil }
+        let path: String
+        switch content {
+        case .success(.tree(let tree)), .success(.item(let tree, _)): path = tree
+        default: return nil
+        }
         return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
     }
 

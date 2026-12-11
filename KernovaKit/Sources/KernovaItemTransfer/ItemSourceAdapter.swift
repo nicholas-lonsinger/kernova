@@ -171,19 +171,25 @@ public final class ItemSourceAdapter<FileSystem: TreeFileSystem & Sendable>: Ite
             return .failure(.refused(error))
         case (.success(.inline(let bytes)), .inline):
             return .success(InlineEvents(bytes, acceptance: acceptance))
-        case (.success(.tree(let path, let name)), .file), (.success(.tree(let path, let name)), .folder),
-            (.success(.tree(let path, let name)), .fileOrFolder):
-            do throws(TreeReadFailure) {
-                return .success(
-                    try TreeReader(
-                        fileSystem: fileSystem, root: Array(path.utf8), accepting: acceptance,
-                        naming: name.map { Array($0) }))
-            } catch {
-                return .failure(.read(error))
-            }
+        case (.success(.tree(let path)), .file), (.success(.tree(let path)), .folder):
+            return tree(path, naming: nil, acceptance, fileSystem)
+        case (.success(.item(let path, let name)), .fileOrFolder):
+            return tree(path, naming: name, acceptance, fileSystem)
         case (.success(let content), let storage):
             return .failure(
                 .refused(WireError(.itemRepresentationUnavailable, debugDetail: "\(content) for \(storage) storage")))
+        }
+    }
+
+    /// The events of the tree at `path`, held to `acceptance`, its root entry carrying `name`.
+    private static func tree(
+        _ path: String, naming name: PathComponent?, _ acceptance: ContainerAcceptance, _ fileSystem: FileSystem
+    ) -> Result<any TreeEventSource, ServeFailure> {
+        do throws(TreeReadFailure) {
+            return .success(
+                try TreeReader(fileSystem: fileSystem, root: Array(path.utf8), accepting: acceptance, naming: name))
+        } catch {
+            return .failure(.read(error))
         }
     }
 }

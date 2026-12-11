@@ -71,6 +71,8 @@
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Kernova passes your microphone to virtual machines when enabled in VM settings.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Kernova reads a photo or video you copied when something in a virtual machine asks for it, to send it there.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

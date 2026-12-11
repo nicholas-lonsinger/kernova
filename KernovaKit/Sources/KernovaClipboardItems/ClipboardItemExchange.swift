@@ -539,7 +539,7 @@ public final class ClipboardItemExchange {
             case .file(let url), .folder(let url):
                 return .init(.success(.tree(path: url.path)), access: served.access)
             case .item(let url, let name):
-                return .init(.success(.tree(path: url.path, name: Data(name.bytes))), access: served.access)
+                return .init(.success(.item(path: url.path, name: name)), access: served.access)
             }
         } catch {
             switch error {

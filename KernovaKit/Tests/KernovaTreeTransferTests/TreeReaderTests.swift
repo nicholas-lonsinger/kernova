@@ -48,7 +48,7 @@ struct TreeReaderTests {
             fileSystem: bench.fileSystem, root: bench.path([name]),
             accepting: ContainerAcceptance(
                 storage: .fileOrFolder, byteCeiling: 1 << 30, decmpfsTypes: [], acceptsLZ4: false),
-            naming: bytes("Untitled.txt"))
+            naming: .item(named: "Untitled.txt", untitledExtension: nil))
         guard case .beginFile(let header)? = try reader.next() else {
             Issue.record("expected the file's entry")
             return

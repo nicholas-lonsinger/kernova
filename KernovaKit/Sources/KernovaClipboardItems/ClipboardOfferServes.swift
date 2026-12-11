@@ -83,7 +83,7 @@ final class ClipboardOfferServes: Sendable {
                 unit: key.unit, expectedBytes: representation.sizeEstimate,
                 name: representation.offeredName, concealed: concealed, on: &state.readout, as: .peerAsk,
                 direction: .outbound,
-                unlanded: { isFile ? items.unlandedFileEstimates(landed: landed.contains) : [] },
+                unlanded: { isFile ? items.unlandedFiles(landed: landed.contains) : [:] },
                 onCancelRequested: { [weak self] in self?.cancel($0) ?? false })
             if readout !== previous { state.unfinished = false }
         }
@@ -262,16 +262,17 @@ extension ItemRootDeclaration {
 }
 
 extension [OfferedItem] {
-    /// The size estimate of each item's FILE, FOLDER or FILE_OR_FOLDER representation that `landed` says has not
-    /// landed: what a run a file starts is floored at.
-    func unlandedFileEstimates(landed: (OfferedRepresentation) -> Bool) -> [UInt64] {
-        indices.compactMap { index in
+    /// The unit of each item's FILE, FOLDER or FILE_OR_FOLDER representation that `landed` says has not landed, with
+    /// its size estimate: what a run a file starts is floored at.
+    func unlandedFiles(landed: (OfferedRepresentation) -> Bool) -> [UInt64: UInt64] {
+        var files: [UInt64: UInt64] = [:]
+        for index in indices {
             let representations = self[index].representations
-            guard let file = representations.firstIndex(where: \.isFileOrFolder),
-                !landed(OfferedRepresentation(item: index, representation: file))
-            else { return nil }
-            return representations[file].sizeEstimate
+            guard let file = representations.firstIndex(where: \.isFileOrFolder) else { continue }
+            let key = OfferedRepresentation(item: index, representation: file)
+            if !landed(key) { files[key.unit] = representations[file].sizeEstimate }
         }
+        return files
     }
 }
 

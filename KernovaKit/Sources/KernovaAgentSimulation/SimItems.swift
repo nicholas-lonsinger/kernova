@@ -188,22 +188,19 @@ package struct ContainerItemSource: Sendable {
 
 /// An item sink that only decodes: it feeds each pull's container to a `ContainerDecoder`, stages the digest
 /// of the bytes it decodes, and lands that digest on `.commit`, reporting it published under its landing's
-/// name — the name its container's root carries for a carried-name landing — or, for a memory landing, as the
-/// digest's four bytes. It records any effect that breaks the sink contract.
+/// name — a memory landing as the digest's four bytes. It records any effect that breaks the sink contract.
 package struct DecodingItemSink {
     private struct Pull {
         var decoder: ContainerDecoder
         var acceptance: ContainerAcceptance
         var landing: ItemLanding
         var digest = CRC32C()
-        /// The name its container's root entry carries.
-        var rootName = Data()
     }
 
     /// The error every publish fails with, when set.
     package var publishFailure: WireError?
     private var pulls: [ItemPullID: Pull] = [:]
-    private var staged: [ItemPullID: (digest: UInt32, landing: ItemLanding, rootName: Data)] = [:]
+    private var staged: [ItemPullID: (digest: UInt32, landing: ItemLanding)] = [:]
     private var begun: Set<ItemPullID> = []
     private var terminated: Set<ItemPullID> = []
     /// Each committed pull's digest: the CRC32C of the bytes its entries carried.
@@ -252,17 +249,17 @@ package struct DecodingItemSink {
             } catch {
                 return .refused(id, SimItems.wireError(error, pull.acceptance))
             }
-            staged[id] = (pull.digest.value, pull.landing, pull.rootName)
+            staged[id] = (pull.digest.value, pull.landing)
             return .verified(id)
         case .commit(let id):
             terminate(id)
-            guard let (digest, landing, rootName) = staged.removeValue(forKey: id) else {
+            guard let (digest, landing) = staged.removeValue(forKey: id) else {
                 violations.append("commit of pull \(id.stream.rawValue), which is not verified")
                 return nil
             }
             if let publishFailure { return .publishFailed(id, publishFailure) }
             landed[id] = digest
-            return .published(id, Self.published(digest, landing, rootName: rootName))
+            return .published(id, Self.published(digest, landing))
         case .abort(let id):
             terminate(id)
             pulls[id] = nil
@@ -271,13 +268,12 @@ package struct DecodingItemSink {
         }
     }
 
-    /// What a pull that staged `digest` publishes as, landing as `landing`, its container's root entry named
-    /// `rootName`: in memory, the digest's four bytes.
-    package static func published(_ digest: UInt32, _ landing: ItemLanding, rootName: Data) -> LandedItem {
+    /// What a pull that staged `digest` publishes as, landing as `landing`: in memory, the digest's four bytes.
+    package static func published(_ digest: UInt32, _ landing: ItemLanding) -> LandedItem {
         switch landing {
         case .memory: .inline(withUnsafeBytes(of: digest.bigEndian) { Data($0) })
         case .staged(_, .exactly(let name)), .staged(_, .keepingBoth(let name)): .named(name)
-        case .staged(_, .carriedByRoot): .named(rootName)
+        case .staged(_, .carriedByRoot): preconditionFailure("no simulated pull lands under its root's name")
         case .exactPath(let path): .named(Data(path.utf8.split(separator: UInt8(ascii: "/")).last ?? []))
         }
     }
@@ -295,8 +291,6 @@ package struct DecodingItemSink {
             switch event {
             case .bytes(let bytes): pull.digest.update(bytes)
             case .zeros(let count): pull.digest.update(Data(count: Int(count)))
-            case .enterDirectory(let header), .beginFile(let header):
-                if header.depth == 0 { pull.rootName = header.name }
             default: break
             }
         }

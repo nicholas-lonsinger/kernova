@@ -26,6 +26,14 @@
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>When you choose Stop or Restart for this virtual machine in Kernova, the agent asks macOS to shut it down.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>The agent reads a photo or video you copied when something on the Mac asks for it, to send it to the Mac.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>The agent reads a file on your Desktop that you copied or dragged when something on the Mac asks for it, to send it to the Mac.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>The agent reads a file in your Documents folder that you copied or dragged when something on the Mac asks for it, to send it to the Mac.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>The agent reads a file on a network volume that you copied or dragged when something on the Mac asks for it, to send it to the Mac.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSHumanReadableCopyright</key>

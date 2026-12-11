@@ -31,18 +31,11 @@ path.
 
 ## A copy reaches no file
 
-A copy, on the Mac or in a macOS guest, is read from what the pasteboard
-declares — its change count, its items and their types — and nothing
-else. Reading an item's `public.file-url` takes a sandbox grant of the
-file it names
-([research note](research/2026-11-18-pasteboard-file-grants.md)), and a
-call on that file may make macOS ask the user for access on Kernova's
-behalf: on macOS 27.3 (2026-12-10) `open()` inside `URL.bookmarkData`, at
-a copy in Photos, raised the photo-library prompt. A file a copy names is
-reached only when the far side asks for it, every call on it off the main
-thread. That ask may come from any program there, a clipboard manager
-reading every new clipboard as much as a paste, and Kernova cannot tell
-them apart, so a prompt can still come with no act by the user toward the
-VM. A copy calls in no file promise: AppKit takes one only during a drag
-([research note](research/2026-12-09-pasteboard-copy-stages.md)). A drop,
-which the user aims at the VM, reads its files at once.
+A call on a file a copy names can make macOS ask the user for access on
+Kernova's behalf: on macOS 27.3 (2026-12-10), a copy in Photos raised
+"Allow “Kernova” to access your photo library?" from `open()` inside
+`URL.bookmarkData`, sampled while `sandboxd` sent `TCCAccessRequest
+service=kTCCServicePhotos` for Kernova. The far side's ask for a copied
+file can come from any program there, a clipboard manager reading every
+new clipboard as much as a paste, and nothing tells Kernova which asked,
+so a prompt at that ask can come with no act by the user toward the VM.

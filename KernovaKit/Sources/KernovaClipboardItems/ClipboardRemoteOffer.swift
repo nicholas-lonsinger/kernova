@@ -316,7 +316,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         readouts.beginPull(
             unit: key.unit, expectedBytes: representation.sizeEstimate,
             name: representation.offeredName, concealed: concealed, on: &state.readout, as: .paste, direction: .inbound,
-            unlanded: { isFile ? items.unlandedFileEstimates { landed[$0] != nil } : [] },
+            unlanded: { isFile ? items.unlandedFiles { landed[$0] != nil } : [:] },
             onCancelRequested: { [weak self] in self?.cancel($0) ?? false })
     }
 

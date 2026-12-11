@@ -31,10 +31,10 @@ extension TransferReadouts {
     ///
     /// The owner reports one readout per run: a run ends at its idle gap with nothing in flight
     /// (``ClipboardTransferOperation/finishWhenIdle()``) or as its owner ends it, and the next pull starts the next
-    /// one, which becomes `run`. A new run is floored at `unlanded()`, the size estimate of each item the owner has
-    /// yet to land, so its bar measures them all from its first pull and counts nothing an earlier run landed; an
-    /// estimate of 0, which may mean unknown, leaves it counting files until each of them knows its size, as its
-    /// landing declares it (``ClipboardTransferOperation/unitProgressed(id:landed:declared:declaredWhole:name:)``).
+    /// one, which becomes `run`. A new run is floored at `unlanded()`, the unit of each item the owner has yet to
+    /// land with its size estimate, so its bar counts them all from its first pull and nothing an earlier run landed,
+    /// and measures bytes once each of them knows its size, by its estimate or as its landing declares it
+    /// (``ClipboardTransferOperation/unitProgressed(id:landed:declared:declaredWhole:name:)``).
     ///
     /// A run of a `concealed` offer counts its items alone: it holds no byte figure and no name, so neither its
     /// readout nor a line it logs says how long a password is.
@@ -45,17 +45,17 @@ extension TransferReadouts {
     public func beginPull(
         unit: UInt64, expectedBytes: UInt64, name: String?, concealed: Bool, on run: inout ClipboardTransferOperation?,
         as gesture: ClipboardTransferGesture, direction: ClipboardProgressSnapshot.Direction,
-        unlanded: () -> [UInt64], onCancelRequested: @escaping @MainActor @Sendable (ClipboardTransferOperation) -> Bool
+        unlanded: () -> [UInt64: UInt64],
+        onCancelRequested: @escaping @MainActor @Sendable (ClipboardTransferOperation) -> Bool
     ) -> ClipboardTransferOperation {
         let estimate = concealed ? 0 : expectedBytes
         let name = concealed ? nil : name
         if let run, run.unitBegan(id: unit, expectedBytes: estimate, name: name) { return run }
-        let estimates = unlanded()
+        let floor = unlanded()
         let started = ClipboardTransferOperation(
             gesture: gesture, direction: direction, peerName: peerName,
-            expectedBytes: ClipboardTransferOperation.expectedBytes(estimates: estimates),
-            expectedItems: estimates.count, concealed: concealed, revealDelay: revealDelay, clock: clock,
-            onCancelRequested: onCancelRequested, reporter: reporter)
+            expecting: concealed ? floor.mapValues { _ in 0 } : floor, concealed: concealed, revealDelay: revealDelay,
+            clock: clock, onCancelRequested: onCancelRequested, reporter: reporter)
         started.unitBegan(id: unit, expectedBytes: estimate, name: name)
         run = started
         return started

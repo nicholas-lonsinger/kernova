@@ -45,14 +45,10 @@ struct SandboxFileGrantsTests {
         return extend([], taken: [], letGo: [])
     }
 
-    /// Every kind of three holders, in every order, each grant counted as it is taken or only after step
-    /// `countedAfter` of the order — a count reaches the file system, so it runs after its take: a holder that took a
-    /// grant keeps the path granted until it lets go, and a grant no read took is given back only once nothing holds
-    /// the path.
-    @Test(
-        "Each holder of a path keeps its grant until it lets go, whoever else holds the path, in any order",
-        arguments: [nil, 0, 1, 2, 3, 4, 5])
-    func everyOrderKeepsEachHolderGranted(countedAfter: Int?) {
+    /// Every kind of three holders, in every order: a holder that took a grant keeps the path granted until it lets
+    /// go, and a grant no read took is given back only once nothing holds the path.
+    @Test("Each holder of a path keeps its grant until it lets go, whoever else holds the path, in any order")
+    func everyOrderKeepsEachHolderGranted() {
         let path = URL(fileURLWithPath: "/Volumes/Data/disk.img")
         let orders = Self.orders(of: 3)
         #expect(orders.count == 90)
@@ -61,11 +57,11 @@ struct SandboxFileGrantsTests {
                 for third in Holder.allCases {
                     let kinds = [first, second, third]
                     for order in orders {
-                        let sandbox = FakeSandbox(settling: countedAfter == nil ? .immediately : .whenTold)
+                        let sandbox = FakeSandbox()
                         let grants = sandbox.fileGrants
                         var held: [Int: SandboxFileGrants.Grant] = [:]
                         var live: Set<Int> = []
-                        for (index, step) in order.enumerated() {
+                        for step in order {
                             let unheldBefore = sandbox.unheldGiveBacks.count
                             switch (kinds[step.holder], step.takes) {
                             case (.started, true):
@@ -80,7 +76,6 @@ struct SandboxFileGrantsTests {
                                 held.removeValue(forKey: step.holder)?.release()
                             }
                             if step.takes { live.insert(step.holder) } else { live.remove(step.holder) }
-                            if index == countedAfter { sandbox.settle() }
                             let granted = live.contains { kinds[$0] != .pasteboardTookNone }
                             #expect(
                                 !granted || sandbox.grants(of: path) > 0,
@@ -89,7 +84,6 @@ struct SandboxFileGrantsTests {
                                 live.isEmpty || sandbox.unheldGiveBacks.count == unheldBefore,
                                 "\(kinds) \(order): a grant was given back while the path was held, at \(step)")
                         }
-                        sandbox.settle()
                         #expect(sandbox.grants(of: path) == 0, "\(kinds) \(order)")
                         #expect(
                             sandbox.unheldGiveBacks.count == kinds.filter { $0 == .pasteboardTookNone }.count,
@@ -115,7 +109,7 @@ struct SandboxFileGrantsTests {
         let stops = Locked<[URL]>([])
         let grants = SandboxFileGrants(
             SandboxFileGrants.Platform(
-                start: { _ in true }, stop: { url in stops.withLock { $0.append(url) } }, settle: { $0() }))
+                start: { _ in true }, stop: { url in stops.withLock { $0.append(url) } }))
         let take = { started ? grants.startAccessing(link) : grants.pasteboardGranted(link) }
 
         let first = take()

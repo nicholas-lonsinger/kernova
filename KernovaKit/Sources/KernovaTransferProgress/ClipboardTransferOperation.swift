@@ -102,23 +102,13 @@ public final class ClipboardTransferOperation: Sendable {
         case moving
     }
 
-    /// What a readout measures an operation's progress in.
-    private enum Measure: Sendable {
-        /// Bytes, its owner knowing them up front.
-        case bytes
-        /// Files until every transfer it expects has begun and either was estimated or declared its whole size as it
-        /// crossed — a file's first entry does, a folder's entries each declare their own — then bytes.
-        case bytesOnceDeclared
-        /// Files alone, and no name: a concealed offer's, whose readout must not say how long a password is.
-        case filesAlone
-    }
-
     private struct UnitState {
         /// What its owner estimated this transfer moves.
         let estimate: UInt64
         /// The most its landing has declared it carries.
         var declared: UInt64 = 0
-        /// Whether what its landing declared is all it carries.
+        /// Whether what its landing declared is all it carries — a file's first entry declares its whole size, a
+        /// folder's entries each declare only their own.
         var declaredWhole = false
         /// The most its landing has reported landed.
         var landed: UInt64 = 0
@@ -202,19 +192,18 @@ public final class ClipboardTransferOperation: Sendable {
     /// What the readout is built from; every event changes it in one `withLock`.
     private struct State: Sendable {
         let startedAt: EngineInstant
-        /// Floor for the denominator — what the whole operation advertised before
-        /// any transfer began. Units revise the figure upward, never below this.
-        /// A completed operation lets both floors go: its last readout states
-        /// what its transfers moved, which is all a reader that asked for only
-        /// some of what was offered asked for.
-        private(set) var expectedBytes: UInt64
-        /// What the readout measures progress in.
-        let measure: Measure
-        /// How many units do not know their size.
+        /// Whether the readout counts its transfers alone and names none: a concealed offer's, whose readout must
+        /// not say how long a password is.
+        let concealed: Bool
+        /// The transfers the owner expected before any began and that have not begun, by unit ID, each with its
+        /// size estimate, 0 when unknown: the floor that has a drop's bar count every dropped file rather than each
+        /// in turn. A completed operation lets it go: its last readout states what its transfers moved, which is
+        /// all a reader that asked for only some of what was offered asked for.
+        private var floor: [UInt64: UInt64]
+        /// What `floor`'s estimates sum to; see `transferredBytes`.
+        private var floorBytes: UInt64 = 0
+        /// How many of the transfers begun or in `floor` do not know their size.
         private var unsizedUnits = 0
-        /// Floor for the file count, so a drop's bar counts every dropped file
-        /// rather than each in turn.
-        private(set) var expectedItems: Int
         private(set) var units: [UInt64: UnitState] = [:]
         /// Bytes moved across the whole operation.
         ///
@@ -258,48 +247,55 @@ public final class ClipboardTransferOperation: Sendable {
         var coalescer = FetchProgressCoalescer()
         var rate = TransferRateEstimator()
 
-        init(startedAt: EngineInstant, expectedBytes: UInt64?, expectedItems: Int, concealed: Bool, gateOpen: Bool) {
+        init(startedAt: EngineInstant, floor: [UInt64: UInt64], concealed: Bool, gateOpen: Bool) {
             self.startedAt = startedAt
             self.gateOpen = gateOpen
-            self.expectedBytes = expectedBytes ?? 0
-            measure = concealed ? .filesAlone : expectedBytes == nil ? .bytesOnceDeclared : .bytes
-            self.expectedItems = expectedItems
-        }
-
-        /// Whether the readout measures bytes: once every transfer the operation expects knows its size, unless its
-        /// owner knew them up front or the operation is concealed.
-        var bytesKnown: Bool {
-            switch measure {
-            case .bytes: true
-            case .filesAlone: false
-            case .bytesOnceDeclared: !units.isEmpty && unsizedUnits == 0 && units.count >= expectedItems
+            self.concealed = concealed
+            self.floor = floor
+            for estimate in floor.values {
+                floorBytes = floorBytes.saturatingAdding(estimate)
+                if estimate == 0 { unsizedUnits += 1 }
             }
         }
 
-        /// The denominator: what the units declare, never below what the
-        /// operation advertised up front.
-        var totalBytes: UInt64 { max(declaredBytes, expectedBytes) }
+        /// Whether the readout measures bytes: exactly when every transfer the operation expects — each one begun
+        /// and each one in `floor` — knows its size, by its estimate or as its landing declared it whole, unless
+        /// the operation is concealed.
+        var bytesKnown: Bool { !concealed && unsizedUnits == 0 }
 
-        /// Installs one transfer's state, keeping the running sums in step.
+        /// The denominator: what the begun transfers expect and the estimates of those in `floor`.
+        var totalBytes: UInt64 { declaredBytes.saturatingAdding(floorBytes) }
+
+        /// Installs one transfer's state, keeping the running sums in step; a transfer `floor` expected leaves it
+        /// as it begins.
         mutating func setUnit(_ id: UInt64, _ state: UnitState) {
             let previous = units[id]
+            if previous == nil, let estimate = floor.removeValue(forKey: id) {
+                floorBytes -= estimate
+                if estimate == 0 { unsizedUnits -= 1 }
+            }
             declaredBytes = declaredBytes &- (previous?.expected ?? 0) &+ state.expected
             transferredBytes = transferredBytes &- (previous?.observed ?? 0) &+ state.observed
             unsizedUnits += (state.knowsSize ? 0 : 1) - (previous.map { $0.knowsSize ? 0 : 1 } ?? 0)
             units[id] = state
         }
 
-        /// Starts transfer `id` over from its estimate: a transfer that begins
-        /// again after it ended lands everything afresh, so neither what the
-        /// earlier attempt landed nor what it declared counts. The readout may
-        /// fall back with it, and its next update past the new count is
-        /// forwarded at once.
+        /// Lets `floor` go, as a completed operation does.
+        mutating func dropFloor() {
+            unsizedUnits -= floor.values.filter { $0 == 0 }.count
+            floor = [:]
+            floorBytes = 0
+        }
+
+        /// Starts transfer `id` over: a transfer that begins again after it ended lands everything afresh, so
+        /// neither what the earlier attempt landed nor a partial size it declared counts, while a whole size it
+        /// declared stands until its landing declares one again. The readout may fall back with it, and its next
+        /// update past the new count is forwarded at once.
         mutating func restart(_ id: UInt64) {
             guard var unit = units[id], unit.landed > 0 || unit.declared > 0 || unit.completed else { return }
             if unit.completed { completedCount -= 1 }
             unit.landed = 0
-            unit.declared = 0
-            unit.declaredWhole = false
+            if !unit.declaredWhole { unit.declared = 0 }
             unit.completed = false
             setUnit(id, unit)
             coalescer.rebase(bytesTransferred: progress.done)
@@ -336,7 +332,7 @@ public final class ClipboardTransferOperation: Sendable {
         var isIdle: Bool { activeUnits.isEmpty }
 
         /// The files the operation expects to transfer.
-        var fileCount: Int { max(units.count, expectedItems) }
+        var fileCount: Int { units.count + floor.count }
 
         /// How far the operation has come, in the measure it knows: bytes, or
         /// files unless ``bytesKnown``.
@@ -396,8 +392,7 @@ public final class ClipboardTransferOperation: Sendable {
             switch terminal {
             case .completed:
                 if let shortfall { return refused(shortfall, at: now, header: header) }
-                expectedBytes = 0
-                expectedItems = 0
+                dropFloor()
                 ending = .completed
             case .cancelled:
                 ending = .cancelled
@@ -466,13 +461,13 @@ public final class ClipboardTransferOperation: Sendable {
 
     /// Starts measuring one operation, publishing to `reporter`.
     ///
-    /// `expectedBytes`/`expectedItems` are a **floor** for the denominator, for
-    /// an operation that knows up front what may be asked of it (a drop, a
-    /// paste's files); units revise it upward as they are declared, and the
-    /// completed readout drops it. `expectedBytes` nil is an operation that
-    /// does not know its bytes up front: its readout counts files until every
-    /// transfer it expects knows its size, as estimated or as its landing
-    /// declares it whole. A `concealed` one counts files alone, and names none.
+    /// `expecting` is a **floor** for an operation that knows up front what may
+    /// be asked of it (a drop, a paste's files): the transfers it expects, by
+    /// unit ID, each with its size estimate, 0 when unknown, counted until each
+    /// begins and dropped by the completed readout. The readout measures bytes
+    /// exactly when every transfer begun or expected knows its size, by its
+    /// estimate or as its landing declares it whole, and counts files until
+    /// then. A `concealed` one counts files alone, and names none.
     ///
     /// `onCancelRequested` is the owner's Cancel, and is what puts a Cancel
     /// affordance on the readout. It runs on the main actor for each Cancel
@@ -484,8 +479,7 @@ public final class ClipboardTransferOperation: Sendable {
         gesture: ClipboardTransferGesture,
         direction: ClipboardProgressSnapshot.Direction,
         peerName: String,
-        expectedBytes: UInt64? = 0,
-        expectedItems: Int = 0,
+        expecting: [UInt64: UInt64] = [:],
         concealed: Bool = false,
         revealDelay: TimeInterval = ClipboardTransferOperation.defaultRevealDelay,
         idleGap: TimeInterval = ClipboardTransferOperation.defaultIdleGap,
@@ -501,21 +495,12 @@ public final class ClipboardTransferOperation: Sendable {
         self.onCancelRequested = onCancelRequested
         self.reporter = reporter
         self.state = Locked(
-            State(
-                startedAt: clock.now, expectedBytes: expectedBytes, expectedItems: expectedItems,
-                concealed: concealed, gateOpen: revealDelay <= 0))
+            State(startedAt: clock.now, floor: expecting, concealed: concealed, gateOpen: revealDelay <= 0))
         // Sent ahead of every publication of this operation's, through the same inbox.
         reporter.send(.gestureBegan)
         state.withLock { state in
             state.revealTimer = clock.schedule(after: revealDelay) { [weak self] in self?.revealTimerFired() }
         }
-    }
-
-    /// The `expectedBytes` floor of an operation that may move items of these size estimates: their sum,
-    /// saturating, or nil — unknown up front — when any is 0, which may mean unknown as well as empty.
-    public static func expectedBytes(estimates: [UInt64]) -> UInt64? {
-        guard !estimates.contains(0) else { return nil }
-        return estimates.reduce(0) { $0.saturatingAdding($1) }
     }
 
     /// Retires a readout its owner let go of without a terminal.
@@ -554,9 +539,10 @@ public final class ClipboardTransferOperation: Sendable {
 
     /// Records how far one transfer's landing has come: `landed` bytes of the
     /// `declared` its entries carry so far, both cumulative, `declaredWhole`
-    /// once `declared` is all it carries. The transfer's denominator is the
-    /// larger of `declared` and its estimate. `name`, the one its landing
-    /// declares, names a transfer its owner named none.
+    /// once `declared` is all it carries, which replaces a whole size an
+    /// earlier attempt declared. The transfer's denominator is the larger of
+    /// `declared` and its estimate. `name`, the one its landing declares, names
+    /// a transfer its owner named none.
     ///
     /// Leaves the transfer in flight: only its owner ends it.
     public func unitProgressed(
@@ -564,12 +550,10 @@ public final class ClipboardTransferOperation: Sendable {
     ) {
         apply(id: id, declaring: nil) { state, unit in
             guard var unitState = state.units[unit] else { return }
-            unitState.declared = max(unitState.declared, declared)
+            unitState.declared = declaredWhole ? declared : max(unitState.declared, declared)
             unitState.landed = max(unitState.landed, landed)
-            if state.measure != .filesAlone {
-                unitState.declaredWhole = unitState.declaredWhole || declaredWhole
-                unitState.name = unitState.name ?? name
-            }
+            unitState.declaredWhole = unitState.declaredWhole || declaredWhole
+            if !state.concealed { unitState.name = unitState.name ?? name }
             state.setUnit(unit, unitState)
         }
     }

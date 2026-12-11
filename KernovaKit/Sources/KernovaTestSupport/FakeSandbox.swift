@@ -2,9 +2,10 @@ import Foundation
 import KernovaKit
 import KernovaSynchronization
 
-/// The App Sandbox's grants of access to paths, counted as a Mac counts them: one count per exact path, which every
-/// grant taken — a pasteboard read's, a security-scoped start's — raises and every grant given back lowers, whichever
-/// holder took it (docs/research/2026-11-18-pasteboard-file-grants.md).
+/// The App Sandbox's grants of access to paths, counted as a Mac counts them: one count per path, however it is
+/// spelled, which every grant taken — a pasteboard read's, a security-scoped start's — raises and every grant given
+/// back lowers, whichever holder took it (docs/research/2026-11-18-pasteboard-file-grants.md,
+/// docs/research/2026-12-10-pasteboard-grant-spellings-and-renames.md).
 ///
 /// A give-back of a path holding no grant changes nothing, as on a Mac, and is recorded: it gave back more grants of
 /// the path than were taken, so had another holder held the path, it would have taken that holder's grant.
@@ -16,16 +17,6 @@ public final class FakeSandbox: Sendable {
         var readGeneration = 0
         /// The items whose file URL was read in `readGeneration`.
         var readItems: Set<Int> = []
-        /// The counts of grants ``SandboxFileGrants`` has yet to make, under ``Settling/whenTold``.
-        var settles: [@Sendable () -> Void] = []
-    }
-
-    /// When ``fileGrants`` counts each grant it holds.
-    public enum Settling: Sendable {
-        /// As the grant is taken, on the thread taking it.
-        case immediately
-        /// Only at ``settle()``, every grant still to be counted.
-        case whenTold
     }
 
     private let state: Locked<State>
@@ -37,8 +28,8 @@ public final class FakeSandbox: Sendable {
     /// answers that it did.
     public let fileGrants: SandboxFileGrants
 
-    /// A sandbox granting nothing yet, whose grants ``fileGrants`` counts as `settling` says.
-    public init(settling: Settling = .immediately) {
+    /// A sandbox granting nothing yet.
+    public init() {
         let state = Locked(State())
         let changed = AsyncGate()
         self.state = state
@@ -58,22 +49,7 @@ public final class FakeSandbox: Sendable {
                         state.counts[path] = count - 1
                     }
                     changed.notify()
-                },
-                settle: { count in
-                    switch settling {
-                    case .immediately: count()
-                    case .whenTold: state.withLock { $0.settles.append(count) }
-                    }
                 }))
-    }
-
-    /// Makes every count of a grant ``fileGrants`` has yet to make, in the order they were taken.
-    public func settle() {
-        let settles = state.withLock { state in
-            defer { state.settles = [] }
-            return state.settles
-        }
-        for count in settles { count() }
     }
 
     /// A pasteboard read took a grant of `url`'s path.

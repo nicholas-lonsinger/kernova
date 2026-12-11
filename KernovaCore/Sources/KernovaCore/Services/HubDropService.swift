@@ -141,12 +141,13 @@ package final class HubDropService: Sendable {
                 )
             }
             let token = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
-            // The peer lands each item's one representation.
-            let estimates = source.items.map { $0.representations.first?.sizeEstimate ?? 0 }
+            // The peer lands each item's one representation, its unit the item's index.
+            let estimates = source.items.enumerated().map {
+                (UInt64($0.offset), $0.element.representations.first?.sizeEstimate ?? 0)
+            }
             let readout = ClipboardTransferOperation(
                 gesture: .drop, direction: .outbound, peerName: peerName,
-                expectedBytes: ClipboardTransferOperation.expectedBytes(estimates: estimates),
-                expectedItems: source.items.count,
+                expecting: Dictionary(uniqueKeysWithValues: estimates),
                 onCancelRequested: { [weak self] in self?.cancel(token, $0) ?? false }, reporter: reporter)
             offers.withLock {
                 $0[token] = Offer(
@@ -344,7 +345,7 @@ package final class HubDropService: Sendable {
         case .file(let url), .folder(let url):
             return .init(.success(.tree(path: url.path)), access: served.access)
         case .item(let url, let name):
-            return .init(.success(.tree(path: url.path, name: Data(name.bytes))), access: served.access)
+            return .init(.success(.item(path: url.path, name: name)), access: served.access)
         case .bytes(let data):
             return .init(.success(.inline(data)))
         }
