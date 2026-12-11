@@ -246,7 +246,7 @@ var targets: [Target] = [
         name: "KernovaX11Clipboard",
         dependencies: [
             "KernovaClipboardItems", "KernovaPlatformPOSIX", "KernovaAgentRuntime", "KernovaAgentCore", "KernovaWire",
-            "KernovaLogging", "KernovaStaging", "KernovaSynchronization", "CKernovaShims",
+            "KernovaLogging", "KernovaStaging", "KernovaSynchronization", "KernovaFileTree", "CKernovaShims",
         ],
         swiftSettings: sharedSwiftSettings
     ),

@@ -95,7 +95,8 @@ public enum ClipboardReading {
     case ownPublication
     /// What the clipboard holds.
     case holds(ClipboardHolding)
-    /// The clipboard holds something whose holder did not answer the read: the X11 owner of the selection.
+    /// The clipboard holds something whose holder did not give what the read asked it for: the X11 owner of the
+    /// selection.
     case unanswered
 }
 

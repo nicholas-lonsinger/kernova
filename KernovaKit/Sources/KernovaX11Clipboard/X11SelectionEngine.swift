@@ -63,8 +63,10 @@ public struct X11SelectionEngine: Hashable, Sendable {
         public let time: UInt32
         /// The count of owner changes read and own writes made when it was resolved: it tells two holdings apart.
         let stamp: Int
-        /// The targets it named that the vocabulary has.
+        /// The targets it named that the vocabulary has, ``X11Atoms/fileList`` among them.
         let targets: [X11Atom]
+        /// Whether it names files: it lists ``X11Atoms/fileList``, which a serve of it reads.
+        public let listsFiles: Bool
     }
 
     /// One flavor a holding offers, and the target that serves it.
@@ -76,7 +78,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
     /// What a read found.
     public enum Reading: Hashable, Sendable {
         case ownPublication
-        /// `holder`'s flavors, or no flavor at all: nothing holds the selection, or nothing it holds is carried.
+        /// `holder`'s flavors, or no flavor at all: nothing holds the selection, or nothing it holds is carried but
+        /// the files it names (``Holder/listsFiles``).
         case holds(Holder?, [Flavor])
         /// Another client holds the selection, and did not answer what the read asked it within
         /// ``Deadlines/quietTicks``.
@@ -419,7 +422,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
     public var glance: (isEmpty: Bool, concealed: Bool) {
         switch standing {
         case .publication(let publication): (false, publication.concealed)
-        case .others(let holder): (flavors(of: holder).isEmpty, false)
+        case .others(let holder): (flavors(of: holder).isEmpty && !holder.listsFiles, false)
         case .unresolved, .nothing, .cleared: (true, false)
         }
     }
@@ -606,11 +609,12 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     private mutating func resolved(_ resolution: Resolution, targets: [X11Atom], _ outputs: inout [Output]) {
         self.resolution = nil
-        let known = Set(setup.atoms.vocabulary.joined().flatMap(\.targets))
+        let known = Set(setup.atoms.vocabulary.joined().flatMap(\.targets) + [setup.atoms.fileList])
         var seen: Set<X11Atom> = []
+        let named = targets.filter { known.contains($0) && seen.insert($0).inserted }
         let holder = Holder(
-            owner: resolution.owner, time: resolution.time, stamp: resolution.stamp,
-            targets: targets.filter { known.contains($0) && seen.insert($0).inserted })
+            owner: resolution.owner, time: resolution.time, stamp: resolution.stamp, targets: named,
+            listsFiles: named.contains(setup.atoms.fileList))
         if resolution.initial { settle(.others(holder), &outputs) } else { replace(with: .others(holder), &outputs) }
     }
 
@@ -1089,8 +1093,9 @@ public struct X11SelectionEngine: Hashable, Sendable {
         }
     }
 
-    /// Answers read `read` from what the selection holds, measuring a holding of plain text alone first; while who
-    /// holds it is unresolved, it waits, or ends unanswered once the `TARGETS` that would resolve it is stale.
+    /// Answers read `read` from what the selection holds, measuring a holding of plain text alone, and naming no files,
+    /// first; while who holds it is unresolved, it waits, or ends unanswered once the `TARGETS` that would resolve it
+    /// is stale.
     private mutating func evaluate(read: Int, _ outputs: inout [Output]) {
         if let resolution {
             let stale = conversions.contains { $0.purpose == .targets(resolution) && !isLive($0) }
@@ -1106,7 +1111,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
             outputs.append(.readEnded(id: read, .holds(nil, [])))
         case .others(let holder):
             let flavors = flavors(of: holder)
-            guard flavors.count == 1, flavors[0].mime == X11TypeVocabulary.plainText else {
+            guard flavors.count == 1, flavors[0].mime == X11TypeVocabulary.plainText, !holder.listsFiles else {
                 return outputs.append(.readEnded(id: read, .holds(holder, flavors)))
             }
             convert(flavors[0].target, time: holder.time, for: .size(read: read, holder, flavors), &outputs)

@@ -6,6 +6,7 @@ import Foundation
 #endif
 
 import KernovaClipboardItems
+import KernovaFileTree
 import KernovaLogging
 import KernovaStaging
 import KernovaSynchronization
@@ -90,37 +91,97 @@ public final class X11SelectionClipboard: PlatformClipboard {
         return observation
     }
 
-    /// What the selection holds, each flavor its target's: a holding of plain text alone is measured first, and holds
-    /// nothing when its text is empty; unanswered when its owner leaves the read quiet through the engine's deadline.
+    /// What the selection holds: each flavor its target's, a holding of plain text alone measured first and holding
+    /// nothing when its text is empty; and, when its owner lists a file list whose URIs include a `file:` one, the
+    /// files it names (``X11CopiedFiles``), beside every flavor but its text, which GTK writes as those files' paths
+    /// (`gdk/gdkcontentserializer.c`, GTK 4.22.4, `file_text_serializer`). A holding that moves on while its list is
+    /// read is read again. Unanswered when its owner leaves the read quiet through the engine's deadline, or does
+    /// not give its list.
     public func read() async -> ClipboardReading {
-        let (reading, generation) = await withCheckedContinuation { continuation in
-            nextCall += 1
-            reads[nextCall] = continuation
-            guard !ended else { return drain() }
-            apply(engine.handle(.read(id: nextCall)))
-        }
-        switch reading {
-        case .ownPublication:
-            return .ownPublication
-        case .unanswered:
-            Self.logger.log(.notice, "The clipboard's owner did not answer a read in time: what it holds was not read")
-            return .unanswered
-        case .holds(let holder, let flavors):
-            if holder != nil, flavors.isEmpty {
+        while true {
+            let (reading, generation) = await withCheckedContinuation { continuation in
+                nextCall += 1
+                reads[nextCall] = continuation
+                guard !ended else { return drain() }
+                apply(engine.handle(.read(id: nextCall)))
+            }
+            switch reading {
+            case .ownPublication:
+                return .ownPublication
+            case .unanswered:
                 Self.logger.log(
-                    .notice, "The clipboard's owner holds nothing this side carries: no target it reads, or empty text")
+                    .notice, "The clipboard's owner did not answer a read in time: what it holds was not read")
+                return .unanswered
+            case .holds(let holder, let flavors):
+                guard let holder, holder.listsFiles else {
+                    if holder != nil, flavors.isEmpty {
+                        Self.logger.log(
+                            .notice,
+                            "The clipboard's owner holds nothing this side carries: no target it reads, or empty text")
+                    }
+                    return .holds(holding(of: holder, at: generation, flavors: flavors, files: nil))
+                }
+                let list: Data
+                switch await serve(holder, target: setup.atoms.fileList, byteCeiling: .max) {
+                case .success(let bytes):
+                    list = bytes
+                case .failure(.movedOn):
+                    continue
+                case .failure(let error):
+                    Self.logger.log(
+                        .notice,
+                        "The clipboard's owner did not give the files it lists: \(String(describing: error), privacy: .public)"
+                    )
+                    return .unanswered
+                }
+                let entries = X11FileList.entries(list)
+                guard entries.contains(where: \.isFile) else {
+                    return .holds(holding(of: holder, at: generation, flavors: flavors, files: nil))
+                }
+                let copied = await Task.detached { X11CopiedFiles(entries) }.value
+                Self.logger.log(
+                    .notice,
+                    "The clipboard holds a copy of \(entries.count, privacy: .public) item(s): \(copied.files.count, privacy: .public) file(s) or folder(s) to offer, \(copied.lost.count, privacy: .public) that can't be read"
+                )
+                let others = flavors.filter { $0.mime != X11TypeVocabulary.plainText }
+                return .holds(holding(of: holder, at: generation, flavors: others, files: copied))
             }
-            let source = X11HoldingSource(clipboard: self, generation: generation, holder: holder)
-            let held = flavors.map { flavor in
-                var type = TypeDescriptor()
-                type.mime = flavor.mime
-                return ClipboardHeldFlavor(type: type, route: ClipboardRoute(Int(flavor.target.rawValue)))
-            }
-            return .holds(
-                ClipboardHolding(
-                    glance: ClipboardGlance(isEmpty: held.isEmpty),
-                    items: held.isEmpty ? [] : [.copied(flavors: held, files: [], lost: [])], source: source))
         }
+    }
+
+    /// What `holder` holds at `generation`, as `flavors` and `files`, each fact routed to where it is served from.
+    private func holding(
+        of holder: X11SelectionEngine.Holder?, at generation: Int, flavors: [X11SelectionEngine.Flavor],
+        files: X11CopiedFiles?
+    ) -> ClipboardHolding {
+        var origins: [X11HoldingSource.Origin] = []
+        func route(_ origin: X11HoldingSource.Origin) -> ClipboardRoute {
+            origins.append(origin)
+            return ClipboardRoute(origins.count - 1)
+        }
+        let held = flavors.map { flavor in
+            var type = TypeDescriptor()
+            type.mime = flavor.mime
+            return ClipboardHeldFlavor(type: type, route: route(.target(flavor.target)))
+        }
+        let heldFiles = (files?.files ?? []).map { file in
+            switch file.kind {
+            case .folder:
+                ClipboardHeldFile(
+                    name: file.name, type: file.type, kind: file.kind, isImage: false, promised: false,
+                    route: route(.folder(file.url)), contents: nil)
+            case .file:
+                ClipboardHeldFile(
+                    name: file.name, type: file.type, kind: file.kind, isImage: file.type.mime.hasPrefix("image/"),
+                    promised: false, route: route(.file(file.url)), contents: route(.fileContents(file.url)))
+            }
+        }
+        let lost = files?.lost ?? []
+        let source = X11HoldingSource(clipboard: self, generation: generation, holder: holder, origins: origins)
+        let isEmpty = held.isEmpty && heldFiles.isEmpty && lost.isEmpty
+        return ClipboardHolding(
+            glance: ClipboardGlance(isEmpty: isEmpty),
+            items: isEmpty ? [] : [.copied(flavors: held, files: heldFiles, lost: lost)], source: source)
     }
 
     /// Owns the selection with the publication's item — on a clipboard of one item the plan gives one — as every
@@ -395,24 +456,53 @@ public final class X11SelectionClipboard: PlatformClipboard {
 /// What another client's holding of the selection serves, while the clipboard holds it.
 @MainActor
 private final class X11HoldingSource: ClipboardHoldingSource {
+    /// Where the bytes a route names come from.
+    enum Origin: Sendable {
+        /// A target of the holder's.
+        case target(X11Atom)
+        /// A regular file the copy names.
+        case file(URL)
+        /// A folder the copy names.
+        case folder(URL)
+        /// The bytes of a regular file the copy names, served INLINE.
+        case fileContents(URL)
+    }
+
     let generation: Int
     private weak var clipboard: X11SelectionClipboard?
     private let holder: X11SelectionEngine.Holder?
+    private let origins: [Origin]
     private var onMovedOn: [@MainActor () -> Void] = []
 
-    init(clipboard: X11SelectionClipboard, generation: Int, holder: X11SelectionEngine.Holder?) {
+    init(
+        clipboard: X11SelectionClipboard, generation: Int, holder: X11SelectionEngine.Holder?, origins: [Origin]
+    ) {
         self.clipboard = clipboard
         self.generation = generation
         self.holder = holder
+        self.origins = origins
     }
 
     /// Whether the clipboard still holds what this holding was read from.
     private var stands: Bool { clipboard?.currentGeneration == generation }
 
+    /// A target is read from the holder through the selection, which fails once the selection has moved on from it; a
+    /// file or folder is served from where it is now, off the main actor, as the Mac serves its own copy's
+    /// (``ClipboardServedRepresentation/local(_:as:)``), and a file's bytes read mapped.
     func serve(_ route: ClipboardRoute, byteCeiling: UInt64) async throws(ClipboardServeError) -> ClipboardServed {
-        guard let clipboard, let holder, let target = UInt32(exactly: route.number) else { throw .unavailable }
-        return ClipboardServed(
-            .bytes(try await clipboard.serve(holder, target: X11Atom(target), byteCeiling: byteCeiling).get()))
+        guard origins.indices.contains(route.number) else { throw .unavailable }
+        switch origins[route.number] {
+        case .target(let target):
+            guard let clipboard, let holder else { throw .unavailable }
+            return ClipboardServed(
+                .bytes(try await clipboard.serve(holder, target: target, byteCeiling: byteCeiling).get()))
+        case .file(let url):
+            return ClipboardServed(try await Self.local(url, as: .file))
+        case .folder(let url):
+            return ClipboardServed(try await Self.local(url, as: .folder))
+        case .fileContents(let url):
+            return ClipboardServed(.bytes(try await Self.contents(of: url)))
+        }
     }
 
     func whenMovedOn(_ handler: @escaping @MainActor () -> Void) {
@@ -426,6 +516,25 @@ private final class X11HoldingSource: ClipboardHoldingSource {
         let handlers = onMovedOn
         onMovedOn = []
         for handler in handlers { handler() }
+    }
+
+    private static func local(
+        _ url: URL, as storage: Representation.Storage
+    ) async throws(ClipboardServeError) -> ClipboardServedRepresentation {
+        try await Task.detached { () -> Result<ClipboardServedRepresentation, ClipboardServeError> in
+            Result { () throws(ClipboardServeError) in try ClipboardServedRepresentation.local(url, as: storage) }
+        }.value.get()
+    }
+
+    /// The bytes of the regular file at `url`: ``ClipboardServeError/unavailable`` when nothing is there.
+    private static func contents(of url: URL) async throws(ClipboardServeError) -> Data {
+        try await Task.detached { () -> Result<Data, ClipboardServeError> in
+            guard (try? POSIXTreeFileSystem().status(of: Array(url.path.utf8), in: treeRootDirectory)) != nil else {
+                return .failure(.unavailable)
+            }
+            guard let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) else { return .failure(.readFailed) }
+            return .success(bytes)
+        }.value.get()
     }
 }
 

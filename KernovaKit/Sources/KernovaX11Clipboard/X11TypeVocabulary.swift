@@ -6,25 +6,30 @@ import KernovaWire
 /// `COMPOUND_TEXT` and `text/plain` without a charset are never offered or asked for, so no owner is asked for Latin-1.
 public struct X11TypeVocabulary: ClipboardTypeVocabulary {
     /// Each content an X11 clipboard carries, in the order a read offers them: its wire types, each with the targets
-    /// it is offered as when publishing. A read takes one wire type of each content, the first with a target the
-    /// owner lists, and asks for the first of its targets the owner lists.
+    /// it is offered as when publishing and the filename extensions a file of it has. A read takes one wire type of
+    /// each content, the first with a target the owner lists, and asks for the first of its targets the owner lists.
     ///
     /// The image types are one content: an owner lists every encoding its image library writes, all of one picture,
-    /// and one it lists can answer with no bytes (observed: Firefox on Ubuntu 26.04.1 answered `image/tiff` so).
-    static let table: [[(mime: String, targets: [String])]] = [
-        [("text/html", ["text/html"])],
-        [("text/rtf", ["text/rtf"])],
-        [("text/plain", ["UTF8_STRING", "text/plain;charset=utf-8"])],
+    /// and one it lists can answer with no bytes (observed: Firefox on Ubuntu 26.04.1 answered `image/tiff` so). Their
+    /// extensions are shared-mime-info 2.4's globs for them (`data/freedesktop.org.xml.in`), which GNOME types a file
+    /// by.
+    static let table: [[(mime: String, targets: [String], extensions: [String])]] = [
+        [("text/html", ["text/html"], [])],
+        [("text/rtf", ["text/rtf"], [])],
+        [("text/plain", ["UTF8_STRING", "text/plain;charset=utf-8"], [])],
         [
-            ("image/png", ["image/png"]),
-            ("image/tiff", ["image/tiff"]),
-            ("image/jpeg", ["image/jpeg"]),
-            ("image/gif", ["image/gif"]),
-            ("image/webp", ["image/webp"]),
-            ("image/bmp", ["image/bmp"]),
-            ("image/svg+xml", ["image/svg+xml"]),
+            ("image/png", ["image/png"], ["png"]),
+            ("image/tiff", ["image/tiff"], ["tif", "tiff"]),
+            ("image/jpeg", ["image/jpeg"], ["jpg", "jpeg", "jpe", "jfif"]),
+            ("image/gif", ["image/gif"], ["gif"]),
+            ("image/webp", ["image/webp"], ["webp"]),
+            ("image/bmp", ["image/bmp"], ["bmp", "dib"]),
+            ("image/svg+xml", ["image/svg+xml"], ["svg"]),
         ],
     ]
+
+    /// The target a copy of files names them by, as RFC 2483's `text/uri-list`: read from an owner that lists it.
+    static let fileList = "text/uri-list"
 
     /// The wire type whose holding is emptied when it is all the holding has and its bytes are none: GNOME clears
     /// the clipboard, at a screen lock among other times, by owning it with an empty text.
@@ -43,7 +48,17 @@ public struct X11TypeVocabulary: ClipboardTypeVocabulary {
     }
 
     public func filenameExtension(for type: TypeDescriptor) -> String? {
-        nil
+        Self.table.joined().first { $0.mime == type.mime }?.extensions.first
+    }
+
+    /// The type of a file named `name`, by its extension in any case; nil when the table has none for it.
+    static func type(ofFileNamed name: String) -> TypeDescriptor? {
+        guard let dot = name.lastIndex(of: ".") else { return nil }
+        let fileExtension = name[name.index(after: dot)...].lowercased()
+        guard let entry = table.joined().first(where: { $0.extensions.contains(fileExtension) }) else { return nil }
+        var type = TypeDescriptor()
+        type.mime = entry.mime
+        return type
     }
 }
 
@@ -55,14 +70,18 @@ public struct X11Atoms: Hashable, Sendable {
     public let incr: X11Atom
     /// The first property this connection's conversions are written to, and the one its timestamps are taken with.
     public let property: X11Atom
+    /// ``X11TypeVocabulary/fileList``.
+    public let fileList: X11Atom
     /// The name of ``property``, which the names of the connection's other conversion properties extend.
     public let propertyName: String
     /// ``X11TypeVocabulary``'s table, each target its atom.
     public let vocabulary: [[X11VocabularyEntry]]
 
-    /// The names to intern, `conversionProperty` the name of ``property``, the vocabulary's targets last.
+    /// The names to intern, `conversionProperty` the name of ``property``, then the vocabulary's targets, then
+    /// ``X11TypeVocabulary/fileList``.
     public static func names(conversionProperty: String) -> [String] {
         ["CLIPBOARD", "TARGETS", "TIMESTAMP", "INCR", conversionProperty] + vocabularyNames
+            + [X11TypeVocabulary.fileList]
     }
 
     private static let vocabularyNames = X11TypeVocabulary.table.joined().flatMap(\.targets)
@@ -70,13 +89,14 @@ public struct X11Atoms: Hashable, Sendable {
     /// The atoms `interned` names, one for each of ``names(conversionProperty:)`` in order; nil when the count is not
     /// theirs.
     public init?(interned: [X11Atom], conversionProperty: String) {
-        guard interned.count == 5 + Self.vocabularyNames.count else { return nil }
+        guard interned.count == 6 + Self.vocabularyNames.count else { return nil }
         propertyName = conversionProperty
         clipboard = interned[0]
         targets = interned[1]
         timestamp = interned[2]
         incr = interned[3]
         property = interned[4]
+        fileList = interned[5 + Self.vocabularyNames.count]
         var next = 5
         vocabulary = X11TypeVocabulary.table.map { content in
             content.map { entry in
