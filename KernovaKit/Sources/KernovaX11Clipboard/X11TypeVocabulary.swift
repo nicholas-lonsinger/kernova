@@ -32,7 +32,7 @@ public struct X11TypeVocabulary: ClipboardTypeVocabulary {
 
     public init() {}
 
-    public var carriesFiles: Bool { false }
+    public var publishesFiles: Bool { false }
 
     /// A selection is one owner's one set of targets.
     public var carriesSeveralItems: Bool { false }

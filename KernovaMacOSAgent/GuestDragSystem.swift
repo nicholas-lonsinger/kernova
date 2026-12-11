@@ -23,17 +23,10 @@ final class SystemGuestDragInput: GuestDragInput {
 
     let dragPasteboard: any ClipboardReadPasteboard = NSPasteboard(name: .drag)
 
-    /// Sizes one folder by walking its tree.
-    private let measureFolder: @Sendable (URL) -> Int
-
     /// Hears each folder watch let go of its folder, on the watch's queue.
     private let watchClosed: @Sendable () -> Void
 
-    init(
-        measureFolder: @escaping @Sendable (URL) -> Int = { ClipboardDirectory.estimatedByteCount(at: $0) },
-        watchClosed: @escaping @Sendable () -> Void = {}
-    ) {
-        self.measureFolder = measureFolder
+    init(watchClosed: @escaping @Sendable () -> Void = {}) {
         self.watchClosed = watchClosed
     }
 
@@ -73,7 +66,7 @@ final class SystemGuestDragInput: GuestDragInput {
     }
 
     func sizeFiles(_ urls: [URL], then completion: @escaping @MainActor @Sendable ([Int?]) -> Void) {
-        GuestDragFiles.size(urls, measuringFolders: measureFolder) { sizes in
+        GuestDragFiles.size(urls) { sizes in
             MainActorBridge.async { completion(sizes) }
         }
     }
@@ -110,15 +103,12 @@ enum GuestDragFiles {
     /// The queue coordinated reads are granted on.
     private static let coordination = OperationQueue()
 
-    /// Opens and sizes each of `urls` as a pull would open it — a file by its
-    /// size, a folder by `measureFolder` — and hands back their sizes in
-    /// order, nil for one that cannot be read.
-    static func size(
-        _ urls: [URL], measuringFolders measureFolder: @escaping @Sendable (URL) -> Int,
-        then completion: @escaping @Sendable ([Int?]) -> Void
-    ) {
+    /// Opens and sizes each of `urls` as a pull would open it
+    /// (``ClipboardPasteboardReader/byteCount(ofItemAt:sizeOf:)``) and hands
+    /// back their sizes in order, nil for one that cannot be read.
+    static func size(_ urls: [URL], then completion: @escaping @Sendable ([Int?]) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            completion(urls.map { ClipboardPasteboardReader.byteCount(ofItemAt: $0, sizeOf: measureFolder) })
+            completion(urls.map { ClipboardPasteboardReader.byteCount(ofItemAt: $0) })
         }
     }
 

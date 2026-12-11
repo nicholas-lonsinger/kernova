@@ -27,7 +27,7 @@ public enum ClipboardPasteboardReader {
     /// only what is on this Mac.
     nonisolated public static func byteCount(
         ofItemAt url: URL,
-        sizeOf: (@Sendable (URL) -> Int)? = { ClipboardDirectory.estimatedByteCount(at: $0) }
+        sizeOf: (@Sendable (URL) -> Int)? = { LocalItem.estimatedByteCount(ofFolderAt: $0.path) }
     ) -> Int? {
         DatalessMaterialization.off.during {
             guard let source = readableSource(for: url),
@@ -44,11 +44,8 @@ public enum ClipboardPasteboardReader {
     /// open, one deleted since the gesture began.
     ///
     /// The item is opened for reading, as a pull of it opens it, by `open`,
-    /// which answers `0` or the `errno` it failed with: neither `stat(2)` nor
-    /// `access(2)` answers whether that open succeeds. A file in a guest's
-    /// Photos library, mode `0644`, passed `isReadableFile(atPath:)` at a copy
-    /// and failed the agent's open `EPERM` at its paste (macOS 27.2 guest,
-    /// 2026-11-04), the privacy system refusing a process with no grant.
+    /// which answers `0` or the `errno` it failed with
+    /// (``LocalItem/openForReading(_:)``).
     ///
     /// The open runs with ``DatalessMaterialization/off``, so it never
     /// downloads a dataless file: one fails `EDEADLK`, which says only that its
@@ -57,7 +54,7 @@ public enum ClipboardPasteboardReader {
     /// process inherited, which a process started from a shell on macOS 27.2
     /// read as on (`getiopolicy_np`, 2026-11-04).
     nonisolated static func readableSource(
-        for url: URL, opening open: (String) -> Int32 = ClipboardPasteboardReader.openForReading
+        for url: URL, opening open: (String) -> Int32 = LocalItem.openForReading
     ) -> URL? {
         DatalessMaterialization.off.during {
             let isSymbolicLink =
@@ -68,15 +65,6 @@ public enum ClipboardPasteboardReader {
             default: return nil
             }
         }
-    }
-
-    /// Opens `path` for reading and closes it: `0`, or the `errno` the open
-    /// failed with.
-    nonisolated static func openForReading(_ path: String) -> Int32 {
-        let descriptor = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
-        guard descriptor >= 0 else { return errno }
-        close(descriptor)
-        return 0
     }
 
     // MARK: - Classifying one item

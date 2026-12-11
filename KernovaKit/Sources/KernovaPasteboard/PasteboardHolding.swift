@@ -199,7 +199,7 @@ final class PasteboardHolding: ClipboardHoldingSource {
                 }
             }
             guard let landed else { throw .unavailable }
-            return ClipboardServed(try Self.served(landed, as: storage))
+            return ClipboardServed(try ClipboardServedRepresentation.local(landed, as: storage))
         }
     }
 
@@ -211,7 +211,8 @@ final class PasteboardHolding: ClipboardHoldingSource {
         try await Task.detached { () -> Result<ClipboardServed, ClipboardServeError> in
             guard let reached = reach.reached(through: grants) else { return .failure(.unavailable) }
             return Result { () throws(ClipboardServeError) in
-                ClipboardServed(try Self.served(reached.url, as: storage), access: reached.grant)
+                ClipboardServed(
+                    try ClipboardServedRepresentation.local(reached.url, as: storage), access: reached.grant)
             }
         }.value.get()
     }
@@ -241,7 +242,7 @@ final class PasteboardHolding: ClipboardHoldingSource {
         } catch {
             throw .readFailed
         }
-        return try served(landed, as: storage)
+        return try ClipboardServedRepresentation.local(landed, as: storage)
     }
 
     /// `task`'s value, or `CancellationError` as soon as the calling task is cancelled, `task` running on.
@@ -271,17 +272,4 @@ final class PasteboardHolding: ClipboardHoldingSource {
         }
     }
 
-    /// `url` served as `storage` names it, or why it cannot be.
-    nonisolated private static func served(_ url: URL, as storage: Representation.Storage) throws(ClipboardServeError)
-        -> ClipboardServedRepresentation
-    {
-        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey]) else {
-            throw .unavailable
-        }
-        switch storage {
-        case .file where values.isRegularFile == true: return .file(url)
-        case .folder where values.isDirectory == true: return .folder(url)
-        default: throw .readFailed
-        }
-    }
 }

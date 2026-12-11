@@ -234,7 +234,7 @@ public struct MIMEClipboardVocabulary: ClipboardTypeVocabulary {
     /// The vocabulary.
     public init() {}
 
-    public var carriesFiles: Bool { true }
+    public var publishesFiles: Bool { true }
 
     public var carriesSeveralItems: Bool { true }
 

@@ -26,7 +26,7 @@ public enum ClipboardPromisePolicy {
     /// its files may land at most `room` bytes, `vocabulary` naming its flavors.
     ///
     /// Each item is published as each type of its representations `vocabulary` names, served by the first that has it,
-    /// and, where the clipboard carries files, as its first FILE or FOLDER; an item with none of either is left out,
+    /// and, where the clipboard publishes files, as its first FILE or FOLDER; an item with none of either is left out,
     /// and on a clipboard of one item every item after the first left in. One paste is one operation against the
     /// consumer's deadline, so its files are measured together, each by its size estimate: a set over the room is
     /// left out whole rather than landing 2 of 3 files, the sum saturating so an absurd total fails rather than wraps.
@@ -35,7 +35,7 @@ public enum ClipboardPromisePolicy {
         vocabulary: any ClipboardTypeVocabulary
     ) -> Plan {
         let carried = items.indices.compactMap { index in
-            let flavors = flavors(of: items[index], servingFiles: vocabulary.carriesFiles, vocabulary)
+            let flavors = flavors(of: items[index], servingFiles: vocabulary.publishesFiles, vocabulary)
             return flavors.isEmpty ? nil : (index: index, flavors: flavors)
         }
         let whole = vocabulary.carriesSeveralItems ? carried : Array(carried.prefix(1))
