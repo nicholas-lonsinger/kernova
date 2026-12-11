@@ -91,11 +91,11 @@ public final class X11SelectionClipboard: PlatformClipboard {
     }
 
     /// What the selection holds: each flavor its target's, a holding of plain text alone measured first and holding
-    /// nothing when its text is empty; and, when its owner lists a file list whose URIs include a `file:` one, the
-    /// files it names (``X11CopiedFiles``), beside every flavor but its text, which GTK writes as those files' paths
-    /// (`gdk/gdkcontentserializer.c`, GTK 4.22.4, `file_text_serializer`). A holding that moves on while its list is
-    /// read is read again. Unanswered when its owner leaves the read quiet through the engine's deadline, or does
-    /// not give its list.
+    /// nothing when its text is empty; and, when its owner lists a file list that names a file
+    /// (``X11FileList/Entry/isFile``), the files it names (``X11CopiedFiles``), beside every flavor but its text, which
+    /// GTK writes as those files' paths, or URIs where they have none (`gdk/gdkcontentserializer.c`, GTK 4.22.4,
+    /// `file_text_serializer`). A holding that moves on while its list is read is read again. Unanswered when its
+    /// owner leaves the read quiet through the engine's deadline, or does not give its list.
     public func read() async -> ClipboardReading {
         while true {
             let (reading, generation) = await withCheckedContinuation { continuation in
@@ -140,7 +140,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
                 let copied = await Task.detached { X11CopiedFiles(entries) }.value
                 Self.logger.log(
                     .notice,
-                    "The clipboard holds a copy of \(entries.count, privacy: .public) item(s): \(copied.files.count, privacy: .public) file(s) or folder(s) to offer, \(copied.lost.count, privacy: .public) that can't be read"
+                    "The clipboard holds a copy of \(copied.files.count + copied.lost.count, privacy: .public) file(s) or folder(s): \(copied.files.count, privacy: .public) to offer, \(copied.lost.count, privacy: .public) that can't be read"
                 )
                 let others = flavors.filter { $0.mime != X11TypeVocabulary.plainText }
                 return .holds(holding(of: holder, at: generation, flavors: others, files: copied))

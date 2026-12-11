@@ -6,22 +6,28 @@ import Foundation
 #endif
 
 /// A copy's `text/uri-list` (RFC 2483 §5), read as GLib reads it for every GNOME application that pastes one: its
-/// lines by `g_uri_list_extract_uris`, and a `file:` URI's path by `g_filename_from_uri` with no host asked for, as
-/// GIO's local files are made (GLib 2.88.0 `glib/gconvert.c:1591-1717, 1787-1832`, `gio/glocalvfs.c:92-108`).
+/// lines by `g_uri_list_extract_uris`, and a `file:` URI's path as `g_filename_from_uri` unescapes it, whatever host
+/// the URI names (GLib 2.88.0 `glib/gconvert.c:1591-1717, 1787-1832`).
+///
+/// GTK writes each file of a list as a `file:` URI of its local path, and a file with none as its own URI, except
+/// that `content`, `http` and `https` URIs are always written as they are (`file_force_uri_schemas`,
+/// `gdk/gdkcontentserializer.c:821-847`, GTK 4.22.4). A GVfs location has a local path only through the FUSE mount
+/// of a user-visible backend, which Files' Trash (`trash:`) and Recent (`recent:`) views are not (GVfs
+/// `daemon/mount.c`, `daemon/gvfsbackendtrash.c`, `daemon/gvfsbackendrecent.c`).
 enum X11FileList {
     /// One URI of the list.
     enum Entry: Equatable, Sendable {
         /// A `file:` URI, naming the absolute path `path`.
         case path([UInt8])
-        /// A `file:` URI no path can be read from: an escape that is cut short, not hex, or of NUL or `/`, or no path
-        /// after its host.
-        case unreadableFile(String)
-        /// A URI of another scheme.
-        case elsewhere(String)
+        /// A file no path can be read from: a `file:` URI whose escape is cut short, not hex, or of NUL or `/`, or
+        /// with no path after its host; or a URI of any scheme but `file` and a link's.
+        case lost(String)
+        /// A `content`, `http` or `https` URI: a link, not a file.
+        case link(String)
 
-        /// Whether it is a `file:` URI.
+        /// Whether it names a file, whether or not one this side can read.
         var isFile: Bool {
-            if case .elsewhere = self { false } else { true }
+            if case .link = self { false } else { true }
         }
     }
 
@@ -39,19 +45,22 @@ enum X11FileList {
     /// The entry the URI `uri` is.
     private static func entry(_ uri: [UInt8]) -> Entry {
         let text = String(decoding: uri, as: UTF8.self)
+        // A scheme is matched in any case (RFC 3986 §3.1).
+        if let schemeEnd = uri.firstIndex(of: colon), linkSchemes.contains(uri[..<schemeEnd].map(asciiLowercase)) {
+            return .link(text)
+        }
         guard uri.count >= filePrefix.count, zip(uri, filePrefix).allSatisfy({ asciiLowercase($0) == $1 }) else {
-            return .elsewhere(text)
+            return .lost(text)
         }
         // The path runs from the `/` after `file:` to a query or a fragment.
         var rest = uri[(filePrefix.count - 1)...].prefix { $0 != question && $0 != hash }
         if rest.starts(with: [slash, slash, slash]) {
             rest = rest.dropFirst(2)
         } else if rest.starts(with: [slash, slash]) {
-            // A host is not read: GIO makes a local file of the path whatever host the URI names.
-            guard let path = rest.dropFirst(2).firstIndex(of: slash) else { return .unreadableFile(text) }
+            guard let path = rest.dropFirst(2).firstIndex(of: slash) else { return .lost(text) }
             rest = rest[path...]
         }
-        guard let path = percentDecoded(rest) else { return .unreadableFile(text) }
+        guard let path = percentDecoded(rest) else { return .lost(text) }
         return .path(path)
     }
 
@@ -99,6 +108,8 @@ enum X11FileList {
     }
 
     private static let filePrefix = Array("file:/".utf8)
+    private static let linkSchemes = [Array("content".utf8), Array("http".utf8), Array("https".utf8)]
+    private static let colon = UInt8(ascii: ":")
     private static let lineFeed = UInt8(ascii: "\n")
     private static let carriageReturn = UInt8(ascii: "\r")
     private static let hash = UInt8(ascii: "#")

@@ -32,15 +32,16 @@ struct X11CopiedFiles: Sendable {
     }
 
     private(set) var files: [File] = []
-    /// The name of each entry no pull can read: a URI of another scheme; a `file:` URI naming no path; a path that
-    /// names nothing, or what is neither a regular file nor a folder, or what this process cannot open; or one that
-    /// is not UTF-8, which the Mac cannot name ("APFS accepts only valid UTF-8 encoded filenames for creation",
-    /// Apple's File System Guide FAQ).
+    /// The name of each file no pull can read: one the list names by no path (``X11FileList/Entry/lost(_:)``); a
+    /// path that names nothing, or what is neither a regular file nor a folder, or what this process cannot open; or
+    /// one that is not UTF-8, which the Mac cannot name ("APFS accepts only valid UTF-8 encoded filenames for
+    /// creation", Apple's File System Guide FAQ).
     private(set) var lost: [String] = []
 
-    /// What `entries` name, read through `fileSystem`, synchronously: a `stat(2)` and an open of each, and a walk
-    /// of each folder.
-    init(_ entries: [X11FileList.Entry], fileSystem: POSIXTreeFileSystem = POSIXTreeFileSystem()) {
+    /// The files `entries` name, synchronously: a `stat(2)` and an open of each, and a walk of each folder. A link
+    /// is neither kept nor lost.
+    init(_ entries: [X11FileList.Entry]) {
+        let fileSystem = POSIXTreeFileSystem()
         for entry in entries {
             switch entry {
             case .path(let path):
@@ -49,9 +50,11 @@ struct X11CopiedFiles: Sendable {
                 } else {
                     lost.append(String(decoding: Self.lastComponent(of: path), as: UTF8.self))
                 }
-            case .unreadableFile(let uri), .elsewhere(let uri):
+            case .lost(let uri):
                 let path = uri.prefix { $0 != "?" && $0 != "#" }
                 lost.append(path.split(separator: "/").last.map(String.init) ?? uri)
+            case .link:
+                continue
             }
         }
     }
