@@ -78,8 +78,8 @@ final class ClipboardOfferServes: Sendable {
             let previous = state.readout
             let readout = readouts.beginPull(
                 unit: key.unit, expectedBytes: representation.sizeEstimate,
-                name: isFile ? String(decoding: representation.name, as: UTF8.self) : nil, concealed: concealed,
-                on: &state.readout, as: .peerAsk, direction: .outbound,
+                name: representation.offeredName, concealed: concealed, on: &state.readout, as: .peerAsk,
+                direction: .outbound,
                 unlanded: { isFile ? items.unlandedFileEstimates(landed: landed.contains) : [] },
                 onCancelRequested: { [weak self] in self?.cancel($0) ?? false })
             if readout !== previous { state.unfinished = false }
@@ -241,13 +241,17 @@ struct OfferedRepresentation: Hashable, Sendable {
 }
 
 extension Representation {
-    /// Whether it is a FILE or FOLDER: the one a paste of its item's file URL pulls.
-    var isFileOrFolder: Bool { storage == .file || storage == .folder }
+    /// Whether it is a FILE, FOLDER or FILE_OR_FOLDER: the one a paste of its item's file URL pulls.
+    var isFileOrFolder: Bool { storage == .file || storage == .folder || storage == .fileOrFolder }
+
+    /// The name a readout shows it by: the name the offer gives it, which a FILE or FOLDER has and an INLINE or
+    /// FILE_OR_FOLDER has not.
+    var offeredName: String? { name.isEmpty ? nil : String(decoding: name, as: UTF8.self) }
 }
 
 extension [OfferedItem] {
-    /// The size estimate of each item's FILE or FOLDER representation that `landed` says has not landed: what a run a
-    /// file starts is floored at.
+    /// The size estimate of each item's FILE, FOLDER or FILE_OR_FOLDER representation that `landed` says has not
+    /// landed: what a run a file starts is floored at.
     func unlandedFileEstimates(landed: (OfferedRepresentation) -> Bool) -> [UInt64] {
         indices.compactMap { index in
             let representations = self[index].representations

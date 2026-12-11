@@ -15,7 +15,8 @@ import KernovaWire
 
 /// The far side's clipboard offer as this side received it, its items read whole, and the pulls that land its
 /// representations here: each in a fresh directory of this side's clipboard staging, a FILE or FOLDER under the
-/// name the offer gives it, an INLINE one as a file of its bytes, served mapped — but a concealed offer's INLINE
+/// name the offer gives it, a FILE_OR_FOLDER under the name its container's root carries, an INLINE one as a file
+/// of its bytes, served mapped — but a concealed offer's INLINE
 /// one in memory, within the paste ceiling, since staging persists and a password must reach no disk.
 ///
 /// A representation is pulled once and kept for every later ask whose limit admits it, so a paste served before
@@ -175,8 +176,8 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         }
     }
 
-    /// The file or folder FILE or FOLDER representation `representation` of item `item` landed at, its bytes
-    /// charged to the offer's budget.
+    /// The file or folder FILE, FOLDER or FILE_OR_FOLDER representation `representation` of item `item` landed at,
+    /// its bytes charged to the offer's budget.
     func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void) {
         ask(OfferedRepresentation(item: item, representation: representation), ceiling: nil) { completion($0?.url) }
     }
@@ -307,8 +308,9 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     /// Begins `key`'s unit on the offer's run of pulls, given readouts. A Cancel or the offer's end ends a run only
     /// in the step that closes the offer, and no pull starts on an offer that is not open.
     ///
-    /// A run a file starts is floored at every file the offer has yet to land — each item's FILE or FOLDER
-    /// representation, the one a paste of its file URL pulls; a run an INLINE representation starts, at nothing.
+    /// A run a file starts is floored at every file the offer has yet to land — each item's FILE, FOLDER or
+    /// FILE_OR_FOLDER representation, the one a paste of its file URL pulls; a run an INLINE representation
+    /// starts, at nothing.
     private func began(_ key: OfferedRepresentation, in state: inout State) {
         guard let readouts else { return }
         let representation = items[key.item].representations[key.representation]
@@ -317,8 +319,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         let items = items
         readouts.beginPull(
             unit: key.unit, expectedBytes: representation.sizeEstimate,
-            name: isFile ? String(decoding: representation.name, as: UTF8.self) : nil, concealed: concealed,
-            on: &state.readout, as: .paste, direction: .inbound,
+            name: representation.offeredName, concealed: concealed, on: &state.readout, as: .paste, direction: .inbound,
             unlanded: { isFile ? items.unlandedFileEstimates { landed[$0] != nil } : [] },
             onCancelRequested: { [weak self] in self?.cancel($0) ?? false })
     }
@@ -353,8 +354,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
             } else {
                 let reserved = try staging.reserveScratchDirectory(generation: generation)
                 directory = reserved
-                landing = .staged(
-                    directory: reserved.path, name: .exactly(isInline ? Self.inlineName : representation.name))
+                landing = .staged(directory: reserved.path, name: Self.landingName(of: representation))
             }
             // Every landing is charged, in memory or staged: the offer's INLINE representations hold no more
             // between them than the paste ceiling, nor its files beside them.
@@ -434,6 +434,16 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
 
     /// The name an INLINE representation's file lands under, in a directory of its own.
     private static let inlineName = Data("content".utf8)
+
+    /// The name `representation` lands under: its own for a FILE or FOLDER, the one its container's root carries
+    /// for a FILE_OR_FOLDER, and ``inlineName`` for an INLINE one.
+    private static func landingName(of representation: Representation) -> ItemLandingName {
+        switch representation.storage {
+        case .fileOrFolder: .carriedByRoot
+        case .inline: .exactly(inlineName)
+        case .file, .folder, .unspecified, .UNRECOGNIZED: .exactly(representation.name)
+        }
+    }
 
     /// The size of the regular file `name` names in `directory`; nil when it is no regular file, or cannot be read.
     private static func size(ofFile name: Data, in directory: URL) -> UInt64? {

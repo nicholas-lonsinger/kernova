@@ -42,10 +42,11 @@ public enum ContainerError: Error, Equatable, Sendable {
     /// An event its place in the stream does not admit: a leave with no directory entered, a fork's start or a
     /// file's finish with no file open or a fork already started, or the end inside a directory.
     case eventOutOfOrder
-    /// A name — an entry's below depth 0, or the item's own — is empty, `.` or `..`, longer than 255 bytes, or
-    /// holds `/` or NUL.
+    /// A name — an entry's below depth 0, the item's own, or the root's of a FILE_OR_FOLDER pull, which must
+    /// carry one — is empty, `.` or `..`, longer than 255 bytes, or holds `/` or NUL.
     case invalidName
-    /// The depth-0 entry has a name: the item's own name travels in its offer, and the container carries none.
+    /// The depth-0 entry has a name, though its pull's storage is not FILE_OR_FOLDER: the item's own name
+    /// travels in its offer, and the container carries none.
     case rootEntryNamed
     /// A DATA entry has a name or metadata: it is an INLINE representation's bytes and nothing else.
     case dataEntryNotBare

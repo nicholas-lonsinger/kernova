@@ -26,10 +26,11 @@ public enum ClipboardPromisePolicy {
     /// its files may land at most `room` bytes, `vocabulary` naming its flavors.
     ///
     /// Each item is published as each type of its representations `vocabulary` names, served by the first that has it,
-    /// and, where the clipboard carries files, as its first FILE or FOLDER; an item with none of either is left out,
-    /// and on a clipboard of one item every item after the first left in. One paste is one operation against the
-    /// consumer's deadline, so its files are measured together, each by its size estimate: a set over the room is
-    /// left out whole rather than landing 2 of 3 files, the sum saturating so an absurd total fails rather than wraps.
+    /// and, where the clipboard carries files, as its first FILE, FOLDER or FILE_OR_FOLDER; an item with none of
+    /// either is left out, and on a clipboard of one item every item after the first left in. One paste is one
+    /// operation against the consumer's deadline, so its files are measured together, each by its size estimate: a
+    /// set over the room is left out whole rather than landing 2 of 3 files, the sum saturating so an absurd total
+    /// fails rather than wraps.
     public static func plan(
         _ items: [OfferedItem], offer: Data, concealed: Bool, puller: any ClipboardItemPulling, room: Int,
         vocabulary: any ClipboardTypeVocabulary
@@ -60,7 +61,7 @@ public enum ClipboardPromisePolicy {
     }
 
     /// The flavors `item` is published as, in its order: each type `vocabulary` names among its INLINE representations,
-    /// served by the first of that type, and — when `servingFiles` — its first FILE or FOLDER.
+    /// served by the first of that type, and — when `servingFiles` — its first FILE, FOLDER or FILE_OR_FOLDER.
     private static func flavors(
         of item: OfferedItem, servingFiles: Bool, _ vocabulary: any ClipboardTypeVocabulary
     ) -> [ClipboardPublication.Flavor] {
@@ -74,7 +75,7 @@ public enum ClipboardPromisePolicy {
                     continue
                 }
                 flavors.append(.inline(name: name, representation: index))
-            case .file, .folder:
+            case .file, .folder, .fileOrFolder:
                 guard !servesFile else { continue }
                 servesFile = true
                 flavors.append(.file(representation: index))

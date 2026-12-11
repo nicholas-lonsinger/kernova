@@ -173,7 +173,7 @@ package struct ItemOfferRegistry: Sendable {
         }
         let representation = item.representations[Int(request.representation)]
         switch representation.storage {
-        case .inline, .file, .folder: return .success(representation)
+        case .inline, .file, .folder, .fileOrFolder: return .success(representation)
         case .unspecified, .UNRECOGNIZED: return .failure(WireError(.itemRepresentationUnavailable))
         }
     }
@@ -475,13 +475,13 @@ package struct ItemOfferRegistry: Sendable {
     }
 
     /// Whether every representation of `item` is named as `Representation.name` requires: a FILE or FOLDER by
-    /// one path component, an INLINE not at all. The registry holds no other item, this side's or the far
-    /// side's.
+    /// one path component, an INLINE or FILE_OR_FOLDER not at all. The registry holds no other item, this side's
+    /// or the far side's.
     static func isNamedByContract(_ item: OfferedItem) -> Bool {
         item.representations.allSatisfy { representation in
             switch representation.storage {
             case .file, .folder: PathComponent.isValid(representation.name)
-            case .inline: representation.name.isEmpty
+            case .inline, .fileOrFolder: representation.name.isEmpty
             case .unspecified, .UNRECOGNIZED: true
             }
         }

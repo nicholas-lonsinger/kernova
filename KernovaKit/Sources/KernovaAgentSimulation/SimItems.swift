@@ -25,7 +25,8 @@ package enum SimItems {
             policy.entries + [FeatureID.clipboard, .drop, .drag].map { FeaturePolicyValue(feature: $0, enabled: true) })
     }
 
-    /// A representation of `storage` whose tree carries `size` bytes, a FILE named `item` and a FOLDER `folder`.
+    /// A representation of `storage` whose tree carries `size` bytes, a FILE named `item` and a FOLDER `folder`;
+    /// a FILE_OR_FOLDER is unnamed, its tree's root entry naming it.
     package static func representation(_ storage: Representation.Storage, size: Int) -> Representation {
         var representation = Representation()
         representation.type.mime = storage == .inline ? "text/plain" : "application/octet-stream"
@@ -62,9 +63,13 @@ package enum SimItems {
         return request
     }
 
+    /// The name a FILE_OR_FOLDER's tree names its root entry.
+    package static let carriedName = "carried"
+
     /// The entries `representation` sends for `request`, each with the bytes it carries: INLINE one DATA
-    /// entry; FILE one file; FOLDER a folder holding a file and a subfolder holding the other half. The item's own
-    /// entry is unnamed, as every container's root is.
+    /// entry; FILE one file; FOLDER a folder holding a file and a subfolder holding the other half;
+    /// FILE_OR_FOLDER a file or such a folder, whichever the pull's hash picks, its root entry named
+    /// ``carriedName``. Every other storage's root entry is unnamed, as its container's root is.
     package static func tree(_ request: PullRequest, _ representation: Representation) -> [(EntryHeader, Data)] {
         var hash = FNV64()
         hash.add(request.token)
@@ -77,16 +82,24 @@ package enum SimItems {
             header.plain.size = UInt64(content.count)
             return [(header, content)]
         case .folder:
-            let half = content.count / 2
-            return [
-                (directory(depth: 0), Data()),
-                (file("a", depth: 1, size: half), content.prefix(half)),
-                (directory("sub", depth: 1), Data()),
-                (file("b", depth: 2, size: content.count - half), content.dropFirst(half)),
-            ]
+            return folder(content)
+        case .fileOrFolder:
+            return hash.value & 1 == 0
+                ? folder(content, named: carriedName) : [(file(carriedName, depth: 0, size: content.count), content)]
         default:
             return [(file(depth: 0, size: content.count), content)]
         }
+    }
+
+    /// A folder named `name` holding a file and a subfolder holding the other half of `content`.
+    private static func folder(_ content: Data, named name: String = "") -> [(EntryHeader, Data)] {
+        let half = content.count / 2
+        return [
+            (directory(name, depth: 0), Data()),
+            (file("a", depth: 1, size: half), content.prefix(half)),
+            (directory("sub", depth: 1), Data()),
+            (file("b", depth: 2, size: content.count - half), content.dropFirst(half)),
+        ]
     }
 
     /// The container of `request`'s tree, held to `acceptance`.
@@ -175,19 +188,22 @@ package struct ContainerItemSource: Sendable {
 
 /// An item sink that only decodes: it feeds each pull's container to a `ContainerDecoder`, stages the digest
 /// of the bytes it decodes, and lands that digest on `.commit`, reporting it published under its landing's
-/// name — a memory landing as the digest's four bytes. It records any effect that breaks the sink contract.
+/// name — the name its container's root carries for a carried-name landing — or, for a memory landing, as the
+/// digest's four bytes. It records any effect that breaks the sink contract.
 package struct DecodingItemSink {
     private struct Pull {
         var decoder: ContainerDecoder
         var acceptance: ContainerAcceptance
         var landing: ItemLanding
         var digest = CRC32C()
+        /// The name its container's root entry carries.
+        var rootName = Data()
     }
 
     /// The error every publish fails with, when set.
     package var publishFailure: WireError?
     private var pulls: [ItemPullID: Pull] = [:]
-    private var staged: [ItemPullID: (digest: UInt32, landing: ItemLanding)] = [:]
+    private var staged: [ItemPullID: (digest: UInt32, landing: ItemLanding, rootName: Data)] = [:]
     private var begun: Set<ItemPullID> = []
     private var terminated: Set<ItemPullID> = []
     /// Each committed pull's digest: the CRC32C of the bytes its entries carried.
@@ -236,17 +252,17 @@ package struct DecodingItemSink {
             } catch {
                 return .refused(id, SimItems.wireError(error, pull.acceptance))
             }
-            staged[id] = (pull.digest.value, pull.landing)
+            staged[id] = (pull.digest.value, pull.landing, pull.rootName)
             return .verified(id)
         case .commit(let id):
             terminate(id)
-            guard let (digest, landing) = staged.removeValue(forKey: id) else {
+            guard let (digest, landing, rootName) = staged.removeValue(forKey: id) else {
                 violations.append("commit of pull \(id.stream.rawValue), which is not verified")
                 return nil
             }
             if let publishFailure { return .publishFailed(id, publishFailure) }
             landed[id] = digest
-            return .published(id, Self.published(digest, landing))
+            return .published(id, Self.published(digest, landing, rootName: rootName))
         case .abort(let id):
             terminate(id)
             pulls[id] = nil
@@ -255,17 +271,25 @@ package struct DecodingItemSink {
         }
     }
 
-    /// What a pull that staged `digest` publishes as, landing as `landing`: in memory, the digest's four bytes.
-    package static func published(_ digest: UInt32, _ landing: ItemLanding) -> LandedItem {
+    /// What a pull that staged `digest` publishes as, landing as `landing`, its container's root entry named
+    /// `rootName`: in memory, the digest's four bytes.
+    package static func published(_ digest: UInt32, _ landing: ItemLanding, rootName: Data) -> LandedItem {
         switch landing {
         case .memory: .inline(withUnsafeBytes(of: digest.bigEndian) { Data($0) })
         case .staged(_, .exactly(let name)), .staged(_, .keepingBoth(let name)): .named(name)
+        case .staged(_, .carriedByRoot): .named(rootName)
         case .exactPath(let path): .named(Data(path.utf8.split(separator: UInt8(ascii: "/")).last ?? []))
         }
     }
 
     /// The landing a sink takes a representation as unless its owner holds it in memory.
     package static let landing = ItemLanding.staged(directory: "/sim", name: .keepingBoth(Data("item".utf8)))
+
+    /// The landing a sink takes a representation of `storage` as unless its owner holds it in memory: under the
+    /// name its container's root carries for a FILE_OR_FOLDER, `landing` for any other.
+    package static func landing(of storage: Representation.Storage) -> ItemLanding {
+        storage == .fileOrFolder ? .staged(directory: "/sim", name: .carriedByRoot) : landing
+    }
 
     private mutating func terminate(_ id: ItemPullID) {
         if !begun.contains(id) { violations.append("pull \(id.stream.rawValue) ended, never begun") }
@@ -277,6 +301,8 @@ package struct DecodingItemSink {
             switch event {
             case .bytes(let bytes): pull.digest.update(bytes)
             case .zeros(let count): pull.digest.update(Data(count: Int(count)))
+            case .enterDirectory(let header), .beginFile(let header):
+                if header.depth == 0 { pull.rootName = header.name }
             default: break
             }
         }

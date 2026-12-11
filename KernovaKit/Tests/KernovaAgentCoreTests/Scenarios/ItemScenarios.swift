@@ -65,10 +65,12 @@ enum ItemScenarios {
     /// The `SimItems` file the host pulls in the publish scenarios, landed under the sim sink's name.
     static let landedFile = ItemPullResult.landed(.named(Data("item".utf8)))
 
-    /// One representation of each storage.
+    /// One representation of each storage, and a second FILE_OR_FOLDER, which `SimItems.tree` makes the other of
+    /// a file and a folder.
     static let everyStorage = [
         SimItems.representation(.inline, size: 100), SimItems.representation(.file, size: 300_000),
-        SimItems.representation(.folder, size: 2_000_000),
+        SimItems.representation(.folder, size: 2_000_000), SimItems.representation(.fileOrFolder, size: 400_000),
+        SimItems.representation(.fileOrFolder, size: 400_000),
     ]
 
     static let landsEveryStorage = Scenario(
@@ -76,9 +78,11 @@ enum ItemScenarios {
         options: options,
         script: { world in
             peerOffers(world, everyStorage)
-            for index in 0..<3 {
+            for (index, representation) in everyStorage.enumerated() {
                 world.at(in: .ms(800) ... .ms(900)) { world in
-                    world.pullItem(SimItems.request(1, representation: UInt32(index)), by: .host)
+                    world.pullItem(
+                        SimItems.request(1, representation: UInt32(index)), by: .host,
+                        landing: DecodingItemSink.landing(of: representation.storage))
                 }
             }
         },
@@ -88,9 +92,11 @@ enum ItemScenarios {
             var failures: [String] = []
             failures += expectThat(link.items(.peer).offerRefusals.isEmpty, "the peer's offer opened")
             failures += expectThat(host.offersReceived.count == 1, "the host received the offer once")
-            failures += expectThat(host.pullsEnded.count == 3, "three pulls ended: \(ended(world, .host))")
+            failures += expectThat(
+                host.pullsEnded.count == everyStorage.count, "every pull ended: \(ended(world, .host))")
             let read = host.reads.first?.result
             failures += expectThat(read?.representations == everyStorage, "the host read the offered item")
+            var carriedRoots: Set<EntryHeader.TypeEnum> = []
             for ended in host.pullsEnded {
                 guard isLanded(ended.result),
                     let request = host.pulls.first(where: { (try? $0.result.get()) == ended.id })?.request,
@@ -103,10 +109,17 @@ enum ItemScenarios {
                 failures += expectThat(
                     host.sink.landed[ended.id] == SimItems.digest(request, representation),
                     "pull \(ended.id.stream.rawValue) landed other bytes")
+                if representation.storage == .fileOrFolder {
+                    carriedRoots.insert(SimItems.tree(request, representation)[0].0.type)
+                    failures += expectThat(
+                        ended.result == .landed(.named(Data(SimItems.carriedName.utf8))),
+                        "the FILE_OR_FOLDER landed as \(ended.result), not under its root's name")
+                }
             }
+            failures += expectThat(carriedRoots == [.file, .directory], "the FILE_OR_FOLDERs' roots: \(carriedRoots)")
             failures += expectThat(
-                link.items(.peer).servesEnded.map(\.result) == [.landed, .landed, .landed],
-                "the peer served three landings: \(link.items(.peer).servesEnded.map(\.result))")
+                link.items(.peer).servesEnded.map(\.result) == Array(repeating: .landed, count: everyStorage.count),
+                "the peer served every landing: \(link.items(.peer).servesEnded.map(\.result))")
             failures += expectThat(link.items(.peer).source.heldCount == 0, "the peer's source released every pull")
             return failures
         })

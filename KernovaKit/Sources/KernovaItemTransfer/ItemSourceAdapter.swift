@@ -169,9 +169,13 @@ public final class ItemSourceAdapter<FileSystem: TreeFileSystem & Sendable>: Ite
             return .failure(.refused(error))
         case (.success(.inline(let bytes)), .inline):
             return .success(InlineEvents(bytes, acceptance: acceptance))
-        case (.success(.tree(let path)), .file), (.success(.tree(let path)), .folder):
+        case (.success(.tree(let path, let name)), .file), (.success(.tree(let path, let name)), .folder),
+            (.success(.tree(let path, let name)), .fileOrFolder):
             do throws(TreeReadFailure) {
-                return .success(try TreeReader(fileSystem: fileSystem, root: Array(path.utf8), accepting: acceptance))
+                return .success(
+                    try TreeReader(
+                        fileSystem: fileSystem, root: Array(path.utf8), accepting: acceptance,
+                        naming: name.map { Array($0) }))
             } catch {
                 return .failure(.read(error))
             }

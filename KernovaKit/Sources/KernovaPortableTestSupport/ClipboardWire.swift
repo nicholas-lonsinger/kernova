@@ -431,6 +431,8 @@ public final class ClipboardWire: Sendable {
             let named: Data
             switch name {
             case .exactly(let exact), .keepingBoth(let exact): named = exact
+            case .carriedByRoot:
+                return .failed(WireError(.writeFailed, debugDetail: "this wire lands only INLINE representations"))
             }
             let url = URL(fileURLWithPath: directory).appendingPathComponent(String(decoding: named, as: UTF8.self))
             guard (try? data.write(to: url)) != nil else { return .failed(WireError(.writeFailed)) }

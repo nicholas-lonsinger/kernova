@@ -263,6 +263,7 @@ extension PublishName {
         switch name {
         case .exactly(let name): self = .exactly(Array(name))
         case .keepingBoth(let name): self = .keepingBoth(Array(name))
+        case .carriedByRoot: self = .carriedByRoot
         }
     }
 }

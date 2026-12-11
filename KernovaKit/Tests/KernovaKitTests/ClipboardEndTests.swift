@@ -49,7 +49,7 @@ struct ClipboardEndTests {
 
     /// The path `content` serves its tree from, its links resolved.
     private static func treePath(_ content: Result<ItemContent, WireError>) -> String? {
-        guard case .success(.tree(let path)) = content else { return nil }
+        guard case .success(.tree(let path, _)) = content else { return nil }
         return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
     }
 

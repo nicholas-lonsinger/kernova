@@ -34,10 +34,11 @@ import KernovaWire
 ///
 /// The item's own entry is created exclusively, and everything else inside it, in one of two places. Staged,
 /// it is created in the destination under ``stagingName`` and takes ``name`` — the item's name, which the
-/// caller supplies and the container's unnamed root does not carry — only when the module's ``TreeReceiver``
-/// publishes it, after the producer confirmed the tree whole. At an exact path, it is created at that
-/// absolute path, and nothing beside it is opened or created. A failure removes it while its name still
-/// holds it, so nothing the writer created stays anywhere and nothing that took the name is removed.
+/// caller supplies and the container's unnamed root does not carry, or which a FILE_OR_FOLDER root carries —
+/// only when the module's ``TreeReceiver`` publishes it, after the producer confirmed the tree whole. At an
+/// exact path, it is created at that absolute path, and nothing beside it is opened or created. A failure
+/// removes it while its name still holds it, so nothing the writer created stays anywhere and nothing that
+/// took the name is removed.
 ///
 /// A folder's symlinks and small files are held in a batch and created side by side
 /// (``FolderBatch``) before the writer creates anything else or leaves the folder, so a failure among them
@@ -51,8 +52,9 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
     /// exact path, that absolute path.
     let stagingName: [UInt8]
     /// The name the item's own entry is published under — or, where ``publishing`` keeps both, counted up from —
-    /// and the first component of a failure's path once that entry has begun.
-    let name: [UInt8]
+    /// and the first component of a failure's path once that entry has begun. Where ``publishing`` is
+    /// ``PublishName/carriedByRoot``, empty until the root entry arrives, which carries it.
+    private(set) var name: [UInt8]
     /// How the item's own entry takes ``name``.
     let publishing: PublishName
 
@@ -164,9 +166,10 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
     /// A writer landing the item `name` names in `destination`.
     ///
     /// - Parameters:
-    ///   - name: The item's name, which it is published under, exactly or keeping both; one this OS cannot
-    ///     land fails the item's own entry as it is created — `.container(.invalidName)` for one that is not a
-    ///     single path component. A Keep Both name is measured against this OS's limits at its longest.
+    ///   - name: The item's name, which it is published under, exactly or keeping both, or as its root entry
+    ///     carries it; one this OS cannot land fails the item's own entry as it is created —
+    ///     `.container(.invalidName)` for one that is not a single path component, a root entry's absent
+    ///     name included. A Keep Both name is measured against this OS's limits at its longest.
     ///   - fileSystem: The calls the writer makes.
     ///   - destination: An open directory, which the writer takes ownership of and closes when it ends.
     ///   - destinationPathByteCount: The length in bytes of the destination's absolute path, against which
@@ -181,7 +184,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
         accepting acceptance: ContainerAcceptance, budget: ByteBudget? = nil,
         logger: KernovaLogger = TreeWriterLog.logger
     ) {
-        self.name = name.base
+        self.name = name.base ?? []
         publishing = name
         self.fileSystem = fileSystem
         self.destination = destination
@@ -236,6 +239,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
     ///   created, and throws the same failure from every later call.
     func write(_ event: TreeEvent) throws(TreeWriteFailure) {
         if case .failed(let failure) = phase { throw failure }
+        learnName(from: event)
         let admitted: TreeEventSequence.Admitted
         do throws(ContainerError) {
             admitted = try sequence.admit(event)
@@ -251,6 +255,17 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
             try take(event, admitted)
         } catch {
             throw fail(error)
+        }
+    }
+
+    /// Takes the item's name from `event` when it is the root entry of an item published as its root carries it,
+    /// before the entry is admitted, so a refusal of it names the item.
+    private func learnName(from event: TreeEvent) {
+        guard case .carriedByRoot = publishing, sequence.counts.entries == 0 else { return }
+        switch event {
+        case .enterDirectory(let header), .beginFile(let header), .symlink(let header):
+            if header.depth == 0 { name = Array(header.name) }
+        default: break
         }
     }
 

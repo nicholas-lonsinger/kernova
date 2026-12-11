@@ -190,8 +190,15 @@ final class Landing {
     func receiver(_ acceptance: ContainerAcceptance, as name: [UInt8] = bytes("r")) throws
         -> TreeReceiver<POSIXTreeFileSystem>
     {
+        try receiver(acceptance, publishing: .exactly(name))
+    }
+
+    /// A receiver landing what `acceptance` admits in the destination, publishing it as `name` says.
+    func receiver(_ acceptance: ContainerAcceptance, publishing name: PublishName) throws
+        -> TreeReceiver<POSIXTreeFileSystem>
+    {
         TreeReceiver(
-            name: .exactly(name), accepting: acceptance, decodingWorkers: 2, fileSystem: fileSystem,
+            name: name, accepting: acceptance, decodingWorkers: 2, fileSystem: fileSystem,
             destination: try openDestination(),
             destinationPathByteCount: destinationPath.utf8.count)
     }
@@ -214,7 +221,16 @@ final class Landing {
         _ container: Data, as name: [UInt8] = bytes("r"), accepting acceptance: ContainerAcceptance = acceptance(),
         pieceSize: Int? = nil
     ) throws -> Result<[UInt8], TreeWriteFailure> {
-        let receiver = try receiver(acceptance, as: name)
+        try land(container, publishing: .exactly(name), accepting: acceptance, pieceSize: pieceSize)
+    }
+
+    /// Feeds `container` in pieces of `pieceSize` bytes, then finishes and publishes it as `name` says,
+    /// returning the landed name or the failure.
+    func land(
+        _ container: Data, publishing name: PublishName, accepting acceptance: ContainerAcceptance,
+        pieceSize: Int? = nil
+    ) throws -> Result<[UInt8], TreeWriteFailure> {
+        let receiver = try receiver(acceptance, publishing: name)
         return Result { () throws(TreeWriteFailure) in
             let step = max(1, pieceSize ?? container.count)
             var start = container.startIndex

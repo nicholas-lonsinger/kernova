@@ -7,10 +7,11 @@ import Foundation
 import KernovaWire
 
 /// The rules a stream of `TreeEvent`s keeps, whichever format produced it and whoever consumes it: one root
-/// entry of the type the pull names; each entry at the depth of the directories entered, each directory left
-/// once; a file's data, then — after `resourceFork` — its resource fork, each exactly the size its header
-/// declares, then `finishFile`; every header held to `ValidatedEntry` and to what the pull accepts; and `end`
-/// last, once everything is left.
+/// entry of the type the pull names, carrying the item's name when the pull's storage is FILE_OR_FOLDER and
+/// none otherwise; each entry at the depth of the directories entered, each directory left once; a file's
+/// data, then — after `resourceFork` — its resource fork, each exactly the size its header declares, then
+/// `finishFile`; every header held to `ValidatedEntry` and to what the pull accepts; and `end` last, once
+/// everything is left.
 ///
 /// The container grammar admits each record's events through one, so the encoder and decoder keep these
 /// rules, and a tree writer admits every event through one before it acts, so any other producer keeps them
@@ -155,7 +156,8 @@ public struct TreeEventSequence: Sendable {
     }
 
     /// Checks that `header` is the entry `event` creates and lies where the stream is: the root first, of the
-    /// pull's type, and every other entry inside the directories entered, at their depth.
+    /// pull's type and named as its storage says, and every other entry inside the directories entered, at their
+    /// depth.
     private func place(_ header: EntryHeader, as event: TreeEvent) throws(ContainerError) {
         let matches: Bool
         switch (header.type, event) {
@@ -167,8 +169,13 @@ public struct TreeEventSequence: Sendable {
         guard matches else { throw .eventTypeMismatch(header.type) }
         if counts.entries == 0 {
             guard header.depth == 0 else { throw .firstEntryNotAtRoot(depth: header.depth) }
-            guard header.type == Self.rootType(of: acceptance.storage) else {
+            guard Self.rootType(header.type, fits: acceptance.storage) else {
                 throw .rootTypeMismatch(header.type, expected: acceptance.storage)
+            }
+            if acceptance.storage == .fileOrFolder {
+                guard !header.name.isEmpty else { throw .invalidName }
+            } else {
+                guard header.name.isEmpty else { throw .rootEntryNamed }
             }
             return
         }
@@ -182,13 +189,14 @@ public struct TreeEventSequence: Sendable {
         }
     }
 
-    /// The root entry's type a representation of `storage` sends, or nil for a storage nothing sends.
-    static func rootType(of storage: Representation.Storage) -> EntryHeader.TypeEnum? {
+    /// Whether a root entry of `type` is one a representation of `storage` sends.
+    static func rootType(_ type: EntryHeader.TypeEnum, fits storage: Representation.Storage) -> Bool {
         switch storage {
-        case .inline: .data
-        case .file: .file
-        case .folder: .directory
-        case .unspecified, .UNRECOGNIZED: nil
+        case .inline: type == .data
+        case .file: type == .file
+        case .folder: type == .directory
+        case .fileOrFolder: type == .file || type == .directory
+        case .unspecified, .UNRECOGNIZED: false
         }
     }
 }

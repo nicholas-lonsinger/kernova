@@ -720,6 +720,10 @@ message Representation {
     STORAGE_INLINE = 1;       // bytes: the container holds one DATA entry
     STORAGE_FILE = 2;         // one file: the container holds one FILE entry
     STORAGE_FOLDER = 3;       // a folder: the container holds a DIRECTORY entry and its tree
+    // One file or folder, which the sender tells apart only when pulled: the
+    // container's root entry is a FILE or a DIRECTORY and carries the item's
+    // name.
+    STORAGE_FILE_OR_FOLDER = 4;
   }
   TypeDescriptor type = 1;
   Storage storage = 2;
@@ -730,8 +734,9 @@ message Representation {
   uint64 size_estimate = 4;
   // FILE and FOLDER: the item's name, one path component, which the
   // receiver lands it under or derives the name it lands under from. The
-  // container's own entry carries none. Empty for INLINE. Bytes, not a
-  // string: names need not be valid UTF-8.
+  // container's own entry carries none. Empty for FILE_OR_FOLDER, whose
+  // root entry carries it, and for INLINE. Bytes, not a string: names need
+  // not be valid UTF-8.
   bytes name = 5;
   reserved 6;
   reserved "reference";
@@ -853,8 +858,9 @@ message EntryHeader {
   // depth. Depth 0 is the representation's own entry. Update profile.
   uint32 depth = 1;
   // One path component; empty at depth 0, which takes the representation's
-  // `name`. Bytes, not a string: names need not be valid UTF-8. Update
-  // profile.
+  // `name`, except under a FILE_OR_FOLDER representation, whose root entry
+  // carries the item's name. Bytes, not a string: names need not be valid
+  // UTF-8. Update profile: an update payload's root is unnamed.
   bytes name = 2;
   Type type = 3;  // update profile
   // Permission bits (07777). Update profile.

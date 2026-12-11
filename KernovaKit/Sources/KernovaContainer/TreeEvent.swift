@@ -42,8 +42,9 @@ public struct ContainerAcceptance: Equatable, Sendable {
     public var decmpfsTypes: Set<UInt32>
     /// Whether chunks may be LZ4 blocks.
     public var acceptsLZ4: Bool
-    /// The pulled representation's storage, which fixes the root entry's type: DATA for INLINE, FILE for
-    /// FILE, DIRECTORY for FOLDER.
+    /// The pulled representation's storage, which fixes the root entry's type — DATA for INLINE, FILE for FILE,
+    /// DIRECTORY for FOLDER, FILE or DIRECTORY for FILE_OR_FOLDER — and whether it carries the item's name:
+    /// only a FILE_OR_FOLDER's does.
     public var storage: Representation.Storage
 
     /// An acceptance of the given limits.

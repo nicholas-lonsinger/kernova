@@ -54,6 +54,52 @@ struct HostileContainerTests {
         try landing.expectNothingOutside()
     }
 
+    /// A pull whose root entry carries `name`, of `storage`, and what refuses it: a FILE_OR_FOLDER's root must
+    /// carry one path component, and any other storage's none.
+    struct RootName: Sendable, CustomTestStringConvertible {
+        let storage: Representation.Storage
+        let isDirectory: Bool
+        let name: [UInt8]
+        let refusal: ContainerError
+
+        var testDescription: String {
+            "\(storage) \(isDirectory ? "directory" : "file") root named \(name.count) bytes \(name.prefix(8))"
+        }
+
+        /// `name`, which no FILE_OR_FOLDER root may carry, on each kind of root.
+        static func invalid(_ name: [UInt8]) -> [Self] {
+            [true, false].map {
+                Self(storage: .fileOrFolder, isDirectory: $0, name: name, refusal: .invalidName)
+            }
+        }
+
+        /// POSIX takes one component of 1 to 255 bytes, never `.`, `..`, `/` or NUL; 256 bytes is one too many.
+        static let all: [Self] =
+            [[], bytes("."), bytes(".."), bytes("a/b"), [0x61, 0x00, 0x62], [UInt8](repeating: 0x61, count: 256)]
+            .flatMap { invalid($0) }
+            + [Representation.Storage.file, .folder].map {
+                Self(storage: $0, isDirectory: $0 == .folder, name: bytes("named"), refusal: .rootEntryNamed)
+            }
+    }
+
+    @Test(
+        "a root entry's name is one path component for a FILE_OR_FOLDER and none for any other storage: nothing lands",
+        arguments: bothLayers, RootName.all)
+    func rootEntryNameIsHeldToItsStorage(kernelContainment: Bool, root: RootName) throws {
+        let landing = try Landing(kernelContainment: kernelContainment)
+        var container = RawContainer()
+        container.header(
+            root.isDirectory
+                ? directory(root.name, depth: 0) : file(root.name, depth: 0, size: 0))
+        container.end()
+        let failure = try landing.land(
+            container.data, publishing: root.storage == .fileOrFolder ? .carriedByRoot : .exactly(bytes("r")),
+            accepting: acceptance(root.storage)
+        ).failure
+        #expect(failure?.reason == .container(root.refusal))
+        try landing.expectNothingOutside()
+    }
+
     /// The two entries of each duplicate shape, the second taking the first's name.
     enum Shape: String, CaseIterable, Sendable {
         case smallFileThenSmallFile, largeFileThenLargeFile, smallFileThenLargeFile, directoryThenDirectory

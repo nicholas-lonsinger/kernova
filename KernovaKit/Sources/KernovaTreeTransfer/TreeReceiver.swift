@@ -11,9 +11,9 @@ import KernovaLogging
 import KernovaSynchronization
 
 /// Lands a pulled representation from its container's bytes: a `ContainerDecodePipeline` feeding a
-/// ``TreeWriter``. The item takes the name its caller supplies — the container's root carries none — only in
-/// ``publish()``, after ``finish()`` has confirmed the container whole; any failure, or the receiver ending first,
-/// removes everything it created.
+/// ``TreeWriter``. The item takes the name its caller supplies — or, for a FILE_OR_FOLDER container, the one its
+/// root carries — only in ``publish()``, after ``finish()`` has confirmed the container whole; any failure, or
+/// the receiver ending first, removes everything it created.
 ///
 /// Once a call has failed, the receiver takes no more bytes and holds none: whether the container or the writer
 /// failed, the pipeline is released — which returns once none of its work is running — and every later call
@@ -39,8 +39,8 @@ public final class TreeReceiver<FileSystem: MutableTreeFileSystem> {
     /// A receiver landing what `acceptance` admits in `destination`, as the item `name`.
     ///
     /// - Parameters:
-    ///   - name: The item's name, which it is published under, exactly or keeping both; the writer holds it to
-    ///     what this OS lands.
+    ///   - name: The item's name, which it is published under, exactly or keeping both, or as the container's
+    ///     root entry carries it; the writer holds it to what this OS lands.
     ///   - acceptance: What the pull accepts; its byte ceiling and decmpfs types bound the writer too.
     ///   - decodingWorkers: The lanes LZ4 chunks decompress on; 0 decompresses each in the caller.
     ///   - fileSystem: The calls the writer makes.

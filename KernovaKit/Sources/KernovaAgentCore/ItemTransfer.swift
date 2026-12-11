@@ -152,6 +152,9 @@ public enum ItemLandingName: Sendable, Equatable {
     case exactly(Data)
     /// This name, or when anything has it, the first free one in Finder's Keep Both form (`name 2.ext`).
     case keepingBoth(Data)
+    /// Exactly the name a FILE_OR_FOLDER representation's container root carries, the only landing of one that
+    /// names it; the publish fails `EEXIST` when anything has it.
+    case carriedByRoot
 }
 
 /// What a pull's sink published.

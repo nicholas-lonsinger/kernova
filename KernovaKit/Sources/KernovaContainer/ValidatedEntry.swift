@@ -6,14 +6,13 @@ import Foundation
 
 import KernovaWire
 
-/// An entry header that keeps every rule the format holds one entry to, whatever produced it: its name — none
-/// at depth 0, whose name is the item's own and travels in its offer, and one path component below — its
-/// mode, flags and times, its symlink target, its extended attributes, and its storage and resource fork
-/// against its type. `TreeEventSequence` admits no entry without one, so every producer of `TreeEvent`s is
-/// held to the same rules.
+/// An entry header that keeps every rule the format holds one entry to, whatever produced it: its name — one
+/// path component, or none at depth 0 — its mode, flags and times, its symlink target, its extended
+/// attributes, and its storage and resource fork against its type. `TreeEventSequence` admits no entry
+/// without one, so every producer of `TreeEvent`s is held to the same rules.
 ///
-/// The rules that depend on a pull — the codecs, decmpfs types and byte ceiling it accepts — and an entry's
-/// place in the tree are the sequence's.
+/// The rules that depend on a pull — the codecs, decmpfs types and byte ceiling it accepts, and whether the
+/// root entry is named — and an entry's place in the tree are the sequence's.
 public struct ValidatedEntry: Sendable {
     /// The longest symlink target: Darwin's `PATH_MAX` of 1,024 bytes (`sys/syslimits.h`) less the NUL that
     /// ends it, beyond which `symlink(2)` fails with `ENAMETOOLONG`. Darwin's is the smallest of the supported
@@ -121,10 +120,8 @@ public struct ValidatedEntry: Sendable {
             guard bare else { throw .dataEntryNotBare }
             return
         }
-        if header.depth == 0 {
-            guard header.name.isEmpty else { throw .rootEntryNamed }
-        } else {
-            guard PathComponent.isValid(header.name) else { throw .invalidName }
+        guard (header.depth == 0 && header.name.isEmpty) || PathComponent.isValid(header.name) else {
+            throw .invalidName
         }
         guard header.mode <= maxMode else { throw .modeOutOfRange(header.mode) }
         guard header.darwinFlags & ~allowedDarwinFlags == 0 else {

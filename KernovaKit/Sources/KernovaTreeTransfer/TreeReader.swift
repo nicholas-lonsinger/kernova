@@ -8,8 +8,8 @@ import KernovaContainer
 import KernovaFileTree
 import KernovaWire
 
-/// Reads a FILE or FOLDER item from disk as the `TreeEvent`s its container carries, in depth-first pre-order,
-/// resolving no path but the item's own and following no symlink.
+/// Reads a FILE, FOLDER or FILE_OR_FOLDER item from disk as the `TreeEvent`s its container carries, in
+/// depth-first pre-order, resolving no path but the item's own and following no symlink.
 ///
 /// Each entry beneath the item is reached by one name relative to the descriptor of the directory it lies
 /// in, through a ``DirectoryCursor``, and is described from the descriptor it is read through, confirmed to
@@ -46,6 +46,8 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     }
 
     private var step: Step
+    /// The name the item's own header carries: the item's name for FILE_OR_FOLDER, none for any other storage.
+    private let rootName: [UInt8]?
     /// The item's own entry, not yet taken.
     private var rootEvent: TreeEvent?
     private var cursor: DirectoryCursor<FileSystem, Frame>?
@@ -58,46 +60,51 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     }
 
     /// A reader of the item at the absolute path `root`, which must be what `acceptance`'s storage names: a
-    /// directory for FOLDER, a regular file for FILE. The item is opened by its own path, never through the
-    /// directory it lies in, which a sandboxed reader handed a dropped or picked item may not open
+    /// directory for FOLDER, a regular file for FILE, either for FILE_OR_FOLDER. The item is opened by its own
+    /// path, never through the directory it lies in, which a sandboxed reader handed a dropped or picked item
+    /// may not open
     /// ([App Sandbox in Depth](https://developer.apple.com/library/archive/documentation/Security/Conceptual/AppSandboxDesignGuide/AppSandboxInDepth/AppSandboxInDepth.html)).
     /// Every entry beneath it is reached by one name from its directory's descriptor. The item's own header
-    /// carries no name; the path's last component is the first component of every ``TreeReadFailure``'s path.
+    /// carries no name, except under FILE_OR_FOLDER, where it carries the item's; the path's last component is
+    /// the first component of every ``TreeReadFailure``'s path.
     ///
     /// - Parameters:
     ///   - fileSystem: The calls the reader makes.
     ///   - root: The item's absolute path, its last component the item's name.
     ///   - acceptance: What the pull accepts: its storage, its byte ceiling, and whether files go as LZ4
     ///     storage.
+    ///   - name: The name a FILE_OR_FOLDER item's own header carries, one path component; nil for the path's
+    ///     last component. Ignored under any other storage.
     /// - Throws: ``TreeReadFailure`` when the item cannot be opened or is not one `acceptance` names.
-    public init(fileSystem: FileSystem, root: [UInt8], accepting acceptance: ContainerAcceptance)
-        throws(TreeReadFailure)
-    {
+    public init(
+        fileSystem: FileSystem, root: [UInt8], accepting acceptance: ContainerAcceptance, naming name: [UInt8]? = nil
+    ) throws(TreeReadFailure) {
         self.fileSystem = fileSystem
         self.acceptance = acceptance
         step = .ended
         let slash = UInt8(ascii: "/")
-        let name = Array(root.split(separator: slash, omittingEmptySubsequences: false).last ?? [])
-        let path = [name]
+        let last = Array(root.split(separator: slash, omittingEmptySubsequences: false).last ?? [])
+        let path = [last]
         // The path's last component is the one name not read from a directory, so it is held to one path
         // component, and the path to an absolute one, before anything resolves it.
-        guard root.first == slash, PathComponent.isValid(name) else {
+        guard root.first == slash, PathComponent.isValid(last) else {
             throw TreeReadFailure(path: path, reason: .notCarried(.entry(.invalidName)))
         }
+        rootName = acceptance.storage == .fileOrFolder ? name ?? last : nil
         let parent = treeRootDirectory
         let status = try Self.system(path) { () throws(TreeFileSystemError) in
             try fileSystem.status(of: root, in: parent)
         }
         switch (status.kind, acceptance.storage) {
-        case (.directory, .folder):
+        case (.directory, .folder), (.directory, .fileOrFolder):
             let opened = try openDirectory(root, in: parent, listed: status, depth: 0, path: path)
             cursor = DirectoryCursor(
                 fileSystem: fileSystem, descriptor: opened.descriptor, status: opened.status,
                 frame: Frame(pending: opened.names))
-            entered = [name]
+            entered = [last]
             rootEvent = .enterDirectory(opened.header)
             step = .walking
-        case (.regular, .file):
+        case (.regular, .file), (.regular, .fileOrFolder):
             let (read, header) = try openFile(root, in: parent, listed: status, depth: 0, path: path)
             rootEvent = .beginFile(header)
             step = .reading(read)
@@ -374,14 +381,18 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     }
 
     /// The header describing an entry of `status`, with the carried extended attributes of `target`: named
-    /// `name` below depth 0, unnamed as the item's own entry.
+    /// `name` below depth 0, and as the item's own entry named ``rootName``.
     private func header(
         _ name: [UInt8], depth: UInt32, type: EntryHeader.TypeEnum, status: FileStatus,
         attributesOf target: TreeEntryTarget, path: [[UInt8]]
     ) throws(TreeReadFailure) -> EntryHeader {
         var header = EntryHeader()
         header.depth = depth
-        if depth > 0 { header.name = Data(name) }
+        if depth > 0 {
+            header.name = Data(name)
+        } else if let rootName {
+            header.name = Data(rootName)
+        }
         header.type = type
         header.mode = status.permissions
         header.darwinFlags = status.flags & ValidatedEntry.allowedDarwinFlags

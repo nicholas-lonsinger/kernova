@@ -2027,8 +2027,9 @@ public nonisolated struct Kernova_V2_Representation: Sendable {
 
   /// FILE and FOLDER: the item's name, one path component, which the
   /// receiver lands it under or derives the name it lands under from. The
-  /// container's own entry carries none. Empty for INLINE. Bytes, not a
-  /// string: names need not be valid UTF-8.
+  /// container's own entry carries none. Empty for FILE_OR_FOLDER, whose
+  /// root entry carries it, and for INLINE. Bytes, not a string: names need
+  /// not be valid UTF-8.
   public var name: Data = Data()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2047,6 +2048,11 @@ public nonisolated struct Kernova_V2_Representation: Sendable {
 
     /// a folder: the container holds a DIRECTORY entry and its tree
     case folder // = 3
+
+    /// One file or folder, which the sender tells apart only when pulled: the
+    /// container's root entry is a FILE or a DIRECTORY and carries the item's
+    /// name.
+    case fileOrFolder // = 4
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -2059,6 +2065,7 @@ public nonisolated struct Kernova_V2_Representation: Sendable {
       case 1: self = .inline
       case 2: self = .file
       case 3: self = .folder
+      case 4: self = .fileOrFolder
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -2069,6 +2076,7 @@ public nonisolated struct Kernova_V2_Representation: Sendable {
       case .inline: return 1
       case .file: return 2
       case .folder: return 3
+      case .fileOrFolder: return 4
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -2079,6 +2087,7 @@ public nonisolated struct Kernova_V2_Representation: Sendable {
       .inline,
       .file,
       .folder,
+      .fileOrFolder,
     ]
 
   }
@@ -2328,8 +2337,9 @@ public nonisolated struct Kernova_V2_EntryHeader: Sendable {
   public var depth: UInt32 = 0
 
   /// One path component; empty at depth 0, which takes the representation's
-  /// `name`. Bytes, not a string: names need not be valid UTF-8. Update
-  /// profile.
+  /// `name`, except under a FILE_OR_FOLDER representation, whose root entry
+  /// carries the item's name. Bytes, not a string: names need not be valid
+  /// UTF-8. Update profile: an update payload's root is unnamed.
   public var name: Data = Data()
 
   /// update profile
@@ -4466,7 +4476,7 @@ nonisolated extension Kernova_V2_Representation: SwiftProtobuf.Message, SwiftPro
 }
 
 nonisolated extension Kernova_V2_Representation.Storage: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STORAGE_UNSPECIFIED\0\u{1}STORAGE_INLINE\0\u{1}STORAGE_FILE\0\u{1}STORAGE_FOLDER\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STORAGE_UNSPECIFIED\0\u{1}STORAGE_INLINE\0\u{1}STORAGE_FILE\0\u{1}STORAGE_FOLDER\0\u{1}STORAGE_FILE_OR_FOLDER\0")
 }
 
 nonisolated extension Kernova_V2_Item: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
