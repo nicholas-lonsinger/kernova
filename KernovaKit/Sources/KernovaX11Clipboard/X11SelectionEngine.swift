@@ -66,7 +66,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         /// The targets it named that the vocabulary has, ``X11Atoms/fileList`` among them.
         let targets: [X11Atom]
         /// Whether it names files: it lists ``X11Atoms/fileList``, which a serve of it reads.
-        public let listsFiles: Bool
+        let listsFiles: Bool
     }
 
     /// One flavor a holding offers, and the target that serves it.
