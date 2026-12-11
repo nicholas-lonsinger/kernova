@@ -26,6 +26,16 @@
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>When you choose Stop or Restart for this virtual machine in Kernova, the agent asks macOS to shut it down.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Kernova Guest Agent reads files on your Desktop that you drag or copy for the Mac running this virtual machine. With Automatic Clipboard Passthrough on in Kernova, it reads each file you copy.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Kernova Guest Agent reads files in your Documents folder that you drag or copy for the Mac running this virtual machine. With Automatic Clipboard Passthrough on in Kernova, it reads each file you copy.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Kernova Guest Agent saves files dropped from the Mac running this virtual machine in your Downloads folder, and reads files there that you drag or copy for that Mac. With Automatic Clipboard Passthrough on in Kernova, it reads each file you copy.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Kernova Guest Agent installs itself from the installer disk, and reads files on removable volumes that you drag or copy for the Mac running this virtual machine. With Automatic Clipboard Passthrough on in Kernova, it reads each file you copy.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Kernova Guest Agent reads files on network volumes that you drag or copy for the Mac running this virtual machine. With Automatic Clipboard Passthrough on in Kernova, it reads each file you copy.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSHumanReadableCopyright</key>
