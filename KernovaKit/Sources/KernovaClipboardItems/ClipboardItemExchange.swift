@@ -718,9 +718,9 @@ public final class ClipboardServeWaits: Sendable {
     /// A pull's content, and the grant its FILE or FOLDER is read under.
     public struct Answer: Sendable {
         /// What the pull is served.
-        public let content: Result<ItemContent, WireError>
+        let content: Result<ItemContent, WireError>
         /// The grant a FILE or FOLDER is read under, nil when it needs none.
-        public let access: (any ClipboardAccessHold)?
+        let access: (any ClipboardAccessHold)?
 
         /// `content`, read under `access`.
         public init(_ content: Result<ItemContent, WireError>, access: (any ClipboardAccessHold)? = nil) {

@@ -1,6 +1,5 @@
 import Cocoa
 import KernovaCommandModel
-import KernovaCore
 import KernovaLogging
 
 /// One USB accessory a guest holds, as `detach` names it: the VM whose guest
@@ -12,7 +11,7 @@ struct VMUSBAttachment: Sendable {
 
 /// One USB accessory macOS has assigned to Kernova, as the scripting
 /// dictionary's `USB accessory`, each ``USBAccessorySummary`` field read by
-/// the key ``key(carrying:)`` names: an element of the application while no
+/// a key of its own: an element of the application while no
 /// guest holds it, and of the VM whose guest does.
 ///
 /// A copy of one read, like ``VMScriptObject``: its container lists them
@@ -79,22 +78,6 @@ package final class VMUSBAccessoryScriptObject: NSObject {
         String(accessory.registryID)
     }
 
-    /// The Cocoa key of the property the dictionary reads `field` by — the key
-    /// `Kernova.sdef` gives that term, which `KernovaScriptingDefinitionTests`
-    /// checks — or `nil` for a field no term reads.
-    static func key(carrying field: USBAccessorySummary.Field) -> String? {
-        switch field {
-        case .registryID: #keyPath(VMUSBAccessoryScriptObject.uniqueID)
-        case .name: #keyPath(VMUSBAccessoryScriptObject.name)
-        case .vendorID: #keyPath(VMUSBAccessoryScriptObject.vendorID)
-        case .productID: #keyPath(VMUSBAccessoryScriptObject.productID)
-        case .key: #keyPath(VMUSBAccessoryScriptObject.key)
-        // Names the attachment `detach` ends, which it reads off the guest's
-        // own listing (``Place``).
-        case .deviceID: nil
-        }
-    }
-
     // MARK: - Specifier
 
     /// How a script names this accessory back — `USB accessory id "…"` of the
@@ -133,7 +116,7 @@ struct VMRememberedUSBAccessoryAddress: Sendable {
 
 /// One USB accessory a VM takes back automatically, plugged in or not, as the
 /// scripting dictionary's `remembered USB accessory`, each
-/// ``USBPairingSummary`` field read by the key ``key(carrying:)`` names.
+/// ``USBPairingSummary`` field read by a key of its own.
 ///
 /// A copy of one read, like ``VMScriptObject``: the VM lists them afresh on
 /// every specifier evaluation. Every property is read only.
@@ -160,19 +143,6 @@ package final class VMRememberedUSBAccessoryScriptObject: NSObject {
     @objc var key: String { pairing.key }
 
     @objc var dateRemembered: Date { pairing.pairedAt }
-
-    /// The Cocoa key of the property the dictionary reads `field` by — the key
-    /// `Kernova.sdef` gives that term, which `KernovaScriptingDefinitionTests`
-    /// checks — or `nil` for a field no term reads.
-    static func key(carrying field: USBPairingSummary.Field) -> String? {
-        switch field {
-        case .name: #keyPath(VMRememberedUSBAccessoryScriptObject.name)
-        case .key: #keyPath(VMRememberedUSBAccessoryScriptObject.key)
-        case .pairedAt: #keyPath(VMRememberedUSBAccessoryScriptObject.dateRemembered)
-        // The VM the read named, which is the element's container.
-        case .vm: nil
-        }
-    }
 
     // MARK: - Specifier
 

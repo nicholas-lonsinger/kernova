@@ -344,18 +344,6 @@ enum VMGuestAgentLineStatus: String, AppEnum {
         .disconnected: "Disconnected",
     ]
 
-    /// The status this case names.
-    var lineStatus: VMAgentLineStatus {
-        switch self {
-        case .current: .current
-        case .connected: .connected
-        case .outdated: .outdated
-        case .reinstallNeeded: .reinstallNeeded
-        case .updating: .updating
-        case .disconnected: .disconnected
-        }
-    }
-
     /// The case naming `status`.
     init(_ status: VMAgentLineStatus) {
         self =

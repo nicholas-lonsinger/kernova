@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import KernovaTestSupport
-import KernovaWire
 import Testing
 
 @testable import KernovaClipboardItems

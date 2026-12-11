@@ -38,14 +38,14 @@ public final class ConnectionDriver<Endpoint: DrivenEndpoint>: Sendable {
     public struct Handlers: Sendable {
         /// Runs under the endpoint's lock for each effect, before any is delivered; it must return at once
         /// and never call the driver.
-        public var inTurn: @Sendable (Endpoint.Effect) -> InTurnEffect<Endpoint.Input>
+        var inTurn: @Sendable (Endpoint.Effect) -> InTurnEffect<Endpoint.Input>
         /// Receives each delivered effect; it calls adapters, which return at once.
-        public var effect: @Sendable (Endpoint.Effect, ConnectionDriver) -> Void
+        var effect: @Sendable (Endpoint.Effect, ConnectionDriver) -> Void
         /// Receives each event except diagnostics, which the driver logs; it hops to its owner's queue.
-        public var event: @Sendable (Endpoint.Event, ConnectionDriver) -> Void
+        var event: @Sendable (Endpoint.Event, ConnectionDriver) -> Void
         /// Runs once, when the stream is shut down; what the inputs that still run after it emit is delivered
         /// after it.
-        public var ended: @Sendable (ConnectionClosure, ConnectionDriver) -> Void
+        var ended: @Sendable (ConnectionClosure, ConnectionDriver) -> Void
 
         /// Creates the handlers.
         public init(
@@ -64,7 +64,7 @@ public final class ConnectionDriver<Endpoint: DrivenEndpoint>: Sendable {
     /// The driver queue: serial, this connection's alone.
     public let queue: DispatchQueue
     /// The connection the endpoint runs.
-    public let generation: ConnectionGeneration
+    let generation: ConnectionGeneration
     private let stream: any ByteStream
     private let scheduler: any RuntimeScheduler
     private let logger: KernovaLogger

@@ -5,7 +5,6 @@ import Darwin
 import Glibc
 #endif
 import Foundation
-import KernovaAgentCore
 import KernovaDigest
 import KernovaPortableTestSupport
 import KernovaWire

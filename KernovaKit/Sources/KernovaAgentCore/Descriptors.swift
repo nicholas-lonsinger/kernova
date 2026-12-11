@@ -246,30 +246,30 @@ package struct FeatureDescriptor: Sendable {
 /// Nothing here is frozen; tests shorten it.
 public struct ReceiverPolicy: Sendable, Equatable {
     /// Silence after which the connection closes `LIVENESS_EXPIRED`.
-    public var closeAfter: CoreDuration
+    var closeAfter: CoreDuration
     /// How long the far side's Hello may take.
-    public var helloTimeout: CoreDuration
+    var helloTimeout: CoreDuration
     /// How often this side sends a PING, each due one interval after the last was
     /// due; below the frozen 5 s maximum so timer and write latency stay inside it.
-    public var pingInterval: CoreDuration
+    var pingInterval: CoreDuration
     /// A judged deadline found passed fires only this much raw time later.
-    public var expiryConfirmation: CoreDuration
+    var expiryConfirmation: CoreDuration
     /// A step longer than this charges nothing to the far side.
-    public var suspendedStep: CoreDuration
+    var suspendedStep: CoreDuration
     /// The receive window a raw-DATA direction is raised to.
-    public var bulkReceiveTarget: Int
+    var bulkReceiveTarget: Int
     /// Unreturned connection credit is sent once it reaches this.
-    public var connectionReplenishThreshold: Int
+    var connectionReplenishThreshold: Int
     /// Raw DATA a sender may hold queued.
-    public var senderRawBudget: Int
+    var senderRawBudget: Int
     /// The OPEN bucket's capacity.
-    public var openBucketCapacity: Int
+    var openBucketCapacity: Int
     /// OPENs the bucket refills per second of raw time.
-    public var openBucketRefillPerSecond: Int
+    var openBucketRefillPerSecond: Int
     /// How long a closing connection waits for its RESET(0) to be handed out.
-    public var closingDeadline: CoreDuration
+    var closingDeadline: CoreDuration
     /// Diagnostics emitted per minute before the rest are counted.
-    public var diagnosticsPerMinute: Int
+    var diagnosticsPerMinute: Int
     /// The most the far side's open item offers may hold at once: their reserved overhead and their items' bytes.
     public var remoteItemByteLimit: Int
 

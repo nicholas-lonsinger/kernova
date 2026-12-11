@@ -21,7 +21,7 @@ public final class GatedEngineClock: EngineClock, Sendable {
     /// A `sleep` call parked on the gate.
     public struct ParkedSleep: Sendable, Equatable {
         /// Identifies the call; unique for the clock's lifetime.
-        public let id: Int
+        let id: Int
 
         /// The interval the caller asked to sleep for, in seconds.
         public let seconds: TimeInterval

@@ -4,7 +4,6 @@ import Synchronization
 import Testing
 
 #if SWIFT_PACKAGE
-import KernovaTestSupport
 #endif
 
 @testable import KernovaCore

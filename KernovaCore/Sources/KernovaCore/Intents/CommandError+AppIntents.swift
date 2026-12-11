@@ -1,6 +1,5 @@
 import AppIntents
 import Foundation
-import KernovaCommandModel
 
 /// Carries the core's refusals into Shortcuts and Spotlight, naming commands
 /// by Shortcuts' own actions.

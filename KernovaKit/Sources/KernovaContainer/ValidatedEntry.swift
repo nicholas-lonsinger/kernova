@@ -48,7 +48,7 @@ public struct ValidatedEntry: Sendable {
 
     /// The bytes the entry's data chunks carry: its size for plain or LZ4 storage, none for decmpfs storage or
     /// an entry that is not a file.
-    public let dataByteCount: UInt64
+    let dataByteCount: UInt64
 
     /// The bytes its resource fork's chunks carry, which follow the data's; 0 for none.
     public let resourceForkByteCount: UInt64
@@ -57,7 +57,7 @@ public struct ValidatedEntry: Sendable {
     public let decmpfs: DecmpfsHeader?
 
     /// Whether its chunks may be LZ4 blocks.
-    public let isLZ4: Bool
+    let isLZ4: Bool
 
     /// The logical bytes it lands, which a pull's byte ceiling bounds: its data and its resource fork, and for
     /// decmpfs storage, whose data is the resource fork read through the attribute, the larger of the

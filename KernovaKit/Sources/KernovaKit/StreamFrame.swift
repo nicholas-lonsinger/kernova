@@ -16,10 +16,10 @@ public enum StreamFrame {
     /// rather than buffer unboundedly. A DoS backstop only: no real frame
     /// approaches it, since a transfer's payload never crosses as a frame — it
     /// is raw bytes on that transfer's own data connection.
-    public static let maxPayloadSize: Int = 128 * 1024 * 1024
+    static let maxPayloadSize: Int = 128 * 1024 * 1024
 
     /// Number of bytes occupied by the length prefix.
-    public static let lengthPrefixSize: Int = 4
+    static let lengthPrefixSize: Int = 4
 
     /// Returns `payload` prefixed with its big-endian `UInt32` length.
     public static func encode(_ payload: Data) throws -> Data {

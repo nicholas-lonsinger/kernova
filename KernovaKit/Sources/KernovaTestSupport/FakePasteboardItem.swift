@@ -24,7 +24,7 @@ public struct FakePasteboardItem: ClipboardPasteboardItemReading, Sendable {
     }
 
     /// Creates an item declaring `types` while serving only what `bytes` holds, telling `onRead` of every read of one.
-    public init(
+    init(
         types: [NSPasteboard.PasteboardType], bytes: [NSPasteboard.PasteboardType: Data],
         onRead: (@Sendable (NSPasteboard.PasteboardType) -> Void)? = nil
     ) {

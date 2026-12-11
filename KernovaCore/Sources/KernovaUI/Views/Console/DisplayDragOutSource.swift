@@ -1,6 +1,5 @@
 import AppKit
 import KernovaCore
-import KernovaKit
 import UniformTypeIdentifiers
 
 /// The Mac drag session carrying one taken-over guest drag: one file promise

@@ -8,9 +8,9 @@ import KernovaClipboardItems
 /// Each poll calls every observer, in ``Turn`` order and, within a turn, in the order they began observing; each
 /// reads the pasteboard itself and compares what it reads with a baseline of its own.
 @MainActor
-public final class ClipboardPasteboardWatch {
+final class ClipboardPasteboardWatch {
     /// When an observer hears a poll, relative to the others.
-    public enum Turn: Comparable, Sendable {
+    enum Turn: Comparable, Sendable {
         /// Ends what the change replaced: a write, or a concealed copy sent of what the pasteboard held. Heard
         /// first, so all a replaced write held is let go before any read the poll starts.
         case standingWrites
@@ -20,7 +20,7 @@ public final class ClipboardPasteboardWatch {
 
     /// One observer's hold on a pasteboard's watch: it observes until it is cancelled or its holder lets it go.
     @MainActor
-    public final class Observation: ClipboardObservation {
+    final class Observation: ClipboardObservation {
         fileprivate let id: Int
         fileprivate weak var watch: ClipboardPasteboardWatch?
 
@@ -30,7 +30,7 @@ public final class ClipboardPasteboardWatch {
         }
 
         /// Stops observing.
-        public func cancel() {
+        func cancel() {
             watch?.remove(id)
             watch = nil
         }
@@ -64,7 +64,7 @@ public final class ClipboardPasteboardWatch {
     }
 
     /// Calls `heard` at each poll of `pasteboard`, in `turn`, until the observation returned is cancelled or let go.
-    public static func observe(
+    static func observe(
         _ pasteboard: AnyObject, in turn: Turn, _ heard: @escaping @MainActor () -> Void
     ) -> Observation {
         let key = ObjectIdentifier(pasteboard)

@@ -137,18 +137,18 @@ public enum MACAddressHolding: Codable, Sendable, Hashable {
 /// The snapshots of one VM taken with a MAC address — at least one.
 public struct HeldSnapshots: Codable, Sendable, Hashable {
     /// The first of them, in the order they were taken.
-    public let first: HeldSnapshot
+    let first: HeldSnapshot
     /// The others, in the order they were taken.
-    public let rest: [HeldSnapshot]
+    let rest: [HeldSnapshot]
 
     /// `first`, then `rest`.
-    public init(_ first: HeldSnapshot, _ rest: [HeldSnapshot] = []) {
+    init(_ first: HeldSnapshot, _ rest: [HeldSnapshot] = []) {
         self.first = first
         self.rest = rest
     }
 
     /// `snapshots`, or `nil` when there are none.
-    public init?(_ snapshots: [HeldSnapshot]) {
+    init?(_ snapshots: [HeldSnapshot]) {
         guard let first = snapshots.first else { return nil }
         self.init(first, Array(snapshots.dropFirst()))
     }
@@ -163,7 +163,7 @@ public struct HeldSnapshot: Codable, Sendable, Hashable {
     public let name: String
     /// Whether it is its VM's Ephemeral Mode baseline, which cannot be
     /// deleted while the mode is on.
-    public let isEphemeralBaseline: Bool
+    let isEphemeralBaseline: Bool
 
     /// Names one snapshot.
     public init(name: String, isEphemeralBaseline: Bool) {
@@ -175,9 +175,9 @@ public struct HeldSnapshot: Codable, Sendable, Hashable {
 /// A VM holding a MAC address beyond the one a refusal names, and how.
 public struct MACAddressHolder: Codable, Sendable, Hashable {
     /// The VM's display name.
-    public let name: String
+    let name: String
     /// How it holds the address.
-    public let holding: MACAddressHolding
+    let holding: MACAddressHolding
 
     /// Names one holder.
     public init(name: String, holding: MACAddressHolding) {

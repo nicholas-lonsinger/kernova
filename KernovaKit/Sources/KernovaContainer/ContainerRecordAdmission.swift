@@ -47,7 +47,7 @@ public struct ContainerRecordAdmission {
     /// - Parameter header: The entry, at its depth in pre-order.
     /// - Returns: The record.
     /// - Throws: `ContainerError` when the entry breaks a container rule or its header is too large.
-    public mutating func entry(_ header: EntryHeader) throws(ContainerError) -> [AdmittedRecord] {
+    mutating func entry(_ header: EntryHeader) throws(ContainerError) -> [AdmittedRecord] {
         let payload = ContainerEncoder.serialized(header)
         guard ContainerRecordKind.header.payloadLengths.contains(payload.count) else {
             throw .recordLengthOutOfRange(kind: .header, length: payload.count)
@@ -91,7 +91,7 @@ public struct ContainerRecordAdmission {
     /// - Parameter count: The zero bytes, no more than the entry's data, or its fork, still owes.
     /// - Returns: The records, possibly none while zeros are pending.
     /// - Throws: `ContainerError` when no entry owes bytes or `count` is more than it owes.
-    public mutating func zeros(_ count: UInt64) throws(ContainerError) -> [AdmittedRecord] {
+    mutating func zeros(_ count: UInt64) throws(ContainerError) -> [AdmittedRecord] {
         guard count > 0 else { return [] }
         let progress = try grammar.admitChunk(count: count, lz4: false)
         pendingZeros += count
@@ -104,7 +104,7 @@ public struct ContainerRecordAdmission {
     ///
     /// - Returns: The record.
     /// - Throws: `ContainerError` when the current entry still owes bytes or no entry was admitted.
-    public mutating func end() throws(ContainerError) -> [AdmittedRecord] {
+    mutating func end() throws(ContainerError) -> [AdmittedRecord] {
         var end = EndRecord()
         end.entries = grammar.counted.entries
         end.bytes = grammar.counted.bytes

@@ -14,7 +14,7 @@ import KernovaWire
 @MainActor
 public final class FakePlatformClipboard: PlatformClipboard {
     /// What a fake clipboard holds.
-    public enum Contents {
+    enum Contents {
         /// Another program's copy, seen as `glance`; empty before the first.
         case held(glance: ClipboardGlance, items: [ClipboardHeldItem])
         /// This clipboard's publication of the far side's offer.
@@ -34,9 +34,9 @@ public final class FakePlatformClipboard: PlatformClipboard {
     public private(set) var generation = ClipboardGeneration(0)
     public var holdsOwnWrite: Bool { ownGeneration == generation }
     /// What the clipboard holds now.
-    public private(set) var contents = Contents.held(glance: ClipboardGlance(isEmpty: true), items: [])
+    private(set) var contents = Contents.held(glance: ClipboardGlance(isEmpty: true), items: [])
     /// Every publication the clipboard took, in order.
-    public private(set) var publications: [ClipboardPublication] = []
+    private(set) var publications: [ClipboardPublication] = []
 
     private var count = 0
     /// The generation this clipboard's latest publish or retract left.
@@ -52,7 +52,7 @@ public final class FakePlatformClipboard: PlatformClipboard {
     private var observers: [(observation: Weak<Observation>, changed: @MainActor () -> Void)] = []
 
     /// An empty clipboard naming the wire's types as `vocabulary` does: by MIME type, unless told otherwise.
-    public init(vocabulary: any ClipboardTypeVocabulary = MIMEClipboardVocabulary()) {
+    init(vocabulary: any ClipboardTypeVocabulary = MIMEClipboardVocabulary()) {
         self.vocabulary = vocabulary
     }
 
@@ -68,7 +68,7 @@ public final class FakePlatformClipboard: PlatformClipboard {
 
     /// Another program copies `items`, seen as `glance`: each route of theirs is served by `serve` for as long as the
     /// clipboard holds them.
-    public func hold(
+    func hold(
         _ glance: ClipboardGlance, items: [ClipboardHeldItem],
         serve: @escaping @MainActor (ClipboardRoute) async throws(ClipboardServeError) -> ClipboardServed
     ) {
@@ -83,7 +83,7 @@ public final class FakePlatformClipboard: PlatformClipboard {
 
     /// The platform's change notice: what the changes since the last one ended hears it — a publication another
     /// program's copy replaced, then each holding the clipboard moved on from — and then every observer.
-    public func notifyChange() {
+    func notifyChange() {
         let ended = released
         released = []
         for release in ended { release() }
@@ -98,7 +98,7 @@ public final class FakePlatformClipboard: PlatformClipboard {
 
     /// A consumer asks for flavor `flavor` of item `item` of the publication standing: what its pull through the
     /// publication's puller got, nil when it got nothing or no such flavor is published.
-    public func ask(item: Int, flavor: Int, fileID: String = #fileID, line: Int = #line) async throws -> Asked? {
+    func ask(item: Int, flavor: Int, fileID: String = #fileID, line: Int = #line) async throws -> Asked? {
         guard case .published(let publication) = contents, publication.items.indices.contains(item),
             publication.items[item].flavors.indices.contains(flavor)
         else { return nil }
@@ -228,19 +228,19 @@ public final class FakePlatformClipboard: PlatformClipboard {
 
 /// Names each wire type's flavor by its MIME type, and gives no type a filename extension, on a clipboard that holds
 /// files and several items as the Mac's does.
-public struct MIMEClipboardVocabulary: ClipboardTypeVocabulary {
+struct MIMEClipboardVocabulary: ClipboardTypeVocabulary {
     /// The vocabulary.
-    public init() {}
+    init() {}
 
-    public var carriesFiles: Bool { true }
+    var carriesFiles: Bool { true }
 
-    public var carriesSeveralItems: Bool { true }
+    var carriesSeveralItems: Bool { true }
 
-    public func inlineName(for type: TypeDescriptor) -> String? {
+    func inlineName(for type: TypeDescriptor) -> String? {
         type.mime.isEmpty ? nil : type.mime
     }
 
-    public func filenameExtension(for type: TypeDescriptor) -> String? {
+    func filenameExtension(for type: TypeDescriptor) -> String? {
         nil
     }
 }

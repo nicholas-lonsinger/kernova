@@ -1,6 +1,5 @@
 import Cocoa
 import KernovaCommandModel
-import KernovaCore
 import KernovaLogging
 
 /// One snapshot, as a verb a script runs names it: the VM whose manifest lists
@@ -12,7 +11,7 @@ struct VMSnapshotAddress: Hashable, Sendable {
 }
 
 /// One of a VM's snapshots, as the scripting dictionary's `snapshot`, each
-/// ``SnapshotSummary`` field read by the key ``key(carrying:)`` names.
+/// ``SnapshotSummary`` field read by a key of its own.
 ///
 /// A copy of one listing, like ``VMScriptObject``: the VM lists its
 /// snapshots afresh on every specifier evaluation. `name` and `notes` are its
@@ -72,21 +71,6 @@ package final class VMSnapshotScriptObject: NSObject {
     /// ``SnapshotSize/privateBytes``, in the unit ``size`` is.
     @objc var privateSize: NSNumber? {
         gateway?.snapshotSize(of: address)?.privateBytes.map { NSNumber(gigabytesOf: $0) }
-    }
-
-    /// The Cocoa key of the property the dictionary reads `field` by — the key
-    /// `Kernova.sdef` gives that term, which `KernovaScriptingDefinitionTests`
-    /// checks.
-    static func key(carrying field: SnapshotSummary.Field) -> String {
-        switch field {
-        case .id: #keyPath(VMSnapshotScriptObject.uniqueID)
-        case .name: #keyPath(VMSnapshotScriptObject.name)
-        case .notes: #keyPath(VMSnapshotScriptObject.notes)
-        case .kind: #keyPath(VMSnapshotScriptObject.kind)
-        case .createdAt: #keyPath(VMSnapshotScriptObject.creationDate)
-        case .isCurrent: #keyPath(VMSnapshotScriptObject.current)
-        case .isEphemeralBaseline: #keyPath(VMSnapshotScriptObject.ephemeralBaseline)
-        }
     }
 
     // MARK: - Specifier

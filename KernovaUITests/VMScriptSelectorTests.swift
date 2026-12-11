@@ -4,7 +4,6 @@ import Foundation
 import KernovaTestSupport
 import Testing
 
-@testable import KernovaCore
 @testable import KernovaUI
 
 /// How an Apple event's addressing becomes the core's ``VMSelector``.

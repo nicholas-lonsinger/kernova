@@ -11,9 +11,9 @@ public struct ItemFailureValue: Sendable, Equatable {
     /// The item's path as byte components, its own name first.
     public var path: [Data]
     /// The errno the OS call failed with; 0 when none.
-    public var posixErrno: Int32
+    var posixErrno: Int32
     /// The item ended before the size its header declared.
-    public var endedEarly: Bool
+    var endedEarly: Bool
 
     /// Creates an item failure.
     public init(path: [Data], posixErrno: Int32 = 0, endedEarly: Bool = false) {
@@ -69,7 +69,7 @@ public enum Availability<Params: Sendable & Equatable>: Sendable, Equatable {
     }
 
     /// The parameters, when offered.
-    public var params: Params? {
+    var params: Params? {
         if case .available(let params) = self { return params }
         return nil
     }
@@ -99,7 +99,7 @@ package struct LocalAdvert: Sendable, Equatable {
 /// One status per feature, ordered by the feature's raw value.
 public struct FeatureStatusTable: Sendable, Equatable {
     /// The table's rows, in feature order.
-    public private(set) var entries: [(feature: FeatureID, status: Availability<Data>)]
+    private(set) var entries: [(feature: FeatureID, status: Availability<Data>)]
 
     /// Creates a table from rows in any order; a repeated feature keeps its first row.
     public init(_ rows: [(feature: FeatureID, status: Availability<Data>)] = []) {
@@ -240,7 +240,7 @@ public struct PeerSessionState: Sendable, Equatable {
     }
 
     /// The console's owner as a system peer's report names it.
-    public enum ConsoleOwner: Sendable, Equatable {
+    enum ConsoleOwner: Sendable, Equatable {
         /// The session with this id.
         case session(String)
         /// No user session.
@@ -250,7 +250,7 @@ public struct PeerSessionState: Sendable, Equatable {
     }
 
     /// The console's owner this state names, read as a system peer's report.
-    public var consoleOwner: ConsoleOwner {
+    var consoleOwner: ConsoleOwner {
         switch console {
         case .on: consoleSessionID.isEmpty ? .unnamed : .session(consoleSessionID)
         case .off: .noUserSession
@@ -292,7 +292,7 @@ public struct PowerRequestID: Hashable, Sendable {
 /// One update pull: the connection and the stream carrying it.
 public struct UpdatePullID: Hashable, Sendable {
     /// The connection the pull belongs to.
-    public var generation: ConnectionGeneration
+    var generation: ConnectionGeneration
     /// The pull's stream.
     public var stream: StreamID
 
@@ -308,11 +308,11 @@ public struct FeaturePolicyValue: Sendable, Equatable {
     /// The feature.
     public var feature: FeatureID
     /// The version `params` is encoded for.
-    public var version: UInt32
+    var version: UInt32
     /// Whether the VM's settings turn it on.
-    public var enabled: Bool
+    var enabled: Bool
     /// The feature's policy message, encoded.
-    public var params: Data
+    var params: Data
 
     /// A setting of this build's version of `feature`, `params` encoded for it.
     public init(feature: FeatureID, enabled: Bool, params: Data = Data()) {
@@ -346,7 +346,7 @@ public struct PolicySnapshot: Sendable, Equatable {
     }
 
     /// Whether the snapshot enables `feature`.
-    public func isEnabled(_ feature: FeatureID) -> Bool {
+    func isEnabled(_ feature: FeatureID) -> Bool {
         entries.first { $0.feature == feature }?.enabled ?? false
     }
 }
@@ -374,15 +374,15 @@ public struct UpdateManifestValue: Sendable, Equatable {
 /// One payload the host bundles, keyed by what it installs onto.
 public struct BundledPayload: Sendable, Equatable {
     /// The OS family it installs on.
-    public var os: OSFamily
+    var os: OSFamily
     /// The architecture it installs on.
-    public var architecture: Architecture
+    var architecture: Architecture
     /// The install scope it updates.
-    public var scope: InstallScope
+    var scope: InstallScope
     /// What the payload is.
     public var manifest: UpdateManifestValue
     /// Whether the host offers it as an update; when false it only names the payload a peer is measured against.
-    public var updatesInBand: Bool
+    var updatesInBand: Bool
 
     /// Creates a bundled payload.
     public init(
@@ -418,7 +418,7 @@ public struct BundledPayload: Sendable, Equatable {
     }
 
     /// What the host offers a peer claiming `claim`: its ``bundle(from:for:)``'s ``offered`` manifest.
-    public static func offer(from bundles: [BundledPayload], for claim: PeerClaim) -> UpdateManifestValue? {
+    static func offer(from bundles: [BundledPayload], for claim: PeerClaim) -> UpdateManifestValue? {
         bundle(from: bundles, for: claim)?.offered
     }
 
@@ -433,7 +433,7 @@ public struct AppValue: Sendable, Equatable {
     /// Its bundle identifier, desktop-file id or executable name.
     public var identifier: String
     /// Its process id.
-    public var processID: Int32
+    var processID: Int32
 
     /// Creates an app.
     public init(displayName: String, identifier: String = "", processID: Int32 = 0) {
@@ -448,9 +448,9 @@ public struct PowerOffer: Sendable, Equatable {
     /// The actions it can perform now.
     public var actions: [PowerAction]
     /// Whether it asks running apps to quit.
-    public var asksAppsToQuit: Bool
+    var asksAppsToQuit: Bool
     /// The actions it can perform now without waiting for apps, independent of `actions`.
-    public var ignoringApps: [PowerAction]
+    var ignoringApps: [PowerAction]
 
     /// Creates an offer.
     public init(actions: [PowerAction], asksAppsToQuit: Bool = false, ignoringApps: [PowerAction] = []) {
@@ -460,7 +460,7 @@ public struct PowerOffer: Sendable, Equatable {
     }
 
     /// The actions offered with apps waited for, or, `ignoringApps`, without.
-    public func actions(ignoringApps ignoring: Bool) -> [PowerAction] {
+    func actions(ignoringApps ignoring: Bool) -> [PowerAction] {
         ignoring ? ignoringApps : actions
     }
 }

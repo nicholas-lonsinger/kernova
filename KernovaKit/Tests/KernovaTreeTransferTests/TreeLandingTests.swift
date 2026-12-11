@@ -14,10 +14,7 @@ import Foundation
 import KernovaContainer
 import KernovaFileTree
 import KernovaPortableTestSupport
-import KernovaWire
 import Testing
-
-@testable import KernovaTreeTransfer
 
 /// What lands, and what this OS refuses to land.
 @Suite("Tree landing")

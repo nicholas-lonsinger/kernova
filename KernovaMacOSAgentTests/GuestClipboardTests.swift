@@ -3,8 +3,6 @@ import Foundation
 import KernovaAgentCore
 import KernovaAgentRuntime
 import KernovaClipboardItems
-import KernovaFileTree
-import KernovaItemTransfer
 import KernovaTestSupport
 import KernovaWire
 import Testing

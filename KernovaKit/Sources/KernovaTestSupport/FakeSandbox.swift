@@ -82,7 +82,7 @@ public final class FakeSandbox: Sendable {
 
     /// A read of the file URL `url` that pasteboard item `index` names, in the generation `changeCount` counts: the
     /// first of the generation takes a grant, as a pasteboard read on a Mac does, and a later one none.
-    public func read(fileURL url: URL, ofItem index: Int, at changeCount: Int) {
+    func read(fileURL url: URL, ofItem index: Int, at changeCount: Int) {
         let first = state.withLock { state in
             if state.readGeneration != changeCount {
                 state.readGeneration = changeCount

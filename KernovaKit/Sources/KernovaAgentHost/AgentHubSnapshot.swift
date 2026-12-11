@@ -81,15 +81,15 @@ public struct PeerSummary: Sendable, Equatable {
     /// Session or system peer.
     public var role: PeerRole
     /// Where it is installed.
-    public var scope: InstallScope
+    var scope: InstallScope
     /// Its guest OS family.
     public var os: OSFamily
     /// Session peer: its session's identifier.
-    public var sessionID: String
+    var sessionID: String
     /// Session peer: the session user's login name.
     public var userName: String
     /// Console ownership as the peer reports it.
-    public var console: ConsoleState
+    var console: ConsoleState
     /// The version it reports.
     public var versionLabel: String
     /// The SHA-256 of the payload it claims to run, which its ``standing`` compares; empty when it claims none.

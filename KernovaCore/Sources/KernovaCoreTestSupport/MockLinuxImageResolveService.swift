@@ -1,7 +1,6 @@
 import Foundation
 
 #if SWIFT_PACKAGE
-import KernovaTestSupport
 #endif
 
 @testable import KernovaCore

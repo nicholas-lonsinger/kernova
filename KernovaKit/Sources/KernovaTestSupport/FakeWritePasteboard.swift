@@ -43,7 +43,7 @@ public final class FakeWritePasteboard: ClipboardWritePasteboard, Sendable {
 
     /// Fires after every mutation — a prepare, a write (successful or not), and
     /// a clear — so a test awaits the change instead of polling.
-    public let changed = AsyncGate()
+    let changed = AsyncGate()
 
     /// Creates an empty pasteboard double.
     public init() {}
@@ -68,17 +68,17 @@ public final class FakeWritePasteboard: ClipboardWritePasteboard, Sendable {
     }
 
     /// Every promised type across all items, concatenated in item order.
-    public var promisedTypes: [NSPasteboard.PasteboardType] {
+    var promisedTypes: [NSPasteboard.PasteboardType] {
         state.withLock { $0.items.flatMap(\.types) }
     }
 
     /// The types each promised item offers, in item order.
-    public var promisedTypesByItem: [[NSPasteboard.PasteboardType]] {
+    var promisedTypesByItem: [[NSPasteboard.PasteboardType]] {
         state.withLock { $0.items.map(\.types) }
     }
 
     /// The data each item was written with, in item order.
-    public var dataByItem: [[NSPasteboard.PasteboardType: Data]] {
+    var dataByItem: [[NSPasteboard.PasteboardType: Data]] {
         state.withLock { $0.items.map(\.data) }
     }
 
@@ -135,7 +135,7 @@ public final class FakeWritePasteboard: ClipboardWritePasteboard, Sendable {
     /// Another process writes: the change count moves and what stood is gone, but the providers it displaced
     /// are told they are finished only at this process's next use of the pasteboard — any call here but this
     /// one — as AppKit does (docs/research/2026-11-04-pasteboard-replacement-finish-waits-for-next-use.md).
-    public func replaceFromAnotherProcess() {
+    func replaceFromAnotherProcess() {
         state.withLock { state in
             state.owedFinishes += state.takeItems()
             state.changeCount += 1
@@ -177,7 +177,7 @@ public final class FakeWritePasteboard: ClipboardWritePasteboard, Sendable {
     /// promise the same type (`.fileURL` across a multi-file offer); `nil` takes
     /// the first offering it. **This blocks until the pull behind the promise
     /// resolves**, so call it off the test's main actor.
-    public func invokeProvider(
+    func invokeProvider(
         forType type: NSPasteboard.PasteboardType, itemIndex: Int?
     ) -> Data? {
         deliverOwedFinishes()

@@ -25,7 +25,7 @@ public struct DirectoryCursor<FileSystem: TreeFileSystem, Frame>: ~Copyable {
     }
 
     /// The file system the cursor's descriptors belong to.
-    public let fileSystem: FileSystem
+    let fileSystem: FileSystem
     /// The directory the cursor is at, open.
     public private(set) var descriptor: Int32
     private var level: Level

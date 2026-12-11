@@ -4,7 +4,6 @@ import KernovaAgentHost
 import KernovaAgentRuntime
 import KernovaFileTree
 import KernovaItemTransfer
-import KernovaKit
 import KernovaSynchronization
 import KernovaTransferProgress
 import KernovaWire

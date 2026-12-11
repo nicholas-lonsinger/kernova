@@ -25,3 +25,14 @@ extension VMSnapshot {
             diskImages: diskImages)
     }
 }
+
+extension VMCapturedDiskImages {
+    /// The storage disks and removable media named, as a snapshot's
+    /// configuration would have captured them.
+    init(storageDisks: [StorageDisk]?, removableMedia: [RemovableMediaItem]?) {
+        self.init(
+            VMConfiguration(name: "", guestOS: .linux, bootMode: .efi, cpuCount: 1, memorySizeInGB: .gibibytes(1)))
+        self.storageDisks = storageDisks.map(NamedList.init(repairing:))
+        self.removableMedia = removableMedia
+    }
+}

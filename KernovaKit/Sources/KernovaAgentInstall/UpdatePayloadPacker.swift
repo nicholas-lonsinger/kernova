@@ -32,14 +32,14 @@ import KernovaWire
 /// payload, whose SHA-256 is the agent's identity.
 public enum UpdatePayloadPacker {
     /// Why the tree could not be packed.
-    public struct Failure: Error, CustomStringConvertible, Equatable {
+    struct Failure: Error, CustomStringConvertible, Equatable {
         /// The entry, relative to the packed directory; empty for the directory itself.
-        public var path: String
+        var path: String
         /// What failed.
-        public var detail: String
+        var detail: String
 
         /// The entry and what failed.
-        public var description: String { path.isEmpty ? detail : "\(path): \(detail)" }
+        var description: String { path.isEmpty ? detail : "\(path): \(detail)" }
     }
 
     /// The mode every symlink is packed with.

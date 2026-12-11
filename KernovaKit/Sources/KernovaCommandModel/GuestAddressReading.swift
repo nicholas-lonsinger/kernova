@@ -103,7 +103,7 @@ public enum UnobservableGuestAddress: String, Codable, Sendable, Hashable {
     case notObservable
 
     /// Why Kernova can see no address for the guest of the VM named `vm`.
-    public func sentence(vm: String) -> String {
+    func sentence(vm: String) -> String {
         let vm = "\u{201C}\(vm)\u{201D}"
         return switch self {
         case .bridged: "\(vm) is bridged, so your network assigns its address and Kernova cannot state it."

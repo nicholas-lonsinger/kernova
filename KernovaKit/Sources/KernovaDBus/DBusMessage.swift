@@ -24,9 +24,9 @@ public struct DBusMessageFlags: OptionSet, Sendable, Hashable {
     /// NO_REPLY_EXPECTED.
     public static let noReplyExpected = DBusMessageFlags(rawValue: 0x1)
     /// NO_AUTO_START.
-    public static let noAutoStart = DBusMessageFlags(rawValue: 0x2)
+    static let noAutoStart = DBusMessageFlags(rawValue: 0x2)
     /// ALLOW_INTERACTIVE_AUTHORIZATION.
-    public static let allowInteractiveAuthorization = DBusMessageFlags(rawValue: 0x4)
+    static let allowInteractiveAuthorization = DBusMessageFlags(rawValue: 0x4)
 
     static let defined: DBusMessageFlags = [.noReplyExpected, .noAutoStart, .allowInteractiveAuthorization]
 }
@@ -45,16 +45,16 @@ public struct DBusMessageHeader: Sendable, Hashable {
     /// MEMBER: the method or signal name.
     public var member: String?
     /// ERROR_NAME.
-    public var errorName: String?
+    var errorName: String?
     /// REPLY_SERIAL: the serial of the call this message answers.
-    public var replySerial: UInt32?
+    var replySerial: UInt32?
     /// DESTINATION.
     public var destination: String?
     /// SENDER, which a message bus sets on everything it relays.
     public var sender: String?
 
     /// A header of `kind` with no fields.
-    public init(kind: DBusMessageKind) {
+    init(kind: DBusMessageKind) {
         self.kind = kind
     }
 
@@ -102,10 +102,10 @@ public struct DBusMessage: Sendable, Hashable {
     /// The header.
     public var header: DBusMessageHeader
     /// The body's values; their types make the body's signature.
-    public var body: [DBusValue]
+    var body: [DBusValue]
 
     /// A message of `header` and `body`.
-    public init(header: DBusMessageHeader, body: [DBusValue] = []) {
+    init(header: DBusMessageHeader, body: [DBusValue] = []) {
         self.header = header
         self.body = body
     }
@@ -119,25 +119,6 @@ public struct DBusMessage: Sendable, Hashable {
         header.path = path
         header.interface = interface
         header.member = member
-        return DBusMessage(header: header, body: body)
-    }
-
-    /// A signal from `path`.
-    public static func signal(
-        path: DBusObjectPath, interface: String, member: String, body: [DBusValue] = []
-    ) -> DBusMessage {
-        var header = DBusMessageHeader(kind: .signal)
-        header.path = path
-        header.interface = interface
-        header.member = member
-        return DBusMessage(header: header, body: body)
-    }
-
-    /// The method return answering `call`.
-    public static func methodReturn(replyingTo call: DBusReceivedMessage, body: [DBusValue] = []) -> DBusMessage {
-        var header = DBusMessageHeader(kind: .methodReturn)
-        header.replySerial = call.serial
-        header.destination = call.header.sender
         return DBusMessage(header: header, body: body)
     }
 
@@ -212,7 +193,7 @@ public struct DBusReceivedMessage: Sendable, Hashable {
     /// The fields the sender chose.
     public let header: DBusMessageHeader
     /// The sender's serial for it.
-    public let serial: UInt32
+    let serial: UInt32
     /// The body's signature.
     public let signature: DBusSignature
     let byteOrder: DBusByteOrder
@@ -354,7 +335,7 @@ public struct DBusRemoteError: Error, Sendable, Hashable {
     /// The error name, as `org.freedesktop.DBus.Error.AccessDenied`.
     public var name: String
     /// The human-readable message, empty when the reply carried none.
-    public var message: String
+    var message: String
 
     /// An error of `name` and `message`.
     public init(name: String, message: String) {

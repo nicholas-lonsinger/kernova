@@ -207,7 +207,7 @@ public final class FakePasteboard: ClipboardPasteboard, Sendable {
     /// Places one item carrying a file promise and nothing else — a Photos
     /// drag's shape, which `NSFilePromiseReceiver` reads a receiver from.
     @discardableResult
-    public func setFilePromise() -> Bool {
+    func setFilePromise() -> Bool {
         setItem(NSFilePromiseReceiver.readableDraggedTypes.map { (type: .init($0), data: Data()) })
     }
 

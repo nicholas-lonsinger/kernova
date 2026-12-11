@@ -12,13 +12,13 @@ import KernovaSynchronization
 /// The adapters a platform shell registers. A feature without one is advertised absent `NOT_IMPLEMENTED`.
 public struct PeerFeatureRegistry: Sendable {
     /// Performs power actions.
-    public var power: (any PowerAdapter)?
+    var power: (any PowerAdapter)?
     /// The process's log ring and its sink.
-    public var logs: LogForwarding?
+    var logs: LogForwarding?
     /// Installs update payloads.
-    public var update: (any UpdateInstaller)?
+    var update: (any UpdateInstaller)?
     /// Serves and lands items.
-    public var items: ItemAdapters?
+    var items: ItemAdapters?
 
     /// Creates a registry.
     public init(
@@ -37,12 +37,12 @@ public struct PeerFeatureRegistry: Sendable {
 /// advertised absent `NOT_IMPLEMENTED`, and so is every feature that offers items.
 public struct ItemAdapters: Sendable {
     /// Serves this side's offers.
-    public var source: any ItemSource
+    var source: any ItemSource
     /// Lands the far side's offers.
-    public var sink: any ItemSink
+    var sink: any ItemSink
     /// The features this side's owner handles, each one of `ItemFeatureAvailability.offering`: each is
     /// advertised available where listed, and absent `NOT_IMPLEMENTED` otherwise.
-    public let features: Set<FeatureID>
+    let features: Set<FeatureID>
 
     /// Creates the adapters, serving `features`.
     public init(source: any ItemSource, sink: any ItemSink, features: Set<FeatureID> = []) {
@@ -245,7 +245,7 @@ public final class LogForwarding: Sendable {
     }
 
     /// Appends `record`, waking the forwarder when the ring was empty.
-    public func append(_ record: LogRecordValue) {
+    func append(_ record: LogRecordValue) {
         guard ring.withLock({ $0.append(record) }) else { return }
         recordsAvailable.withLock { $0 }?.post()
     }

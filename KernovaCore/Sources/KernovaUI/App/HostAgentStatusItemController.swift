@@ -2,7 +2,6 @@ import AppKit
 import KernovaAppKitShared
 import KernovaCommandModel
 import KernovaCore
-import KernovaKit
 import KernovaLogging
 import KernovaTransferProgress
 

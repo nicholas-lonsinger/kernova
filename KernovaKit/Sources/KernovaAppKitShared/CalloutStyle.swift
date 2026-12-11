@@ -18,7 +18,7 @@ public enum CalloutStyle {
     public static let bodyWidth: CGFloat = width - padding * 2
 
     /// Font for headline rows (e.g. the bold title at the top of a callout).
-    public static var headlineFont: NSFont { .preferredFont(forTextStyle: .headline) }
+    static var headlineFont: NSFont { .preferredFont(forTextStyle: .headline) }
 
     /// Font for body rows.
     public static var bodyFont: NSFont { .preferredFont(forTextStyle: .callout) }

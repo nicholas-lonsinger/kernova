@@ -591,7 +591,7 @@ public enum ConfirmationKind: String, Codable, Sendable, Hashable, CaseIterable 
 /// is asked with its own consequence in front of the user.
 public struct Consent: Codable, Sendable, Hashable {
     /// The confirmations given.
-    public let kinds: Set<ConfirmationKind>
+    let kinds: Set<ConfirmationKind>
 
     /// Gives the confirmations in `kinds`.
     public init(_ kinds: Set<ConfirmationKind>) {
@@ -707,7 +707,7 @@ public struct GuestAccountPrompt: Codable, Sendable, Hashable {
     /// The account's full name, as the guest will display it.
     public let fullName: String
     /// What a surface tells the user, in the words they read.
-    public let message: String
+    let message: String
 
     /// Describes one account a start is waiting on.
     public init(vm: VMSummary, username: String, fullName: String, message: String) {
@@ -807,7 +807,7 @@ public struct FilesKept: Codable, Sendable, Hashable {
         /// The path the removal addressed.
         public let path: String
         /// Why the file could not be removed, in the system's words.
-        public let reason: String
+        let reason: String
 
         /// Names one file that stayed.
         public init(path: String, reason: String) {
@@ -1066,7 +1066,7 @@ extension CommandErrorDTO {
 
     /// What a VM named `vm` that another copy of Kernova holds is refused
     /// with, and what its address reads as here.
-    public static func heldByAnotherCopyMessage(vm: String) -> String {
+    static func heldByAnotherCopyMessage(vm: String) -> String {
         "\u{201C}\(vm)\u{201D} is in use by another copy of Kernova."
     }
 

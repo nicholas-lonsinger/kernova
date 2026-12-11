@@ -1,4 +1,3 @@
-import KernovaKit
 import KernovaTransferProgress
 
 /// What each of a drop's or a drag out's items came to as it ended, and the ``ItemAccount`` of them all, which each

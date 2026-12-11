@@ -52,7 +52,7 @@ public struct TreeReadFailure: Error, Equatable, Sendable {
     /// - Parameters:
     ///   - path: The entry's path as byte components, first the item's own name.
     ///   - reason: What went wrong.
-    public init(path: [[UInt8]], reason: Reason) {
+    init(path: [[UInt8]], reason: Reason) {
         self.path = path
         self.reason = reason
     }

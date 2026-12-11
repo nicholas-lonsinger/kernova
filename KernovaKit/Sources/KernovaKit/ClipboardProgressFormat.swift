@@ -67,7 +67,7 @@ public enum ClipboardProgressFormat {
     }
 
     /// Throughput ("1.2 GB/s"), or `nil` before an estimate exists.
-    public static func speed(bytesPerSecond: Double?) -> String? {
+    static func speed(bytesPerSecond: Double?) -> String? {
         guard let bytesPerSecond, bytesPerSecond > 0 else { return nil }
         let bytes = ByteCountFormatter.string(
             fromByteCount: Int64(clamping: Int(bytesPerSecond.rounded())), countStyle: .file)
@@ -79,7 +79,7 @@ public enum ClipboardProgressFormat {
     /// phrasing.
     ///
     /// Drops the parenthetical before a speed estimate exists.
-    public static func byteProgress(
+    static func byteProgress(
         bytesTransferred: UInt64, totalBytes: UInt64, bytesPerSecond: Double?
     ) -> String {
         let transferred = ByteCountFormatter.string(
@@ -127,7 +127,7 @@ public enum ClipboardProgressFormat {
 
     /// Percent complete ("42%"), floored so it never reads 100 % before the
     /// operation actually finishes.
-    public static func percent(fraction: Double) -> String {
+    static func percent(fraction: Double) -> String {
         let clamped = min(1, max(0, fraction))
         return "\(Int(clamped * 100))%"
     }

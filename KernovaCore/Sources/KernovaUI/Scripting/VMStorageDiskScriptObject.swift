@@ -1,10 +1,9 @@
 import Cocoa
 import KernovaCommandModel
-import KernovaCore
 import KernovaLogging
 
 /// One disk a VM attaches, as the scripting dictionary's `storage disk`, each
-/// ``StorageDiskSummary`` field read by the key ``key(carrying:)`` names.
+/// ``StorageDiskSummary`` field read by a key of its own.
 ///
 /// A copy of one measured read, like ``VMScriptObject``: the VM rebuilds
 /// its list on every specifier evaluation. Every property is read only.
@@ -46,22 +45,6 @@ package final class VMStorageDiskScriptObject: NSObject {
 
     /// What the image takes on its volume, in the unit ``capacity`` is.
     @objc var usedSpace: NSNumber? { disk.usedBytes.map { NSNumber(gigabytesOf: $0) } }
-
-    /// The Cocoa key of the property the dictionary reads `field` by — the key
-    /// `Kernova.sdef` gives that term, which `KernovaScriptingDefinitionTests`
-    /// checks.
-    static func key(carrying field: StorageDiskSummary.Field) -> String {
-        switch field {
-        case .id: #keyPath(VMStorageDiskScriptObject.uniqueID)
-        case .label: #keyPath(VMStorageDiskScriptObject.name)
-        case .kind: #keyPath(VMStorageDiskScriptObject.kind)
-        case .readOnly: #keyPath(VMStorageDiskScriptObject.readOnly)
-        case .path: #keyPath(VMStorageDiskScriptObject.path)
-        case .notes: #keyPath(VMStorageDiskScriptObject.notes)
-        case .capacityBytes: #keyPath(VMStorageDiskScriptObject.capacity)
-        case .usedBytes: #keyPath(VMStorageDiskScriptObject.usedSpace)
-        }
-    }
 
     // MARK: - Specifier
 

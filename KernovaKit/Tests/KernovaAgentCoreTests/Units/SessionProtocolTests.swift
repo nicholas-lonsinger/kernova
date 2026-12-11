@@ -4,7 +4,6 @@ import FoundationEssentials
 import Foundation
 #endif
 
-@testable import KernovaAgentCore
 import KernovaDigest
 import KernovaPortableTestSupport
 import KernovaWire

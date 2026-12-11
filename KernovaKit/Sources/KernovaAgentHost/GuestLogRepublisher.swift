@@ -17,7 +17,7 @@ public struct GuestLogRepublisher: Sendable {
 
     /// Logs `segments` at `level` behind the public `prefix`; each segment keeps the privacy the guest
     /// gave it.
-    public func republish(_ level: KernovaLogLevel, prefix: String, _ segments: [LogSegment]) {
+    func republish(_ level: KernovaLogLevel, prefix: String, _ segments: [LogSegment]) {
         logger.log(level, LogMessage(segments: [LogSegment(text: prefix, isPrivate: false)] + segments))
     }
 }

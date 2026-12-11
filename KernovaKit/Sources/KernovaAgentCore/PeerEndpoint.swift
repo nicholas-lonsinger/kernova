@@ -12,16 +12,16 @@ public struct PeerConfiguration: Sendable {
     /// The peer's claim, its process's instance id included.
     public var claim: PeerClaim
     /// The initial session state.
-    public var state: PeerSessionState
+    var state: PeerSessionState
     /// The power adapter's availability; absent `NOT_IMPLEMENTED` without one.
-    public var power: Availability<PowerOffer>
+    var power: Availability<PowerOffer>
     /// The process's power ledger: the request the adapter still holds from an
     /// earlier connection, which a new request waits behind.
     public var powerLedger = PowerLedger()
     /// Whether this build forwards logs.
-    public var logs: Availability<NoParams>
+    var logs: Availability<NoParams>
     /// The installer's formats and rejected hash; absent `NOT_IMPLEMENTED` without one.
-    public var update: Availability<UpdateOffer>
+    var update: Availability<UpdateOffer>
     /// The receiver policy the host is judged by.
     public var receiverPolicy: ReceiverPolicy = .production
     /// What this side serves of item transfer, clipboard, drop and drag. A system peer advertises the last

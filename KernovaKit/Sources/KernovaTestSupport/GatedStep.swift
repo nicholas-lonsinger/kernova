@@ -6,9 +6,9 @@ import Foundation
 @MainActor
 public final class GatedStep {
     /// Fires as the step begins parking.
-    public let entered = AsyncGate()
+    let entered = AsyncGate()
     /// Whether the step has begun parking.
-    public private(set) var hasEntered = false
+    private(set) var hasEntered = false
     private var outcome: Result<Void, any Error>?
     private var parked: [CheckedContinuation<Void, any Error>] = []
 

@@ -14,7 +14,6 @@ import Foundation
 import Dispatch
 import KernovaAgentCore
 import KernovaAgentRuntime
-import KernovaContainerPipeline
 import KernovaFileTree
 import KernovaItemTransfer
 import KernovaLogging

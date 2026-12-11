@@ -301,7 +301,7 @@ public struct ConfigValuePath: Sendable, Hashable, CustomStringConvertible {
     }
 
     /// The steps from the file's root, outermost first.
-    public let components: [Component]
+    let components: [Component]
 
     /// The path `components` names.
     public init(_ components: [Component]) {
@@ -309,14 +309,14 @@ public struct ConfigValuePath: Sendable, Hashable, CustomStringConvertible {
     }
 
     /// The path a decoder's coding path names.
-    public init(codingPath: [any CodingKey]) {
+    init(codingPath: [any CodingKey]) {
         components = codingPath.map { key in
             if let index = key.intValue { .index(index) } else { .key(key.stringValue) }
         }
     }
 
     /// This path one step further, at `component`.
-    public func appending(_ component: Component) -> ConfigValuePath {
+    func appending(_ component: Component) -> ConfigValuePath {
         ConfigValuePath(components + [component])
     }
 
@@ -382,7 +382,7 @@ public struct ConfigProblem: Sendable, Equatable {
 
     /// The problem a decode that threw `error` met, `tree` being the file's
     /// JSON, `nil` when it is not JSON.
-    public init(decodingFailure error: any Error, in tree: Any?) {
+    init(decodingFailure error: any Error, in tree: Any?) {
         switch error as? DecodingError {
         case .keyNotFound(let key, let context)?:
             self.init(path: ConfigValuePath(codingPath: context.codingPath + [key]), issue: .missing)

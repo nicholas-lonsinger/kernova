@@ -38,7 +38,7 @@ public enum LinuxIdentity {
     }
 
     /// The architecture this binary runs on.
-    public static var architecture: Architecture {
+    static var architecture: Architecture {
         #if arch(arm64)
         .arm64
         #elseif arch(x86_64)
@@ -54,7 +54,7 @@ public enum LinuxIdentity {
     /// and `.user` anywhere else. Anything else is `.unspecified`, as a development build run in place is.
     /// Every path is canonical, as realpath(3) gives it, since `/proc/self/exe` resolves every symlink; a nil
     /// system root does not exist.
-    public static func scope(ofExecutable executable: String, systemRoot: String?, isFile: (String) -> Bool)
+    static func scope(ofExecutable executable: String, systemRoot: String?, isFile: (String) -> Bool)
         -> InstallScope
     {
         guard let slot = slot(ofExecutable: executable), isFile(slot.root + "/state.json") else { return .unspecified }
@@ -63,7 +63,7 @@ public enum LinuxIdentity {
 
     /// The install root and slot `executable` sits in when its path has the slot layout's shape,
     /// `<root>/slots/<slot>/kernova-agent`; nil otherwise.
-    public static func slot(ofExecutable executable: String) -> (root: String, slot: String)? {
+    static func slot(ofExecutable executable: String) -> (root: String, slot: String)? {
         var components = executable.split(separator: "/", omittingEmptySubsequences: false)
         guard components.count >= 5, components.removeLast() == "kernova-agent" else { return nil }
         let slot = String(components.removeLast())
@@ -89,7 +89,7 @@ public enum LinuxIdentity {
 
     /// The os-release(5) fields: `/etc/os-release`, or `/usr/lib/os-release` when that is absent; empty
     /// when neither can be read.
-    public static func osRelease() -> [String: String] {
+    static func osRelease() -> [String: String] {
         for path in ["/etc/os-release", "/usr/lib/os-release"] {
             if let text = readText(path) { return osRelease(parsing: text) }
         }
@@ -98,7 +98,7 @@ public enum LinuxIdentity {
 
     /// The distribution os-release(5) `fields` name: `ID`, or `linux` when it is unset, as os-release(5)
     /// defines.
-    public static func distribution(_ fields: [String: String]) -> String {
+    static func distribution(_ fields: [String: String]) -> String {
         guard let id = fields["ID"], !id.isEmpty else { return "linux" }
         return id
     }
@@ -106,7 +106,7 @@ public enum LinuxIdentity {
     /// Parses os-release(5) text: one `KEY=value` per line, the value bare or in single or double quotes
     /// with shell escapes inside double quotes. Comments, blank lines and lines without a valid key are
     /// skipped; a later line wins.
-    public static func osRelease(parsing text: String) -> [String: String] {
+    static func osRelease(parsing text: String) -> [String: String] {
         var fields: [String: String] = [:]
         for line in text.split(whereSeparator: \.isNewline) {
             let trimmed = line.drop { $0 == " " || $0 == "\t" }
@@ -121,7 +121,7 @@ public enum LinuxIdentity {
     }
 
     /// `uname(2)`'s release: the running kernel's version.
-    public static func kernelRelease() -> String {
+    static func kernelRelease() -> String {
         var name = utsname()
         guard uname(&name) == 0 else { return "" }
         return withUnsafeBytes(of: &name.release) { bytes in
@@ -130,7 +130,7 @@ public enum LinuxIdentity {
     }
 
     /// The SHA-256 of the file at `path`, read in 1 MiB pieces.
-    public static func sha256(ofFileAt path: String) throws(LinuxIdentityError) -> [UInt8] {
+    static func sha256(ofFileAt path: String) throws(LinuxIdentityError) -> [UInt8] {
         let descriptor = open(path, O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else { throw .executableUnreadable(errno) }
         defer { close(descriptor) }

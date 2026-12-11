@@ -1,7 +1,6 @@
 #if canImport(Darwin) || os(Linux)
 import Foundation
 import KernovaAgentCore
-import KernovaAgentRuntime
 import KernovaClipboardItems
 import KernovaLogging
 import KernovaStaging
@@ -17,13 +16,13 @@ public final class ClipboardEndPair<Clipboard: PairedClipboard> {
     public typealias Side = ClipboardWire.Side
 
     public let host: ClipboardEnd<ClipboardHost>
-    public let guest: ClipboardEnd<ClipboardGuest>
+    let guest: ClipboardEnd<ClipboardGuest>
     private let hostClipboard: Clipboard
     private let guestClipboard: Clipboard
     /// Each end's clipboard as the end reads it, its reads held for the test.
     private let hostReads: HeldReadClipboard
     private let guestReads: HeldReadClipboard
-    public let work = ClipboardWireWork()
+    let work = ClipboardWireWork()
     /// The connection now; nil while the ends are unlinked.
     public private(set) var wire: ClipboardWire?
     /// Every event each end emitted, in order.
@@ -71,7 +70,7 @@ public final class ClipboardEndPair<Clipboard: PairedClipboard> {
     // MARK: Steps
 
     /// `side`'s user copies the one-flavor item `name` names.
-    public func copy(_ name: String, on side: Side) {
+    func copy(_ name: String, on side: Side) {
         clipboard(side).copy(name)
     }
 
@@ -81,7 +80,7 @@ public final class ClipboardEndPair<Clipboard: PairedClipboard> {
         guestClipboard.notifyChange()
     }
 
-    public func setGate(_ gate: ClipboardOfferGate, on side: Side) {
+    func setGate(_ gate: ClipboardOfferGate, on side: Side) {
         switch side {
         case .host: host.setGate(gate)
         case .guest: guest.setGate(gate)
@@ -89,27 +88,27 @@ public final class ClipboardEndPair<Clipboard: PairedClipboard> {
     }
 
     /// Whether the guest may offer: its session owns the console.
-    public func setGuestMayOffer(_ mayOffer: Bool) {
+    func setGuestMayOffer(_ mayOffer: Bool) {
         guest.setMayOffer(mayOffer)
     }
 
     /// The oldest read of `side`'s clipboard waiting to land lands; false when none waits.
     @discardableResult
-    public func landRead(on side: Side) -> Bool {
+    func landRead(on side: Side) -> Bool {
         reads(side).landOldestRead()
     }
 
     /// How many reads of `side`'s clipboard wait to land.
-    public func heldReads(on side: Side) -> Int { reads(side).heldReadCount }
+    func heldReads(on side: Side) -> Int { reads(side).heldReadCount }
 
     /// `side` pastes the first flavor its publication of the far side's offer promises, the bytes it gets back; nil
     /// when nothing is published, or the paste got nothing.
-    public func paste(on side: Side) async throws -> Data? {
+    func paste(on side: Side) async throws -> Data? {
         try await clipboard(side).paste()
     }
 
     /// A fresh connection carries the clipboard on both ends, once they ``settle()``.
-    public func linkUp() {
+    func linkUp() {
         let host = host
         let guest = guest
         // Weak: each end holds the wire through its link.
@@ -155,7 +154,7 @@ public final class ClipboardEndPair<Clipboard: PairedClipboard> {
     // MARK: What the test sees
 
     /// What `side`'s clipboard holds.
-    public func holding(_ side: Side) -> PairedClipboardHolding {
+    func holding(_ side: Side) -> PairedClipboardHolding {
         clipboard(side).holding
     }
 

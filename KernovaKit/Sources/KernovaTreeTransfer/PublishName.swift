@@ -6,14 +6,14 @@ public enum PublishName: Equatable, Sendable {
     case keepingBoth([UInt8])
 
     /// The name asked for.
-    public var base: [UInt8] {
+    var base: [UInt8] {
         switch self {
         case .exactly(let name), .keepingBoth(let name): name
         }
     }
 
     /// Whether a taken name moves to the next Keep Both name.
-    public var keepsBoth: Bool {
+    var keepsBoth: Bool {
         if case .keepingBoth = self { true } else { false }
     }
 }

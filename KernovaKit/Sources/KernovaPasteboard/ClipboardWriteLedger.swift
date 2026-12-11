@@ -3,7 +3,6 @@ import Foundation
 import KernovaClipboardItems
 import KernovaLogging
 import KernovaSynchronization
-import KernovaWire
 
 /// A write of this process standing on a pasteboard: what it serves, which types each item holds as data, and,
 /// for one that promised something, the publication it was made from, for as long as the write stands. A read of the

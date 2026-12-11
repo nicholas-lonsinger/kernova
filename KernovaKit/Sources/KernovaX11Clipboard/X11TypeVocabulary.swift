@@ -4,7 +4,7 @@ import KernovaWire
 
 /// How an X11 clipboard names the wire's types: a closed table, UTF-8 text the only text. `STRING`, `TEXT`,
 /// `COMPOUND_TEXT` and `text/plain` without a charset are never offered or asked for, so no owner is asked for Latin-1.
-public struct X11TypeVocabulary: ClipboardTypeVocabulary {
+struct X11TypeVocabulary: ClipboardTypeVocabulary {
     /// Each content an X11 clipboard carries, in the order a read offers them: its wire types, each with the targets
     /// it is offered as when publishing. A read takes one wire type of each content, the first with a target the
     /// owner lists, and asks for the first of its targets the owner lists.
@@ -30,35 +30,35 @@ public struct X11TypeVocabulary: ClipboardTypeVocabulary {
     /// the clipboard, at a screen lock among other times, by owning it with an empty text.
     static let plainText = "text/plain"
 
-    public init() {}
+    init() {}
 
-    public var carriesFiles: Bool { false }
+    var carriesFiles: Bool { false }
 
     /// A selection is one owner's one set of targets.
-    public var carriesSeveralItems: Bool { false }
+    var carriesSeveralItems: Bool { false }
 
     /// The type's MIME type when the table has it.
-    public func inlineName(for type: TypeDescriptor) -> String? {
+    func inlineName(for type: TypeDescriptor) -> String? {
         Self.table.joined().contains { $0.mime == type.mime } ? type.mime : nil
     }
 
-    public func filenameExtension(for type: TypeDescriptor) -> String? {
+    func filenameExtension(for type: TypeDescriptor) -> String? {
         nil
     }
 }
 
 /// The atoms this client names, interned in the order of ``names``.
 public struct X11Atoms: Hashable, Sendable {
-    public let clipboard: X11Atom
-    public let targets: X11Atom
-    public let timestamp: X11Atom
-    public let incr: X11Atom
+    let clipboard: X11Atom
+    let targets: X11Atom
+    let timestamp: X11Atom
+    let incr: X11Atom
     /// The first property this connection's conversions are written to, and the one its timestamps are taken with.
-    public let property: X11Atom
+    let property: X11Atom
     /// The name of ``property``, which the names of the connection's other conversion properties extend.
-    public let propertyName: String
+    let propertyName: String
     /// ``X11TypeVocabulary``'s table, each target its atom.
-    public let vocabulary: [[X11VocabularyEntry]]
+    let vocabulary: [[X11VocabularyEntry]]
 
     /// The names to intern, `conversionProperty` the name of ``property``, the vocabulary's targets last.
     public static func names(conversionProperty: String) -> [String] {
@@ -93,21 +93,21 @@ public struct X11Atoms: Hashable, Sendable {
 }
 
 /// One row of ``X11TypeVocabulary``'s table, by atom.
-public struct X11VocabularyEntry: Hashable, Sendable {
-    public let mime: String
-    public let targets: [X11Atom]
+struct X11VocabularyEntry: Hashable, Sendable {
+    let mime: String
+    let targets: [X11Atom]
 }
 
 /// What the connection's setup gave the selection engine.
 public struct X11Setup: Hashable, Sendable {
-    public let root: X11Window
-    public let resourceBase: UInt32
-    public let resourceMask: UInt32
+    let root: X11Window
+    let resourceBase: UInt32
+    let resourceMask: UInt32
     /// The longest request the server takes, in bytes, with BIG-REQUESTS enabled.
     public let maximumRequestBytes: Int
     /// XFIXES' major opcode.
-    public let xfixes: UInt8
-    public let atoms: X11Atoms
+    let xfixes: UInt8
+    let atoms: X11Atoms
     /// The requests the connection sent before the engine's first.
     public let requestsSent: UInt64
 

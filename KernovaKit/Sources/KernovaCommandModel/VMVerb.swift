@@ -69,7 +69,7 @@ public enum VMVerb: String, Codable, Sendable, Hashable, CaseIterable {
     /// read at moments other than boot — so naming it says nothing about the
     /// key that was refused. ``ConfigurationKeyDescriptor/editableWhileRunning``
     /// is what answers that.
-    public var isAdmittedInEveryState: Bool {
+    var isAdmittedInEveryState: Bool {
         switch self {
         case .list, .info, .ipAddress, .snapshots, .snapshotSizes, .sharedDirectories, .storageDisks,
             .usbAccessories, .availableUSBAccessories, .usbPairings,

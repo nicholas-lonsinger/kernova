@@ -17,10 +17,10 @@ enum DBusLimits {
 /// A valid D-Bus signature: zero or more single complete types.
 public struct DBusSignature: Sendable, Hashable, CustomStringConvertible {
     /// The signature of no values.
-    public static let empty = DBusSignature(validated: [], bytes: [])
+    static let empty = DBusSignature(validated: [], bytes: [])
 
     /// The types, in order.
-    public let types: [DBusType]
+    let types: [DBusType]
     /// The signature's bytes, all ASCII.
     let bytes: [UInt8]
 
@@ -33,7 +33,7 @@ public struct DBusSignature: Sendable, Hashable, CustomStringConvertible {
     }
 
     /// The signature of `types`, validated as though parsed.
-    public init(_ types: [DBusType]) throws(DBusProtocolError) {
+    init(_ types: [DBusType]) throws(DBusProtocolError) {
         var bytes: [UInt8] = []
         for type in types {
             type.appendSignature(to: &bytes)
@@ -122,9 +122,6 @@ private struct SignatureParser {
 
 /// A valid D-Bus object path.
 public struct DBusObjectPath: Sendable, Hashable, CustomStringConvertible {
-    /// `/`.
-    public static let root = DBusObjectPath(validated: "/")
-
     /// The path.
     public let rawValue: String
 
@@ -132,12 +129,8 @@ public struct DBusObjectPath: Sendable, Hashable, CustomStringConvertible {
     public var description: String { rawValue }
 
     /// `rawValue`, if it is a valid object path.
-    public init(_ rawValue: String) throws(DBusProtocolError) {
+    init(_ rawValue: String) throws(DBusProtocolError) {
         guard Self.isValid(rawValue.utf8) else { throw .invalidObjectPath(rawValue) }
-        self.rawValue = rawValue
-    }
-
-    private init(validated rawValue: String) {
         self.rawValue = rawValue
     }
 

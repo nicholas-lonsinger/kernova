@@ -1,10 +1,9 @@
 import Cocoa
 import KernovaCommandModel
-import KernovaCore
 import KernovaLogging
 
 /// One VM as the scripting dictionary's `virtual machine`, each ``VMInfo``
-/// field read by the key ``key(carrying:)`` names for it.
+/// field read by a key of its own.
 ///
 /// A copy of one read, not a handle: the container rebuilds the whole list on
 /// every specifier evaluation, so a script always reads a VM as it stands now
@@ -117,56 +116,6 @@ package final class VMScriptObject: NSObject {
     @objc var lastRunDate: Date? { info.lastRunAt }
 
     @objc var bundlePath: String { info.bundlePath }
-
-    /// The Cocoa key of the property or element the dictionary reads `field`
-    /// by — the key `Kernova.sdef` gives that term, which
-    /// `KernovaScriptingDefinitionTests` checks — or `nil` for a field no term
-    /// reads.
-    static func key(carrying field: VMInfo.Field) -> String? {
-        switch field {
-        case .id: #keyPath(VMScriptObject.uniqueID)
-        case .name: #keyPath(VMScriptObject.name)
-        // Each of its fields is a property of its own (`keys(carrying:)`).
-        case .state: nil
-        case .guestOS: #keyPath(VMScriptObject.guestOperatingSystem)
-        case .cpuCount: #keyPath(VMScriptObject.processorCount)
-        case .memoryBytes: #keyPath(VMScriptObject.memory)
-        case .networkMode: #keyPath(VMScriptObject.networkMode)
-        case .networkMembership: #keyPath(VMScriptObject.networkMembership)
-        case .networkName: #keyPath(VMScriptObject.networkName)
-        case .macAddress: #keyPath(VMScriptObject.macAddress)
-        case .hasSavedState: #keyPath(VMScriptObject.hasSavedState)
-        case .savedStateKernovaVersion: #keyPath(VMScriptObject.savedStateVersion)
-        case .isEphemeral: #keyPath(VMScriptObject.ephemeral)
-        case .snapshotCount: #keyPath(VMScriptObject.snapshotCount)
-        case .hasSnapshots: #keyPath(VMScriptObject.hasSnapshots)
-        case .guestAgent: #keyPath(VMScriptObject.agentVersion)
-        case .bundlePath: #keyPath(VMScriptObject.bundlePath)
-        case .agents: Self.guestAgentsKey
-        case .tags: #keyPath(VMScriptObject.tags)
-        case .createdAt: #keyPath(VMScriptObject.creationDate)
-        case .lastRunAt: #keyPath(VMScriptObject.lastRunDate)
-        }
-    }
-
-    /// The Cocoa keys of the properties the dictionary reads `field` of a
-    /// VM's state by, as ``key(carrying:)`` gives one for a ``VMInfo`` field.
-    static func keys(carrying field: VMStateReport.Field) -> [String] {
-        switch field {
-        case .status: [#keyPath(VMScriptObject.state), #keyPath(VMScriptObject.stateGroup)]
-        case .failure: [#keyPath(VMScriptObject.failureKind), #keyPath(VMScriptObject.failureMessage)]
-        case .operation: [#keyPath(VMScriptObject.operation)]
-        case .owed: [#keyPath(VMScriptObject.owedWork)]
-        case .session:
-            [
-                #keyPath(VMScriptObject.sessionID), #keyPath(VMScriptObject.guestState),
-                #keyPath(VMScriptObject.pendingStop), #keyPath(VMScriptObject.shutdownRequestInFlight),
-            ]
-        case .network: [#keyPath(VMScriptObject.networkAttachment)]
-        case .agentStatus: [#keyPath(VMScriptObject.agentStatus)]
-        case .address: [#keyPath(VMScriptObject.ipAddress)]
-        }
-    }
 
     // MARK: - Elements
 

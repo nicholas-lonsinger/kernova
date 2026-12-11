@@ -47,7 +47,7 @@ public enum NameRule {
         public static let uuid = Identifiers { UUID(uuidString: $0) != nil }
 
         /// Whether `text` spells one of these identifiers.
-        public func contains(_ text: String) -> Bool {
+        func contains(_ text: String) -> Bool {
             spell(text)
         }
     }
@@ -59,7 +59,7 @@ public enum NameRule {
     /// reserves, or running longer than it takes.
     public struct Shape: Sendable {
         /// What a door reads as one of these siblings' identifiers.
-        public let identifiers: Identifiers
+        let identifiers: Identifiers
         private let refusedScalars: Set<Unicode.Scalar>
         private let reservedNames: Set<String>
         /// The most UTF-8 bytes a name holds, `nil` for no limit — enough for
@@ -405,7 +405,7 @@ public enum NameRule {
     /// Whether `name` is one a sibling whose class `shape` describes may go
     /// by, whoever else does: trimmed, holding more than whitespace, and one
     /// the shape admits.
-    public static func isWellFormed(_ name: String, shape: Shape = .uuid) -> Bool {
+    static func isWellFormed(_ name: String, shape: Shape = .uuid) -> Bool {
         !name.isEmpty && name == trimmed(name) && shape.admits(name)
     }
 

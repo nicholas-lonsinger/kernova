@@ -41,12 +41,12 @@ public struct PayloadRefusal: Error, Sendable {
     /// What the peer reports.
     public var code: ErrorCode
     /// What failed, for the log and the report's debug detail.
-    public var detail: String
+    var detail: String
     /// The failed call's errno; 0 when no call failed.
-    public var errno: Int32
+    var errno: Int32
     /// The payload itself is at fault, so the install records it as rejected; false when the install failed
     /// on its own, as a full disk fails it.
-    public var rejectsPayload: Bool
+    var rejectsPayload: Bool
 
     /// A refusal reporting `code`, `detail` saying what failed and `errno` the call's number.
     public init(_ code: ErrorCode, _ detail: String, errno: Int32 = 0, rejectsPayload: Bool = true) {
