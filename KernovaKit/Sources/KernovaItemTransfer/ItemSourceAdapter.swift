@@ -22,8 +22,8 @@ import KernovaLogging
 import KernovaTreeTransfer
 import KernovaWire
 
-/// Serves this side's offers as `ItemSourceEffect` asks: each pull's container encoded from its content — a tree
-/// read by `TreeReader`, or INLINE bytes as one DATA entry — compressed as `TransferCompression` chooses for the
+/// Serves this side's offers as `ItemSourceEffect` asks: each pull's container encoded from its content — an item on
+/// disk read by `TreeReader`, or INLINE bytes as one DATA entry — compressed as `TransferCompression` chooses for the
 /// direction this side's role on the pull's connection sends it. Each pull's work runs on a queue of its own,
 /// downloading what it reads when it is dataless (`DatalessMaterialization.on`): a pull is when its bytes move.
 /// Each answer of bytes carries how far the pull has been read, in the logical bytes its encoder took. A pull
@@ -169,7 +169,8 @@ public final class ItemSourceAdapter<FileSystem: TreeFileSystem & Sendable>: Ite
             return .failure(.refused(error))
         case (.success(.inline(let bytes)), .inline):
             return .success(InlineEvents(bytes, acceptance: acceptance))
-        case (.success(.tree(let path)), .file), (.success(.tree(let path)), .folder):
+        case (.success(.tree(let path)), .inline), (.success(.tree(let path)), .file),
+            (.success(.tree(let path)), .folder):
             do throws(TreeReadFailure) {
                 return .success(try TreeReader(fileSystem: fileSystem, root: Array(path.utf8), accepting: acceptance))
             } catch {

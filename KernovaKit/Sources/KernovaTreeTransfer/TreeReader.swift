@@ -9,7 +9,8 @@ import KernovaFileTree
 import KernovaWire
 
 /// Reads a FILE or FOLDER item from disk as the `TreeEvent`s its container carries, in depth-first pre-order,
-/// resolving no path but the item's own and following no symlink.
+/// resolving no path but the item's own and following no symlink; or a regular file as an INLINE
+/// representation's one DATA entry, its bytes read as a FILE's data is.
 ///
 /// Each entry beneath the item is reached by one name relative to the descriptor of the directory it lies
 /// in, through a ``DirectoryCursor``, and is described from the descriptor it is read through, confirmed to
@@ -48,57 +49,52 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     private var step: Step
     /// The item's own entry, not yet taken.
     private var rootEvent: TreeEvent?
-    private var cursor: DirectoryCursor<FileSystem, Frame>?
+    private var cursor: DirectoryCursor<FileSystem, Void>?
     /// The names of the directories the reader is inside, the item's own first.
     private var entered: [[UInt8]] = []
 
-    /// A directory entered: the names in it not yet read, the next one last.
-    private struct Frame {
-        var pending: [[UInt8]]
-    }
-
     /// A reader of the item at the absolute path `root`, which must be what `acceptance`'s storage names: a
-    /// directory for FOLDER, a regular file for FILE. The item is opened by its own path, never through the
-    /// directory it lies in, which a sandboxed reader handed a dropped or picked item may not open
+    /// directory for FOLDER, a regular file for FILE or INLINE. The item is opened by its own path, never through
+    /// the directory it lies in, which a sandboxed reader handed a dropped or picked item may not open
     /// ([App Sandbox in Depth](https://developer.apple.com/library/archive/documentation/Security/Conceptual/AppSandboxDesignGuide/AppSandboxInDepth/AppSandboxInDepth.html)).
     /// Every entry beneath it is reached by one name from its directory's descriptor. The item's own header
     /// carries no name; the path's last component is the first component of every ``TreeReadFailure``'s path.
     ///
     /// - Parameters:
     ///   - fileSystem: The calls the reader makes.
-    ///   - root: The item's absolute path, its last component the item's name.
+    ///   - root: The item's absolute path, its last component the item's name (``ItemRootPath``).
     ///   - acceptance: What the pull accepts: its storage, its byte ceiling, and whether files go as LZ4
     ///     storage.
-    /// - Throws: ``TreeReadFailure`` when the item cannot be opened or is not one `acceptance` names.
+    /// - Throws: ``TreeReadFailure`` when `root` is not an ``ItemRootPath``, or the item cannot be opened or is not
+    ///   one `acceptance` names.
     public init(fileSystem: FileSystem, root: [UInt8], accepting acceptance: ContainerAcceptance)
         throws(TreeReadFailure)
     {
         self.fileSystem = fileSystem
         self.acceptance = acceptance
         step = .ended
-        let slash = UInt8(ascii: "/")
-        let name = Array(root.split(separator: slash, omittingEmptySubsequences: false).last ?? [])
-        let path = [name]
-        // The path's last component is the one name not read from a directory, so it is held to one path
-        // component, and the path to an absolute one, before anything resolves it.
-        guard root.first == slash, PathComponent.isValid(name) else {
-            throw TreeReadFailure(path: path, reason: .notCarried(.entry(.invalidName)))
+        guard let item = ItemRootPath(root) else {
+            let name = root.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).last ?? []
+            throw TreeReadFailure(path: [Array(name)], reason: .notCarried(.entry(.invalidName)))
         }
+        let name = item.name
+        let path = [name]
         let parent = treeRootDirectory
         let status = try Self.system(path) { () throws(TreeFileSystemError) in
-            try fileSystem.status(of: root, in: parent)
+            try fileSystem.status(of: item.bytes, in: parent)
         }
         switch (status.kind, acceptance.storage) {
         case (.directory, .folder):
-            let opened = try openDirectory(root, in: parent, listed: status, depth: 0, path: path)
+            let opened = try openDirectory(item.bytes, in: parent, listed: status, depth: 0, path: path)
             cursor = DirectoryCursor(
-                fileSystem: fileSystem, descriptor: opened.descriptor, status: opened.status,
-                frame: Frame(pending: opened.names))
+                fileSystem: fileSystem, descriptor: opened.descriptor, status: opened.status, names: opened.names,
+                frame: ())
             entered = [name]
             rootEvent = .enterDirectory(opened.header)
             step = .walking
-        case (.regular, .file):
-            let (read, header) = try openFile(root, in: parent, listed: status, depth: 0, path: path)
+        case (.regular, .file), (.regular, .inline):
+            let type: EntryHeader.TypeEnum = acceptance.storage == .inline ? .data : .file
+            let (read, header) = try openFile(item.bytes, in: parent, listed: status, depth: 0, path: path, as: type)
             rootEvent = .beginFile(header)
             step = .reading(read)
         default:
@@ -153,7 +149,7 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     /// The event for the next name in the current directory, or for leaving it once none is left.
     private func walk() throws(TreeReadFailure) -> TreeEvent {
         guard var held = cursor.take() else { preconditionFailure("walking with no directory entered") }
-        let name = held.frame.pending.popLast()
+        let name = held.nextName()
         if name == nil && held.isAtTop {
             _ = consume held
             entered.removeLast()
@@ -178,7 +174,7 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     }
 
     /// Reads the entry `name` in the cursor's directory, entering it when it is a directory.
-    private func visit(_ name: [UInt8], in cursor: inout DirectoryCursor<FileSystem, Frame>) throws(TreeReadFailure)
+    private func visit(_ name: [UInt8], in cursor: inout DirectoryCursor<FileSystem, Void>) throws(TreeReadFailure)
         -> TreeEvent
     {
         let path = entered + [name]
@@ -190,11 +186,12 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
         switch status.kind {
         case .directory:
             let opened = try openDirectory(name, in: directory, listed: status, depth: depth, path: path)
-            cursor.descend(into: opened.descriptor, status: opened.status, frame: Frame(pending: opened.names))
+            cursor.descend(into: opened.descriptor, status: opened.status, names: opened.names, frame: ())
             entered.append(name)
             return .enterDirectory(opened.header)
         case .regular:
-            let (read, header) = try openFile(name, in: directory, listed: status, depth: depth, path: path)
+            let (read, header) = try openFile(
+                name, in: directory, listed: status, depth: depth, path: path, as: .file)
             step = .reading(read)
             return .beginFile(header)
         case .symbolicLink:
@@ -213,7 +210,7 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
     }
 
     /// Moves the cursor up out of the directory it is in.
-    private func leave(_ cursor: inout DirectoryCursor<FileSystem, Frame>) throws(TreeReadFailure) {
+    private func leave(_ cursor: inout DirectoryCursor<FileSystem, Void>) throws(TreeReadFailure) {
         let path = entered
         do {
             _ = try cursor.ascend()
@@ -269,9 +266,12 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
         }
     }
 
-    /// Opens the regular file `name` in `directory`, which listed it as `listed`, and describes it.
+    /// Opens the regular file `name` in `directory`, which listed it as `listed`, and describes it as an entry of
+    /// `type`: a FILE, with its metadata and resource fork, or an INLINE representation's DATA entry, which
+    /// carries its bytes alone.
     private func openFile(
-        _ name: [UInt8], in directory: Int32, listed: FileStatus, depth: UInt32, path: [[UInt8]]
+        _ name: [UInt8], in directory: Int32, listed: FileStatus, depth: UInt32, path: [[UInt8]],
+        as type: EntryHeader.TypeEnum
     ) throws(TreeReadFailure) -> (FileRead, EntryHeader) {
         let descriptor = try Self.system(path) { () throws(TreeFileSystemError) in
             try fileSystem.openFile(name, in: directory)
@@ -286,9 +286,17 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
                     try fileSystem.read(descriptor, into: byte, at: 0)
                 }
             }
-            var header = try header(
-                name, depth: depth, type: .file, status: status, attributesOf: .descriptor(descriptor), path: path)
-            let compressedStorage = try compressedStorage(of: descriptor, status: status, path: path)
+            var header = EntryHeader()
+            let compressedStorage: [UInt8]?
+            if type == .data {
+                header.type = .data
+                compressedStorage = nil
+            } else {
+                header = try self.header(
+                    name, depth: depth, type: .file, status: status, attributesOf: .descriptor(descriptor),
+                    path: path)
+                compressedStorage = try self.compressedStorage(of: descriptor, status: status, path: path)
+            }
             let dataSize: UInt64
             if let compressedStorage {
                 header.decmpfs.attribute = Data(compressedStorage)
@@ -301,8 +309,13 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
                 header.plain.size = dataSize
             }
             let showingCompression = compressedStorage != nil
-            header.resourceForkSize = try Self.system(path) { () throws(TreeFileSystemError) in
-                try fileSystem.resourceForkSize(of: descriptor, showingCompression: showingCompression)
+            var resourceForkSize: UInt64?
+            if type == .file {
+                let forkSize = try Self.system(path) { () throws(TreeFileSystemError) in
+                    try fileSystem.resourceForkSize(of: descriptor, showingCompression: showingCompression)
+                }
+                header.resourceForkSize = forkSize
+                resourceForkSize = forkSize
             }
             let entry = try Self.admit(header, path: path)
             do {
@@ -314,7 +327,7 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
             }
             let read = FileRead(
                 descriptor: descriptor, path: path, status: status, dataSize: Int64(dataSize),
-                resourceForkSize: header.resourceForkSize, showingCompression: showingCompression)
+                resourceForkSize: resourceForkSize, showingCompression: showingCompression)
             return (read, header)
         } catch {
             fileSystem.close(descriptor)
@@ -438,7 +451,8 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
         let status: FileStatus
         /// The bytes of its data: its size, or none when it is read as its compressed storage.
         let dataSize: Int64
-        let resourceForkSize: UInt64
+        /// The resource fork its header declares; nil for a DATA entry, which carries none.
+        let resourceForkSize: UInt64?
         /// Whether the resource fork is read as its compressed storage holds it.
         let showingCompression: Bool
         /// The data's bytes read and holes passed so far.
@@ -449,7 +463,7 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
         var resourceForkOffset: UInt64?
 
         init(
-            descriptor: Int32, path: [[UInt8]], status: FileStatus, dataSize: Int64, resourceForkSize: UInt64,
+            descriptor: Int32, path: [[UInt8]], status: FileStatus, dataSize: Int64, resourceForkSize: UInt64?,
             showingCompression: Bool
         ) {
             self.descriptor = descriptor
@@ -468,6 +482,7 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
         /// bytes.
         mutating func next(on fileSystem: FileSystem) throws(TreeReadFailure) -> TreeEvent? {
             if offset < dataSize { return try nextData(on: fileSystem) }
+            guard let resourceForkSize else { return nil }
             guard let forkOffset = resourceForkOffset else {
                 guard resourceForkSize > 0 else { return nil }
                 resourceForkOffset = 0
@@ -529,16 +544,19 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
             return got == count ? bytes : bytes.prefix(got)
         }
 
-        /// Closes the file, confirming its size, modification time and resource fork are still those its
+        /// Closes the file, confirming its size, modification time and any resource fork are still those its
         /// header declared.
         func finish(on fileSystem: FileSystem) throws(TreeReadFailure) {
             defer { fileSystem.close(descriptor) }
             let showing = showingCompression
-            let (now, forkSize) = try TreeReader.system(path) { () throws(TreeFileSystemError) in
-                (
-                    try fileSystem.status(of: descriptor),
+            let now = try TreeReader.system(path) { () throws(TreeFileSystemError) in
+                try fileSystem.status(of: descriptor)
+            }
+            var forkSize: UInt64?
+            if resourceForkSize != nil {
+                forkSize = try TreeReader.system(path) { () throws(TreeFileSystemError) in
                     try fileSystem.resourceForkSize(of: descriptor, showingCompression: showing)
-                )
+                }
             }
             guard now.size == status.size, now.modificationTime == status.modificationTime,
                 now.isCompressed == status.isCompressed, forkSize == resourceForkSize
@@ -554,5 +572,23 @@ extension Kernova_V2_Timespec {
         self.init()
         seconds = time.seconds
         nanoseconds = UInt32(clamping: time.nanoseconds)
+    }
+}
+
+/// The path a ``TreeReader`` opens an item by: absolute, holding no NUL, which would end it early as a C string,
+/// and its last component naming one entry — not empty, `.` or `..`. That component is held to no length:
+/// the item's own header carries no name, and APFS takes names longer than `PathComponent.maxByteCount`.
+struct ItemRootPath {
+    let bytes: [UInt8]
+    /// The last component: the item's name.
+    let name: [UInt8]
+
+    init?(_ bytes: [UInt8]) {
+        let slash = UInt8(ascii: "/")
+        guard bytes.first == slash, !bytes.contains(0), let last = bytes.lastIndex(of: slash) else { return nil }
+        let name = Array(bytes[(last + 1)...])
+        guard !name.isEmpty, name != [0x2E], name != [0x2E, 0x2E] else { return nil }
+        self.bytes = bytes
+        self.name = name
     }
 }

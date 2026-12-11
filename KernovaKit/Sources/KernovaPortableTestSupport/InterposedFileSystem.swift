@@ -29,14 +29,18 @@ public struct InterposedFileSystem: MutableTreeFileSystem {
     var exclusiveRename: ExclusiveRename
     /// Every write fails with this errno, as a full volume fails it `ENOSPC`.
     var writeFailure: Int32?
+    /// Every read of a file's data fails with this errno.
+    var readFailure: Int32?
 
     /// The volumes as they are, but for the behaviors given.
     public init(
-        dropsCompressedFlags: Bool = false, exclusiveRename: ExclusiveRename = .asTheVolume, writeFailure: Int32? = nil
+        dropsCompressedFlags: Bool = false, exclusiveRename: ExclusiveRename = .asTheVolume, writeFailure: Int32? = nil,
+        readFailure: Int32? = nil
     ) {
         self.dropsCompressedFlags = dropsCompressedFlags
         self.exclusiveRename = exclusiveRename
         self.writeFailure = writeFailure
+        self.readFailure = readFailure
     }
 
     /// Nothing when `dropsCompressedFlags` is set; otherwise as the volume does.
@@ -74,11 +78,12 @@ public struct InterposedFileSystem: MutableTreeFileSystem {
     public func linkTarget(of name: [UInt8], in directory: Int32) throws(TreeFileSystemError) -> [UInt8] {
         try base.linkTarget(of: name, in: directory)
     }
-    /// As the volume does.
+    /// Fails with `readFailure` when it is set; otherwise as the volume does.
     public func read(_ descriptor: Int32, into buffer: UnsafeMutableRawBufferPointer, at offset: Int64)
         throws(TreeFileSystemError) -> Int
     {
-        try base.read(descriptor, into: buffer, at: offset)
+        if let readFailure { throw TreeFileSystemError(code: readFailure) }
+        return try base.read(descriptor, into: buffer, at: offset)
     }
     /// As the volume does.
     public func dataRun(in descriptor: Int32, from offset: Int64) throws(TreeFileSystemError) -> Range<Int64>? {

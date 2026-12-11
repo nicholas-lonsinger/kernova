@@ -82,7 +82,7 @@ extension ClipboardPasteboardReader {
         publisher: ClipboardPasteboardPublisher,
         promises: [any FilePromiseReceiving] = [],
         promiseDestination: @escaping @MainActor () throws -> URL = { throw ClipboardServeError.unavailable },
-        sizeOf: (@Sendable (URL) -> Int)? = { ClipboardDirectory.estimatedByteCount(at: $0) }
+        sizeOf: (@Sendable (URL) -> Int)? = { LocalItem.estimatedByteCount(ofFolderAt: $0.path) }
     ) async -> (reading: ClipboardReading, fileAccess: PasteboardFileAccess?) {
         if let written = publisher.ledger.standingWrite(on: pasteboard) {
             guard written.publisher !== publisher else { return (.ownPublication, nil) }
@@ -103,7 +103,7 @@ extension ClipboardPasteboardReader {
     /// smaller derivative of it. An item that is neither holds nothing.
     public static func readDrop(
         from pasteboard: any ClipboardReadPasteboard, promises: [CalledInFilePromise],
-        sizeOf: (@Sendable (URL) -> Int)? = { ClipboardDirectory.estimatedByteCount(at: $0) }
+        sizeOf: (@Sendable (URL) -> Int)? = { LocalItem.estimatedByteCount(ofFolderAt: $0.path) }
     ) async -> ClipboardHolding {
         await read(pasteboard, promises: promises.map(\.receiver), calledIn: promises, rule: .drop, sizeOf: sizeOf) {
             throw ClipboardServeError.unavailable
@@ -262,11 +262,11 @@ extension ClipboardPasteboardReader {
             let contents: ClipboardRoute?
             switch facts.kind {
             case .folder:
-                route = routes.route(.folder(origin))
+                route = routes.route(.local(origin, .folder))
                 contents = nil
             case .file:
-                route = routes.route(.file(origin))
-                contents = routes.route(.fileContents(origin))
+                route = routes.route(.local(origin, .file))
+                contents = routes.route(.local(origin, .inline))
             }
             let file = ClipboardHeldFile(
                 name: url.lastPathComponent, type: facts.type, kind: facts.kind, isImage: facts.isImage,

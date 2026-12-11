@@ -5,6 +5,7 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import KernovaFileTree
 import KernovaStaging
 import KernovaWire
 
@@ -73,9 +74,9 @@ public protocol ClipboardObservation: AnyObject {}
 
 /// How a platform names the wire's types, and what its clipboard holds.
 public protocol ClipboardTypeVocabulary: Sendable {
-    /// Whether the clipboard holds files and folders: an offer's FILE and FOLDER representations are published only
-    /// where it does.
-    var carriesFiles: Bool { get }
+    /// Whether the far side's FILE and FOLDER representations are published on this clipboard. A read reports the
+    /// files a copy holds whatever this says.
+    var publishesFiles: Bool { get }
     /// Whether the clipboard holds several items at once: where it holds one, an offer is published as its first item
     /// with anything the clipboard carries.
     var carriesSeveralItems: Bool { get }
@@ -94,7 +95,8 @@ public enum ClipboardReading {
     case ownPublication
     /// What the clipboard holds.
     case holds(ClipboardHolding)
-    /// The clipboard holds something whose holder did not answer the read: the X11 owner of the selection.
+    /// The clipboard holds something whose holder did not give what the read asked it for: the X11 owner of the
+    /// selection.
     case unanswered
 }
 
@@ -260,10 +262,25 @@ public protocol ClipboardHoldingSource: AnyObject {
 public enum ClipboardServedRepresentation: Equatable, Sendable {
     /// An INLINE representation's bytes.
     case bytes(Data)
-    /// A FILE representation's regular file. Its own name is not the item's: the offer carries that.
+    /// A regular file: a FILE representation's, or the one an INLINE representation's bytes are read from as the
+    /// pull reads them. Its own name is not the item's: the offer carries that.
     case file(URL)
     /// A FOLDER representation's directory. Its own name is not the item's.
     case folder(URL)
+
+    /// What is at `url` now, served as `storage` names it — a regular file for FILE or INLINE, a directory for
+    /// FOLDER: ``ClipboardServeError/unavailable`` when nothing is there, ``ClipboardServeError/readFailed`` when it
+    /// is not what `storage` names — a symlink is neither a file nor a folder.
+    public static func local(_ url: URL, as storage: Representation.Storage) throws(ClipboardServeError) -> Self {
+        guard let status = try? POSIXTreeFileSystem().status(of: Array(url.path.utf8), in: treeRootDirectory) else {
+            throw .unavailable
+        }
+        switch (storage, status.kind) {
+        case (.file, .regular), (.inline, .regular): return .file(url)
+        case (.folder, .directory): return .folder(url)
+        default: throw .readFailed
+        }
+    }
 }
 
 /// A served representation, and the hold on access its file or folder is read under: whatever reads it keeps the hold

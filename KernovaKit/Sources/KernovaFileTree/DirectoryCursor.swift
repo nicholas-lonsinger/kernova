@@ -16,12 +16,15 @@ public enum DirectoryCursorFailure: Error, Equatable {
 /// once — the current one, and its child or its parent while it moves.
 ///
 /// The cursor owns every descriptor it holds, and closes the last one when it
-/// ends.
+/// ends. It also holds each directory's names still to visit, handing them
+/// out one at a time from where they are stored.
 public struct DirectoryCursor<FileSystem: TreeFileSystem, Frame>: ~Copyable {
     private struct Level {
         let device: UInt64
         let inode: UInt64
-        var frame: Frame
+        let frame: Frame
+        /// The names still to visit, the next one last.
+        var names: [[UInt8]]
     }
 
     /// The file system the cursor's descriptors belong to.
@@ -32,28 +35,32 @@ public struct DirectoryCursor<FileSystem: TreeFileSystem, Frame>: ~Copyable {
     private var ancestors: [Level] = []
 
     /// What the caller keeps for the directory the cursor is at.
-    public var frame: Frame {
-        get { level.frame }
-        set { level.frame = newValue }
-    }
+    public var frame: Frame { level.frame }
 
     /// Whether the cursor is at the directory it started from.
     public var isAtTop: Bool { ancestors.isEmpty }
 
     /// Starts at `descriptor`, an open directory whose status is `status`,
-    /// taking ownership of it.
-    public init(fileSystem: FileSystem, descriptor: Int32, status: FileStatus, frame: Frame) {
+    /// taking ownership of it; `names` are the names in it to visit, the next
+    /// one last.
+    public init(fileSystem: FileSystem, descriptor: Int32, status: FileStatus, names: [[UInt8]], frame: Frame) {
         self.fileSystem = fileSystem
         self.descriptor = descriptor
-        level = Level(device: status.device, inode: status.inode, frame: frame)
+        level = Level(device: status.device, inode: status.inode, frame: frame, names: names)
+    }
+
+    /// The next name to visit in the directory the cursor is at, which it no
+    /// longer holds; nil once none is left.
+    public mutating func nextName() -> [UInt8]? {
+        level.names.popLast()
     }
 
     /// Moves down into `child` — an open directory inside the current one,
-    /// whose status is `status` — taking ownership of it and closing the
-    /// current one.
-    public mutating func descend(into child: Int32, status: FileStatus, frame: Frame) {
+    /// whose status is `status`, holding `names` to visit, the next one last —
+    /// taking ownership of it and closing the current one.
+    public mutating func descend(into child: Int32, status: FileStatus, names: [[UInt8]], frame: Frame) {
         ancestors.append(level)
-        level = Level(device: status.device, inode: status.inode, frame: frame)
+        level = Level(device: status.device, inode: status.inode, frame: frame, names: names)
         let left = descriptor
         descriptor = child
         fileSystem.close(left)

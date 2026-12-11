@@ -55,13 +55,6 @@ public enum TreeRemoval {
         return true
     }
 
-    /// A directory being emptied: its name in its parent, and the names in it
-    /// still to remove.
-    private struct Frame {
-        let name: [UInt8]
-        var pending: [[UInt8]]
-    }
-
     /// Removes everything inside the directory `name` in `directory`, whose
     /// status is `status`, once the directory open is one `isTarget` accepts.
     ///
@@ -77,10 +70,9 @@ public enum TreeRemoval {
             return false
         }
         var cursor = DirectoryCursor(
-            fileSystem: fileSystem, descriptor: top.descriptor, status: top.status,
-            frame: Frame(name: name, pending: top.names))
+            fileSystem: fileSystem, descriptor: top.descriptor, status: top.status, names: top.names, frame: name)
         while true {
-            if let name = cursor.frame.pending.popLast() {
+            if let name = cursor.nextName() {
                 let entry = try fileSystem.status(of: name, in: cursor.descriptor)
                 guard entry.kind == .directory else {
                     try fileSystem.remove(name, in: cursor.descriptor, isDirectory: false)
@@ -91,12 +83,10 @@ public enum TreeRemoval {
                     try fileSystem.remove(name, in: cursor.descriptor, isDirectory: true)
                     continue
                 }
-                cursor.descend(
-                    into: child.descriptor, status: child.status,
-                    frame: Frame(name: name, pending: child.names))
+                cursor.descend(into: child.descriptor, status: child.status, names: child.names, frame: name)
             } else if !cursor.isAtTop {
                 let left = try cursor.ascend()
-                try fileSystem.remove(left.name, in: cursor.descriptor, isDirectory: true)
+                try fileSystem.remove(left, in: cursor.descriptor, isDirectory: true)
             } else {
                 return true
             }

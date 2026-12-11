@@ -31,7 +31,7 @@ public struct TreeReadFailure: Error, Equatable, Sendable {
     /// What about an entry the container format cannot carry.
     public enum NotCarried: Equatable, Sendable {
         /// The item is not what its representation's storage names: a directory for FOLDER, a regular file
-        /// for FILE.
+        /// for FILE or INLINE.
         case rootType(FileKind)
         /// The entry is a FIFO, device, socket, or another type that is not a file, directory or symlink.
         case type(FileKind)
