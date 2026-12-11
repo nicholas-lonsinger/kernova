@@ -145,17 +145,12 @@ package struct ClipboardTransferWording: Equatable {
                 message: "What was copied couldn\u{2019}t be saved on this Mac, so the paste didn\u{2019}t finish.",
                 menuLine: "Clipboard: the paste couldn't be saved on this Mac")
 
-        case (.itemsUnreadable, .copy):
+        // Only a guest's read raises it outside a drop: the Mac's read of its pasteboard always answers.
+        case (.itemsUnreadable, _):
             return ClipboardTransferWording(
                 headline: "Clipboard not copied from \(vm).",
                 message: "The guest couldn\u{2019}t read what was copied, so nothing was copied to the Mac.",
                 menuLine: "Clipboard: the guest's copy couldn't be read")
-
-        case (.itemsUnreadable, _):
-            return ClipboardTransferWording(
-                headline: "Clipboard not copied to \(vm).",
-                message: "The copy couldn\u{2019}t be read, so nothing was sent to the VM.",
-                menuLine: "Clipboard: the copy couldn't be read")
         }
     }
 

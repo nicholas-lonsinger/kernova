@@ -15,9 +15,9 @@ final class PasteboardHolding: ClipboardHoldingSource {
     enum Origin: Sendable {
         /// A type of a pasteboard item, read while the pasteboard still holds what was read.
         case pasteboard(item: Int, type: String)
-        /// The file or folder a copy's pasteboard item `item` names, reached only when served: where the item's file
-        /// URL names it then, or else what the item's file promise — the pasteboard's `promise`th — lands.
-        case copiedFile(item: Int, promise: Int?)
+        /// The file or folder a copy's pasteboard item `item` names by its `public.file-url`, reached only when
+        /// served, where that URL names it then.
+        case copiedFile(item: Int)
         /// A dropped regular file, at the URL the drop's read named, under the grant that read took.
         case file(URL)
         /// A dropped directory, as ``file(_:)`` reaches one.
@@ -30,7 +30,7 @@ final class PasteboardHolding: ClipboardHoldingSource {
     }
 
     /// The access every read of the generation read shares: the grants its reads of file URLs took, held while the
-    /// holding lives. Nil when the holding reaches no file through it.
+    /// holding lives. A copy's always has one; nil for a relayed write's, and for a drop's whose reads took no grant.
     let fileAccess: PasteboardFileAccess?
 
     private let origins: [Origin]
@@ -38,8 +38,6 @@ final class PasteboardHolding: ClipboardHoldingSource {
     private let pasteboard: (any ClipboardReadPasteboard)?
     /// The pasteboard's items as the read fetched them, through which a copied file's URL is read.
     private let items: [any ClipboardPasteboardItemReading]
-    private let promiseDestination: @MainActor () throws -> URL
-    private var calledIn: [Int: Task<URL, any Error>] = [:]
     /// The pasteboard the holding was read from, and its generation then, whether or not it serves from it.
     private let readFrom: (pasteboard: any ClipboardReadPasteboard, generation: ClipboardGeneration)
     /// Watches the pasteboard the holding was read from while anything waits for it to move on.
@@ -50,14 +48,12 @@ final class PasteboardHolding: ClipboardHoldingSource {
     init(
         origins: [Origin], readFrom pasteboard: any ClipboardReadPasteboard, at generation: ClipboardGeneration,
         servingFrom served: (any ClipboardReadPasteboard)?, items: [any ClipboardPasteboardItemReading] = [],
-        promiseDestination: @escaping @MainActor () throws -> URL = { throw ClipboardServeError.unavailable },
         fileAccess: PasteboardFileAccess? = nil
     ) {
         self.origins = origins
         self.fileAccess = fileAccess
         self.pasteboard = served
         self.items = items
-        self.promiseDestination = promiseDestination
         readFrom = (pasteboard, generation)
     }
 
@@ -120,9 +116,9 @@ final class PasteboardHolding: ClipboardHoldingSource {
     /// pasteboard that moved on ends the serve as that move (``ClipboardServeError/movedOn``). A declared type that
     /// yields no bytes while the copy stands, as while the app copying it is still writing them
     /// (docs/research/2026-12-09-pasteboard-copy-stages.md), is a read that failed. A copied file or folder is reached
-    /// as ``servedCopiedFile(_:promise:)`` says. A drop's promise was called in before its pasteboard was read, and
-    /// every serve of a promised file serves what its call-in wrote, waiting for it as long as its source takes, or
-    /// until the task serving it is cancelled. A FILE or FOLDER is read by the item source serving the pull, under the
+    /// as ``servedCopiedFile(_:)`` says. A drop's promise was called in, inside its drag, before its pasteboard was
+    /// read, and every serve of a promised file serves what its call-in wrote, waiting for it as long as its source
+    /// takes, or until the task serving it is cancelled. A FILE or FOLDER is read by the item source serving the pull, under the
     /// access served beside it, which holds the grants the reads of the generation's file URLs took until the serve
     /// ends. What another connection promised is pulled through that connection's puller now. Each is read whole, and
     /// the pull's container holds it to its ceiling.
@@ -140,8 +136,8 @@ final class PasteboardHolding: ClipboardHoldingSource {
             // The item count is part of the generation, so a pasteboard that stands still holds item `index`.
             guard let data else { throw .readFailed }
             return ClipboardServed(.bytes(data))
-        case .copiedFile(let index, let promise):
-            return try await servedCopiedFile(index, promise: promise)
+        case .copiedFile(let index):
+            return try await servedCopiedFile(index)
         case .file(let url):
             return try await served(url, as: .file)
         case .folder(let url):
@@ -168,36 +164,33 @@ final class PasteboardHolding: ClipboardHoldingSource {
     }
 
     /// The file or folder pasteboard item `index` names, while the pasteboard still holds the copy that was read:
-    /// where the item's file URL names it now, named as that URL names it and read from what it resolves to, under
-    /// the access that holds the grant the generation's first read of that URL took; or else what the item's file
-    /// promise `promise` lands, called in on its first serve into a fresh directory from `promiseDestination`.
-    /// Neither, or a file this process cannot open, is a read that failed; the item's other types serve on.
-    private func servedCopiedFile(_ index: Int, promise: Int?) async throws(ClipboardServeError) -> ClipboardServed {
+    /// where the item's `public.file-url` names it now, read from what it resolves to under the access that holds the
+    /// grant the generation's first read of that URL took, and named as
+    /// ``PathComponent/item(named:untitledExtension:)`` names it. The URL is read on the main actor between two
+    /// checks of the pasteboard, and every call on the file — opening it included, a call macOS may hold behind a
+    /// prompt — is made off it. A file this process cannot open, or an item naming none, is a read that failed; the
+    /// item's other types serve on.
+    ///
+    /// The URL is read through the item as the copy's read fetched it, retained from the copy to the serve. AppKit
+    /// advises against that ([`NSPasteboardItem`](https://developer.apple.com/documentation/appkit/nspasteboarditem):
+    /// "Use pasteboard items during a single pasteboard interaction, rather than retaining and reusing them. A
+    /// pasteboard item is only valid until the owner of the pasteboard changes.") and documents what a retained item
+    /// does once the pasteboard moves on: "When a pasteboard item’s owner changes, it becomes stale and its methods
+    /// return an empty array, nil, or false." A read that races the move so reads nothing of what replaced the copy,
+    /// and takes no grant of another copy's file (2026-11-18 pasteboard-file-grants note, observation 13).
+    private func servedCopiedFile(_ index: Int) async throws(ClipboardServeError) -> ClipboardServed {
+        guard let fileAccess, items.indices.contains(index) else { throw .unavailable }
         guard standsOnItsPasteboard else { throw .movedOn }
-        let named = copiedFile(ofItem: index)
+        let string = fileAccess.fileURL(ofItem: index, items[index])
         guard standsOnItsPasteboard else { throw .movedOn }
-        if case .resolved(let url) = named, let fileAccess {
-            fileAccess.keepWhileStanding()
-            let name = url.lastPathComponent
-            let found = await Task.detached { () -> ClipboardServedRepresentation? in
-                guard let source = ClipboardPasteboardReader.readableSource(for: url) else { return nil }
-                return try? Self.served(source, as: .fileOrFolder, named: name)
-            }.value
-            if let found { return ClipboardServed(found, access: fileAccess.retained()) }
-        }
-        guard let promise else { throw .readFailed }
-        return ClipboardServed(try await Self.served(landing: callIn(promise), as: .fileOrFolder))
-    }
-
-    /// What pasteboard item `index` names as a file now, its `public.file-url` read through the item as the read
-    /// fetched it, into the access every read of the generation shares, whose first read of it takes its grant. An
-    /// item fetched before the pasteboard moved on reads nothing of what replaced it (2026-11-18 pasteboard-file-grants
-    /// note, observation 13), so a read that races the move takes no grant of another copy's file. Not read until a
-    /// serve asks for it.
-    private func copiedFile(ofItem index: Int) -> ClipboardPasteboardReader.FileURLResolution {
-        guard items.indices.contains(index), let fileAccess else { return .notAFile }
-        let item = items[index]
-        return ClipboardPasteboardReader.fileURLResolution(in: item) { fileAccess.fileURL(ofItem: index, item) }
+        guard let string, let url = URL(string: string), url.isFileURL else { throw .readFailed }
+        fileAccess.keepWhileStanding()
+        let found = await Task.detached { () -> ClipboardServedRepresentation? in
+            guard let source = ClipboardPasteboardReader.readableSource(for: url) else { return nil }
+            return try? Self.served(source, as: .fileOrFolder, named: url.lastPathComponent)
+        }.value
+        guard let found else { throw .readFailed }
+        return ClipboardServed(found, access: fileAccess.retained())
     }
 
     /// The dropped file or folder at `url`, served as `storage` names it, off the main actor, under the access the
@@ -209,24 +202,6 @@ final class PasteboardHolding: ClipboardHoldingSource {
             Result { () throws(ClipboardServeError) in try Self.served(url, as: storage) }
         }.value.get()
         return ClipboardServed(served, access: fileAccess?.retained())
-    }
-
-    /// The call-in of the pasteboard's promise `index`, started on its first serve, its receivers read while the
-    /// pasteboard still holds the copy that was read: the first file it lands is the item.
-    private func callIn(_ index: Int) throws(ClipboardServeError) -> Task<URL, any Error> {
-        if let task = calledIn[index] { return task }
-        guard standsOnItsPasteboard else { throw .movedOn }
-        let receivers = readFrom.pasteboard.filePromiseReceivers
-        guard standsOnItsPasteboard else { throw .movedOn }
-        guard receivers.indices.contains(index) else { throw .readFailed }
-        let task: Task<URL, any Error>
-        do {
-            task = CalledInFilePromise.callIn(receivers[index], into: try promiseDestination()).files[0].landed
-        } catch {
-            task = Task { throw error }
-        }
-        calledIn[index] = task
-        return task
     }
 
     /// The file `landing` lands, once it has, served as `storage` names it: `.readFailed` once the calling task
@@ -270,19 +245,20 @@ final class PasteboardHolding: ClipboardHoldingSource {
         }
     }
 
-    /// `url` served as `storage` names it, a FILE_OR_FOLDER under `name` — `url`'s own last component when nil — or
-    /// why it cannot be.
+    /// `url` served as `storage` names it, a FILE_OR_FOLDER under `name` — `url`'s own last component when nil — as
+    /// ``PathComponent/item(named:untitledExtension:)`` names an item of its content type, or why it cannot be.
     nonisolated private static func served(
         _ url: URL, as storage: Representation.Storage, named name: String? = nil
     ) throws(ClipboardServeError) -> ClipboardServedRepresentation {
-        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey]) else {
-            throw .unavailable
-        }
+        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .contentTypeKey])
+        else { throw .unavailable }
         switch storage {
         case .file where values.isRegularFile == true: return .file(url)
         case .folder where values.isDirectory == true: return .folder(url)
         case .fileOrFolder where values.isRegularFile == true || values.isDirectory == true:
-            return .item(url, name: name ?? url.lastPathComponent)
+            let type = values.contentType.map { TypeDescriptor(appleUTI: $0.identifier) }
+            let untitled = type.flatMap(PasteboardTypeVocabulary().filenameExtension(for:))
+            return .item(url, name: .item(named: name ?? url.lastPathComponent, untitledExtension: untitled))
         default: throw .readFailed
         }
     }

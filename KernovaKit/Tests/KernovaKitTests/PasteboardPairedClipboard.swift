@@ -18,8 +18,7 @@ final class PasteboardPairedClipboard: PairedClipboard {
 
     init(label: String, staging: ProcessStagingRoot) {
         clipboard = NSPasteboardClipboard(
-            pasteboard: pasteboard, stagingLabel: label, stagingRoot: staging,
-            providerRegistry: LazyClipboardProviderRegistry(), ledger: ClipboardWriteLedger())
+            pasteboard: pasteboard, providerRegistry: LazyClipboardProviderRegistry(), ledger: ClipboardWriteLedger())
     }
 
     var holding: PairedClipboardHolding {

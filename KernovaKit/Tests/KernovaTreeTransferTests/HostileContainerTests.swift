@@ -73,7 +73,8 @@ struct HostileContainerTests {
             }
         }
 
-        /// POSIX takes one component of 1 to 255 bytes, never `.`, `..`, `/` or NUL; 256 bytes is one too many.
+        /// The protocol carries one component of 1 to 255 bytes, its limit and not a file system's, never `.`, `..`,
+        /// `/` or NUL; 256 bytes is one too many.
         static let all: [Self] =
             [[], bytes("."), bytes(".."), bytes("a/b"), [0x61, 0x00, 0x62], [UInt8](repeating: 0x61, count: 256)]
             .flatMap { invalid($0) }

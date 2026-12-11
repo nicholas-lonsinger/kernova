@@ -285,12 +285,6 @@ package struct DecodingItemSink {
     /// The landing a sink takes a representation as unless its owner holds it in memory.
     package static let landing = ItemLanding.staged(directory: "/sim", name: .keepingBoth(Data("item".utf8)))
 
-    /// The landing a sink takes a representation of `storage` as unless its owner holds it in memory: under the
-    /// name its container's root carries for a FILE_OR_FOLDER, `landing` for any other.
-    package static func landing(of storage: Representation.Storage) -> ItemLanding {
-        storage == .fileOrFolder ? .staged(directory: "/sim", name: .carriedByRoot) : landing
-    }
-
     private mutating func terminate(_ id: ItemPullID) {
         if !begun.contains(id) { violations.append("pull \(id.stream.rawValue) ended, never begun") }
         if !terminated.insert(id).inserted { violations.append("pull \(id.stream.rawValue) ended twice") }

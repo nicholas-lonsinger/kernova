@@ -36,5 +36,25 @@ struct TreeReaderTests {
         #expect(throws: expected) { while try reader.next() != nil {} }
         #expect(throws: expected) { try reader.next() }
     }
+
+    #if canImport(Darwin)
+    /// APFS holds a name of 304 bytes (100 three-byte characters and `.txt`); the protocol carries no more than 255.
+    @Test("an item whose own name is longer than the protocol carries is read under the name it is carried by")
+    func itemNamedPastTheProtocolLimitIsRead() throws {
+        let bench = try FidelityBench()
+        let name = bytes(String(repeating: "\u{4E2D}", count: 100) + ".txt")
+        try bench.makeFile([name], Data("x".utf8))
+        let reader = try TreeReader(
+            fileSystem: bench.fileSystem, root: bench.path([name]),
+            accepting: ContainerAcceptance(
+                storage: .fileOrFolder, byteCeiling: 1 << 30, decmpfsTypes: [], acceptsLZ4: false),
+            naming: bytes("Untitled.txt"))
+        guard case .beginFile(let header)? = try reader.next() else {
+            Issue.record("expected the file's entry")
+            return
+        }
+        #expect(header.name == Data(bytes("Untitled.txt")))
+    }
+    #endif
 }
 #endif

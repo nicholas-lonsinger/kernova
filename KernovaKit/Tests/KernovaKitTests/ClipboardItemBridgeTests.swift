@@ -50,7 +50,7 @@ struct ClipboardItemBridgeTests {
                 case .file(let url)?, .folder(let url)?, .item(let url, _)?:
                     // A FILE_OR_FOLDER is named by what serves it, as its container's root entry names it.
                     var name = offered
-                    if case .item(_, let served)? = served { name = served }
+                    if case .item(_, let served)? = served { name = String(decoding: served.bytes, as: UTF8.self) }
                     let destination = stagingRoot.url.appendingPathComponent(name)
                     let copied = (try? FileManager.default.copyItem(at: url, to: destination)) != nil
                     completion(copied ? destination : nil)
@@ -126,15 +126,7 @@ struct ClipboardItemBridgeTests {
     }
 
     private func readOffer(_ pasteboard: FakePasteboard) throws -> ClipboardLocalOffer {
-        let promiseFolder = try directory("promises")
-        let outcome = Self.copyOffer(
-            ClipboardPasteboardReader.readCopy(
-                from: pasteboard, publisher: .elsewhere(),
-                promiseDestination: {
-                    let folder = promiseFolder.appendingPathComponent(UUID().uuidString)
-                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                    return folder
-                }))
+        let outcome = Self.copyOffer(ClipboardPasteboardReader.readCopy(from: pasteboard, publisher: .elsewhere()))
         guard case .offer(let source)? = outcome else {
             Issue.record("expected an offer, got \(String(describing: outcome))")
             throw CancellationError()
@@ -199,7 +191,7 @@ struct ClipboardItemBridgeTests {
         await #expect(throws: ClipboardServeError.movedOn) {
             try await source.served(item: 0, representation: 0)
         }
-        #expect(pasteboard.residentReads.isEmpty)
+        #expect(pasteboard.reads.isEmpty)
     }
 
     @Test("a copied file pulled after the pasteboard moved on is refused as moved on, reaching nothing of the next")
@@ -217,8 +209,25 @@ struct ClipboardItemBridgeTests {
         await #expect(throws: ClipboardServeError.movedOn) {
             try await source.served(item: 0, representation: 0)
         }
-        #expect(pasteboard.residentReads.isEmpty)
+        #expect(pasteboard.reads.isEmpty)
         #expect([copied, next].map(pasteboard.sandbox.grants(of:)) == [0, 0])
+    }
+
+    /// APFS holds a name of 304 bytes (100 three-byte characters and `.txt`); the protocol carries no more than 255.
+    @Test("a copied file named longer than the protocol carries is served as Untitled with its type's extension")
+    func copiedFileNamedPastTheProtocolLimitIsServedUntitled() async throws {
+        let copied = try directory("long").appendingPathComponent(String(repeating: "\u{4E2D}", count: 100) + ".txt")
+        try Data("long".utf8).write(to: copied)
+        let pasteboard = FakePasteboard()
+        pasteboard.setFiles([copied])
+        let source = try readOffer(pasteboard)
+
+        guard case .item(let url, let name) = try await source.served(item: 0, representation: 0) else {
+            Issue.record("expected the copied file")
+            return
+        }
+        #expect(name.bytes == Array("Untitled.txt".utf8))
+        #expect(try Data(contentsOf: url) == Data("long".utf8))
     }
 
     // MARK: - Promises
@@ -233,31 +242,18 @@ struct ClipboardItemBridgeTests {
         return pasteboard
     }
 
-    @Test("a promise is offered promised, called in only on its first pull, and served from that call-in after")
-    func promiseRoundTrips() async throws {
-        let receiver = FakeFilePromiseReceiver(name: "photo.png", fileType: "public.png", contents: .file(pngBytes))
-
+    @Test("a copied item naming its file only through a promise offers its other types and never asks for the file")
+    func copiedPromiseOffersNoFile() async throws {
         let pasteboard = FakePasteboard()
-        pasteboard.setFilePromise(receiver)
+        pasteboard.setItem(
+            NSFilePromiseReceiver.readableDraggedTypes.map { (type: .init($0), data: Data()) }
+                + [(type: .png, data: pngBytes)])
+
         let source = try readOffer(pasteboard)
-        let representation = try #require(single(source).first)
-        #expect(representation.promised)
-        #expect(representation.storage == .fileOrFolder)
-        #expect(representation.name.isEmpty)
-        #expect(receiver.callIns == 0)
 
-        let published = try publish(source)
-        defer { published.registry.releaseAllForTesting() }
-        let landed = try #require(try await published.pasteFile())
-        #expect(landed.lastPathComponent == "photo.png")
-        #expect(try Data(contentsOf: landed) == pngBytes)
-
-        guard case .item(let again, "photo.png") = try await source.served(item: 0, representation: 0) else {
-            Issue.record("expected the promised file")
-            return
-        }
-        #expect(try Data(contentsOf: again) == pngBytes)
-        #expect(receiver.callIns == 1)
+        #expect(single(source).map(\.storage) == [.inline])
+        #expect(try await source.served(item: 0, representation: 0) == .bytes(pngBytes))
+        #expect(pasteboard.reads == [.type(.png)])
     }
 
     // MARK: - Drops

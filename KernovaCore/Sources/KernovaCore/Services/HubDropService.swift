@@ -344,7 +344,7 @@ package final class HubDropService: Sendable {
         case .file(let url), .folder(let url):
             return .init(.success(.tree(path: url.path)), access: served.access)
         case .item(let url, let name):
-            return .init(.success(.tree(path: url.path, name: Data(name.utf8))), access: served.access)
+            return .init(.success(.tree(path: url.path, name: Data(name.bytes))), access: served.access)
         case .bytes(let data):
             return .init(.success(.inline(data)))
         }

@@ -16,6 +16,16 @@ public final class FakeSandbox: Sendable {
         var readGeneration = 0
         /// The items whose file URL was read in `readGeneration`.
         var readItems: Set<Int> = []
+        /// The counts of grants ``SandboxFileGrants`` has yet to make, under ``Settling/whenTold``.
+        var settles: [@Sendable () -> Void] = []
+    }
+
+    /// When ``fileGrants`` counts each grant it holds.
+    public enum Settling: Sendable {
+        /// As the grant is taken, on the thread taking it.
+        case immediately
+        /// Only at ``settle()``, every grant still to be counted.
+        case whenTold
     }
 
     private let state: Locked<State>
@@ -27,8 +37,8 @@ public final class FakeSandbox: Sendable {
     /// answers that it did.
     public let fileGrants: SandboxFileGrants
 
-    /// A sandbox granting nothing yet.
-    public init() {
+    /// A sandbox granting nothing yet, whose grants ``fileGrants`` counts as `settling` says.
+    public init(settling: Settling = .immediately) {
         let state = Locked(State())
         let changed = AsyncGate()
         self.state = state
@@ -48,7 +58,22 @@ public final class FakeSandbox: Sendable {
                         state.counts[path] = count - 1
                     }
                     changed.notify()
+                },
+                settle: { count in
+                    switch settling {
+                    case .immediately: count()
+                    case .whenTold: state.withLock { $0.settles.append(count) }
+                    }
                 }))
+    }
+
+    /// Makes every count of a grant ``fileGrants`` has yet to make, in the order they were taken.
+    public func settle() {
+        let settles = state.withLock { state in
+            defer { state.settles = [] }
+            return state.settles
+        }
+        for count in settles { count() }
     }
 
     /// A pasteboard read took a grant of `url`'s path.

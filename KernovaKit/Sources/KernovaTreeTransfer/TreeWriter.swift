@@ -85,6 +85,9 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
 
     /// The bytes the entries landed so far declare their chunks carry: `TreeEventSequence.declaredBytes`.
     var declaredByteCount: UInt64 { sequence.declaredBytes }
+
+    /// What the root entry declares, once landed: `TreeEventSequence.root`.
+    var declaredRoot: TreeRoot? { sequence.root }
     /// Whether the item's own entry was created under ``stagingName``, which a failure then removes.
     private var stagingCreated = false
     /// The identity of the item's own entry, once created.

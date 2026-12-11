@@ -74,7 +74,7 @@ struct ClipboardEndTests {
         try await pair.settle()
 
         #expect(pair.wire?.opened(.host).last?.items.count == 2)
-        #expect(pasteboard.residentReads.isEmpty)
+        #expect(pasteboard.reads.isEmpty)
         #expect([photo, document].map(pasteboard.sandbox.grants(of:)) == [0, 0])
     }
 

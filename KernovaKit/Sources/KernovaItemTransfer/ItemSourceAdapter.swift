@@ -140,7 +140,9 @@ public final class ItemSourceAdapter<FileSystem: TreeFileSystem & Sendable>: Ite
         let count = min(maxBytes, serve.pending.count)
         let bytes = Data(serve.pending.prefix(count))
         serve.pending = Data(serve.pending.dropFirst(count))
-        let progress = ItemServeProgress(read: serve.encoder.admittedBytes, declared: serve.encoder.declaredBytes)
+        let progress = ItemServeProgress(
+            read: serve.encoder.admittedBytes, declared: serve.encoder.declaredBytes,
+            root: ItemRootDeclaration(declaring: serve.encoder.root))
         reporter.report(.bytes(id, bytes, progress))
     }
 
@@ -266,6 +268,14 @@ final class InlineEvents: TreeEventSource {
         guard !ended else { return nil }
         ended = true
         return .end
+    }
+}
+
+extension ItemRootDeclaration {
+    /// What `root` declares; nil before the root entry has crossed.
+    init?(declaring root: TreeRoot?) {
+        guard let root else { return nil }
+        self.init(name: root.name, declaresWhole: root.declaresWhole)
     }
 }
 #endif

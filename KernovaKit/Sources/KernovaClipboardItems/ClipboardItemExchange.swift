@@ -264,7 +264,7 @@ public final class ClipboardItemExchange {
         if let reports {
             let served = ClipboardOfferServes(
                 items: source.items, concealed: source.concealed, readouts: reports.readouts(),
-                withdraw: { [weak self] in self?.servesCancelled(token) })
+                pasteLimit: pasteCeiling, withdraw: { [weak self] in self?.servesCancelled(token) })
             offerServes.withLock { $0[token] = served }
         }
         let held = self.request?.token
@@ -539,7 +539,7 @@ public final class ClipboardItemExchange {
             case .file(let url), .folder(let url):
                 return .init(.success(.tree(path: url.path)), access: served.access)
             case .item(let url, let name):
-                return .init(.success(.tree(path: url.path, name: Data(name.utf8))), access: served.access)
+                return .init(.success(.tree(path: url.path, name: Data(name.bytes))), access: served.access)
             }
         } catch {
             switch error {

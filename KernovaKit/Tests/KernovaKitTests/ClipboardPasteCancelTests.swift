@@ -155,8 +155,7 @@ struct ClipboardPasteCancelTests {
         let clock = GatedEngineClock()
         let link = HeldPullLink(items: Self.items)
         let clipboard = NSPasteboardClipboard(
-            pasteboard: pasteboard, stagingLabel: "paste-cancel", stagingRoot: staging.root,
-            providerRegistry: LazyClipboardProviderRegistry(), ledger: ClipboardWriteLedger())
+            pasteboard: pasteboard, providerRegistry: LazyClipboardProviderRegistry(), ledger: ClipboardWriteLedger())
         let end = ClipboardEnd<ClipboardHost>(
             clipboard: clipboard, gate: .everyCopy, stagingLabel: "paste-cancel", stagingRoot: staging.root,
             pasteCeiling: { ClipboardPasteLimit.defaultBytes },

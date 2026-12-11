@@ -69,6 +69,8 @@ public struct TreeEventSequence: Sendable {
     /// The bytes the entries admitted declare their chunks carry, data and resource fork: what `counts.bytes`
     /// reaches once each has all its bytes.
     public private(set) var declaredBytes: UInt64 = 0
+    /// What the root entry declares, once it is admitted.
+    public private(set) var root: TreeRoot?
     /// Whether `end` was admitted.
     public private(set) var isEnded = false
     /// The logical bytes the entries so far land, which the byte ceiling bounds.
@@ -146,6 +148,9 @@ public struct TreeEventSequence: Sendable {
         landedBytes = try acceptance.admitLanding(entry, after: landedBytes)
         // An entry carries no more than it lands, so the sum stays within the landed bytes just bounded.
         declaredBytes += entry.carriedByteCount
+        if counts.entries == 0 {
+            root = TreeRoot(name: header.name, declaresWhole: header.type == .file || header.type == .data)
+        }
         counts.entries += 1
         switch header.type {
         case .directory: enteredDirectories += 1
@@ -199,4 +204,12 @@ public struct TreeEventSequence: Sendable {
         case .unspecified, .UNRECOGNIZED: false
         }
     }
+}
+
+/// What a stream's root entry declares of its item: the name it carries — a FILE_OR_FOLDER's own, empty for every
+/// other storage — and whether the bytes it declares are all the item carries, as a file's or a DATA entry's are, and
+/// a directory's, whose entries declare theirs as they come, are not.
+public struct TreeRoot: Sendable, Equatable {
+    public let name: Data
+    public let declaresWhole: Bool
 }

@@ -11,9 +11,9 @@ import Testing
 
 @testable import KernovaPasteboard
 
-/// The guest's clipboard over the session peer's CLIPBOARD items: when its copies are offered to the host, what
-/// becomes of the host's offers, and what the menu shows of the connection — over a fake pasteboard only the test
-/// polls and a link recording what it is asked to send.
+/// The guest's clipboard over the session peer's CLIPBOARD items: what becomes of the host's offers, and what the
+/// menu shows of the connection — over a fake pasteboard only the test polls and a link recording what it is asked
+/// to send.
 @Suite("GuestClipboard", .caseScoped)
 @MainActor
 struct GuestClipboardTests {
@@ -34,19 +34,6 @@ struct GuestClipboardTests {
         PolicySnapshot([
             ClipboardPolicyValue(maxPasteBytes: UInt64(maxPasteBytes), passthrough: on).policy(enabled: true)
         ])
-    }
-
-    /// Opens the gate on `link`: on the console, passthrough on, the connection usable.
-    private func openGate(_ rig: Rig, _ link: RecordingLink) async throws {
-        rig.clipboard.peer.setOnConsole(true)
-        rig.clipboard.peer.apply(Self.policy(passthrough: true))
-        rig.clipboard.peer.end.linkChanged(link)
-        try await drainMainQueue()
-    }
-
-    /// A tick of the pasteboard's watch.
-    private func poll(_ rig: Rig) {
-        ClipboardPasteboardWatch.pollForTesting(rig.pasteboard)
     }
 
     private static func token(_ byte: UInt8) -> Data { Data(repeating: byte, count: 16) }
@@ -107,81 +94,5 @@ struct GuestClipboardTests {
         try await receiveHostOffer(rig, link, token: Self.token(8))
         _ = try await offCooperativePool { pasteboard.invokeProvider(forType: type) }
         #expect(link.ceilings == [UInt64(first), UInt64(raised)])
-    }
-
-    // MARK: - Serving the host's pulls
-
-    /// A promise whose call-in the test hears.
-    @MainActor
-    private final class HeardPromise: FilePromiseReceiving {
-        let promise: FakeFilePromiseReceiver
-        let calledIn = AsyncGate()
-
-        init(_ name: String) {
-            promise = FakeFilePromiseReceiver(
-                files: [(name, .file(Data(name.utf8)))], fileType: "public.png", deferred: true)
-        }
-
-        var fileNames: [String] { promise.fileNames }
-        var fileTypes: [String] { promise.fileTypes }
-        var callIns: Int { promise.callIns }
-
-        func receivePromisedFiles(
-            atDestination destination: URL, options: [AnyHashable: Any], operationQueue: OperationQueue,
-            reader: @escaping (URL, (any Error)?) -> Void
-        ) {
-            promise.receivePromisedFiles(
-                atDestination: destination, options: options, operationQueue: operationQueue, reader: reader)
-            calledIn.notify()
-        }
-    }
-
-    @Test("A pull waiting on a promise's call-in ends when the pull ends, and when its offer does")
-    func callInWaitEndsWithItsPullOrOffer() async throws {
-        let rig = rig()
-        let link = RecordingLink()
-        try await openGate(rig, link)
-        let end = rig.clipboard.peer.end
-        func id(_ stream: UInt32) -> ItemPullID {
-            ItemPullID(generation: ConnectionGeneration(rawValue: 1), stream: StreamID(rawValue: stream))
-        }
-        func pull(_ stream: UInt32, of offer: ItemOffer) -> BlockingCall<Result<ItemContent, WireError>> {
-            var request = PullRequest()
-            request.token = offer.token
-            let id = id(stream)
-            return BlockingCall { [request] in end.content(id, request) }
-        }
-        func failure(_ result: Result<ItemContent, WireError>) -> ErrorCode? {
-            if case .failure(let error) = result { error.code } else { nil }
-        }
-        /// Copies `promise` in the guest and returns its offer.
-        func offered(_ promise: HeardPromise) async throws -> ItemOffer {
-            let offered = link.offers.count
-            rig.pasteboard.setFilePromise(promise)
-            poll(rig)
-            try await link.changed.wait { link.offers.count == offered + 1 }
-            return try #require(link.offers.last)
-        }
-
-        // The source never delivers: each pull waits on the call-in until something ends it.
-        let first = HeardPromise("a.png")
-        let offer = try await offered(first)
-        let ended = pull(2, of: offer)
-        try await first.calledIn.wait { first.callIns == 1 }
-        end.deliver(.serveEnded(.clipboard, id(2), PullRequest(), .closed(.connectionLost)), on: link)
-        #expect(failure(try await ended.returned()) == .cancelled)
-
-        // A pull whose end came before its content was asked for is not served at all.
-        end.deliver(.serveEnded(.clipboard, id(4), PullRequest(), .closed(.connectionLost)), on: link)
-        try await drainMainQueue()
-        #expect(failure(try await pull(4, of: offer).returned()) == .cancelled)
-
-        let second = HeardPromise("b.png")
-        let replacing = try await offered(second)
-        let withdrawn = pull(6, of: replacing)
-        try await second.calledIn.wait { second.callIns == 1 }
-        end.deliver(
-            .offerEnded(.clipboard, .local, token: replacing.token, .resetLocally(WireError(.cancelled))), on: link)
-        #expect(failure(try await withdrawn.returned()) == .itemOfferStale)
     }
 }

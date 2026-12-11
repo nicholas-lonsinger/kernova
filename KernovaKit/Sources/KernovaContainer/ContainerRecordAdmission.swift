@@ -42,6 +42,9 @@ public struct ContainerRecordAdmission {
     /// The bytes the entries admitted so far declare their chunks carry: `TreeEventSequence.declaredBytes`.
     public var declaredBytes: UInt64 { grammar.sequence.declaredBytes }
 
+    /// What the root entry declares, once admitted: `TreeEventSequence.root`.
+    public var root: TreeRoot? { grammar.sequence.root }
+
     /// The header record of the next entry.
     ///
     /// - Parameter header: The entry, at its depth in pre-order.

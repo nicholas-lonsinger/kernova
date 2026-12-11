@@ -256,9 +256,9 @@ public enum ClipboardServedRepresentation: Equatable, Sendable {
     case file(URL)
     /// A FOLDER representation's directory. Its own name is not the item's.
     case folder(URL)
-    /// A FILE_OR_FOLDER representation's regular file or directory, and the item's name, which the offer does not
-    /// carry.
-    case item(URL, name: String)
+    /// A FILE_OR_FOLDER representation's regular file or directory, and the name its container's root carries, which
+    /// the offer does not (``PathComponent/item(named:untitledExtension:)``).
+    case item(URL, name: PathComponent)
 }
 
 /// A served representation, and the hold on access its file or folder is read under: whatever reads it keeps the hold

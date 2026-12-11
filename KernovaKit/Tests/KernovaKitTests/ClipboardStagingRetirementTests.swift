@@ -53,7 +53,7 @@ struct ClipboardStagingRetirementTests {
         await reclaim(under: parent, clipboard: clipboard)
 
         #expect(clipboard.changeCount == copiedAt)
-        #expect(!clipboard.residentReads.contains(.fileURL))
+        #expect(!clipboard.reads.contains(.type(.fileURL)))
     }
 
     @Test(

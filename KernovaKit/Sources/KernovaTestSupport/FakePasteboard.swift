@@ -25,8 +25,16 @@ public final class FakePasteboard: ClipboardPasteboard, Sendable {
         var residents: [[(type: NSPasteboard.PasteboardType, data: Data?)]] = []
         /// Bytes a fired provider resolved, which a promised item serves from.
         var resolved: [NSPasteboard.PasteboardType: Data] = [:]
-        /// Every type a resident item was read for, in order.
-        var reads: [NSPasteboard.PasteboardType] = []
+        /// Every read of the pasteboard beyond its change count, its items and their types, in order.
+        var reads: [FakePasteboard.Read] = []
+    }
+
+    /// A read of the pasteboard beyond its change count, its items and their types.
+    public enum Read: Equatable, Sendable {
+        /// A resident item's bytes of this type, read as data or as a string.
+        case type(NSPasteboard.PasteboardType)
+        /// Its file promises (``filePromiseReceivers``).
+        case filePromiseReceivers
     }
 
     private let writer = FakeWritePasteboard()
@@ -72,7 +80,7 @@ public final class FakePasteboard: ClipboardPasteboard, Sendable {
             return FakePasteboardItem(
                 types: representations.map(\.type), bytes: written,
                 onRead: { type in
-                    state.withLock { $0.reads.append(type) }
+                    state.withLock { $0.reads.append(.type(type)) }
                     guard type == .fileURL, let file else { return }
                     sandbox.read(fileURL: file, ofItem: index, at: fetchedAt)
                 },
@@ -83,14 +91,16 @@ public final class FakePasteboard: ClipboardPasteboard, Sendable {
     /// The grants ``sandbox`` counts.
     public var fileGrants: SandboxFileGrants { sandbox.fileGrants }
 
-    /// The receiver ``setFilePromise(_:)`` placed last, or none.
-    @MainActor public var filePromiseReceivers: [any FilePromiseReceiving] { promiseReceivers }
+    /// None: a read of them is recorded (``reads``).
+    @MainActor public var filePromiseReceivers: [any FilePromiseReceiving] {
+        state.withLock { $0.reads.append(.filePromiseReceivers) }
+        return []
+    }
 
-    @MainActor private var promiseReceivers: [any FilePromiseReceiving] = []
-
-    /// Every type the user's own copy was read for — as data or as a string —
-    /// in the order read, for a test proving what was read when.
-    public var residentReads: [NSPasteboard.PasteboardType] { state.withLock { $0.reads } }
+    /// Every read of the pasteboard beyond its change count, its items and their types — a type of the user's own
+    /// copy read as data or as a string, its file promises — in the order read, for a test proving what was read
+    /// when.
+    public var reads: [Read] { state.withLock { $0.reads } }
 
     // MARK: - Promised writes
 
@@ -206,23 +216,6 @@ public final class FakePasteboard: ClipboardPasteboard, Sendable {
     @discardableResult
     public func setFiles(_ urls: [URL]) -> Bool {
         setItems(urls.map { [(type: .fileURL, data: Data($0.absoluteString.utf8))] })
-    }
-
-    /// Places one item carrying a file promise and nothing else — a Photos
-    /// drag's shape, which `NSFilePromiseReceiver` reads a receiver from.
-    @discardableResult
-    public func setFilePromise() -> Bool {
-        setItem(NSFilePromiseReceiver.readableDraggedTypes.map { (type: .init($0), data: Data()) })
-    }
-
-    /// Places one item carrying `receiver`'s file promise and nothing else, `receiver` the receiver every later
-    /// read of the pasteboard's promises yields.
-    @MainActor
-    @discardableResult
-    public func setFilePromise(_ receiver: any FilePromiseReceiving) -> Bool {
-        setFilePromise()
-        promiseReceivers = [receiver]
-        return true
     }
 
     /// Replaces the resident item with a single text representation —

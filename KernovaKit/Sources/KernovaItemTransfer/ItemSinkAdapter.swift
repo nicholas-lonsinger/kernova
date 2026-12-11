@@ -39,9 +39,13 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
         var landing: ItemLandingProgress {
             switch self {
             case .receiving(let receiver):
-                ItemLandingProgress(landed: receiver.landedByteCount, declared: receiver.declaredByteCount)
+                ItemLandingProgress(
+                    landed: receiver.landedByteCount, declared: receiver.declaredByteCount,
+                    root: ItemRootDeclaration(declaring: receiver.root))
             case .inline(let receiver):
-                ItemLandingProgress(landed: UInt64(receiver.bytes.count), declared: receiver.declaredBytes)
+                ItemLandingProgress(
+                    landed: UInt64(receiver.bytes.count), declared: receiver.declaredBytes,
+                    root: ItemRootDeclaration(declaring: receiver.root))
             case .refused:
                 .none
             }
@@ -280,6 +284,9 @@ struct InlineReceiver {
 
     /// The bytes the DATA entry declares, once its header decoded.
     var declaredBytes: UInt64 { decoder.declaredBytes }
+
+    /// What the DATA entry declares, once its header decoded.
+    var root: TreeRoot? { decoder.root }
 
     init(accepting acceptance: ContainerAcceptance, budget: ByteBudget? = nil) {
         decoder = ContainerDecoder(accepting: acceptance)

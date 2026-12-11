@@ -36,6 +36,9 @@ public final class TreeReceiver<FileSystem: MutableTreeFileSystem> {
     /// each has all its bytes.
     public var declaredByteCount: UInt64 { writer.declaredByteCount }
 
+    /// What the root entry declares, once landed.
+    public var root: TreeRoot? { writer.declaredRoot }
+
     /// A receiver landing what `acceptance` admits in `destination`, as the item `name`.
     ///
     /// - Parameters:

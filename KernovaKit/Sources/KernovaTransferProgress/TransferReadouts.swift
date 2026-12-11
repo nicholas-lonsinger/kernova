@@ -33,7 +33,8 @@ extension TransferReadouts {
     /// (``ClipboardTransferOperation/finishWhenIdle()``) or as its owner ends it, and the next pull starts the next
     /// one, which becomes `run`. A new run is floored at `unlanded()`, the size estimate of each item the owner has
     /// yet to land, so its bar measures them all from its first pull and counts nothing an earlier run landed; an
-    /// estimate of 0, which may mean unknown, leaves it counting files.
+    /// estimate of 0, which may mean unknown, leaves it counting files until each of them knows its size, as its
+    /// landing declares it (``ClipboardTransferOperation/unitProgressed(id:landed:declared:declaredWhole:name:)``).
     ///
     /// A run of a `concealed` offer counts its items alone: it holds no byte figure and no name, so neither its
     /// readout nor a line it logs says how long a password is.
@@ -52,8 +53,8 @@ extension TransferReadouts {
         let estimates = unlanded()
         let started = ClipboardTransferOperation(
             gesture: gesture, direction: direction, peerName: peerName,
-            expectedBytes: concealed ? nil : ClipboardTransferOperation.expectedBytes(estimates: estimates),
-            expectedItems: estimates.count, revealDelay: revealDelay, clock: clock,
+            expectedBytes: ClipboardTransferOperation.expectedBytes(estimates: estimates),
+            expectedItems: estimates.count, concealed: concealed, revealDelay: revealDelay, clock: clock,
             onCancelRequested: onCancelRequested, reporter: reporter)
         started.unitBegan(id: unit, expectedBytes: estimate, name: name)
         run = started

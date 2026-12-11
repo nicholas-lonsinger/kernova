@@ -217,12 +217,15 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         link.releaseOffer(token)
     }
 
-    /// The pull `id` of this offer landed further, as `landing` says.
+    /// The pull `id` of this offer landed further, as `landing` says: a FILE_OR_FOLDER's name and, for a file, its
+    /// size are what its container's root declares.
     func advanced(_ id: ItemPullID, _ landing: ItemLandingProgress) {
         guard let (key, readout) = state.withLock({ state in state.opened[id].map { ($0.key, state.readout) } }),
             let readout
         else { return }
-        readout.unitProgressed(id: key.unit, landed: landing.landed, declared: landing.declared)
+        readout.unitProgressed(
+            id: key.unit, landed: landing.landed, declared: landing.declared,
+            declaredWhole: landing.root?.declaresWhole ?? false, name: landing.root?.readoutName)
     }
 
     /// The pull `id` of this offer ended with `result`. What it landed is kept even once the offer is closed.

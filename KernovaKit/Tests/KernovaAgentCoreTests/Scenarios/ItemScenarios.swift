@@ -80,9 +80,7 @@ enum ItemScenarios {
             peerOffers(world, everyStorage)
             for (index, representation) in everyStorage.enumerated() {
                 world.at(in: .ms(800) ... .ms(900)) { world in
-                    world.pullItem(
-                        SimItems.request(1, representation: UInt32(index)), by: .host,
-                        landing: DecodingItemSink.landing(of: representation.storage))
+                    world.pullItem(SimItems.request(1, representation: UInt32(index)), by: .host)
                 }
             }
         },
@@ -96,7 +94,6 @@ enum ItemScenarios {
                 host.pullsEnded.count == everyStorage.count, "every pull ended: \(ended(world, .host))")
             let read = host.reads.first?.result
             failures += expectThat(read?.representations == everyStorage, "the host read the offered item")
-            var carriedRoots: Set<EntryHeader.TypeEnum> = []
             for ended in host.pullsEnded {
                 guard isLanded(ended.result),
                     let request = host.pulls.first(where: { (try? $0.result.get()) == ended.id })?.request,
@@ -109,14 +106,7 @@ enum ItemScenarios {
                 failures += expectThat(
                     host.sink.landed[ended.id] == SimItems.digest(request, representation),
                     "pull \(ended.id.stream.rawValue) landed other bytes")
-                if representation.storage == .fileOrFolder {
-                    carriedRoots.insert(SimItems.tree(request, representation)[0].0.type)
-                    failures += expectThat(
-                        ended.result == .landed(.named(Data(SimItems.carriedName.utf8))),
-                        "the FILE_OR_FOLDER landed as \(ended.result), not under its root's name")
-                }
             }
-            failures += expectThat(carriedRoots == [.file, .directory], "the FILE_OR_FOLDERs' roots: \(carriedRoots)")
             failures += expectThat(
                 link.items(.peer).servesEnded.map(\.result) == Array(repeating: .landed, count: everyStorage.count),
                 "the peer served every landing: \(link.items(.peer).servesEnded.map(\.result))")

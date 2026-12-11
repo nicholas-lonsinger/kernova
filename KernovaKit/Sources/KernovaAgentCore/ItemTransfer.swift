@@ -205,6 +205,19 @@ public enum ItemSourceEffect: Sendable, Equatable {
     case release(ItemPullID)
 }
 
+/// What a container's root entry declares of its item, once it has crossed: the name it carries — a FILE_OR_FOLDER's
+/// own, empty for every other storage — and whether the bytes it declares are all its item carries, as a file's or
+/// an INLINE representation's are, and a folder's, whose entries declare theirs as they come, are not.
+public struct ItemRootDeclaration: Sendable, Equatable {
+    public var name: Data
+    public var declaresWhole: Bool
+
+    public init(name: Data, declaresWhole: Bool) {
+        self.name = name
+        self.declaresWhole = declaresWhole
+    }
+}
+
 /// How far one served pull's container has been read for sending, in logical bytes — the unit of
 /// ``ItemLandingProgress``. Both figures are cumulative and only grow.
 public struct ItemServeProgress: Sendable, Equatable {
@@ -213,11 +226,14 @@ public struct ItemServeProgress: Sendable, Equatable {
     /// The bytes the entries read so far declare their chunks carry, data and resource fork: what ``read``
     /// reaches once each has all its bytes.
     public var declared: UInt64
+    /// What the root entry declared, once read.
+    public var root: ItemRootDeclaration?
 
-    /// `read` bytes of the `declared` so far.
-    public init(read: UInt64, declared: UInt64) {
+    /// `read` bytes of the `declared` so far, the root having declared `root`.
+    public init(read: UInt64, declared: UInt64, root: ItemRootDeclaration? = nil) {
         self.read = read
         self.declared = declared
+        self.root = root
     }
 
     /// Nothing read or declared: where every serve starts.
@@ -262,11 +278,14 @@ public struct ItemLandingProgress: Sendable, Equatable {
     /// The bytes the entries admitted so far declare their chunks carry, data and resource fork: what ``landed``
     /// reaches once each has all its bytes.
     public var declared: UInt64
+    /// What the root entry declared, once admitted.
+    public var root: ItemRootDeclaration?
 
-    /// `landed` bytes of the `declared` so far.
-    public init(landed: UInt64, declared: UInt64) {
+    /// `landed` bytes of the `declared` so far, the root having declared `root`.
+    public init(landed: UInt64, declared: UInt64, root: ItemRootDeclaration? = nil) {
         self.landed = landed
         self.declared = declared
+        self.root = root
     }
 
     /// Nothing landed or declared: where every pull starts.

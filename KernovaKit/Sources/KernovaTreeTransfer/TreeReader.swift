@@ -85,9 +85,10 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
         let slash = UInt8(ascii: "/")
         let last = Array(root.split(separator: slash, omittingEmptySubsequences: false).last ?? [])
         let path = [last]
-        // The path's last component is the one name not read from a directory, so it is held to one path
-        // component, and the path to an absolute one, before anything resolves it.
-        guard root.first == slash, PathComponent.isValid(last) else {
+        // The path's last component is the one name not read from a directory, so it is held to naming one entry,
+        // and the path to an absolute one, before anything resolves it. It crosses as no entry's name, so the
+        // protocol's length limit is not its: APFS holds longer names.
+        guard root.first == slash, PathComponent.namesOneEntry(last) else {
             throw TreeReadFailure(path: path, reason: .notCarried(.entry(.invalidName)))
         }
         rootName = acceptance.storage == .fileOrFolder ? name ?? last : nil

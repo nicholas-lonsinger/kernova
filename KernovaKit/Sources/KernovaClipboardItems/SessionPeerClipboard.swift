@@ -19,8 +19,8 @@ import KernovaWire
 /// retraction of the host's clipboard.
 @MainActor
 public final class SessionPeerClipboard {
-    /// The label of the clipboard staging an agent's end lands in, and its clipboard calls its own copies in under.
-    public static let stagingLabel = "agent"
+    /// The label of the clipboard staging an agent's end lands in.
+    private static let stagingLabel = "agent"
 
     /// The guest's clipboard end.
     public let end: ClipboardEnd<ClipboardGuest>

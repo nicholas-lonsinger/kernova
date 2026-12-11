@@ -22,7 +22,8 @@ import KernovaWire
 /// decides how its run ends (``ClipboardOfferCut``): retired unreported when the far side released the offer; as this
 /// side's withdrawal says when this side withdrew it first (``withdrawing(_:)``); failed `.interrupted` when anything
 /// else ended it — the hub, the connection. Every other serve that landed nothing is read as every owner of a pull
-/// reads it (``ClipboardTransferFailure/init(pullEndedWith:fileCount:limitBytes:)``), and a run that ends otherwise
+/// reads it (``ClipboardTransferFailure/init(pullEndedWith:fileCount:limitBytes:)``) — a `TOO_LARGE` one over the paste
+/// limit as the user set it, since the far side orders each pull at what is left of it — and a run that ends otherwise
 /// complete fails with the latest such failure.
 ///
 /// The readout's Cancel spends the offer: it ends the run and withdraws the offer here in one step, under the lock
@@ -49,18 +50,20 @@ final class ClipboardOfferServes: Sendable {
     private let items: [OfferedItem]
     private let concealed: Bool
     private let readouts: TransferReadouts
+    private let pasteLimit: @Sendable () -> Int
     private let withdraw: @MainActor @Sendable () -> Void
     private let state = Locked(State())
 
-    /// The serves of an offer of `items`, `concealed` or not, reported as `readouts` says; `withdraw` withdraws the
-    /// offer from the far side once a Cancel spends it.
+    /// The serves of an offer of `items`, `concealed` or not, reported as `readouts` says, under the paste limit
+    /// `pasteLimit` reads; `withdraw` withdraws the offer from the far side once a Cancel spends it.
     init(
-        items: [OfferedItem], concealed: Bool, readouts: TransferReadouts,
+        items: [OfferedItem], concealed: Bool, readouts: TransferReadouts, pasteLimit: @escaping @Sendable () -> Int,
         withdraw: @escaping @MainActor @Sendable () -> Void
     ) {
         self.items = items
         self.concealed = concealed
         self.readouts = readouts
+        self.pasteLimit = pasteLimit
         self.withdraw = withdraw
     }
 
@@ -86,16 +89,19 @@ final class ClipboardOfferServes: Sendable {
         }
     }
 
-    /// The serve of the representation `request` names was read further for sending, as `progress` says.
+    /// The serve of the representation `request` names was read further for sending, as `progress` says: a
+    /// FILE_OR_FOLDER's name and, for a file, its size are what its container's root declares.
     func advanced(_ request: PullRequest, _ progress: ItemServeProgress) {
-        state.withLock(\.readout)?
-            .unitProgressed(id: OfferedRepresentation(request).unit, landed: progress.read, declared: progress.declared)
+        state.withLock(\.readout)?.unitProgressed(
+            id: OfferedRepresentation(request).unit, landed: progress.read, declared: progress.declared,
+            declaredWhole: progress.root?.declaresWhole ?? false, name: progress.root?.readoutName)
     }
 
     /// Pull `id`'s serve, of the representation `request` names, ended with the far side's verdict `result`: its
     /// unit ends. Whether nothing more reaches these serves: the offer has ended and nothing is in flight.
     func serveEnded(_ id: ItemPullID, _ request: PullRequest, _ result: ItemServeResult) -> Bool {
         let key = OfferedRepresentation(request)
+        let limit = UInt64(clamping: pasteLimit())
         let (ending, done) = state.withLock { state -> (Ending?, Bool) in
             guard state.ends.serveEnded(id), let readout = state.readout else { return (nil, Self.isDone(state)) }
             switch result {
@@ -107,7 +113,8 @@ final class ClipboardOfferServes: Sendable {
                 if ClipboardOfferCut.endedWithOffer(error) {
                     state.unfinished = true
                 } else {
-                    readout.recordShortfall(ClipboardTransferFailure(pullEndedWith: error, fileCount: nil))
+                    readout.recordShortfall(
+                        ClipboardTransferFailure(pullEndedWith: error, fileCount: nil, limitBytes: limit))
                 }
             case .closed:
                 readout.recordShortfall(.interrupted(fileCount: nil))
@@ -247,6 +254,11 @@ extension Representation {
     /// The name a readout shows it by: the name the offer gives it, which a FILE or FOLDER has and an INLINE or
     /// FILE_OR_FOLDER has not.
     var offeredName: String? { name.isEmpty ? nil : String(decoding: name, as: UTF8.self) }
+}
+
+extension ItemRootDeclaration {
+    /// The name a readout shows its item by: the one a FILE_OR_FOLDER's root carries; nil for every other root.
+    var readoutName: String? { name.isEmpty ? nil : String(decoding: name, as: UTF8.self) }
 }
 
 extension [OfferedItem] {

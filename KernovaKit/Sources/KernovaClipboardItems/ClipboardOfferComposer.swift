@@ -175,18 +175,16 @@ extension Representation {
         return representation
     }
 
-    /// A FILE or FOLDER representation of `type`, of `size` bytes, named `name` when that is one path component
-    /// (``PathComponent/isValid(_:)``), and otherwise `Untitled` with the extension `vocabulary` gives `type`.
+    /// A FILE or FOLDER representation of `type`, of `size` bytes, carried under `name` as
+    /// ``PathComponent/item(named:untitledExtension:)`` names it with the extension `vocabulary` gives `type`.
     fileprivate static func named(
         _ type: TypeDescriptor, _ storage: Storage, size: Int, name: String, promised: Bool,
         _ vocabulary: any ClipboardTypeVocabulary
     ) -> Representation {
         var representation = inline(type, size: size)
         representation.storage = storage
-        let named = Data(name.utf8)
-        representation.name =
-            PathComponent.isValid(named)
-            ? named : Data((vocabulary.filenameExtension(for: type).map { "Untitled.\($0)" } ?? "Untitled").utf8)
+        representation.name = Data(
+            PathComponent.item(named: name, untitledExtension: vocabulary.filenameExtension(for: type)).bytes)
         representation.promised = promised
         return representation
     }

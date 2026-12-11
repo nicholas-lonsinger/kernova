@@ -20,11 +20,12 @@ extension ClipboardPasteboardReader {
     /// What `pasteboard` holds as a copy, one held item per pasteboard item, read from what each item declares and
     /// nothing else: no type's bytes, and nothing of a file the copy names.
     ///
-    /// - An item that names a file — by its `public.file-url`, a `promised-file-url`, or a file promise
-    ///   (``carriesPromiseReceiver(_:)``) — holds that file or folder, told only when served
-    ///   (``PasteboardHolding/Origin/copiedFile(item:promise:)``), and every other type of the item beside it but
-    ///   those naming a file or carrying its URL, which the far side rebuilds from the file it lands.
-    /// - Any other item holds each of its types.
+    /// - An item that declares a `public.file-url` holds the file or folder it names, told only when served
+    ///   (``PasteboardHolding/Origin/copiedFile(item:)``), and every other type of the item beside it but those naming
+    ///   a file or carrying its URL, which the far side rebuilds from the file it lands.
+    /// - Any other item holds each of its types but those naming a file. A file promise is never called in from a
+    ///   copy: AppKit takes one only during a drag (docs/research/2026-12-09-pasteboard-copy-stages.md), so an item
+    ///   naming its file only through a promise holds its other types and no file.
     ///
     /// Each held type's bytes are read from the pasteboard when served, and only while the pasteboard is unchanged.
     /// Marker and file-reference types are never held. The pasteboard's markers are its marks; a glance at it that may
@@ -33,12 +34,8 @@ extension ClipboardPasteboardReader {
     /// A pasteboard holding a promised write of this process, as `publisher`'s ledger records it, is never read: each
     /// promise would fire its provider in this process. `publisher`'s own write is ``ClipboardReading/ownPublication``;
     /// another publisher's is held as it was published (``PasteboardHolding/relaying(_:on:)``).
-    ///
-    /// A promise the copy holds is called in when its file is first served, into a directory `promiseDestination`
-    /// makes.
     static func readCopy(
-        from pasteboard: any ClipboardReadPasteboard, publisher: ClipboardPasteboardPublisher,
-        promiseDestination: @escaping @MainActor () throws -> URL = { throw ClipboardServeError.unavailable }
+        from pasteboard: any ClipboardReadPasteboard, publisher: ClipboardPasteboardPublisher
     ) -> ClipboardReading {
         if let written = publisher.ledger.standingWrite(on: pasteboard) {
             guard written.publisher !== publisher else { return .ownPublication }
@@ -52,31 +49,24 @@ extension ClipboardPasteboardReader {
         var routes = Routes()
         var items: [ClipboardHeldItem] = []
         if glance.mayOfferSomething {
-            var nextPromise = 0
             for (index, item) in pasteboardItems.enumerated() {
                 let types = item.types
-                var promise: Int?
-                if carriesPromiseReceiver(item) {
-                    promise = nextPromise
-                    nextPromise += 1
-                }
                 let flavors = inlineTypes(of: types.map(\.rawValue)).map { type in
                     ClipboardHeldFlavor(
                         type: TypeDescriptor(appleUTI: type), route: routes.route(.pasteboard(item: index, type: type)))
                 }
-                guard promise != nil || types.contains(where: fileURLTypes.contains) else {
+                guard types.contains(.fileURL) else {
                     items.append(.copied(flavors: flavors, files: []))
                     continue
                 }
                 let file = ClipboardHeldFile(
-                    .toldWhenServed, promised: true, route: routes.route(.copiedFile(item: index, promise: promise)))
+                    .toldWhenServed, promised: true, route: routes.route(.copiedFile(item: index)))
                 items.append(.copied(flavors: flavors, files: [file]))
             }
         }
         let holding = PasteboardHolding(
             origins: routes.origins, readFrom: pasteboard, at: generation, servingFrom: pasteboard,
-            items: pasteboardItems, promiseDestination: promiseDestination,
-            fileAccess: PasteboardFileAccess.reading(pasteboard, at: changeCount))
+            items: pasteboardItems, fileAccess: PasteboardFileAccess.reading(pasteboard, at: changeCount))
         return .holds(ClipboardHolding(glance: glance, items: items, source: holding))
     }
 
@@ -181,11 +171,6 @@ extension ClipboardPasteboardReader {
         /// A file or folder on disk, named by this URL.
         case file(URL)
     }
-
-    /// The types naming the file an item holds, read for it only when that file is served.
-    static let fileURLTypes: Set<NSPasteboard.PasteboardType> = [
-        .fileURL, NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url"),
-    ]
 
     /// The types of an item, of `types`, held INLINE: every type but a marker, a file reference — a file promise's own
     /// types among them (``PasteboardTypeIdentity/isFileReference``) — and, when the item names a file or promises

@@ -343,13 +343,10 @@ extension SimWorld {
         itemCommand(.host, link: index) { items in items.openTakes.map { .cancelTake($0) } }
     }
 
-    /// `side` pulls `request` on link `index`, landing it as `landing`: `DecodingItemSink.landing` unless it says
-    /// otherwise.
-    package func pullItem(
-        _ request: PullRequest, by side: SimSide, link index: Int = 0, landing: ItemLanding = DecodingItemSink.landing
-    ) {
+    /// `side` pulls `request` on link `index`, landing it as `DecodingItemSink.landing`.
+    package func pullItem(_ request: PullRequest, by side: SimSide, link index: Int = 0) {
         itemCommand(side, link: index) { items in
-            let order = ItemPullOrder(request, landing: landing)
+            let order = ItemPullOrder(request, landing: DecodingItemSink.landing)
             return [items.command(.pull(request)) { .pull($0, order) }]
         }
     }

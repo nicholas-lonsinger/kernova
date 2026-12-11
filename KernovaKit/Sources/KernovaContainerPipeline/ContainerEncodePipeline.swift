@@ -51,6 +51,9 @@ public final class ContainerEncodePipeline {
     /// The logical bytes the entries taken so far declare: `ContainerRecordAdmission.declaredBytes`.
     public var declaredBytes: UInt64 { admission.declaredBytes }
 
+    /// What the root entry declares, once taken: `ContainerRecordAdmission.root`.
+    public var root: TreeRoot? { admission.root }
+
     /// Takes the tree's next event and returns the records now written, in order: those whose turn has come and
     /// whose attempts are done. `.end` returns every record still held, so the container is whole once it
     /// returns.
