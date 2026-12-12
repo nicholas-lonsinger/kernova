@@ -430,7 +430,10 @@ var targets: [Target] = [
     // compile only for Darwin and Linux.
     .testTarget(
         name: "KernovaClipboardItemsTests",
-        dependencies: ["KernovaClipboardItems", "KernovaStaging", "KernovaPortableTestSupport"],
+        dependencies: [
+            "KernovaClipboardItems", "KernovaStaging", "KernovaPortableTestSupport", "KernovaAgentCore", "KernovaWire",
+            "KernovaLogging", "KernovaSynchronization",
+        ],
         swiftSettings: sharedSwiftSettings
     ),
 ]

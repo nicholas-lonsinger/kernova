@@ -19,9 +19,12 @@ import KernovaWire
 /// one in memory, within the paste ceiling, since staging persists and a password must reach no disk.
 ///
 /// A representation is pulled once and kept for every later ask whose limit admits it, so a paste served before
-/// the offer ended still serves after. Its pulls together land no more than the paste ceiling as it stands when
-/// each lands: one budget the sink charges each landed byte to, which is also the room its write is planned
-/// within (``pasteRoom``). Ending the offer here cancels every pull still running and fails everyone waiting on one.
+/// the offer ended still serves after — but an owned pull (``pullOwned(item:representation:arrival:ended:)``) stands
+/// apart: nothing joins it, nothing else is answered from what it lands, and what it lands goes when its caller lets
+/// go of it. Its pulls together land no more than the paste ceiling as it stands when each lands: one budget the sink
+/// charges each landed byte to, which is also the room its write is planned within (``pasteRoom``). Ending the offer
+/// here fails everyone waiting on a pull and cancels every pull still running — but letting the offer go leaves them
+/// to end as the offer does on both sides, `ITEM_OFFER_STALE`: this side cancels a pull only when its asker stopped.
 ///
 /// Given readouts — at the host, which shows every transfer of a VM's clipboard — its pulls report as a paste, on one
 /// readout per run of them
@@ -114,6 +117,19 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         /// Where it lands in staging; nil for a pull landing in memory.
         var directory: URL?
         var isInline: Bool
+        /// The number of the owned pull it is (``Owned``); nil for one every ask shares.
+        var owned: UInt64? = nil
+    }
+
+    /// An owned pull its caller has not let go of: in flight until its end, then landed until its caller lets go.
+    private struct Owned {
+        var key: OfferedRepresentation
+        /// Its id, once the connection opened it.
+        var id: ItemPullID?
+        /// The directory of its own in staging it lands in.
+        var directory: URL
+        /// Hears its end once; nil once it has.
+        var ended: (@Sendable (URL?) -> Void)?
     }
 
     /// Whether the offer's pulls may start, and what ends their run.
@@ -131,6 +147,8 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         var landed: [OfferedRepresentation: Landed] = [:]
         var pulling: [OfferedRepresentation: Pulling] = [:]
         var opened: [ItemPullID: Opened] = [:]
+        /// Each owned pull its caller has not let go of, by its number.
+        var owned: [UInt64: Owned] = [:]
         var nextAttempt: UInt64 = 0
         var standing = Standing.open
         /// The readout of the run of pulls under way, or of the last one; nil once this side let a run in flight go.
@@ -181,15 +199,141 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         ask(OfferedRepresentation(item: item, representation: representation), ceiling: nil) { completion($0?.url) }
     }
 
+    /// Pulls FILE or FOLDER representation `representation` of item `item` into a directory of its own, charged to
+    /// the offer's budget, which no other ask joins: a FILE handed to `arrival` as it lands, when one is given.
+    /// `ended` hears, once, where it landed or nil — unless the caller let go of the pull first.
+    func pullOwned(
+        item: Int, representation: Int, arrival: ItemArrival?, ended: @escaping @Sendable (URL?) -> Void
+    ) -> any ClipboardOwnedPull {
+        let key = OfferedRepresentation(item: item, representation: representation)
+        guard items.indices.contains(key.item), items[key.item].representations.indices.contains(key.representation)
+        else {
+            ended(nil)
+            return OwnedPull(offer: nil, number: 0)
+        }
+        let representation = items[key.item].representations[key.representation]
+        let directory: URL
+        do {
+            guard representation.isFileOrFolder else { throw WireError(.itemRepresentationUnavailable) }
+            directory = try staging.reserveScratchDirectory(generation: generation)
+        } catch {
+            logger.log(.error, "Cannot land a clipboard pull: \(String(describing: error), privacy: .public)")
+            ended(nil)
+            return OwnedPull(offer: nil, number: 0)
+        }
+        let number = state.withLock { state -> UInt64? in
+            guard state.standing == .open else { return nil }
+            began(key, in: &state)
+            let number = state.nextAttempt
+            state.nextAttempt += 1
+            state.owned[number] = Owned(key: key, directory: directory, ended: ended)
+            return number
+        }
+        guard let number else {
+            ProcessStagingRoot.discard(directory)
+            ended(nil)
+            return OwnedPull(offer: nil, number: 0)
+        }
+        let order: ItemPullOrder
+        do {
+            let pulled = try link.order(
+                token: token, item: UInt32(key.item), representation: UInt32(key.representation),
+                byteCeiling: budget.remaining, landing: .staged(directory: directory.path, name: .exactly(representation.name)),
+                budget: budget)
+            order = arrival.map { pulled.handingOver(to: $0) } ?? pulled
+        } catch {
+            logger.log(.error, "Cannot land a clipboard pull: \(String(describing: error), privacy: .public)")
+            settleOwned(number, failedWith: error)
+            return OwnedPull(offer: self, number: number)
+        }
+        link.pullItem(order) { [self] result in
+            switch result {
+            case .success(let id):
+                let held = state.withLock { state -> Bool in
+                    state.opened[id] = Opened(
+                        key: key, attempt: number, directory: directory, isInline: false, owned: number)
+                    guard state.owned[number] != nil else { return false }
+                    state.owned[number]?.id = id
+                    return true
+                }
+                registry.register(id, self)
+                // Let go of before it opened: it ends cancelled, and its end removes what it landed.
+                if !held { link.cancelPull(id) }
+            case .failure(let error):
+                logger.log(.notice, "A clipboard pull did not open: \(String(describing: error), privacy: .public)")
+                settleOwned(number, failedWith: error)
+            }
+        }
+        return OwnedPull(offer: self, number: number)
+    }
+
+    /// The caller of owned pull `number` lets go of it: what it landed goes now; one still in flight is cancelled
+    /// when `cancelling`, and otherwise left to end as the offer does, and its end removes what it lands.
+    fileprivate func letGo(_ number: UInt64, cancelling: Bool) {
+        guard let owned = state.withLock({ $0.owned.removeValue(forKey: number) }) else { return }
+        guard owned.ended == nil else {
+            if cancelling, let id = owned.id { link.cancelPull(id) }
+            return
+        }
+        ProcessStagingRoot.discard(owned.directory)
+    }
+
+    /// Owned pull `number` landed nothing, failing with `error`: its caller hears nil, unless it let go first, and its
+    /// directory goes.
+    private func settleOwned(_ number: UInt64, failedWith error: WireError, directory: URL? = nil) {
+        let (owned, readout, idles) = state.withLock { state -> (Owned?, ClipboardTransferOperation?, Bool) in
+            guard let owned = state.owned.removeValue(forKey: number) else { return (nil, nil, false) }
+            let readout = state.readout
+            if ClipboardOfferCut.endedWithOffer(error) {
+                if state.standing == .open { state.standing = .ending }
+            } else if error.code != .cancelled {
+                readout?.recordShortfall(
+                    ClipboardTransferFailure(pullEndedWith: error, fileCount: nil, limitBytes: budget.limit))
+            }
+            readout?.unitEnded(id: owned.key.unit, succeeded: false)
+            return (owned, readout, state.standing == .open)
+        }
+        if let place = owned?.directory ?? directory { ProcessStagingRoot.discard(place) }
+        if idles { readout?.finishWhenIdle() }
+        owned?.ended?(nil)
+    }
+
+    /// Owned pull `number`, opened as `opened`, ended with `result`: its caller hears where it landed, or nil; what
+    /// it landed goes at once when its caller let go of it first.
+    private func endedOwned(_ number: UInt64, _ opened: Opened, _ result: ItemPullResult) {
+        guard case .landed(.named(let name)) = result, let directory = opened.directory else {
+            let error = result.error ?? WireError(.internal, debugDetail: "it landed nothing this side can serve")
+            return settleOwned(number, failedWith: error, directory: opened.directory)
+        }
+        let url = directory.appendingPathComponent(String(decoding: name, as: UTF8.self))
+        let (ended, readout, idles) = state.withLock {
+            state -> ((@Sendable (URL?) -> Void)?, ClipboardTransferOperation?, Bool) in
+            let ended = state.owned[number]?.ended
+            state.owned[number]?.ended = nil
+            return (ended, state.readout, state.standing == .open)
+        }
+        readout?.unitEnded(id: opened.key.unit, succeeded: ended != nil)
+        guard let ended else { return ProcessStagingRoot.discard(directory) }
+        self.landed()
+        if idles { readout?.finishWhenIdle() }
+        ended(url)
+    }
+
     // MARK: Lifecycle
 
     /// Ends the offer here: what landed stays servable, nothing more is pulled, every pull in flight is
     /// cancelled, and everyone waiting on one hears nil now. A run it cuts short — one with pulls in flight, or one a
     /// pull ended because the offer did — ends as `cut` says.
     func close(_ cut: ClipboardOfferCut) {
+        close(cut, cancellingPulls: true)
+    }
+
+    /// Ends the offer here as ``close(_:)`` says, cancelling the pulls in flight only when `cancellingPulls`.
+    private func close(_ cut: ClipboardOfferCut, cancellingPulls: Bool) {
         let (stopped, ending) = state.withLock {
-            state -> ([Pulling], (ClipboardTransferOperation, ClipboardTransferOperation.Terminal)?) in
-            let cutShort = state.standing == .ending || !state.pulling.isEmpty
+            state -> (Stopped, (ClipboardTransferOperation, ClipboardTransferOperation.Terminal)?) in
+            let ownedInFlight = state.owned.values.contains { $0.ended != nil }
+            let cutShort = state.standing == .ending || !state.pulling.isEmpty || ownedInFlight
             let stopped = Self.cut(&state)
             guard cutShort, let readout = state.readout else { return (stopped, nil) }
             guard let terminal = cut.terminal(of: readout) else {
@@ -200,27 +344,39 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
             return (stopped, (readout, terminal))
         }
         if let (readout, terminal) = ending { readout.finish(terminal) }
-        stop(stopped)
+        stop(stopped, cancelling: cancellingPulls)
     }
 
-    /// Closes the offer in `state`, taking from it every pull in flight.
-    private static func cut(_ state: inout State) -> [Pulling] {
+    /// The pulls in flight a close took from the offer: those its asks share, and the owned ones.
+    private struct Stopped {
+        var shared: [Pulling]
+        var owned: [Owned]
+    }
+
+    /// Closes the offer in `state`, taking from it every pull in flight; an owned one's end then removes what it
+    /// lands.
+    private static func cut(_ state: inout State) -> Stopped {
         state.standing = .closed
         defer { state.pulling = [:] }
-        return Array(state.pulling.values)
+        let owned = state.owned.filter { $0.value.ended != nil }
+        for number in owned.keys { state.owned[number] = nil }
+        return Stopped(shared: Array(state.pulling.values), owned: Array(owned.values))
     }
 
-    /// Cancels the pulls `cut` took from the offer, and answers everyone waiting on one nil.
-    private func stop(_ cut: [Pulling]) {
-        for id in cut.compactMap(\.id) { link.cancelPull(id) }
-        for ask in cut.flatMap(\.asks) { ask.completion(nil) }
+    /// Cancels the pulls `cut` took from the offer when `cancelling`, and answers everyone waiting on one nil.
+    private func stop(_ cut: Stopped, cancelling: Bool) {
+        if cancelling {
+            for id in cut.shared.compactMap(\.id) + cut.owned.compactMap(\.id) { link.cancelPull(id) }
+        }
+        for ask in cut.shared.flatMap(\.asks) { ask.completion(nil) }
+        for owned in cut.owned { owned.ended?(nil) }
     }
 
-    /// Ends the offer here as ``close(_:)`` does, and tells the far side, over the connection it arrived on, that
-    /// this side pulls nothing more of it.
+    /// Tells the far side, over the connection the offer arrived on, that this side pulls nothing more of it, then
+    /// ends the offer here as ``close(_:)`` does — but for its pulls in flight, which end as the offer does.
     func release(_ cut: ClipboardOfferCut) {
-        close(cut)
         link.releaseOffer(token)
+        close(cut, cancellingPulls: false)
     }
 
     /// The pull `id` of this offer landed further, as `landing` says.
@@ -234,6 +390,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     /// The pull `id` of this offer ended with `result`. What it landed is kept even once the offer is closed.
     func ended(_ id: ItemPullID, _ result: ItemPullResult) {
         guard let opened = state.withLock({ $0.opened.removeValue(forKey: id) }) else { return }
+        if let number = opened.owned { return endedOwned(number, opened, result) }
         var landed: Landed?
         switch result {
         case .landed(.named(let name)):
@@ -328,12 +485,12 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     /// Then the pulls in flight are cancelled, and the exchange lets the offer go. Whether it cancelled.
     @MainActor
     private func cancel(_ readout: ClipboardTransferOperation) -> Bool {
-        let cut = state.withLock { state -> [Pulling]? in
+        let cut = state.withLock { state -> Stopped? in
             guard state.readout === readout, readout.endCancelledIfLive() else { return nil }
             return Self.cut(&state)
         }
         guard let cut else { return false }
-        stop(cut)
+        stop(cut, cancelling: true)
         cancelled(self)
         return true
     }
@@ -445,6 +602,16 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         }
         return UInt64(clamping: status.size)
     }
+}
+
+/// A caller's hold on an owned pull of a ``ClipboardRemoteOffer``.
+private struct OwnedPull: ClipboardOwnedPull {
+    /// The offer; nil for a pull that never began.
+    let offer: ClipboardRemoteOffer?
+    let number: UInt64
+
+    func cancel() { offer?.letGo(number, cancelling: true) }
+    func release() { offer?.letGo(number, cancelling: false) }
 }
 
 /// Where the host's end reports, on `reporter` under the guest's name as `peerName` gives it: the runs of the pulls

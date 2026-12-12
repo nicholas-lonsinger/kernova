@@ -3,6 +3,7 @@ import Foundation
 import KernovaTestSupport
 import Testing
 
+import KernovaAgentCore
 @testable import KernovaClipboardItems
 @testable import KernovaPasteboard
 
@@ -30,6 +31,13 @@ struct ClipboardPasteboardPublisherTests {
         }
         func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void) {
             completion(url)
+        }
+
+        func pullOwned(
+            item: Int, representation: Int, arrival: ItemArrival?, ended: @escaping @Sendable (URL?) -> Void
+        ) -> any ClipboardOwnedPull {
+            ended(nil)
+            return EndedPull()
         }
     }
 
@@ -61,4 +69,10 @@ struct ClipboardPasteboardPublisherTests {
         #expect(pasteboard.prepareCount == 2)
         #expect(pasteboard.lastPrepareOptions == .currentHostOnly)
     }
+}
+
+/// A hold on an owned pull a fake puller ended at once.
+private struct EndedPull: ClipboardOwnedPull {
+    func cancel() {}
+    func release() {}
 }

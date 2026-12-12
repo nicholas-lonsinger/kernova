@@ -5,6 +5,7 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import KernovaAgentCore
 import KernovaFileTree
 import KernovaStaging
 import KernovaTreeTransfer
@@ -392,6 +393,23 @@ public protocol ClipboardItemPulling: Sendable {
     /// Starts pulling the FILE or FOLDER representation `representation` of item `item`; `completion` gets the URL it
     /// landed at, under the name the receiver chose, or nil when the pull failed.
     func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void)
+
+    /// Starts pulling the FILE or FOLDER representation `representation` of item `item` into a landing of its caller's
+    /// own, which no other ask joins or is answered from: a FILE handed to `arrival` as it lands when one is given
+    /// (``ItemArrival``). `ended` gets, once, the URL it landed at or nil when it failed — unless the caller let go of
+    /// it first, through what this returns.
+    func pullOwned(
+        item: Int, representation: Int, arrival: ItemArrival?, ended: @escaping @Sendable (URL?) -> Void
+    ) -> any ClipboardOwnedPull
+}
+
+/// A caller's hold on an owned pull (``ClipboardItemPulling/pullOwned(item:representation:arrival:ended:)``): letting
+/// go of it removes what it landed, or lands, and its `ended` is not called after.
+public protocol ClipboardOwnedPull: Sendable {
+    /// Lets go of it because what asked for it stopped asking: a pull still running is cancelled, `CANCELLED`.
+    func cancel()
+    /// Lets go of it because what served it ended: a pull still running ends as its offer does.
+    func release()
 }
 
 /// Which part of a standing publication a retraction withdraws.

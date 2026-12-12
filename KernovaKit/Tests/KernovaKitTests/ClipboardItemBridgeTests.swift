@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import KernovaAgentCore
 import KernovaClipboardItems
 import KernovaSynchronization
 import KernovaTestSupport
@@ -35,6 +36,13 @@ struct ClipboardItemBridgeTests {
         func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void) {
             starts.withLock { $0 += 1 }
             completion(nil)
+        }
+
+        func pullOwned(
+            item: Int, representation: Int, arrival: ItemArrival?, ended: @escaping @Sendable (URL?) -> Void
+        ) -> any ClipboardOwnedPull {
+            ended(nil)
+            return EndedPull()
         }
     }
 
@@ -328,4 +336,10 @@ struct ClipboardItemBridgeTests {
         #expect(specs.first?.provide(NSPasteboard.PasteboardType.string.rawValue) == nil)
         #expect(puller.starts.withLock { $0 } == 0)
     }
+}
+
+/// A hold on an owned pull a fake puller ended at once.
+private struct EndedPull: ClipboardOwnedPull {
+    func cancel() {}
+    func release() {}
 }
