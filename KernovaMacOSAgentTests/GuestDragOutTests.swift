@@ -397,6 +397,16 @@ struct GuestDragOutTests {
                 == .itemRepresentationUnavailable)
     }
 
+    @Test("a file whose name the protocol cannot carry is offered untitled, beside one it can")
+    func overlongNameIsOfferedUntitled() {
+        let long = URL(fileURLWithPath: "/tmp/" + String(repeating: "名", count: 100) + ".txt")
+
+        let offered = GuestDraggedItems.offerItems([.file(long), .file(URL(fileURLWithPath: "/tmp/one.txt"))])
+
+        let names = offered.map { String(decoding: $0.item.representations[0].name, as: UTF8.self) }
+        #expect(names == ["Untitled.txt", "one.txt"])
+    }
+
     @Test("a promise naming several files whose first fails is unavailable, whatever the others do")
     func aSeveralFilePromiseWithoutItsFirstFileIsUnavailable() async throws {
         let burst = FakePromiseReceiver(names: ["IMG_0002.JPG", "IMG_0003.JPG"])

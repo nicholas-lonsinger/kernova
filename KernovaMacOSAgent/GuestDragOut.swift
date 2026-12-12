@@ -154,7 +154,9 @@ final class GuestDragOut {
             peer.answerTake(id, .report(.named([])))
             return size(dropped.map(\.fileURL), take: id)
         }
-        let taken = dropped.compactMap(\.fileURL?.lastPathComponent)
+        let taken = carried.offered.compactMap { item in
+            item.representations.first.flatMap { $0.promised ? nil : String(decoding: $0.name, as: UTF8.self) }
+        }
         guard let folder = promises.makeFolder() else { return peer.answerTake(id, .caught(sizes: nil)) }
         // Not each promise through its own NSFilePromiseReceiver first: that sets the paste location per item,
         // Photos rebuilds its drag cache on each, and a 1,000-photo drop is cancelled part-way (FB25463519,
@@ -195,10 +197,8 @@ final class GuestDragOut {
         _ id: DragTakeID, _ claim: GuestDragWatcher.Claim, _ carried: GuestDragCatcher.Carried,
         _ callIn: GuestDragPromises.CallIn
     ) {
-        guard
-            let offered = GuestDraggedItems.offerItems(carried.items, promises: callIn.offered),
-            served.serve(claim.token, offered.map(\.source))
-        else {
+        let offered = GuestDraggedItems.offerItems(carried.items, promises: callIn.offered)
+        guard served.serve(claim.token, offered.map(\.source)) else {
             promises.complete(callIn)
             return peer.answerTake(id, .caught(sizes: nil))
         }
@@ -539,8 +539,7 @@ enum GuestDraggedItems {
 
     /// What to offer for `items`, whose promises `names` names by index and
     /// whose other items `sizes` sizes by index, each with what its pulls are
-    /// served from; `nil` unless every item has a name — a drag that would
-    /// arrive on the Mac short of what the user dragged stays in the guest.
+    /// served from.
     ///
     /// A plain file is described by its URL alone — its name, its kind and
     /// type by ``type(named:)`` — and nothing reads the file: the guest's
@@ -549,33 +548,28 @@ enum GuestDraggedItems {
     /// ([WWDC19 session 701](https://developer.apple.com/videos/play/wwdc2019/701/)),
     /// and every offer is made before the drop.
     ///
-    /// A promise `names` leaves out is offered under a stand-in name, and
-    /// nothing serves it; an item `sizes` leaves out has no estimate.
+    /// Each is named by `PathComponent.itemName(_:untitledExtension:)`. A
+    /// promise `names` leaves out is offered untitled, and nothing serves
+    /// it; an item `sizes` leaves out has no estimate.
     nonisolated static func offerItems(
         _ items: [GuestDragItem], promises names: [Int: (name: String, landing: GuestDragLanding)] = [:],
         sizes: [Int: Int] = [:]
-    ) -> [(item: OfferedItem, source: GuestDragSource)]? {
-        var offered: [(item: OfferedItem, source: GuestDragSource)] = []
-        for (index, item) in items.enumerated() {
+    ) -> [(item: OfferedItem, source: GuestDragSource)] {
+        items.enumerated().map { index, item in
             switch item {
             case .file(let url):
-                guard
-                    let representation = Self.representation(
-                        uti: Self.type(named: url).identifier, isDirectory: url.hasDirectoryPath,
-                        name: url.lastPathComponent, size: sizes[index] ?? 0, promised: false)
-                else { return nil }
-                offered.append((Self.item(representation), .file(url)))
+                let representation = Self.representation(
+                    uti: Self.type(named: url).identifier, isDirectory: url.hasDirectoryPath,
+                    name: url.lastPathComponent, size: sizes[index] ?? 0, promised: false)
+                return (Self.item(representation), .file(url))
             case .promise(let uti):
                 let promise = names[index]
-                let stem = promise?.name ?? Self.standInName(uti: uti, isDirectory: item.isDirectoryPromise)
-                guard
-                    let representation = Self.representation(
-                        uti: uti, isDirectory: item.isDirectoryPromise, name: stem, size: 0, promised: true)
-                else { return nil }
-                offered.append((Self.item(representation), promise.map { .promise($0.landing) } ?? .uncalledPromise))
+                let representation = Self.representation(
+                    uti: uti, isDirectory: item.isDirectoryPromise, name: promise?.name ?? "", size: 0,
+                    promised: true)
+                return (Self.item(representation), promise.map { .promise($0.landing) } ?? .uncalledPromise)
             }
         }
-        return offered
     }
 
     /// The type `url`'s text names, never asking the file: a URL ending in a
@@ -596,13 +590,12 @@ enum GuestDraggedItems {
 
     nonisolated private static func representation(
         uti: String, isDirectory: Bool, name: String, size: Int, promised: Bool
-    ) -> Representation? {
-        let named = Data(name.utf8)
-        guard PathComponent.isValid(named) else { return nil }
+    ) -> Representation {
         var representation = Representation()
         representation.type = TypeDescriptor(appleUTI: uti)
         representation.storage = isDirectory ? .folder : .file
-        representation.name = named
+        representation.name = Data(
+            PathComponent.itemName(name, untitledExtension: UTType(uti)?.preferredFilenameExtension).utf8)
         representation.sizeEstimate = UInt64(max(size, 0))
         representation.promised = promised
         return representation
@@ -612,13 +605,6 @@ enum GuestDraggedItems {
         var item = OfferedItem()
         item.representations = [representation]
         return item
-    }
-
-    /// What a promise is offered under before it is called in: `Untitled`
-    /// with its promised type's extension.
-    nonisolated static func standInName(uti: String, isDirectory: Bool) -> String {
-        guard !isDirectory, let pathExtension = UTType(uti)?.preferredFilenameExtension else { return "Untitled" }
-        return "Untitled.\(pathExtension)"
     }
 }
 
