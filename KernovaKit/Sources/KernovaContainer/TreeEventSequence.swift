@@ -141,6 +141,11 @@ public struct TreeEventSequence: Sendable {
         if let openFile { throw .entryIncomplete(remaining: openFile.owed) }
         try place(header, as: event)
         let entry = try ValidatedEntry(header)
+        if counts.entries == 0, let expected = acceptance.expectedRoot {
+            let size = entry.decmpfs?.uncompressedSize ?? entry.dataByteCount
+            guard size == expected.size else { throw .rootSizeChanged(declared: size, expected: expected.size) }
+            if let version = expected.version, header.modificationTime != version { throw .rootVersionChanged }
+        }
         if entry.isLZ4 && !acceptance.acceptsLZ4 { throw .lz4NotAccepted }
         landedBytes = try acceptance.admitLanding(entry, after: landedBytes)
         // An entry carries no more than it lands, so the sum stays within the landed bytes just bounded.

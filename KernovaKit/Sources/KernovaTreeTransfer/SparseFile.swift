@@ -22,6 +22,10 @@ struct SparseFile<FileSystem: MutableTreeFileSystem> {
     /// The zeros skipped since the last write, not yet a hole.
     private var skipped: Range<Int64>?
 
+    /// How far the file reads as appended, through any descriptor of it: zeros skipped past its last write are not
+    /// in it until the next write or ``finish()`` puts them there.
+    var readable: Int64 { skipped?.lowerBound ?? length }
+
     init(fileSystem: FileSystem, descriptor: Int32, holeSize: Int?) {
         self.fileSystem = fileSystem
         self.descriptor = descriptor

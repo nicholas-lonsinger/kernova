@@ -67,6 +67,8 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
     private let logger: KernovaLogger
     /// What this item's landed bytes are charged to, when a budget bounds it.
     private let account: ByteBudget.Account?
+    /// Whether a root file written as it arrives is also opened to read it as it lands (``takeRootReader()``).
+    private let opensRoot: Bool
 
     private enum Phase {
         case writing
@@ -97,6 +99,13 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
     private(set) var batch = FolderBatch()
     /// The hole size of the destination's volume, once read: `.some(nil)` for one that makes none.
     private var volumeHoleSize: Int??
+    /// The root file opened to read, until ``takeRootReader()`` takes it.
+    private var rootReader: Int32?
+    /// The modification time the root file's entry declares, as it reads, once a root file begins.
+    private(set) var rootModificationTime: Kernova_V2_Timespec?
+    /// How far the root file reads as landed, once it is opened to read: every byte below it is in the file as it
+    /// will stay.
+    private(set) var rootReadable: UInt64?
 
     /// A directory the writer is inside: its name, and its landing path's length.
     private struct Entered {
@@ -175,10 +184,11 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
     ///     the decmpfs types it lands compressed, and its codecs.
     ///   - budget: What each entry's landed bytes are charged to, beside the acceptance's byte ceiling; an entry
     ///     the budget cannot hold fails `.container(.exceedsByteCeiling)`.
+    ///   - opensRoot: Whether a root file written as it arrives is also opened to read it as it lands.
     ///   - logger: Where a staging root the writer could not remove is reported.
     init(
         name: PublishName, fileSystem: FileSystem, destination: Int32, destinationPathByteCount: Int,
-        accepting acceptance: ContainerAcceptance, budget: ByteBudget? = nil,
+        accepting acceptance: ContainerAcceptance, budget: ByteBudget? = nil, opensRoot: Bool = false,
         logger: KernovaLogger = TreeWriterLog.logger
     ) {
         self.name = name.base
@@ -190,6 +200,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
         self.destinationPathByteCount = destinationPathByteCount
         sequence = TreeEventSequence(accepting: acceptance)
         account = budget?.account()
+        self.opensRoot = opensRoot
         self.logger = logger
         var generator = SystemRandomNumberGenerator()
         let suffix = (0..<16).map { _ in Array("0123456789abcdef".utf8)[Int(generator.next() % 16)] }
@@ -221,6 +232,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
         destinationPathByteCount = max(0, path.count - name.count - 1)
         sequence = TreeEventSequence(accepting: acceptance)
         account = budget?.account()
+        opensRoot = false
         self.logger = logger
         stagingName = path
     }
@@ -386,6 +398,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
         let identity = currentRootIdentity()
         account?.giveBack()
         if let written = file?.written { fileSystem.close(written.descriptor) }
+        if let reader = rootReader.take() { fileSystem.close(reader) }
         // A compressed file closes itself as it goes.
         file = nil
         cursor = nil
@@ -510,6 +523,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
         file = open
         guard created == stagingName else { return }
         stagingCreated = true
+        rootModificationTime = entry.header.modificationTime
         do {
             let status: FileStatus
             if let compressed = open.compressed {
@@ -523,6 +537,26 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
         } catch {
             throw TreeWriteFailure(path: path, reason: .system(error))
         }
+        if opensRoot, open.written != nil { try openRootReader(path: path) }
+    }
+
+    /// Opens the root file just created to read, as the file it is: nothing else can have its name in a destination
+    /// the writer alone writes, and its identity is checked all the same.
+    private func openRootReader(path: [[UInt8]]) throws(TreeWriteFailure) {
+        let reader = try system(path) { () throws(TreeFileSystemError) in
+            try fileSystem.openFile(stagingName, in: destination)
+        }
+        guard (try? fileSystem.status(of: reader)).map(FolderBatch.Identity.init) == root else {
+            fileSystem.close(reader)
+            throw TreeWriteFailure(path: path, reason: .moved)
+        }
+        rootReader = reader
+        rootReadable = 0
+    }
+
+    /// The root file opened to read, once it is: its caller's to close from then on.
+    func takeRootReader() -> Int32? {
+        rootReader.take()
     }
 
     /// Lands `piece` of the open file's `part`, after the bytes of it already landed.
@@ -552,6 +586,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
             case .zeros(let count): try sparse.appendZeros(Int64(count))
             }
         }
+        if isRootFile, rootReadable != nil { rootReadable = UInt64(sparse.readable) }
     }
 
     /// Lands `piece` of the current file's resource fork: held, written into the plain file's
@@ -620,6 +655,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
         let descriptor = sparse.descriptor
         do {
             try sparse.finish()
+            if isRootFile, rootReadable != nil { rootReadable = UInt64(sparse.readable) }
             try open.metadata.apply(to: .descriptor(descriptor), on: fileSystem)
             if isRootFile {
                 root = FolderBatch.Identity(try fileSystem.status(of: descriptor))

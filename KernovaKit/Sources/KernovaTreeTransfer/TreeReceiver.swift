@@ -9,6 +9,7 @@ import KernovaContainerPipeline
 import KernovaFileTree
 import KernovaLogging
 import KernovaSynchronization
+import KernovaWire
 
 /// Lands a pulled representation from its container's bytes: a `ContainerDecodePipeline` feeding a
 /// ``TreeWriter``. The item takes the name its caller supplies — the container's root carries none — only in
@@ -36,6 +37,18 @@ public final class TreeReceiver<FileSystem: MutableTreeFileSystem> {
     /// each has all its bytes.
     public var declaredByteCount: UInt64 { writer.declaredByteCount }
 
+    /// How far the root file reads as landed, once it is opened to read: every byte below it is in the file as it
+    /// will stay.
+    public var rootReadable: UInt64? { writer.rootReadable }
+
+    /// The modification time the root file's entry declares, as it reads, once a root file begins.
+    public var rootModificationTime: Kernova_V2_Timespec? { writer.rootModificationTime }
+
+    /// The root file opened to read, once the receiver opens it: its caller's to close from then on.
+    public func takeRootReader() -> Int32? {
+        writer.takeRootReader()
+    }
+
     /// A receiver landing what `acceptance` admits in `destination`, as the item `name`.
     ///
     /// - Parameters:
@@ -47,17 +60,19 @@ public final class TreeReceiver<FileSystem: MutableTreeFileSystem> {
     ///   - destination: An open directory, which the receiver takes ownership of and closes when it ends.
     ///   - destinationPathByteCount: The length in bytes of the destination's absolute path.
     ///   - budget: What each landed entry's bytes are charged to, as ``TreeWriter`` charges them.
+    ///   - opensRoot: Whether a root file written as it arrives is also opened to read it as it lands
+    ///     (``takeRootReader()``).
     ///   - logger: Where a staging root the writer could not remove is reported.
     public init(
         name: PublishName, accepting acceptance: ContainerAcceptance, decodingWorkers: Int, fileSystem: FileSystem,
-        destination: Int32,
-        destinationPathByteCount: Int, budget: ByteBudget? = nil, logger: KernovaLogger = TreeWriterLog.logger
+        destination: Int32, destinationPathByteCount: Int, budget: ByteBudget? = nil, opensRoot: Bool = false,
+        logger: KernovaLogger = TreeWriterLog.logger
     ) {
         state = .receiving(ContainerDecodePipeline(accepting: acceptance, workers: decodingWorkers))
         writer = TreeWriter(
             name: name, fileSystem: fileSystem, destination: destination,
             destinationPathByteCount: destinationPathByteCount,
-            accepting: acceptance, budget: budget, logger: logger)
+            accepting: acceptance, budget: budget, opensRoot: opensRoot, logger: logger)
     }
 
     /// A receiver landing what `acceptance` admits at exactly the absolute path `path`, which its publish leaves

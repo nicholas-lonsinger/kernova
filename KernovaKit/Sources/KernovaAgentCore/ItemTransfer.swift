@@ -114,13 +114,74 @@ public struct ItemPullOrder: Sendable, Equatable {
     /// The budget the sink charges each landed entry's bytes to, shared with the owner's other pulls; nil
     /// when the request's byte ceiling is the only bound.
     public let budget: ByteBudget?
+    /// What hears a staged FILE's own file as it lands, and what its entry is held to; nil when the owner waits
+    /// for the pull's end.
+    public let arrival: ItemArrival?
 
-    /// Pairs `request` with `landing`, which the caller has made it accept, charging what lands to `budget`.
-    package init(_ request: PullRequest, landing: ItemLanding, budget: ByteBudget? = nil) {
+    /// Pairs `request` with `landing`, which the caller has made it accept, charging what lands to `budget` and
+    /// handing the file over as it lands to `arrival`.
+    package init(_ request: PullRequest, landing: ItemLanding, budget: ByteBudget? = nil, arrival: ItemArrival? = nil) {
         self.request = request
         self.landing = landing
         self.budget = budget
+        self.arrival = arrival
     }
+
+    /// This order, its FILE handed to `arrival` as it lands: it asks for no decmpfs storage, so the sink writes the
+    /// file's own bytes as they arrive.
+    public func handingOver(to arrival: ItemArrival) -> ItemPullOrder {
+        var request = request
+        request.decmpfsTypes = []
+        return ItemPullOrder(request, landing: landing, budget: budget, arrival: arrival)
+    }
+}
+
+/// A staged FILE pull's own file, handed to its owner as it lands. The sink holds the pull's root entry to ``size``,
+/// and to ``version`` when one is given, refusing any other `ITEM_CHANGED`; it then hands over the file, and after
+/// every bytes it lands, how far the file reads. The pull's end arrives as every pull's does, after them.
+public final class ItemArrival: Sendable, Equatable {
+    /// The data's logical size the root entry must declare.
+    public let size: UInt64
+    /// The modification time the root entry must declare, as `EntryHeader.modification_time` reads, unset as its
+    /// default: the version an earlier pull of the same file admitted. Nil when none did.
+    public let version: Kernova_V2_Timespec?
+    private let began: @Sendable (any ItemArrivingFile, Kernova_V2_Timespec) -> Void
+    private let advanced: @Sendable (UInt64) -> Void
+
+    /// An arrival held to `size` and `version`, handing the file and the modification time its entry declares to
+    /// `began`, then each count of the bytes it reads through to `advanced`, on the pull's own queue.
+    public init(
+        size: UInt64, version: Kernova_V2_Timespec?,
+        began: @escaping @Sendable (any ItemArrivingFile, Kernova_V2_Timespec) -> Void,
+        advanced: @escaping @Sendable (UInt64) -> Void
+    ) {
+        self.size = size
+        self.version = version
+        self.began = began
+        self.advanced = advanced
+    }
+
+    /// The sink created the file and admitted its entry, declaring `modificationTime`: `file`, which the arrival's
+    /// owner closes.
+    public func fileBegan(_ file: any ItemArrivingFile, modificationTime: Kernova_V2_Timespec) {
+        began(file, modificationTime)
+    }
+
+    /// Every byte of the file below `readable` reads as it landed.
+    public func fileAdvanced(readable: UInt64) {
+        advanced(readable)
+    }
+
+    public static func == (lhs: ItemArrival, rhs: ItemArrival) -> Bool { lhs === rhs }
+}
+
+/// A file being landed, opened to read what of it has landed.
+public protocol ItemArrivingFile: Sendable {
+    /// Reads up to `buffer.count` bytes at `offset` into `buffer`: how many, 0 at the file's end, nil when the read
+    /// failed.
+    func read(into buffer: UnsafeMutableRawBufferPointer, at offset: UInt64) -> Int?
+    /// Closes it; nothing reads it after.
+    func close()
 }
 
 /// Where the pulling side's sink lands a pull: its owner's choice, which the core hands the sink in `.begin`
