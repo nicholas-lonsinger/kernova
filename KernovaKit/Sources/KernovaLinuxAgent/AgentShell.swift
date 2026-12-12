@@ -219,7 +219,11 @@ enum AgentShell {
             "Clipboard sharing connects to X11 display \(display, privacy: .public) once the host turns it on")
         return X11ClipboardOwner(
             display: display, authority: authority, stagingRoot: stagingRoot,
-            connectionLost: { end(failing: "The session peer's X11 connection ended") })
+            folderParent: XDGDirectories.runtimeDirectory(environment: environment).map {
+                URL(fileURLWithPath: $0 + "/kernova-agent/clipboard", isDirectory: true)
+            },
+            connectionLost: { end(failing: "The session peer's X11 connection ended") },
+            folderLost: { end(failing: "The clipboard folder's FUSE mount ended") })
     }
 
     private static func clipboardUnavailable(_ reason: String) -> X11ClipboardOwner? {

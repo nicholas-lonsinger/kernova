@@ -78,7 +78,7 @@ public protocol ClipboardTypeVocabulary: Sendable {
     /// files a copy holds whatever this says.
     var publishesFiles: Bool { get }
     /// Whether the clipboard holds several items at once: where it holds one, an offer is published as its first item
-    /// with anything the clipboard carries.
+    /// with anything the clipboard carries, and the files of the items after it.
     var carriesSeveralItems: Bool { get }
     /// This platform's name for `type` as a flavor carried as bytes; nil when it has none, or carries none of it as
     /// bytes — a mark, or a reference to a file.

@@ -26,10 +26,11 @@ public enum ClipboardPromisePolicy {
     /// its files may land at most `room` bytes, `vocabulary` naming its flavors.
     ///
     /// Each item is published as each type of its representations `vocabulary` names, served by the first that has it,
-    /// and, where the clipboard publishes files, as its first FILE or FOLDER; an item with none of either is left out,
-    /// and on a clipboard of one item every item after the first left in. One paste is one operation against the
-    /// consumer's deadline, so its files are measured together, each by its size estimate: a set over the room is
-    /// left out whole rather than landing 2 of 3 files, the sum saturating so an absurd total fails rather than wraps.
+    /// and, where the clipboard publishes files, as its first FILE or FOLDER; an item with none of either is left out.
+    /// On a clipboard of one item, the first item left in is published so, and each after it only as its file, since
+    /// one list names every file of a copy. One paste is one operation against the consumer's deadline, so its files
+    /// are measured together, each by its size estimate: a set over the room is left out whole rather than landing 2
+    /// of 3 files, the sum saturating so an absurd total fails rather than wraps.
     public static func plan(
         _ items: [OfferedItem], offer: Data, concealed: Bool, puller: any ClipboardItemPulling, room: Int,
         vocabulary: any ClipboardTypeVocabulary
@@ -38,7 +39,14 @@ public enum ClipboardPromisePolicy {
             let flavors = flavors(of: items[index], servingFiles: vocabulary.publishesFiles, vocabulary)
             return flavors.isEmpty ? nil : (index: index, flavors: flavors)
         }
-        let whole = vocabulary.carriesSeveralItems ? carried : Array(carried.prefix(1))
+        let whole =
+            vocabulary.carriesSeveralItems
+            ? carried
+            : Array(carried.prefix(1))
+                + carried.dropFirst().compactMap { index, flavors in
+                    let files = flavors.filter { if case .file = $0 { true } else { false } }
+                    return files.isEmpty ? nil : (index: index, flavors: files)
+                }
         var files = 0
         var total: UInt64 = 0
         for (index, flavors) in whole {

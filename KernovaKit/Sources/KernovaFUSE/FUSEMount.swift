@@ -52,7 +52,7 @@ public final class FUSEMount: Sendable {
     private let descriptor: Int32
     private let queue = DispatchQueue(label: "app.kernova.fuse")
     private let state: Locked<State>
-    private let landing: @Sendable (FUSEItem) -> Void
+    private let landing: Landing
     private let ended: @Sendable () -> Void
 
     private struct State: Sendable {
@@ -62,11 +62,15 @@ public final class FUSEMount: Sendable {
         var stopped = false
     }
 
+    /// What lands an item: called at its first lookup with what hears, once, the absolute path it landed at, or nil
+    /// when it failed.
+    public typealias Landing = @Sendable (FUSEItem, _ landed: @escaping @Sendable ([UInt8]?) -> Void) -> Void
+
     /// Mounts an empty filesystem in a directory of this process's own under `parent`, once its `FUSE_INIT` is
-    /// answered. Each item's first lookup calls `landing`, which answers through ``landed(_:path:)``; `ended`
-    /// hears once that the mount went other than by ``close(then:)``.
+    /// answered, landing each item through `landing`; `ended` hears once that the mount went other than by
+    /// ``close(then:)``.
     public static func mount(
-        under parent: URL, landing: @escaping @Sendable (FUSEItem) -> Void, ended: @escaping @Sendable () -> Void
+        under parent: URL, landing: @escaping Landing, ended: @escaping @Sendable () -> Void
     ) throws(FUSEMountFailure) -> FUSEMount {
         let root = ProcessStagingRoot(parent: parent, retirement: MountRetirement())
         root.reclaimAbandonedRoots()
@@ -109,7 +113,7 @@ public final class FUSEMount: Sendable {
 
     private init(
         mountpoint: String, root: ProcessStagingRoot, descriptor: Int32,
-        landing: @escaping @Sendable (FUSEItem) -> Void, ended: @escaping @Sendable () -> Void
+        landing: @escaping Landing, ended: @escaping @Sendable () -> Void
     ) {
         self.mountpoint = mountpoint
         self.root = root
@@ -131,11 +135,6 @@ public final class FUSEMount: Sendable {
     /// Withdraws `offer`: new lookups of it fail, and its items still landing fail.
     public func withdraw(offer: [UInt8]) {
         queue.async { [self] in apply(.withdraw(offer: offer)) }
-    }
-
-    /// `item`, whose landing `landing` was asked for, landed at the absolute `path`, or failed with nil.
-    public func landed(_ item: FUSEItem, path: [UInt8]?) {
-        queue.async { [self] in apply(.landed(item, path: path)) }
     }
 
     /// Fails every request held, unmounts lazily so the path goes at once, stops reading and closes the device —
@@ -199,7 +198,8 @@ public final class FUSEMount: Sendable {
         for output in outputs {
             switch output {
             case .reply(let bytes): write(bytes)
-            case .land(let item): landing(item)
+            case .land(let item):
+                landing(item) { [self] path in queue.async { [self] in apply(.landed(item, path: path)) } }
             }
         }
     }

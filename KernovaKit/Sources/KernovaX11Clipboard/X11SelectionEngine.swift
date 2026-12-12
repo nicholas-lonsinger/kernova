@@ -42,16 +42,29 @@ public struct X11SelectionEngine: Hashable, Sendable {
         public static let standard = Deadlines(tickNanoseconds: 1_000_000_000, quietTicks: 30, closingTicks: 10)
     }
 
-    /// A target a publication is offered as, and the representation of the far side's item that serves it.
+    /// A target a publication is offered as, and what serves it.
     public struct Offered: Hashable, Sendable {
         let target: X11Atom
-        let item: Int
-        let representation: Int
+        let source: Source
 
+        /// What answers a target.
+        enum Source: Hashable, Sendable {
+            /// A representation of the far side's item, pulled when a consumer asks.
+            case representation(item: Int, Int)
+            /// Bytes this side holds, answered at once.
+            case bytes(Data)
+        }
+
+        /// `target`, served by representation `representation` of the far side's item `item`.
         public init(target: X11Atom, item: Int, representation: Int) {
             self.target = target
-            self.item = item
-            self.representation = representation
+            source = .representation(item: item, representation)
+        }
+
+        /// `target`, served by `bytes`.
+        public init(target: X11Atom, bytes: Data) {
+            self.target = target
+            source = .bytes(bytes)
         }
     }
 
@@ -1147,10 +1160,13 @@ public struct X11SelectionEngine: Hashable, Sendable {
         } else if let offered = publication.offered.first(where: { $0.target == request.target }) {
             nextAnswer += 1
             answers[destination] = Answer(id: nextAnswer, publication: publication.id, request: request)
-            outputs.append(
-                .pull(
-                    id: nextAnswer, publication: publication.id, item: offered.item,
-                    representation: offered.representation))
+            switch offered.source {
+            case .representation(let item, let representation):
+                outputs.append(
+                    .pull(id: nextAnswer, publication: publication.id, item: item, representation: representation))
+            case .bytes(let bytes):
+                pulled(nextAnswer, bytes, &outputs)
+            }
         } else {
             refuse(request, &outputs)
         }

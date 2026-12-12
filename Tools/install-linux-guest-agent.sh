@@ -54,7 +54,7 @@ swift_version="$(pinned_swift_version)"
 # and that build fails until this list names them.
 agent_targets=(
     CKernovaAgentVersion CKernovaShims KernovaAgentCore KernovaAgentInstall KernovaAgentRuntime KernovaClipboardItems
-    KernovaConsole KernovaContainer KernovaContainerPipeline KernovaDBus KernovaDigest KernovaFileTree
+    KernovaConsole KernovaContainer KernovaContainerPipeline KernovaDBus KernovaDigest KernovaFUSE KernovaFileTree
     KernovaItemTransfer KernovaLinuxAgent KernovaLogging KernovaPlatformLinux KernovaPlatformPOSIX KernovaStaging
     KernovaSynchronization KernovaTransferProgress KernovaTreeTransfer KernovaWire KernovaX11Clipboard
 )
