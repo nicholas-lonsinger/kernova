@@ -60,6 +60,9 @@ struct FUSEFileSystemSimulationTests {
             Scenario(
                 offers: [Offer(name: "A", items: [Item(index: 0, name: "a", isFolder: false, staging: "/s/A/0/a")])],
                 budget: 40, probes: false, stopsReading: 8, staleEvents: 24,
+                lead: [
+                    .publish, .lookup, .lookup, .lookup, .open, .read, .interrupt, .release, .withdraw, .open,
+                ],
                 content: [
                     "/s/A/0/a": .file(size: 9_000, seed: 11)
                 ]),
@@ -102,11 +105,23 @@ struct FUSEFileSystemSimulationTests {
 
     private func explore(_ scenario: Scenario, walks: Int = 500, steps: Int = 70) {
         var random = SplitMix64(seed: 0x4B45_524E_4F56_4146)
-        for walk in 0..<walks {
+        // A scenario's lead opens the walks after the random ones, so the random walks are the same with or without it.
+        for walk in 0..<(walks + (scenario.lead.isEmpty ? 0 : 50)) {
             var world = World(scenario)
             var trace: [String] = []
+            var lead = walk < walks ? [] : scenario.lead[...]
             for _ in 0..<steps {
                 var actions = world.actions()
+                if let step = lead.popFirst() {
+                    guard let action = actions.last(where: step.matches) else { continue }
+                    trace.append(String(describing: action))
+                    if let violation = world.apply(action) {
+                        Issue.record(
+                            "\(violation)\n  in walk \(walk), after: \(trace.joined(separator: "\n         "))")
+                        return
+                    }
+                    continue
+                }
                 // Close is taken one time in twenty while anything else can be.
                 if case .close? = actions.first, actions.count > 1, random.next() % 20 != 0 { actions.removeFirst() }
                 guard !actions.isEmpty else { break }
@@ -152,19 +167,36 @@ private struct Scenario: Hashable {
     /// How many times more often than any other a pull that is gone sends its events: so a walk reaches them while the
     /// next pull of its file runs.
     let staleEvents: Int
+    /// What 50 more walks begin with, to reach a state that takes more steps in order than the weights make likely:
+    /// each step is the last action of its kind the walk can take, and is skipped when it can take none.
+    let lead: [Lead]
     let content: ModelContent
 
     init(
         offers: [Offer], budget: Int, probes: Bool = true, stopsReading: Int = 1, staleEvents: Int = 1,
-        readLimit: Int = .max, content: [String: ModelContent.Entry]
+        lead: [Lead] = [], readLimit: Int = .max, content: [String: ModelContent.Entry]
     ) {
         self.offers = offers
         self.budget = budget
         self.probes = probes
         self.stopsReading = stopsReading
         self.staleEvents = staleEvents
+        self.lead = lead
         self.content = ModelContent(
             entries: Dictionary(uniqueKeysWithValues: content.map { (Array($0.utf8), $1) }), readLimit: readLimit)
+    }
+}
+
+private enum Lead: Hashable {
+    case publish, withdraw, lookup, open, read, interrupt, release
+
+    func matches(_ action: Action) -> Bool {
+        switch (self, action) {
+        case (.publish, .publish), (.withdraw, .withdraw), (.lookup, .lookup), (.open, .open), (.read, .read),
+            (.interrupt, .interrupt), (.release, .release):
+            true
+        default: false
+        }
     }
 }
 
