@@ -53,6 +53,12 @@ long kernova_list_xattr(int descriptor, char *names, size_t size);
 /// length. Returns that count, or -1 with `errno` set (`ERANGE` when
 /// `value` is too small).
 long kernova_get_xattr(int descriptor, const char *name, void *value, size_t size);
+
+/// `recvmsg(2)` of one byte, and of at most one descriptor passed with
+/// `SCM_RIGHTS`, from the stream socket `socket`, not waiting. Returns the
+/// bytes read, 0 at the end of the stream, with `*descriptor` the received
+/// descriptor, close-on-exec, or -1 when none came; or -1 with `errno` set.
+long kernova_receive_descriptor(int socket, int *descriptor);
 #endif
 
 #endif

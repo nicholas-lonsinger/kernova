@@ -35,7 +35,7 @@ public final class SocketReadiness: Sendable {
         public init(rawValue: UInt8) { self.rawValue = rawValue }
 
         /// Readable, at end of file, or failed.
-        static let read = Directions(rawValue: 1)
+        public static let read = Directions(rawValue: 1)
         /// Writable, or failed.
         public static let write = Directions(rawValue: 2)
     }
