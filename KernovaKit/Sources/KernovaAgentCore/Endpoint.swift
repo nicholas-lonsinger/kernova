@@ -110,7 +110,7 @@ package enum SharedInput: Sendable {
     /// The answer to a take of this side's drag.
     case dragTake(DragTakeID, DragTakeAnswer)
     /// An item feature's owner reports the feature's availability from now on.
-    case itemFeature(FeatureID, Availability<NoParams>)
+    case itemFeature(FeatureID, Availability<Data>)
     /// The policy changed: every machine hears it, then that usability may have changed.
     case policyChanged
 }

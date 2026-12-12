@@ -67,7 +67,7 @@ public struct ItemAdapters: Sendable {
         for feature in ItemFeatureAvailability.offering {
             availability[offering: feature] =
                 adapters.features.contains(feature)
-                ? .available(NoParams()) : .absent(.notImplemented, debugDetail: "no owner registered")
+                ? .available(Data()) : .absent(.notImplemented, debugDetail: "no owner registered")
         }
         return availability
     }

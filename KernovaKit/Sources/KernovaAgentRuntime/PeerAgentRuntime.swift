@@ -61,7 +61,7 @@ public final class PeerAgentRuntime: Sendable {
         var power: Availability<PowerOffer>
         var update: Availability<UpdateOffer>
         /// Each item feature's availability its owner last reported, over what the item adapters serve.
-        var itemFeatures: [FeatureID: Availability<NoParams>] = [:]
+        var itemFeatures: [FeatureID: Availability<Data>] = [:]
         var timer = TimerSlot()
         var closeCompletions: [@Sendable () -> Void] = []
         var items = ItemRequests<ConnectionGeneration>()
@@ -225,9 +225,9 @@ public final class PeerAgentRuntime: Sendable {
         queue.async { [self] in state.withLock { $0.driver }?.handle(.dragTake(id, answer)) }
     }
 
-    /// Advertises `feature`, a feature that offers items, as `availability` says, on the current connection and every
-    /// later one, in place of what the item adapters serve.
-    public func reportAvailability(_ availability: Availability<NoParams>, of feature: FeatureID) {
+    /// Advertises `feature`, a feature that offers items, as `availability` says, with its encoded capability, on the
+    /// current connection and every later one, in place of what the item adapters serve.
+    public func reportAvailability(_ availability: Availability<Data>, of feature: FeatureID) {
         report(.itemFeature(feature, availability))
     }
 

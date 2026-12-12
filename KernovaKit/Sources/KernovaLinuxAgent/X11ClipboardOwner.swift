@@ -183,6 +183,9 @@ final class X11ClipboardOwner: Sendable {
                 .notice, "Connected to X11 display \(display, privacy: .public) in \(milliseconds, privacy: .public) ms"
             )
             let folder = mountFolder()
+            if case .failure(let absence) = folder {
+                calls.report(.available(ClipboardOffer(filesAbsence: absence).params), of: .clipboard)
+            }
             // The build runs on the main actor, which never waits on this queue; until it has run, no later input does.
             queue.suspend()
             inbox.send { [self] in
@@ -192,34 +195,40 @@ final class X11ClipboardOwner: Sendable {
         }
     }
 
-    /// The folder the host's files are pasted from, mounted under ``folderParent``; nil, the reason logged, where it
-    /// could not be.
-    private func mountFolder() -> ClipboardFolder? {
+    /// The folder the host's files are pasted from, mounted under ``folderParent``, or why there is none, logged.
+    private func mountFolder() -> Result<ClipboardFolder, ClipboardFilesAbsence> {
         guard let folderParent else {
             Self.logger.log(.notice, "Files copied on the host can't be pasted: XDG_RUNTIME_DIR is not set")
-            return nil
+            return .failure(.mountFailed)
         }
         do throws(FUSEMountFailure) {
-            return try ClipboardFolder.mount(under: folderParent, ended: folderLost)
+            return .success(try ClipboardFolder.mount(under: folderParent, ended: folderLost))
         } catch {
             Self.logger.log(
                 .notice,
                 "Files copied on the host can't be pasted: the clipboard folder was not mounted: \(error.detail, privacy: .public)"
             )
-            return nil
+            return .failure(error.cause == .helperMissing ? .fuseMissing : .mountFailed)
         }
     }
 
-    /// The clipboard over `connection`, its files pasted from `folder`, handed the policy and console state the queue
-    /// holds, then the link.
+    /// The clipboard over `connection`, its files pasted from `folder`, or not for the absence it holds, handed the
+    /// policy and console state the queue holds, then the link.
     @MainActor
-    private func build(over connection: X11Connection, folder: ClipboardFolder?, calls: PeerItemCalls) {
+    private func build(
+        over connection: X11Connection, folder: Result<ClipboardFolder, ClipboardFilesAbsence>, calls: PeerItemCalls
+    ) {
+        let files: ClipboardFiles =
+            switch folder {
+            case .success(let folder): .folder(folder)
+            case .failure(let absence): .absent(absence)
+            }
         let clipboard = X11SelectionClipboard(
-            connection: connection, stagingRoot: stagingRoot, files: folder, connectionLost: connectionLost)
+            connection: connection, stagingRoot: stagingRoot, files: files, connectionLost: connectionLost)
         let peer = SessionPeerClipboard(clipboard: clipboard, stagingRoot: stagingRoot, logger: Self.logger)
         let owner = peer.owner(calls: calls)
         let (policy, onConsole) = state.withLock { state in
-            state.clipboard = .live(clipboard, peer, owner, folder)
+            state.clipboard = .live(clipboard, peer, owner, try? folder.get())
             return (state.policy, state.onConsole)
         }
         peer.setOnConsole(onConsole)

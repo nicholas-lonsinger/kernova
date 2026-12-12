@@ -676,8 +676,10 @@ private struct World {
             switch single(request(.read(handle: handle, offset: offset, size: 4_096), node: id), unique) {
             case .failure(let failure): return "READ of \(path) at \(offset): \(failure)"
             case .body(let body):
-                return body == expected
-                    ? nil : "(a) READ of \(path) at \(offset) gave \(body.count) bytes, not its \(expected.count)"
+                guard body == expected else {
+                    return "(a) READ of \(path) at \(offset) gave \(body.count) bytes, not the file's \(expected.count)"
+                }
+                return nil
             }
         case .release(let handle):
             guard let id = files.removeValue(forKey: handle) else { return nil }

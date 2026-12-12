@@ -61,11 +61,17 @@ public final class X11SelectionClipboard: PlatformClipboard {
     /// `stagingRoot` and publishing the far side's files from `files`; `connectionLost` hears once that the connection
     /// ended, every publication and holding gone with it, unless it ended after ``close()`` began.
     public init(
-        connection: X11Connection, stagingRoot: ProcessStagingRoot, files: (any ClipboardFileFolder)?,
+        connection: X11Connection, stagingRoot: ProcessStagingRoot, files: ClipboardFiles,
         connectionLost: @escaping @MainActor () -> Void
     ) {
-        vocabulary = X11TypeVocabulary(publishesFiles: files != nil)
-        self.files = files
+        switch files {
+        case .folder(let folder):
+            vocabulary = X11TypeVocabulary(filesAbsence: nil)
+            self.files = folder
+        case .absent(let absence):
+            vocabulary = X11TypeVocabulary(filesAbsence: absence)
+            self.files = nil
+        }
         let inbox = MainActorInbox()
         let target = Target()
         self.inbox = inbox

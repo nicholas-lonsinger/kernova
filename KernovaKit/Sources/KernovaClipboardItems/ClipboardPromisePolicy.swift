@@ -20,6 +20,9 @@ public enum ClipboardPromisePolicy {
         case nothingToPublish
         /// `publication`, without `filesLeftOut` files that are over the room.
         case publish(ClipboardPublication, filesLeftOut: Int)
+        /// `publication`, or nothing where the offer holds nothing else, without the offer's `count` files: this
+        /// clipboard publishes none, for `absence`.
+        case filesNotPublished(ClipboardPublication?, count: Int, ClipboardFilesAbsence)
     }
 
     /// How the far side's offer `offer` of `items`, marked `concealed` and pulled through `puller`, is published when
@@ -36,7 +39,7 @@ public enum ClipboardPromisePolicy {
         vocabulary: any ClipboardTypeVocabulary
     ) -> Plan {
         let carried = items.indices.compactMap { index in
-            let flavors = flavors(of: items[index], servingFiles: vocabulary.publishesFiles, vocabulary)
+            let flavors = flavors(of: items[index], servingFiles: vocabulary.filesAbsence == nil, vocabulary)
             return flavors.isEmpty ? nil : (index: index, flavors: flavors)
         }
         let whole =
@@ -61,10 +64,18 @@ public enum ClipboardPromisePolicy {
         let publishedItems = published.compactMap { index, flavors in
             flavors.isEmpty ? nil : ClipboardPublication.Item(index: index, offered: items[index], flavors: flavors)
         }
+        let publication = ClipboardPublication(
+            offer: offer, concealed: concealed, items: publishedItems, puller: puller)
+        if let absence = vocabulary.filesAbsence {
+            let unpublished = items.filter { item in
+                item.representations.contains { $0.storage == .file || $0.storage == .folder }
+            }.count
+            if unpublished > 0 {
+                return .filesNotPublished(publishedItems.isEmpty ? nil : publication, count: unpublished, absence)
+            }
+        }
         guard !publishedItems.isEmpty else { return fits ? .nothingToPublish : .tooLarge }
-        return .publish(
-            ClipboardPublication(offer: offer, concealed: concealed, items: publishedItems, puller: puller),
-            filesLeftOut: fits ? 0 : files)
+        return .publish(publication, filesLeftOut: fits ? 0 : files)
     }
 
     /// The flavors `item` is published as, in its order: each type `vocabulary` names among its INLINE representations,
@@ -108,5 +119,8 @@ public enum ClipboardOfferPublishOutcome: Equatable, Sendable {
     case writtenWithoutFiles(count: Int, limitBytes: Int)
     /// The clipboard refused the publication: nothing of the offer was placed, and what it held is gone.
     case writeFailed
+    /// The clipboard publishes no files, for `absence`: the offer's `count` files are left out, and what else it holds
+    /// is `written`, or there is nothing else and the clipboard is untouched.
+    case filesNotPublished(count: Int, ClipboardFilesAbsence, written: Bool)
 }
 #endif

@@ -35,12 +35,12 @@ struct X11TypeVocabulary: ClipboardTypeVocabulary {
     /// the clipboard, at a screen lock among other times, by owning it with an empty text.
     static let plainText = "text/plain"
 
-    /// Whether the far side's files are published: where this side serves them from a folder of its own
+    /// Why the far side's files are not published: nil where this side serves them from a folder of its own
     /// (``ClipboardFileFolder``).
-    let publishesFiles: Bool
+    let filesAbsence: ClipboardFilesAbsence?
 
-    init(publishesFiles: Bool) {
-        self.publishesFiles = publishesFiles
+    init(filesAbsence: ClipboardFilesAbsence?) {
+        self.filesAbsence = filesAbsence
     }
 
     /// A selection is one owner's one set of targets.

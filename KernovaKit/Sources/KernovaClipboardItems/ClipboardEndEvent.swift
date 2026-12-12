@@ -170,6 +170,8 @@ extension ClipboardEndEvent {
             .offerTooLarge(limitBytes: limitBytes)
         case .published(.writeFailed):
             .offerNotPublished
+        case .published(.filesNotPublished(let count, let absence, _)):
+            .offerFilesNotPublished(count: count, absence: absence)
         case .askRefused:
             .offerAskRefused
         case .linkChanged, .readBegan, .readEnded, .notAdmitted, .published, .retracted, .requestRefused, .served,
@@ -220,6 +222,7 @@ extension ClipboardRefusalValue {
         case .offerTooLarge(let limitBytes): (farCopy, .tooLarge(limitBytes: limitBytes))
         case .offerNotPublished: (farCopy, .transferFailed)
         case .offerAskRefused: (farCopy, .askRefused)
+        case .offerFilesNotPublished(let count, let absence): (farCopy, .filesNotPublished(count: count, absence))
         }
     }
 }

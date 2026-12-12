@@ -105,6 +105,12 @@ package struct ClipboardTransferWording: Equatable {
                 message: filesLeftOutMessage(count: count, limitBytes: limitBytes),
                 menuLine: "Clipboard: files left out, too large to copy to the guest")
 
+        case (.filesNotPublished(_, let absence), _):
+            return ClipboardTransferWording(
+                headline: "Files not copied to \(vm).",
+                message: absence.reason,
+                menuLine: "Clipboard: files can't be pasted in the guest")
+
         case (.interrupted, _):
             return ClipboardTransferWording(
                 headline: "Clipboard not pasted from \(vm).",
@@ -259,7 +265,7 @@ package struct ClipboardTransferWording: Equatable {
             reason = "the VM couldn\u{2019}t save it"
             menuLine = "Clipboard: the VM couldn't save the copy"
         case .itemFailed(.failed), .timedOut, .transferFailed, .shortfall, .itemsSkipped, .itemsUnreadable,
-            .sendFailed, .dropStopped, .nothingToCopy, .filesLeftOut, .askRefused:
+            .sendFailed, .dropStopped, .nothingToCopy, .filesLeftOut, .filesNotPublished, .askRefused:
             reason = "the transfer to the VM failed"
             menuLine = "Clipboard: copy to the guest failed"
         }
@@ -306,7 +312,7 @@ package struct ClipboardTransferWording: Equatable {
             message = "The drag holds more items than can be dragged out of the VM at once."
             menuLine = "Drag: too many items to drag out at once"
         case .transferFailed, .itemFailed, .itemsSkipped, .itemsUnreadable, .sendFailed, .dropStopped, .nothingToCopy,
-            .filesLeftOut, .askRefused, .sourceChanged:
+            .filesLeftOut, .filesNotPublished, .askRefused, .sourceChanged:
             message = "The transfer from the VM failed, so the drag didn\u{2019}t finish."
             menuLine = "Drag: the files didn't reach your Mac"
         }
@@ -370,7 +376,9 @@ package struct ClipboardTransferWording: Equatable {
         case .sendFailed:
             message = "The files couldn\u{2019}t be offered to the VM, so none were sent."
             menuLine = "Drop: the files didn't reach the VM"
-        case .transferFailed, .itemFailed, .itemsSkipped, .nothingToCopy, .filesLeftOut, .askRefused, .sourceChanged:
+        case .transferFailed, .itemFailed, .itemsSkipped, .nothingToCopy, .filesLeftOut, .filesNotPublished,
+            .askRefused,
+            .sourceChanged:
             message = "The drop didn\u{2019}t finish — some files may not have reached the VM."
             menuLine = "Drop: the files didn't reach the VM"
         }

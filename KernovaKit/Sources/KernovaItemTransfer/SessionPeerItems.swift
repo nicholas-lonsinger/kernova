@@ -193,7 +193,7 @@ public final class PeerItemCalls: Sendable {
     }
 
     /// ``PeerAgentRuntime/reportAvailability(_:of:)``.
-    public func report(_ availability: Availability<NoParams>, of feature: FeatureID) {
+    public func report(_ availability: Availability<Data>, of feature: FeatureID) {
         bound?.reportAvailability(availability, of: feature)
     }
 

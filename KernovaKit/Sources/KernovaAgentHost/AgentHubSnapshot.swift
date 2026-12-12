@@ -28,6 +28,9 @@ public struct AgentHubSnapshot: Sendable, Equatable {
     /// connection offers it. The feature's offers live only there: the hub sends the host's to it, forwards
     /// only its own, and ends both on a peer that stops being it. A feature no such peer offers has no entry.
     public var consolePeers: [FeatureID: PeerHandle]
+    /// Why CLIPBOARD's console peer does not publish the host's files, as its `ClipboardCapability` says; nil where
+    /// it does, or where no peer is CLIPBOARD's console peer.
+    public var clipboardFilesAbsence: ClipboardFilesAbsence?
     /// Whether the host withholds in-band updates here: some peer in `peers` has a matching bundle the host
     /// does not offer (`BundledPayload.offered` is nil — a payload signed with no team), so whatever UPDATE
     /// the peers offer, the host updates none of them in place. False with no peer, or none with a bundle.
@@ -41,8 +44,10 @@ public struct AgentHubSnapshot: Sendable, Equatable {
         peers: [PeerSummary], features: FeatureStatusTable, away: [PeerSummary] = [],
         power: PowerProvision = .absent(.noAgent), powerIgnoringApps: PowerProvision = .absent(.noAgent),
         routing: PowerRoutingProgress? = nil, consolePeers: [FeatureID: PeerHandle] = [:],
-        inBandUpdatesWithheld: Bool = false, attachment: UUID? = nil
+        clipboardFilesAbsence: ClipboardFilesAbsence? = nil, inBandUpdatesWithheld: Bool = false,
+        attachment: UUID? = nil
     ) {
+        self.clipboardFilesAbsence = clipboardFilesAbsence
         self.inBandUpdatesWithheld = inBandUpdatesWithheld
         self.attachment = attachment
         self.peers = peers

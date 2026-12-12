@@ -332,6 +332,18 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
         case .nothingToPublish:
             logger.log(.notice, "An offer promises nothing this clipboard carries: not written")
             outcome = .nothingToWrite
+        case .filesNotPublished(let publication, let count, let absence):
+            logger.log(
+                .notice,
+                "An offer's \(count, privacy: .public) file(s) are left out: this clipboard publishes no files (\(String(describing: absence), privacy: .public))"
+            )
+            if let publication {
+                outcome =
+                    clipboard.publish(publication, released: { [weak self] in self?.publicationEnded(id) })
+                    ? .filesNotPublished(count: count, absence, written: true) : .writeFailed
+            } else {
+                outcome = .filesNotPublished(count: count, absence, written: false)
+            }
         case .publish(let publication, let filesLeftOut):
             if !clipboard.publish(publication, released: { [weak self] in self?.publicationEnded(id) }) {
                 outcome = .writeFailed
@@ -346,13 +358,13 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
             }
         }
         switch outcome {
-        case .written:
+        case .written, .filesNotPublished(_, _, written: true):
             break
         case .writtenWithoutFiles:
             published?.cut = (room.bytes, nil)
         case .tooLarge:
             published?.cut = (room.bytes, clipboard.generation)
-        case .nothingToWrite, .writeFailed:
+        case .nothingToWrite, .writeFailed, .filesNotPublished(_, _, written: false):
             published = nil
             exchange.release(remote)
         }

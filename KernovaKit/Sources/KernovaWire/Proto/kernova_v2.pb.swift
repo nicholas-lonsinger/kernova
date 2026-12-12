@@ -2496,7 +2496,54 @@ public nonisolated struct Kernova_V2_ClipboardCapability: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var filesAbsence: Kernova_V2_ClipboardCapability.FilesAbsence = .unspecified
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// Why the far side's files are not published on this side's clipboard.
+  public nonisolated enum FilesAbsence: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+
+    /// they are published
+    case unspecified // = 0
+
+    /// a Linux peer: `fusermount3`, which mounts the folder they are pasted from, is not installed
+    case fuseMissing // = 1
+
+    /// a Linux peer: the folder they are pasted from could not be mounted
+    case mountFailed // = 2
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .unspecified
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .unspecified
+      case 1: self = .fuseMissing
+      case 2: self = .mountFailed
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .unspecified: return 0
+      case .fuseMissing: return 1
+      case .mountFailed: return 2
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Kernova_V2_ClipboardCapability.FilesAbsence] = [
+      .unspecified,
+      .fuseMissing,
+      .mountFailed,
+    ]
+
+  }
 
   public init() {}
 }
@@ -2536,13 +2583,17 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
 
   public var kind: Kernova_V2_ClipboardRefusal.Kind = .unspecified
 
-  /// COPY_ITEMS_SKIPPED and OFFER_FILES_LEFT_OUT: at least 1, else the OPEN is
-  /// reset MALFORMED_MESSAGE. 0 on every other kind.
+  /// COPY_ITEMS_SKIPPED, OFFER_FILES_LEFT_OUT and OFFER_FILES_NOT_PUBLISHED: at
+  /// least 1, else the OPEN is reset MALFORMED_MESSAGE. 0 on every other kind.
   public var count: UInt32 = 0
 
   /// OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes. 0
   /// on every other kind.
   public var limit: UInt64 = 0
+
+  /// OFFER_FILES_NOT_PUBLISHED: why, anything but UNSPECIFIED, else the OPEN is
+  /// reset MALFORMED_MESSAGE. UNSPECIFIED on every other kind.
+  public var filesAbsence: Kernova_V2_ClipboardCapability.FilesAbsence = .unspecified
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2569,6 +2620,9 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
 
     /// something in the peer asked its clipboard for the host's published offer, and the clipboard did not take the bytes: the asker got nothing
     case offerAskRefused // = 6
+
+    /// it published the host's offer without its `count` files, or, of files alone, nothing: its clipboard publishes no files, as `files_absence` says
+    case offerFilesNotPublished // = 7
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -2584,6 +2638,7 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
       case 4: self = .offerTooLarge
       case 5: self = .offerNotPublished
       case 6: self = .offerAskRefused
+      case 7: self = .offerFilesNotPublished
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -2597,6 +2652,7 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
       case .offerTooLarge: return 4
       case .offerNotPublished: return 5
       case .offerAskRefused: return 6
+      case .offerFilesNotPublished: return 7
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -2610,6 +2666,7 @@ public nonisolated struct Kernova_V2_ClipboardRefusal: Sendable {
       .offerTooLarge,
       .offerNotPublished,
       .offerAskRefused,
+      .offerFilesNotPublished,
     ]
 
   }
@@ -4977,21 +5034,36 @@ nonisolated extension Kernova_V2_EndRecord: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Kernova_V2_ClipboardCapability: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ClipboardCapability"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}files_absence\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    // Load everything into unknown fields
-    while try decoder.nextFieldNumber() != nil {}
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.filesAbsence) }()
+      default: break
+      }
+    }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.filesAbsence != .unspecified {
+      try visitor.visitSingularEnumField(value: self.filesAbsence, fieldNumber: 1)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Kernova_V2_ClipboardCapability, rhs: Kernova_V2_ClipboardCapability) -> Bool {
+    if lhs.filesAbsence != rhs.filesAbsence {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
+}
+
+nonisolated extension Kernova_V2_ClipboardCapability.FilesAbsence: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0FILES_ABSENCE_UNSPECIFIED\0\u{1}FILES_ABSENCE_FUSE_MISSING\0\u{1}FILES_ABSENCE_MOUNT_FAILED\0")
 }
 
 nonisolated extension Kernova_V2_ClipboardPolicy: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -5031,7 +5103,7 @@ nonisolated extension Kernova_V2_ClipboardPolicy: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Kernova_V2_ClipboardRefusal: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ClipboardRefusal"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}count\0\u{1}limit\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}count\0\u{1}limit\0\u{3}files_absence\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5042,6 +5114,7 @@ nonisolated extension Kernova_V2_ClipboardRefusal: SwiftProtobuf.Message, SwiftP
       case 1: try { try decoder.decodeSingularEnumField(value: &self.kind) }()
       case 2: try { try decoder.decodeSingularUInt32Field(value: &self.count) }()
       case 3: try { try decoder.decodeSingularUInt64Field(value: &self.limit) }()
+      case 4: try { try decoder.decodeSingularEnumField(value: &self.filesAbsence) }()
       default: break
       }
     }
@@ -5057,6 +5130,9 @@ nonisolated extension Kernova_V2_ClipboardRefusal: SwiftProtobuf.Message, SwiftP
     if self.limit != 0 {
       try visitor.visitSingularUInt64Field(value: self.limit, fieldNumber: 3)
     }
+    if self.filesAbsence != .unspecified {
+      try visitor.visitSingularEnumField(value: self.filesAbsence, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5064,13 +5140,14 @@ nonisolated extension Kernova_V2_ClipboardRefusal: SwiftProtobuf.Message, SwiftP
     if lhs.kind != rhs.kind {return false}
     if lhs.count != rhs.count {return false}
     if lhs.limit != rhs.limit {return false}
+    if lhs.filesAbsence != rhs.filesAbsence {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
 nonisolated extension Kernova_V2_ClipboardRefusal.Kind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0KIND_UNSPECIFIED\0\u{1}KIND_COPY_ITEMS_SKIPPED\0\u{1}KIND_COPY_UNREADABLE\0\u{1}KIND_OFFER_FILES_LEFT_OUT\0\u{1}KIND_OFFER_TOO_LARGE\0\u{1}KIND_OFFER_NOT_PUBLISHED\0\u{1}KIND_OFFER_ASK_REFUSED\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0KIND_UNSPECIFIED\0\u{1}KIND_COPY_ITEMS_SKIPPED\0\u{1}KIND_COPY_UNREADABLE\0\u{1}KIND_OFFER_FILES_LEFT_OUT\0\u{1}KIND_OFFER_TOO_LARGE\0\u{1}KIND_OFFER_NOT_PUBLISHED\0\u{1}KIND_OFFER_ASK_REFUSED\0\u{1}KIND_OFFER_FILES_NOT_PUBLISHED\0")
 }
 
 nonisolated extension Kernova_V2_DropCapability: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

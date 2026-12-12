@@ -11,12 +11,12 @@ public struct ItemFeatureAvailability: Sendable, Equatable {
     /// ITEM_TRANSFER: whether this side pulls and serves offered items; available only where item adapters
     /// serve them.
     public var itemTransfer: Availability<NoParams>
-    /// CLIPBOARD.
-    var clipboard: Availability<NoParams>
-    /// DROP.
-    var drop: Availability<NoParams>
-    /// DRAG.
-    var drag: Availability<NoParams>
+    /// CLIPBOARD, with its encoded `ClipboardCapability`.
+    var clipboard: Availability<Data>
+    /// DROP, with its encoded `DropCapability`.
+    var drop: Availability<Data>
+    /// DRAG, with its encoded `DragCapability`.
+    var drag: Availability<Data>
 
     /// Every item feature absent `NOT_IMPLEMENTED`.
     public static let notImplemented = ItemFeatureAvailability(
@@ -25,8 +25,8 @@ public struct ItemFeatureAvailability: Sendable, Equatable {
 
     /// Creates an availability.
     public init(
-        itemTransfer: Availability<NoParams>, clipboard: Availability<NoParams>, drop: Availability<NoParams>,
-        drag: Availability<NoParams>
+        itemTransfer: Availability<NoParams>, clipboard: Availability<Data>, drop: Availability<Data>,
+        drag: Availability<Data>
     ) {
         self.itemTransfer = itemTransfer
         self.clipboard = clipboard
@@ -38,7 +38,7 @@ public struct ItemFeatureAvailability: Sendable, Equatable {
     public static let offering: Set<FeatureID> = [.clipboard, .drop, .drag]
 
     /// The entry of `feature`, one of `offering`; nil for any other feature, and setting one changes nothing.
-    public subscript(offering feature: FeatureID) -> Availability<NoParams>? {
+    public subscript(offering feature: FeatureID) -> Availability<Data>? {
         get {
             switch feature {
             case .clipboard: clipboard
@@ -64,7 +64,7 @@ public struct ItemFeatureAvailability: Sendable, Equatable {
     /// moves their bytes, is.
     func advertised(by role: PeerRole) -> ItemFeatureAvailability {
         var advertised = self
-        let offering: Availability<NoParams>?
+        let offering: Availability<Data>?
         switch (role, itemTransfer) {
         case (.systemPeer, _): offering = .absent(.notServedByRole, debugDetail: "")
         case (_, .absent(let reason, let detail)): offering = .absent(reason, debugDetail: detail)
@@ -104,7 +104,7 @@ struct ItemMachines: Sendable {
     }
 
     /// This side serves `feature`, one of `ItemFeatureAvailability.offering`, as `availability` says from now on.
-    mutating func setAvailability(_ availability: Availability<NoParams>, of feature: FeatureID) {
+    mutating func setAvailability(_ availability: Availability<Data>, of feature: FeatureID) {
         served[offering: feature] = availability
         let advertised = served.advertised(by: role)
         switch feature {

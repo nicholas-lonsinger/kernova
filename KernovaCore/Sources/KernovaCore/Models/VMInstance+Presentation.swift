@@ -42,6 +42,21 @@ package enum ClipboardCommandsGap: Equatable, Sendable {
     }
 }
 
+extension ClipboardFilesAbsence {
+    /// Why files copied on this Mac aren't pasted in the guest, and what supplies what is missing where the guest
+    /// agent knows: the Sharing settings' note and the notice at a copy.
+    package var reason: String {
+        switch self {
+        // The agent looks fusermount3 up on PATH; fuse3 installs it on Ubuntu and Fedora. A login starts the new
+        // agent process that mounts again.
+        case .fuseMissing:
+            "Files copied on this Mac can\u{2019}t be pasted in this guest because it doesn\u{2019}t have fusermount3. Install the fuse3 package in the guest, then log out of the guest and back in."
+        case .mountFailed:
+            "Files copied on this Mac can\u{2019}t be pasted in this guest because the guest agent couldn\u{2019}t mount the folder they\u{2019}re pasted from. Log out of the guest and back in to try again."
+        }
+    }
+}
+
 /// What a live VM's surfaces say while its network device is off the network
 /// the user chose (``VMInstance/networkAttachmentNotice``).
 package struct NetworkAttachmentNotice: Equatable, Sendable {
@@ -66,6 +81,13 @@ extension VMInstance {
         }
         guard hubClipboard.gate == .onCommand else { return .passthroughOn }
         return nil
+    }
+
+    /// Why files copied on this Mac can't be pasted in the guest, as the agent carrying its clipboard says; nil while
+    /// sharing is off, no agent carries the clipboard, or they can be.
+    package var clipboardFilesAbsence: ClipboardFilesAbsence? {
+        guard configuration.clipboardSharingEnabled, hubClipboard.isConnected else { return nil }
+        return agentHubSnapshot.clipboardFilesAbsence
     }
 
     /// Whether files dragged onto this VM's display can be sent to the guest.

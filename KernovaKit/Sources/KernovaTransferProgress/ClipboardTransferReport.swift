@@ -4,6 +4,8 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import KernovaWire
+
 /// The user action a transfer serves, from the reporting side's point of view.
 public enum ClipboardTransferGesture: Equatable, Sendable {
     /// This side's user pasted the peer's offer — a pasteboard promise firing and
@@ -98,6 +100,9 @@ public enum ClipboardTransferFailure: Equatable, Sendable {
     case nothingToCopy
     /// A copy was written without its `count` files: with them, the copy is over the transfer ceiling `limitBytes`.
     case filesLeftOut(count: Int, limitBytes: Int)
+    /// A copy's `count` files were left out, and the rest written or there was none: the receiving clipboard publishes
+    /// no files, for `absence`.
+    case filesNotPublished(count: Int, ClipboardFilesAbsence)
     /// Something on the receiving side asked its clipboard for the copy, and the clipboard did not take the bytes, so
     /// the asker got nothing.
     case askRefused
@@ -183,7 +188,7 @@ extension ClipboardTransferFailure {
     /// missing.
     var deliveredTheRest: Bool {
         switch self {
-        case .itemsSkipped, .filesLeftOut: true
+        case .itemsSkipped, .filesLeftOut, .filesNotPublished: true
         case .shortfall(let account): account.landed > 0
         default: false
         }

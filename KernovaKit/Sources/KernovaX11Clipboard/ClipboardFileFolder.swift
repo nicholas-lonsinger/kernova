@@ -6,6 +6,13 @@ import Foundation
 #endif
 
 import KernovaClipboardItems
+import KernovaWire
+
+/// Where a clipboard's files from the far side come from: a folder serving them, or why there is none.
+public enum ClipboardFiles: Sendable {
+    case folder(any ClipboardFileFolder)
+    case absent(ClipboardFilesAbsence)
+}
 
 /// The folder the far side's files are pasted from on this side: a publication's files are named by paths in it
 /// before any of them has landed, and each lands as an application first opens its path.

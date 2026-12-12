@@ -49,7 +49,7 @@ public struct PasteboardTypeVocabulary: ClipboardTypeVocabulary {
     /// The Mac's vocabulary.
     public init() {}
 
-    public var publishesFiles: Bool { true }
+    public var filesAbsence: ClipboardFilesAbsence? { nil }
 
     public var carriesSeveralItems: Bool { true }
 

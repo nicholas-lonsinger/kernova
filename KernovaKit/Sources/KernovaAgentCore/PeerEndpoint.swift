@@ -58,7 +58,7 @@ public enum PeerInput: Sendable, Equatable {
     /// The availability the owner of CLIPBOARD, DROP or DRAG reports of it from now on, in place of the one this side
     /// served it with. What is advertised still follows ``ItemFeatureAvailability``'s rule for the role and
     /// ITEM_TRANSFER.
-    case itemFeature(FeatureID, Availability<NoParams>)
+    case itemFeature(FeatureID, Availability<Data>)
     /// The item source's answer or the item sink's report; one naming another generation is dropped.
     case items(ItemTransferInput)
     /// The answer to a take of this side's drag; one to a take already ended is dropped.
