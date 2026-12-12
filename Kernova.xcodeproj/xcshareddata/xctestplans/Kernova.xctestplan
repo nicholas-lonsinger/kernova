@@ -98,6 +98,14 @@
       "parallelizable" : true,
       "target" : {
         "containerPath" : "container:KernovaKit",
+        "identifier" : "KernovaFUSETests",
+        "name" : "KernovaFUSETests"
+      }
+    },
+    {
+      "parallelizable" : true,
+      "target" : {
+        "containerPath" : "container:KernovaKit",
         "identifier" : "KernovaFileTreeTests",
         "name" : "KernovaFileTreeTests"
       }
