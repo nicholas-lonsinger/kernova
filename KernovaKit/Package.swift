@@ -250,6 +250,17 @@ var targets: [Target] = [
         ],
         swiftSettings: sharedSwiftSettings
     ),
+    // A read-only filesystem served over the kernel's FUSE protocol: the protocol, the filesystem, and its mount
+    // through `fusermount3`, which compiles only for Linux. Its other sources, like `KernovaX11Clipboard`'s,
+    // compile only for Darwin and Linux.
+    .target(
+        name: "KernovaFUSE",
+        dependencies: [
+            "KernovaFileTree", "KernovaPlatformPOSIX", "KernovaStaging", "KernovaLogging", "KernovaSynchronization",
+            "CKernovaShims",
+        ],
+        swiftSettings: sharedSwiftSettings
+    ),
     // The deterministic, fault-injecting harness that runs `KernovaAgentCore`
     // endpoints against each other on virtual time.
     .target(
@@ -407,6 +418,12 @@ var targets: [Target] = [
     .testTarget(
         name: "KernovaX11ClipboardTests",
         dependencies: ["KernovaX11Clipboard"],
+        swiftSettings: sharedSwiftSettings
+    ),
+    // Its suites, like the target they test, compile only for Darwin and Linux.
+    .testTarget(
+        name: "KernovaFUSETests",
+        dependencies: ["KernovaFUSE", "KernovaFileTree"],
         swiftSettings: sharedSwiftSettings
     ),
     // Like `KernovaPortableTests`, it cannot reach `KernovaTestSupport`. Its suites, like the target they test,
