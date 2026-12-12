@@ -13,12 +13,9 @@ extension ClipboardPasteboardReader {
         /// that is gone.
         case inline(item: Int, types: [String], fileLeftOut: String?)
         /// A file or folder on disk, named by the URL pasteboard item `others.item` names and reached by `reach`,
-        /// nil while a copy's file is still to be bookmarked; the item's `others` types beside it. `promise` is the
-        /// item's file promise, held in its place when the file cannot be opened; with none, the `others` alone are
-        /// held, the file left out.
-        case file(URL, reach: ClipboardFileReach?, promise: (index: Int, file: PromisedFile)?, others: Others)
-        /// A file promise: the index of its receiver, and its file, with the item's `others` types beside it.
-        case promise(Int, PromisedFile, others: Others)
+        /// nil while a copy's file is still to be bookmarked; the item's `others` types beside it, held alone when
+        /// the file cannot be opened.
+        case file(URL, reach: ClipboardFileReach?, others: Others)
         /// The files a called-in promise lands.
         case landing([(landed: Task<URL, any Error>, file: PromisedFile)])
     }
@@ -26,7 +23,7 @@ extension ClipboardPasteboardReader {
     /// Pasteboard item `item`'s types that cross as data.
     private typealias Others = (item: Int, types: [String])
 
-    /// A file a promise produces, as the promise declares it before it is called in.
+    /// A file a called-in promise lands, as the promise declares it.
     private struct PromisedFile: Sendable {
         let name: String
         let type: TypeDescriptor
@@ -55,17 +52,14 @@ extension ClipboardPasteboardReader {
     ///
     /// - An item naming a file on disk holds it, named as it was copied by, and every other type of the item beside
     ///   it but those naming the file, which the far side rebuilds from the file it lands. An item whose file is gone,
-    ///   or this process cannot open or tell the type or size of, with no promise beside it, holds those other types
-    ///   alone, the file lost.
-    /// - `promises` are the receivers `readObjects(forClasses: [NSFilePromiseReceiver.self])` yields: one per item
-    ///   that carries one (``carriesPromiseReceiver(_:)``), in order. Every such item takes the next, whether or not
-    ///   it holds it. An item naming no file on disk, or one this process cannot open or tell the type or size of,
-    ///   holds its receiver's file promised: it is called in only when served, into a directory `promiseDestination`
-    ///   makes, and named as the promise names it so far, every other type of the item beside it but those naming a
-    ///   file or the promise.
+    ///   or this process cannot open or tell the type or size of, holds those other types alone, the file lost.
     /// - Any other item holds each of its types, its bytes read from the pasteboard when served, and only while the
     ///   pasteboard is unchanged. Marker and file-reference types are never held, nor a type carrying the URL of a
     ///   file the item names.
+    ///
+    /// A file promise is never held: AppKit lets one be called in only during a drag's callbacks
+    /// (docs/research/2026-12-09-pasteboard-copy-stages.md), so an item naming a file only through its promise holds
+    /// its other types and no file.
     ///
     /// The pasteboard's markers are its marks; a glance at it that may offer nothing ends the read
     /// (``ClipboardGlance/mayOfferSomething``). Stat-ing the files, and `sizeOf`'s folder estimate, run off the main
@@ -80,17 +74,13 @@ extension ClipboardPasteboardReader {
     static func readCopy(
         from pasteboard: any ClipboardReadPasteboard,
         publisher: ClipboardPasteboardPublisher,
-        promises: [any FilePromiseReceiving] = [],
-        promiseDestination: @escaping @MainActor () throws -> URL = { throw ClipboardServeError.unavailable },
         sizeOf: (@Sendable (URL) -> Int)? = { LocalItem.estimatedByteCount(ofFolderAt: $0.path) }
     ) async -> (reading: ClipboardReading, fileAccess: PasteboardFileAccess?) {
         if let written = publisher.ledger.standingWrite(on: pasteboard) {
             guard written.publisher !== publisher else { return (.ownPublication, nil) }
             return (.holds(PasteboardHolding.relaying(written.publication, on: pasteboard)), nil)
         }
-        let copy = await read(
-            pasteboard, promises: promises, calledIn: [], rule: .clipboard, sizeOf: sizeOf,
-            promiseDestination: promiseDestination)
+        let copy = await read(pasteboard, calledIn: [], rule: .clipboard, sizeOf: sizeOf)
         return (.holds(copy.holding), copy.fileAccess)
     }
 
@@ -105,23 +95,21 @@ extension ClipboardPasteboardReader {
         from pasteboard: any ClipboardReadPasteboard, promises: [CalledInFilePromise],
         sizeOf: (@Sendable (URL) -> Int)? = { LocalItem.estimatedByteCount(ofFolderAt: $0.path) }
     ) async -> ClipboardHolding {
-        await read(pasteboard, promises: promises.map(\.receiver), calledIn: promises, rule: .drop, sizeOf: sizeOf) {
-            throw ClipboardServeError.unavailable
-        }.holding
+        await read(pasteboard, calledIn: promises, rule: .drop, sizeOf: sizeOf).holding
     }
 
     /// Which pasteboard items a read holds, and how.
     private enum Rule {
-        /// Every item: a file on disk, a promise when no file on disk is named, any other item's types.
+        /// Every item: a file on disk, any other item's types.
         case clipboard
         /// Files, folders and promises only, a promise before a file on disk.
         case drop
     }
 
+    /// `calledIn` are a drop's promises, one per item that carries one (``carriesPromiseReceiver(_:)``), in order.
     private static func read(
-        _ pasteboard: any ClipboardReadPasteboard, promises: [any FilePromiseReceiving],
-        calledIn: [CalledInFilePromise], rule: Rule, sizeOf: (@Sendable (URL) -> Int)?,
-        promiseDestination: @escaping @MainActor () throws -> URL
+        _ pasteboard: any ClipboardReadPasteboard, calledIn: [CalledInFilePromise], rule: Rule,
+        sizeOf: (@Sendable (URL) -> Int)?
     ) async -> (holding: ClipboardHolding, fileAccess: PasteboardFileAccess?) {
         // Before the items, so a copy landing meanwhile leaves the holding moved on from at once.
         let generation = pasteboard.generation
@@ -140,15 +128,9 @@ extension ClipboardPasteboardReader {
         // The read's access to the generation's files, let go at this block's end unless the holding holds it.
         do {
             let access = PasteboardFileAccess.reading(pasteboard, at: changeCount)
-            var nextPromise = promises.startIndex
+            var promises = calledIn.makeIterator()
             for (index, item) in pasteboardItems.enumerated() {
-                var receiver: Int?
-                if carriesPromiseReceiver(item), nextPromise < promises.endIndex {
-                    receiver = nextPromise
-                    nextPromise += 1
-                }
-                if rule == .drop, let receiver {
-                    let promise = calledIn[receiver]
+                if rule == .drop, carriesPromiseReceiver(item), let promise = promises.next() {
                     pending.append(
                         .landing(
                             promise.files.enumerated().map { index, file in
@@ -159,12 +141,9 @@ extension ClipboardPasteboardReader {
                 let resolution = fileURLResolution(in: item) { access.fileURL(ofItem: index, item) }
                 let others = (item: index, types: rule == .clipboard ? inlineTypes(of: item.types.map(\.rawValue)) : [])
                 if case .resolved(let url) = resolution {
-                    let promise = receiver.map { ($0, promisedFile(promises[$0])) }
                     let reach: ClipboardFileReach? =
                         rule == .drop ? .granted(url) : access.bookmark(ofItem: index).map { .bookmarked($0) }
-                    pending.append(.file(url, reach: reach, promise: promise, others: others))
-                } else if case .notAFile = resolution, let receiver {
-                    pending.append(.promise(receiver, promisedFile(promises[receiver]), others: others))
+                    pending.append(.file(url, reach: reach, others: others))
                 } else if case .vanished(let url) = resolution {
                     pending.append(.inline(item: index, types: others.types, fileLeftOut: url.lastPathComponent))
                 } else {
@@ -183,8 +162,8 @@ extension ClipboardPasteboardReader {
             }
         }.value
         let holding = PasteboardHolding(
-            origins: origins, readFrom: pasteboard, at: generation, servingFrom: pasteboard, promises: promises,
-            promiseDestination: promiseDestination, fileAccess: fileAccess, fileGrants: grants)
+            origins: origins, readFrom: pasteboard, at: generation, servingFrom: pasteboard, fileAccess: fileAccess,
+            fileGrants: grants)
         return (ClipboardHolding(glance: glance, items: items, source: holding), fileAccess)
     }
 
@@ -206,16 +185,16 @@ extension ClipboardPasteboardReader {
         -> [PendingItem]
     {
         let unmarked = pending.compactMap { entry -> (item: Int, url: URL)? in
-            guard case .file(let url, nil, _, let others) = entry else { return nil }
+            guard case .file(let url, nil, let others) = entry else { return nil }
             return (others.item, url)
         }
         guard !unmarked.isEmpty else { return pending }
         await access.bookmarking(unmarked).value
         return pending.map { entry in
-            guard case .file(let url, nil, let promise, let others) = entry else { return entry }
+            guard case .file(let url, nil, let others) = entry else { return entry }
             return .file(
                 url, reach: access.bookmark(ofItem: others.item).map { .bookmarked($0) } ?? .granted(url),
-                promise: promise, others: others)
+                others: others)
         }
     }
 
@@ -228,28 +207,23 @@ extension ClipboardPasteboardReader {
         case .inline(let index, let types, let fileLeftOut):
             return .copied(
                 flavors: flavors(of: (index, types), routes: &routes), files: [], lost: fileLeftOut.map { [$0] } ?? [])
-        case .promise(let index, let file, let others):
-            return promised(index, file, others: others, routes: &routes)
         case .landing(let files):
             let held = files.map { landing in
                 landing.file.held(
                     route: routes.route(.landing(landing.landed, landing.file.isFolder ? .folder : .file)))
             }
             return .copied(flavors: [], files: held, lost: [])
-        case .file(let url, let reach, let promise, let others):
+        case .file(let url, let reach, let others):
             // Named as the user copied it, its bytes read from what it resolves to.
             let reached = reach.flatMap { $0.reached(through: grants) }
             defer { reached?.grant?.release() }
             guard let reached, let source = readableSource(for: reached.url),
                 let facts = fileFacts(of: source, sizeOf: sizeOf)
             else {
-                // A file this process cannot open, or tell the type or size of, is never held; the item's promise,
-                // called in, writes one it can, and with none the rest of the item is held without it, the file lost.
-                guard let promise else {
-                    return .copied(
-                        flavors: flavors(of: others, routes: &routes), files: [], lost: [url.lastPathComponent])
-                }
-                return promised(promise.index, promise.file, others: others, routes: &routes)
+                // A file this process cannot open, or tell the type or size of, is never held: the rest of the item
+                // is held without it, the file lost.
+                return .copied(
+                    flavors: flavors(of: others, routes: &routes), files: [], lost: [url.lastPathComponent])
             }
             // A grant the holding holds reaches the file as read; a bookmark reaches it wherever it is when served.
             let origin: ClipboardFileReach
@@ -291,25 +265,12 @@ extension ClipboardPasteboardReader {
         return (TypeDescriptor(appleUTI: contentType.identifier), .file(bytes: size), isImage)
     }
 
-    /// The file promise `index` as `file`, with pasteboard item `others.item`'s `others.types` beside it.
-    nonisolated private static func promised(
-        _ index: Int, _ file: PromisedFile, others: Others, routes: inout Routes
-    ) -> ClipboardHeldItem {
-        let held = file.held(route: routes.route(.promise(index, file.isFolder ? .folder : .file)))
-        return .copied(flavors: flavors(of: others, routes: &routes), files: [held], lost: [])
-    }
-
     /// Pasteboard item `others.item`'s `others.types`, none of them read.
     nonisolated private static func flavors(of others: Others, routes: inout Routes) -> [ClipboardHeldFlavor] {
         others.types.map { type in
             ClipboardHeldFlavor(
                 type: TypeDescriptor(appleUTI: type), route: routes.route(.pasteboard(item: others.item, type: type)))
         }
-    }
-
-    /// A promise's first file, named by the first name it gives so far.
-    private static func promisedFile(_ receiver: any FilePromiseReceiving) -> PromisedFile {
-        promisedFile(receiver, file: 0, named: receiver.fileNames.first(where: { !$0.isEmpty }) ?? "")
     }
 
     /// A promise's file `index`, named `name`: a folder when the file type the promise declares for it — its first

@@ -1,6 +1,5 @@
 import Foundation
 import KernovaClipboardItems
-import KernovaStaging
 
 /// A Mac pasteboard as a clipboard end's ``PlatformClipboard``, over the one watch of it in this process, the
 /// publisher that writes the far side's offers to it, and the ledger of every write of this process.
@@ -14,21 +13,15 @@ public final class NSPasteboardClipboard: PlatformClipboard {
 
     private let pasteboard: any ClipboardPasteboard
     private let publisher: ClipboardPasteboardPublisher
-    /// Where a file promise copied here is called in when the far side pulls an offer of it: each read's in a
-    /// generation of its own, so every promise one offer called in stays while that offer can serve it.
-    private let promiseStaging: ClipboardFileStaging
-    private var nextPromiseGeneration: UInt64 = 1
 
-    /// `pasteboard`, its writes' providers held by `providerRegistry` and recorded in `ledger`, calling its copied
-    /// promises in under clipboard staging labelled `stagingLabel` under `stagingRoot`.
+    /// `pasteboard`, its writes' providers held by `providerRegistry` and recorded in `ledger`.
     public init(
-        pasteboard: any ClipboardPasteboard, stagingLabel: String, stagingRoot: ProcessStagingRoot,
+        pasteboard: any ClipboardPasteboard,
         providerRegistry: LazyClipboardProviderRegistry = .shared, ledger: ClipboardWriteLedger = .shared
     ) {
         self.pasteboard = pasteboard
         publisher = ClipboardPasteboardPublisher(
             pasteboard: pasteboard, providerRegistry: providerRegistry, ledger: ledger)
-        promiseStaging = ClipboardFileStaging(label: "\(stagingLabel)-promises", root: stagingRoot)
     }
 
     public var generation: ClipboardGeneration { pasteboard.generation }
@@ -47,17 +40,11 @@ public final class NSPasteboardClipboard: PlatformClipboard {
         ClipboardPasteboardWatch.observe(pasteboard, in: .newCopies, changed)
     }
 
-    /// What the pasteboard holds (``ClipboardPasteboardReader/readCopy(from:publisher:promises:promiseDestination:sizeOf:)``),
-    /// its promises called in under a staging generation of the read's own. The grants reading it took are kept while
-    /// the pasteboard still holds the generation the read read (``PasteboardFileAccess/keepWhileStanding()``),
-    /// whatever becomes of the holding.
+    /// What the pasteboard holds (``ClipboardPasteboardReader/readCopy(from:publisher:sizeOf:)``). The grants reading
+    /// it took are kept while the pasteboard still holds the generation the read read
+    /// (``PasteboardFileAccess/keepWhileStanding()``), whatever becomes of the holding.
     public func read() async -> ClipboardReading {
-        let staging = promiseStaging
-        let generation = nextPromiseGeneration
-        nextPromiseGeneration += 1
-        let copy = await ClipboardPasteboardReader.readCopy(
-            from: pasteboard, publisher: publisher, promises: pasteboard.filePromiseReceivers,
-            promiseDestination: { try staging.reserveScratchDirectory(generation: generation) })
+        let copy = await ClipboardPasteboardReader.readCopy(from: pasteboard, publisher: publisher)
         copy.fileAccess?.keepWhileStanding()
         return copy.reading
     }

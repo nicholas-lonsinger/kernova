@@ -79,11 +79,6 @@ public final class FakePasteboard: ClipboardPasteboard, Sendable {
     /// The grants ``sandbox`` counts.
     public var fileGrants: SandboxFileGrants { sandbox.fileGrants }
 
-    /// The receiver ``setFilePromise(_:)`` placed last, or none.
-    @MainActor public var filePromiseReceivers: [any FilePromiseReceiving] { promiseReceivers }
-
-    @MainActor private var promiseReceivers: [any FilePromiseReceiving] = []
-
     /// Every type the user's own copy was read for — as data or as a string —
     /// in the order read, for a test proving what was read when.
     public var residentReads: [NSPasteboard.PasteboardType] { state.withLock { $0.reads } }
@@ -202,23 +197,6 @@ public final class FakePasteboard: ClipboardPasteboard, Sendable {
     @discardableResult
     public func setFiles(_ urls: [URL]) -> Bool {
         setItems(urls.map { [(type: .fileURL, data: Data($0.absoluteString.utf8))] })
-    }
-
-    /// Places one item carrying a file promise and nothing else — a Photos
-    /// drag's shape, which `NSFilePromiseReceiver` reads a receiver from.
-    @discardableResult
-    func setFilePromise() -> Bool {
-        setItem(NSFilePromiseReceiver.readableDraggedTypes.map { (type: .init($0), data: Data()) })
-    }
-
-    /// Places one item carrying `receiver`'s file promise and nothing else, `receiver` the receiver every later
-    /// read of the pasteboard's promises yields.
-    @MainActor
-    @discardableResult
-    public func setFilePromise(_ receiver: any FilePromiseReceiving) -> Bool {
-        setFilePromise()
-        promiseReceivers = [receiver]
-        return true
     }
 
     /// Replaces the resident item with a single text representation —
