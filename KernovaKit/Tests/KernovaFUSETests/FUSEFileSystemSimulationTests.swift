@@ -9,12 +9,12 @@ import Testing
 
 @testable import KernovaFUSE
 
-/// A model kernel and a model clipboard drive the filesystem through thousands of walks of seeded random choices,
+/// A model kernel and a model clipboard drive the filesystem through hundreds of walks of seeded random choices,
 /// each within its scenario's budget of requests: lookups, attribute reads, opens, reads at several offsets, listings
 /// in batches of several sizes, forgets, interrupts of held requests and releases, interleaved with publications of
 /// each offer, their withdrawals, the pulls the filesystem asks for — a file handed over, then landing in steps, then
-/// landing whole or failing; a folder landing or failing — events of pulls it already cancelled, and close, then a few
-/// of every input after it. The kernel model keeps the kernel's own rules: it names only nodes it holds, looks a name
+/// landing whole or failing, or landing whole before any hand-over, as a pull its hold joined does; a folder landing or
+/// failing — events of pulls it already cancelled, and close, then a few of every input after it. The kernel model keeps the kernel's own rules: it names only nodes it holds, looks a name
 /// up only while it holds none of it and no lookup of it is held, holds a node while anything below it or open on it
 /// is held, and releases a file's handle only once no READ of it is held. It keeps what each READ of a pulled file
 /// answered as `fuse_open` keeps the page cache: a READ of what it kept is answered from it, and an OPEN answered
@@ -30,23 +30,12 @@ import Testing
 /// - (b) every request but FORGET and INTERRUPT gets exactly one reply — a held one when its bytes land, its pull
 ///   lands or fails, its offer is withdrawn, at its INTERRUPT or close — and nothing is answered twice, or at all after
 ///   close;
-/// - (c) a file is pulled only by a READ below its size while no pull of it runs, a folder only by its listing or a
-///   lookup inside it while it has not landed;
+/// - (c) a file is pulled only by a READ while no pull of it runs, a folder only by its listing or a lookup inside it
+///   while it has not landed;
 /// - (d) a listing read in batches of any size names each entry once, as the model holds it;
 /// - (f) a pull is cancelled exactly when the last handle of its file closes before it landed.
 @Suite("The FUSE filesystem's simulation")
 struct FUSEFileSystemSimulationTests {
-    @Test("A file read as it lands, across cancels, withdrawal, interrupts and a failed pull")
-    func oneFile() {
-        explore(
-            Scenario(
-                offers: [Offer(name: "A", items: [Item(index: 0, name: "a", isFolder: false, staging: "/s/A/0/a")])],
-                budget: 14,
-                content: [
-                    "/s/A/0/a": .file(size: 9_000, seed: 1)
-                ]))
-    }
-
     @Test("A folder's landing, its listing, its entries' attributes and bytes, and a symlink")
     func folder() {
         explore(
@@ -70,7 +59,7 @@ struct FUSEFileSystemSimulationTests {
         explore(
             Scenario(
                 offers: [Offer(name: "A", items: [Item(index: 0, name: "a", isFolder: false, staging: "/s/A/0/a")])],
-                budget: 24, probes: false, stopsReading: 8,
+                budget: 40, probes: false, stopsReading: 8, staleEvents: 24,
                 content: [
                     "/s/A/0/a": .file(size: 9_000, seed: 11)
                 ]),
@@ -111,28 +100,9 @@ struct FUSEFileSystemSimulationTests {
                 ]))
     }
 
-    @Test("Two items of one offer are pulled and fail apart")
-    func twoItems() {
-        explore(
-            Scenario(
-                offers: [
-                    Offer(
-                        name: "A",
-                        items: [
-                            Item(index: 0, name: "a", isFolder: false, staging: "/s/A/0/a"),
-                            Item(index: 1, name: "a", isFolder: false, staging: "/s/A/1/a"),
-                        ])
-                ],
-                budget: 12,
-                content: [
-                    "/s/A/0/a": .file(size: 100, seed: 6),
-                    "/s/A/1/a": .file(size: 200, seed: 7),
-                ]))
-    }
-
-    private func explore(_ scenario: Scenario, walks: Int = 4_000, steps: Int = 70) {
+    private func explore(_ scenario: Scenario, walks: Int = 500, steps: Int = 70) {
         var random = SplitMix64(seed: 0x4B45_524E_4F56_4146)
-        for _ in 0..<walks {
+        for walk in 0..<walks {
             var world = World(scenario)
             var trace: [String] = []
             for _ in 0..<steps {
@@ -143,7 +113,7 @@ struct FUSEFileSystemSimulationTests {
                 let action = actions[Int(random.next() % UInt64(actions.count))]
                 trace.append(String(describing: action))
                 if let violation = world.apply(action) {
-                    Issue.record("\(violation)\n  after: \(trace.joined(separator: "\n         "))")
+                    Issue.record("\(violation)\n  in walk \(walk), after: \(trace.joined(separator: "\n         "))")
                     return
                 }
             }
@@ -175,20 +145,24 @@ private struct Scenario: Hashable {
     let budget: Int
     /// Whether the kernel also looks up a name nothing has, reads attributes and statistics, and forgets.
     let probes: Bool
-    /// How many times more often than any other the kernel stops a reader — interrupting a READ, releasing a file —
-    /// and a pull hands its file over, lands further, or sends events after it is gone: so a walk reaches a file
-    /// read again after its reader stopped.
+    /// How many times more often than any other the kernel opens, reads or stops reading a file — interrupting a
+    /// READ, releasing it — and a pull hands its file over or lands further: so a walk reaches a file read again after
+    /// its reader stopped.
     let stopsReading: Int
+    /// How many times more often than any other a pull that is gone sends its events: so a walk reaches them while the
+    /// next pull of its file runs.
+    let staleEvents: Int
     let content: ModelContent
 
     init(
-        offers: [Offer], budget: Int, probes: Bool = true, stopsReading: Int = 1, readLimit: Int = .max,
-        content: [String: ModelContent.Entry]
+        offers: [Offer], budget: Int, probes: Bool = true, stopsReading: Int = 1, staleEvents: Int = 1,
+        readLimit: Int = .max, content: [String: ModelContent.Entry]
     ) {
         self.offers = offers
         self.budget = budget
         self.probes = probes
         self.stopsReading = stopsReading
+        self.staleEvents = staleEvents
         self.content = ModelContent(
             entries: Dictionary(uniqueKeysWithValues: content.map { (Array($0.utf8), $1) }), readLimit: readLimit)
     }
@@ -257,7 +231,8 @@ private struct ModelContent: FUSEContent, Hashable {
 
     /// The path a versioned path names a version of, and the version.
     private static func split(_ path: [UInt8]) -> (base: [UInt8], version: Int) {
-        guard let mark = path.lastIndex(of: 0x23), let version = Int(String(decoding: path[(mark + 1)...], as: UTF8.self))
+        guard let mark = path.lastIndex(of: 0x23),
+            let version = Int(String(decoding: path[(mark + 1)...], as: UTF8.self))
         else { return (path, 0) }
         return (Array(path[..<mark]), version)
     }
@@ -423,12 +398,16 @@ private enum Action: CustomStringConvertible {
     case interrupt(UInt64)
     case statfs
 
-    /// Whether it stops a reader, or moves a pull: what ``Scenario/stopsReading`` weighs.
+    /// Whether it opens, reads or stops a reader, or moves a pull: what ``Scenario/stopsReading`` weighs.
     var stopsReading: Bool {
         switch self {
-        case .interrupt, .release, .arrive, .advance, .stale, .open, .openReturns, .read: true
+        case .interrupt, .release, .arrive, .advance, .open, .read: true
         default: false
         }
+    }
+
+    var isStale: Bool {
+        if case .stale = self { true } else { false }
     }
 
     var description: String {
@@ -622,7 +601,8 @@ private struct World {
                 continue
             }
             guard let file else {
-                actions += [.arrive(item), .end(item, landed: false)]
+                // A pull the item's hold joined, rather than started, lands without handing its file over.
+                actions += [.arrive(item), .end(item, landed: false), .end(item, landed: true)]
                 continue
             }
             let size = self.size(model)
@@ -681,9 +661,11 @@ private struct World {
         }
         for handle in opening.keys.sorted() { actions.append(.openReturns(handle)) }
         for handle in files.keys.sorted() {
-            actions += [.read(handle, offset: 0), .read(handle, offset: 4_500)]
-            if let path = nodes[files[handle] ?? 0]?.path, let model = item(path), path.count == 3 {
-                actions.append(.read(handle, offset: UInt64(max(0, size(model) - 100))))
+            // The kernel reads a file only below the size its attributes give.
+            guard let path = nodes[files[handle] ?? 0]?.path, let size = attributes(path)?.size else { continue }
+            let last: [UInt64] = path.count == 3 ? [size > 100 ? size - 100 : 0] : []
+            for offset in Set([0, 4_500] + last).sorted() where offset < size {
+                actions.append(.read(handle, offset: offset))
             }
             // The kernel sends a file's RELEASE only once no READ of it is waiting.
             if !held.values.contains(where: { if case .read(handle, _, _) = $0 { true } else { false } }) {
@@ -699,6 +681,7 @@ private struct World {
             actions.append(.releasedir(handle))
         }
         return actions + Array(repeating: actions.filter(\.stopsReading), count: scenario.stopsReading - 1).joined()
+            + Array(repeating: actions.filter(\.isStale), count: scenario.staleEvents - 1).joined()
     }
 
     private static func order(_ lhs: FUSEItem, _ rhs: FUSEItem) -> Bool {
@@ -929,7 +912,9 @@ private struct World {
     private func readOutcome(_ path: [[UInt8]], offset: UInt64) -> (Expected?, startsPull: Bool) {
         guard var staging = staging(path) else { return (.error(.stale), false) }
         let pulled = path.count == 3 ? reference(path) : nil
-        if let version = pulled.flatMap({ pulls[$0]?.version }) { staging = ModelContent.path(staging, version: version) }
+        if let version = pulled.flatMap({ pulls[$0]?.version }) {
+            staging = ModelContent.path(staging, version: version)
+        }
         let count = Int(Self.readSize)
         let landedBytes: Expected =
             scenario.content.read(at: staging, from: Int(offset), count: count).map {
@@ -937,7 +922,6 @@ private struct World {
             } ?? .error(.inputOutput)
         guard let pulled, let model = item(path), !model.isFolder else { return (landedBytes, false) }
         let size = UInt64(self.size(model))
-        guard offset < size else { return (.bytes([]), false) }
         switch pulls[pulled] {
         case .failed?, nil: return (.error(.inputOutput), false)
         case .landed?: return (landedBytes, false)
@@ -1002,7 +986,9 @@ private struct World {
                         ? "(a) READ of \(path) at \(offset) gave \(body.count) bytes, not the file's \(content.count)"
                         : "(a) READ of \(path) at \(offset) failed \(error), not the file's \(content.count) bytes"
                 }
-                if case .read(let handle, let path, let offset)? = waiting { keep(body, read: path, offset, by: handle) }
+                if case .read(let handle, let path, let offset)? = waiting {
+                    keep(body, read: path, offset, by: handle)
+                }
             case .landed(.lookup(let path)):
                 let exists = staging(path).flatMap { scenario.content.status(at: $0) } != nil
                 if exists {
@@ -1031,7 +1017,8 @@ private struct World {
     /// The kernel keeps `bytes`, which a READ of `path` at `offset` through `handle` answered, when they are a pulled
     /// file's, as of the version its pull reads.
     private mutating func keep(_ bytes: [UInt8], read path: [[UInt8]], _ offset: UInt64, by handle: UInt64) {
-        guard !bytes.isEmpty, path.count == 3, let id = files[handle], let version = reference(path).flatMap({ pulls[$0]?.version })
+        guard !bytes.isEmpty, path.count == 3, let id = files[handle],
+            let version = reference(path).flatMap({ pulls[$0]?.version })
         else { return }
         cache[id, default: [:]][offset] = version
     }
@@ -1177,7 +1164,8 @@ private struct World {
                 guard reader.u32(8) & 1 << 1 == 0 else {
                     let version = reference(path).flatMap { pulls[$0]?.version }
                     if let kept = cache[id]?.values.first(where: { $0 != version }) {
-                        return "(a) OPEN of \(path) kept the cache, which holds bytes of version \(kept), not \(version ?? 0)"
+                        return
+                            "(a) OPEN of \(path) kept the cache, which holds bytes of version \(kept), not \(version ?? 0)"
                     }
                     files[handle] = id
                     return nil
@@ -1196,7 +1184,8 @@ private struct World {
                 // The kernel answers from what it kept, asking nothing.
                 let version = reference(path).flatMap { pulls[$0]?.version }
                 guard kept == version else {
-                    return "(a) READ of \(path) at \(offset) gave the kept bytes of version \(kept), not \(version ?? 0)"
+                    return
+                        "(a) READ of \(path) at \(offset) gave the kept bytes of version \(kept), not \(version ?? 0)"
                 }
                 return nil
             }

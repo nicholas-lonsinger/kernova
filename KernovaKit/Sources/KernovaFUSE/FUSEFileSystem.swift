@@ -88,7 +88,8 @@ public struct FUSERegistration: Hashable, Sendable {
 ///
 /// An offer stands while the registration ``publish(offer:items:at:)`` gave for it holds it. An item's lookups and
 /// attributes are its stated ones, which never change, and nothing is pulled for them. A file is pulled
-/// (``Output/pull(_:attempt:)``) at its first READ below its size, and read as it lands
+/// (``Output/pull(_:attempt:)``) at its first READ, which the kernel sends only below the size the item's attributes
+/// give (`filemap_read`, `mm/filemap.c`), and read as it lands
 /// (``Input/arrived(_:attempt:file:)``, ``Input/advanced(_:attempt:readable:)``): a READ is answered once every byte it
 /// asks for has landed, and the one holding its last byte once the pull has landed whole
 /// (``Input/ended(_:attempt:path:)``), so no reader finishes a file whose pull then fails. A file's pull is cancelled
@@ -213,10 +214,10 @@ struct FUSEFileSystem<Content: FUSEContent> {
         case failed
     }
 
-    /// A published folder's landing.
+    /// A published folder's landing: one pull at most, which nothing cancels, so whatever ends it is that pull's end.
     private enum Landing {
         case unlanded
-        case landing(attempt: UInt64)
+        case landing
         case landed(path: [UInt8], FileStatus)
         case failed
     }
@@ -449,7 +450,7 @@ struct FUSEFileSystem<Content: FUSEContent> {
         guard case .folder(let item, let stated, .unlanded) = nodes[id]?.kind else { return }
         let attempt = nextAttempt
         nextAttempt += 1
-        nodes[id]?.kind = .folder(item, stated, .landing(attempt: attempt))
+        nodes[id]?.kind = .folder(item, stated, .landing)
         outputs.append(.pull(item, attempt: attempt))
     }
 
@@ -519,7 +520,6 @@ struct FUSEFileSystem<Content: FUSEContent> {
         case .landed(let status) where status.kind == .regular:
             reply(bytes(of: id, size: UInt64(max(status.size, 0)), offset: offset, count: size, pending))
         case .file(let item, let fileSize, let stated, let arrival):
-            guard offset < fileSize else { return reply(pending.reply([])) }
             switch arrival {
             case .failed:
                 reply(pending.error(.inputOutput))
@@ -778,15 +778,16 @@ struct FUSEFileSystem<Content: FUSEContent> {
     private mutating func arrived(
         _ item: FUSEItem, _ attempt: UInt64, _ file: any FUSEArrivingFile, _ outputs: inout [Output]
     ) {
-        guard !closed, let id = items[item], case .file(_, _, _, .arriving(attempt, _)) = nodes[id]?.kind,
-            nodes[id]?.reader == nil
-        else { return file.close() }
+        guard !closed, let id = items[item], case .file(_, _, _, .arriving(attempt, _)) = nodes[id]?.kind else {
+            return file.close()
+        }
         nodes[id]?.reader = .arriving(file)
         answerReads(of: id, &outputs)
     }
 
     private mutating func advanced(_ item: FUSEItem, _ attempt: UInt64, _ readable: UInt64, _ outputs: inout [Output]) {
-        guard !closed, let id = items[item], case .file(_, let size, let stated, .arriving(attempt, _)) = nodes[id]?.kind,
+        guard !closed, let id = items[item],
+            case .file(_, let size, let stated, .arriving(attempt, _)) = nodes[id]?.kind,
             nodes[id]?.reader != nil
         else { return }
         nodes[id]?.kind = .file(item, size: size, stated, .arriving(attempt: attempt, readable: min(readable, size)))
@@ -800,14 +801,15 @@ struct FUSEFileSystem<Content: FUSEContent> {
             if let path {
                 nodes[id]?.kind = .file(item, size: size, stated, .landed(path: path))
                 guard nodes[id]?.handles ?? 0 > 0 else { return }
-                // A file that landed before it was handed over is opened by its path for the handles waiting on it.
+                // A pull this item's hold joined, rather than started, hands no file over: what it landed is opened by
+                // its path for the handles waiting on it.
                 if openLanded(id) == nil { return answerReads(of: id, &outputs) }
             }
             nodes[id]?.kind = .file(item, size: size, stated, .failed)
             close(nodes[id]?.reader)
             nodes[id]?.reader = nil
             fail({ $0.node == id }, &outputs)
-        case .folder(_, let stated, .landing(attempt)):
+        case .folder(_, let stated, .landing):
             var landing = Landing.failed
             if let path, let status = try? content.status(of: path, in: treeRootDirectory), status.kind == .directory {
                 landing = .landed(path: path, status)
