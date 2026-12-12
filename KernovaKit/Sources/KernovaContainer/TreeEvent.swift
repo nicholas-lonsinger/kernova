@@ -45,9 +45,10 @@ public struct ContainerAcceptance: Equatable, Sendable {
     /// The pulled representation's storage, which fixes the root entry's type: DATA for INLINE, FILE for
     /// FILE, DIRECTORY for FOLDER.
     public var storage: Representation.Storage
-    /// What the root FILE entry must declare beyond its type, when its puller holds it to the file it already
-    /// gave out; nil on the sending side, and for every other pull.
-    public var expectedRoot: ContainerRootExpectation?
+    /// The logical size the root FILE entry's data must declare, when its puller holds it to the size it already
+    /// gave out: its plain or LZ4 storage's size, or its decmpfs attribute's uncompressed size. Nil on the sending
+    /// side, and for every other pull.
+    public var expectedRootSize: UInt64?
 
     /// An acceptance of the given limits.
     ///
@@ -94,19 +95,5 @@ public struct ContainerAcceptance: Equatable, Sendable {
             throw .exceedsByteCeiling(declared: landed &+ size, ceiling: byteCeiling)
         }
         return landed + size
-    }
-}
-
-/// What a pull's root FILE entry must declare: its data's logical size, and the modification time of the version
-/// an earlier pull of the same file admitted.
-public struct ContainerRootExpectation: Equatable, Sendable {
-    /// The data's logical size: its plain or LZ4 storage's size, or its decmpfs attribute's uncompressed size.
-    var size: UInt64
-    /// `EntryHeader.modification_time` as it reads, its default when unset; nil when no version is held.
-    var version: Kernova_V2_Timespec?
-
-    public init(size: UInt64, version: Kernova_V2_Timespec?) {
-        self.size = size
-        self.version = version
     }
 }

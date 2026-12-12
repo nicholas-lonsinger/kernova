@@ -67,9 +67,9 @@ public final class FUSEMount: Sendable {
         var stopped = false
     }
 
-    /// What pulls a registration's item: called with the item's index, the modification time a file's pull is held to
-    /// when an earlier one read one, and what hears the pull; it returns the hold on the pull.
-    public typealias Pull = @Sendable (_ index: Int, _ version: FileTime?, _ events: FUSEPullEvents) -> any FUSEPull
+    /// What pulls a registration's item: called with the item's index and what hears the pull; it returns the hold on
+    /// the pull.
+    public typealias Pull = @Sendable (_ index: Int, _ events: FUSEPullEvents) -> any FUSEPull
 
     /// Mounts an empty filesystem in a directory of this process's own under `parent`, once its `FUSE_INIT` is
     /// answered; `ended` hears once that the mount went other than by ``close(then:)``.
@@ -230,8 +230,8 @@ public final class FUSEMount: Sendable {
     /// What carries out one of the filesystem's outputs once the lock is released.
     private enum Effect {
         case write([UInt8])
-        /// Pull `item` as attempt `attempt` through its offer's `pull`, held to `version`.
-        case pull(FUSEItem, attempt: UInt64, version: FileTime?, Pull?)
+        /// Pull `item` as attempt `attempt` through its offer's `pull`.
+        case pull(FUSEItem, attempt: UInt64, Pull?)
         /// Cancel this hold on a pull.
         case cancel(any FUSEPull)
     }
@@ -245,8 +245,8 @@ public final class FUSEMount: Sendable {
                 switch output {
                 case .reply(let bytes):
                     return .write(bytes)
-                case .pull(let item, let attempt, let version):
-                    return .pull(item, attempt: attempt, version: version, state.pulls[item.offer])
+                case .pull(let item, let attempt):
+                    return .pull(item, attempt: attempt, state.pulls[item.offer])
                 case .cancel(let item, let attempt):
                     guard let hold = state.holds[item], hold.attempt == attempt else { return nil }
                     state.holds[item] = nil
@@ -258,14 +258,14 @@ public final class FUSEMount: Sendable {
             switch effect {
             case .write(let bytes): write(bytes)
             case .cancel(let pull): pull.cancel()
-            case .pull(let item, let attempt, let version, let pull):
+            case .pull(let item, let attempt, let pull):
                 let events = events(of: item, attempt: attempt)
                 guard let pull else {
                     assertionFailure("a pull of an offer no registration holds")
                     events.ended(nil)
                     continue
                 }
-                let hold = pull(item.index, version, events)
+                let hold = pull(item.index, events)
                 let replaced = state.withLock { state in
                     defer { state.holds[item] = (attempt, hold) }
                     return state.holds[item]?.pull
@@ -278,10 +278,8 @@ public final class FUSEMount: Sendable {
     /// What hears attempt `attempt` at pulling `item`, each event handed to the filesystem on the device's queue.
     private func events(of item: FUSEItem, attempt: UInt64) -> FUSEPullEvents {
         FUSEPullEvents(
-            arrived: { [self] file, time in
-                queue.async { [self] in
-                    apply { $0.fileSystem.handle(.arrived(item, attempt: attempt, file: file, modificationTime: time)) }
-                }
+            arrived: { [self] file in
+                queue.async { [self] in apply { $0.fileSystem.handle(.arrived(item, attempt: attempt, file: file)) } }
             },
             advanced: { [self] readable in
                 queue.async { [self] in
@@ -475,11 +473,10 @@ public final class FUSEMount: Sendable {
     }
 }
 
-/// What hears a pull of a published item, from any thread: a file handed over as it lands, with the modification time
-/// its entry declares; every byte below a count landed; and the pull's end, once — the absolute path it landed at, or
-/// nil when it failed.
+/// What hears a pull of a published item, from any thread: a file handed over as it lands; every byte below a count
+/// landed; and the pull's end, once — the absolute path it landed at, or nil when it failed.
 public struct FUSEPullEvents: Sendable {
-    public let arrived: @Sendable (any FUSEArrivingFile, FileTime) -> Void
+    public let arrived: @Sendable (any FUSEArrivingFile) -> Void
     public let advanced: @Sendable (UInt64) -> Void
     public let ended: @Sendable ([UInt8]?) -> Void
 }

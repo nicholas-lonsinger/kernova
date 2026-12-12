@@ -101,8 +101,6 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
     private var volumeHoleSize: Int??
     /// The root file opened to read, until ``takeRootReader()`` takes it.
     private var rootReader: Int32?
-    /// The modification time the root file's entry declares, as it reads, once a root file begins.
-    private(set) var rootModificationTime: Kernova_V2_Timespec?
     /// How far the root file reads as landed, once it is opened to read: every byte below it is in the file as it
     /// will stay.
     private(set) var rootReadable: UInt64?
@@ -523,7 +521,6 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
         file = open
         guard created == stagingName else { return }
         stagingCreated = true
-        rootModificationTime = entry.header.modificationTime
         do {
             let status: FileStatus
             if let compressed = open.compressed {

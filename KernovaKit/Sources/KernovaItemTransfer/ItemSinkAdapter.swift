@@ -252,24 +252,20 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
         }
     }
 
-    /// What `order` accepts for a representation of `storage`: its root file held to its arrival's size and
-    /// version when it has one.
+    /// What `order` accepts for a representation of `storage`: its root file held to its arrival's size when it has
+    /// one.
     private static func acceptance(of order: ItemPullOrder, storage: Representation.Storage) -> ContainerAcceptance {
         var acceptance = ContainerAcceptance(order.request, storage: storage)
-        acceptance.expectedRoot = order.arrival.map { ContainerRootExpectation(size: $0.size, version: $0.version) }
+        acceptance.expectedRootSize = order.arrival?.size
         return acceptance
     }
 
-    /// Hands `arrival` the root file `receiver` opened to read, once, with the time its entry declares, then how far
-    /// it reads as landed: after the writes it counts, so every byte below the count reads as it landed.
+    /// Hands `arrival` the root file `receiver` opened to read, once, then how far it reads as landed: after the
+    /// writes it counts, so every byte below the count reads as it landed.
     private static func handOver(_ receiver: TreeReceiver<FileSystem>, to arrival: ItemArrival?, fileSystem: FileSystem)
     {
         guard let arrival else { return }
-        if let reader = receiver.takeRootReader() {
-            arrival.fileBegan(
-                LandingFileReader(reader, on: fileSystem),
-                modificationTime: receiver.rootModificationTime ?? Kernova_V2_Timespec())
-        }
+        if let reader = receiver.takeRootReader() { arrival.fileBegan(LandingFileReader(reader, on: fileSystem)) }
         if let readable = receiver.rootReadable { arrival.fileAdvanced(readable: readable) }
     }
 

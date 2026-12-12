@@ -16,19 +16,22 @@ import Testing
 /// landing whole or failing; a folder landing or failing — events of pulls it already cancelled, and close, then a few
 /// of every input after it. The kernel model keeps the kernel's own rules: it names only nodes it holds, looks a name
 /// up only while it holds none of it and no lookup of it is held, holds a node while anything below it or open on it
-/// is held, and releases a file's handle only once no READ of it is held. A file being landed reads only what its
-/// pull landed; landed content may read in short pieces, and may hold fewer bytes than its size says. It asserts:
+/// is held, and releases a file's handle only once no READ of it is held. It keeps what each READ of a pulled file
+/// answered as `fuse_open` keeps the page cache: a READ of what it kept is answered from it, and an OPEN answered
+/// without `FOPEN_KEEP_CACHE` drops all of it before that open returns, other handles' opens and READs running
+/// meanwhile. A file being landed reads only what its pull landed, and every pull after a cancelled one reads the file
+/// as changed; landed content may read in short pieces, and may hold fewer bytes than its size says. It asserts:
 ///
-/// - (a) every READ answers the model file's bytes at its offset, or `EIO` where the file holds fewer bytes than its
-///   size or its pull failed, never before every byte it asks for has landed, and the one holding the file's last
-///   byte only once its pull landed whole; every entry and attribute given out is the item's stated one, or the
-///   landed entry's; no node id ever names two entries;
+/// - (a) every READ answers the model file's bytes at its offset, as the pull that runs or landed reads them, or `EIO`
+///   where the file holds fewer bytes than its size or its pull failed, never before every byte it asks for has landed,
+///   and the one holding the file's last byte only once its pull landed whole; an OPEN while the kernel keeps bytes of
+///   a cancelled pull keeps no cache; every entry and attribute given out is the item's stated one, or the landed
+///   entry's; no node id ever names two entries;
 /// - (b) every request but FORGET and INTERRUPT gets exactly one reply — a held one when its bytes land, its pull
 ///   lands or fails, its offer is withdrawn, at its INTERRUPT or close — and nothing is answered twice, or at all after
 ///   close;
 /// - (c) a file is pulled only by a READ below its size while no pull of it runs, a folder only by its listing or a
-///   lookup inside it while it has not landed, and a pull after a cancelled one is held to the version the first
-///   handed over;
+///   lookup inside it while it has not landed;
 /// - (d) a listing read in batches of any size names each entry once, as the model holds it;
 /// - (f) a pull is cancelled exactly when the last handle of its file closes before it landed.
 @Suite("The FUSE filesystem's simulation")
@@ -62,7 +65,7 @@ struct FUSEFileSystemSimulationTests {
                 ]))
     }
 
-    @Test("A file read again after its reader stopped, its later pulls held to the version the first read")
+    @Test("A file read again after its reader stopped, changed meanwhile")
     func readAgain() {
         explore(
             Scenario(
@@ -221,7 +224,8 @@ private struct Item: Hashable {
 }
 
 /// Landed content: files whose bytes the model computes, folders and symlinks, each at an absolute path, a read of
-/// which gives no more than `readLimit` bytes. A descriptor names a path for good, so opening and closing change
+/// which gives no more than `readLimit` bytes. A file's path followed by `#` and a number names the file as a later
+/// version of it holds it: as long, other bytes. A descriptor names a path for good, so opening and closing change
 /// nothing.
 private struct ModelContent: FUSEContent, Hashable {
     enum Entry: Hashable {
@@ -246,16 +250,31 @@ private struct ModelContent: FUSEContent, Hashable {
         UInt8(truncatingIfNeeded: Int(seed) &* 37 &+ offset &* 13 &+ offset >> 8)
     }
 
+    /// `path` as version `version` of it names it.
+    static func path(_ path: [UInt8], version: Int) -> [UInt8] {
+        version == 0 ? path : path + [0x23] + Array(String(version).utf8)
+    }
+
+    /// The path a versioned path names a version of, and the version.
+    private static func split(_ path: [UInt8]) -> (base: [UInt8], version: Int) {
+        guard let mark = path.lastIndex(of: 0x23), let version = Int(String(decoding: path[(mark + 1)...], as: UTF8.self))
+        else { return (path, 0) }
+        return (Array(path[..<mark]), version)
+    }
+
     /// The bytes a file holds from `offset`, no more than `count`; nil for anything but a file.
     func bytes(at path: [UInt8], from offset: Int, count: Int) -> [UInt8]? {
+        let (base, version) = Self.split(path)
         let (stored, seed): (Int, UInt8)
-        switch entries[path] {
+        switch entries[base] {
         case .file(let size, let fileSeed): (stored, seed) = (size, fileSeed)
         case .truncated(_, let fileSeed, let held): (stored, seed) = (held, fileSeed)
         default: return nil
         }
+        // 41 is odd, so every version up to 255 changes every byte.
+        let versionSeed = seed &+ UInt8(truncatingIfNeeded: version &* 41)
         guard offset < stored else { return [] }
-        return (offset..<min(offset + count, stored)).map { Self.byte(seed: seed, at: $0) }
+        return (offset..<min(offset + count, stored)).map { Self.byte(seed: versionSeed, at: $0) }
     }
 
     /// What a READ of `count` bytes at `offset` answers: the bytes the file's size covers there, or nil where it holds
@@ -268,7 +287,8 @@ private struct ModelContent: FUSEContent, Hashable {
     }
 
     func status(at path: [UInt8]) -> FileStatus? {
-        guard let entry = entries[path], let index = paths.firstIndex(of: path) else { return nil }
+        let base = Self.split(path).base
+        guard let entry = entries[base], let index = paths.firstIndex(of: base) else { return nil }
         let time = FileTime(seconds: 1_700_000_000 + Int64(index), nanoseconds: Int64(index))
         switch entry {
         case .file(let size, _), .truncated(let size, _, _):
@@ -288,13 +308,14 @@ private struct ModelContent: FUSEContent, Hashable {
 
     private func path(_ name: [UInt8], in directory: Int32) throws(TreeFileSystemError) -> [UInt8] {
         if directory == treeRootDirectory { return name }
-        let index = Int(directory) - 100
+        let (version, index) = (Int(directory) - 100).quotientAndRemainder(dividingBy: 10_000)
         guard paths.indices.contains(index) else { throw TreeFileSystemError(code: EBADF) }
-        return paths[index] + [0x2F] + name
+        return Self.path(paths[index], version: version) + [0x2F] + name
     }
 
     private func descriptor(_ path: [UInt8]) -> Int32 {
-        Int32(100 + (paths.firstIndex(of: path) ?? -100))
+        let (base, version) = Self.split(path)
+        return Int32(100 + version * 10_000 + (paths.firstIndex(of: base) ?? -100))
     }
 
     func status(of name: [UInt8], in directory: Int32) throws(TreeFileSystemError) -> FileStatus {
@@ -313,7 +334,7 @@ private struct ModelContent: FUSEContent, Hashable {
 
     func openFile(_ name: [UInt8], in directory: Int32) throws(TreeFileSystemError) -> Int32 {
         let path = try path(name, in: directory)
-        switch entries[path] {
+        switch entries[Self.split(path).base] {
         case .file, .truncated, .directory: return descriptor(path)
         case .symlink: throw TreeFileSystemError(code: ELOOP)
         case nil: throw TreeFileSystemError(code: ENOENT)
@@ -348,27 +369,23 @@ private struct ModelContent: FUSEContent, Hashable {
     func close(_ descriptor: Int32) {}
 }
 
-/// A file a model pull is landing: it reads the model file's bytes below what the pull has landed so far, and nothing
-/// past them, as a file whose tail is not written yet reads; `seed` other than the file's own models a file of
-/// another pull. The walk is single-threaded.
+/// A file a model pull is landing: it reads the bytes of version `version` of the model file below what the pull has
+/// landed so far, and nothing past them, as a file whose tail is not written yet reads. The walk is single-threaded.
 private final class ModelArrivingFile: FUSEArrivingFile, @unchecked Sendable {
     let path: [UInt8]
     let content: ModelContent
-    let other: Bool
     var landed = 0
     private(set) var closed = false
 
-    init(path: [UInt8], content: ModelContent, other: Bool = false) {
-        self.path = path
+    init(path: [UInt8], version: Int, content: ModelContent) {
+        self.path = ModelContent.path(path, version: version)
         self.content = content
-        self.other = other
     }
 
     func read(into buffer: UnsafeMutableRawBufferPointer, at offset: UInt64) -> Int? {
         guard !closed else { return nil }
         let count = max(0, min(buffer.count, landed - Int(offset)))
-        guard var bytes = content.bytes(at: path, from: Int(offset), count: count) else { return nil }
-        if other { bytes = bytes.map { $0 ^ 0x5A } }
+        guard let bytes = content.bytes(at: path, from: Int(offset), count: count) else { return nil }
         for (index, byte) in bytes.enumerated() { buffer[index] = byte }
         return bytes.count
     }
@@ -392,6 +409,9 @@ private enum Action: CustomStringConvertible {
     case getattr(UInt64)
     case readlink(UInt64)
     case open(UInt64)
+    /// The open of handle `handle`, answered without `FOPEN_KEEP_CACHE`, drops what the kernel kept of its file and
+    /// returns.
+    case openReturns(UInt64)
     case read(UInt64, offset: UInt64)
     case release(UInt64)
     case opendir(UInt64)
@@ -406,7 +426,7 @@ private enum Action: CustomStringConvertible {
     /// Whether it stops a reader, or moves a pull: what ``Scenario/stopsReading`` weighs.
     var stopsReading: Bool {
         switch self {
-        case .interrupt, .release, .arrive, .advance, .stale, .open, .read: true
+        case .interrupt, .release, .arrive, .advance, .stale, .open, .openReturns, .read: true
         default: false
         }
     }
@@ -425,6 +445,7 @@ private enum Action: CustomStringConvertible {
         case .getattr(let node): return "GETATTR \(node)"
         case .readlink(let node): return "READLINK \(node)"
         case .open(let node): return "OPEN \(node)"
+        case .openReturns(let handle): return "the open of fh \(handle) drops the cache and returns"
         case .read(let handle, let offset): return "READ fh \(handle) at \(offset)"
         case .release(let handle): return "RELEASE fh \(handle)"
         case .opendir(let node): return "OPENDIR \(node)"
@@ -453,14 +474,23 @@ private struct Listing: Hashable {
     var done = false
 }
 
-/// An item's pull as the model clipboard runs it.
+/// An item's pull as the model clipboard runs it, and the version of the file each attempt at it reads: a later one
+/// after every cancel, as though the file changed on the far side meanwhile.
 private enum PullState {
-    /// None runs; the next is held to `version`.
-    case idle(version: FileTime?)
-    /// Attempt `attempt` runs: a file handed over as `file` once it is, its version once read.
-    case running(attempt: UInt64, file: ModelArrivingFile?, version: FileTime?)
-    case landed
-    case failed
+    /// None runs; the next reads version `version`.
+    case idle(version: Int)
+    /// Attempt `attempt` runs, reading version `version`: a file handed over as `file` once it is.
+    case running(attempt: UInt64, version: Int, file: ModelArrivingFile?)
+    case landed(version: Int)
+    /// It failed, or its offer was withdrawn, reading version `version`, which is what the kernel may have kept of it.
+    case failed(version: Int)
+
+    /// The version the pull that runs, landed or failed reads, or the next one will.
+    var version: Int {
+        switch self {
+        case .idle(let version), .running(_, let version, _), .landed(let version), .failed(let version): version
+        }
+    }
 }
 
 /// A request the model kernel waits on.
@@ -488,7 +518,12 @@ private struct World {
     var named: [UInt64: [[UInt8]]] = [1: []]
     /// Each held request.
     var held: [UInt64: Waiting] = [:]
+    /// Each open file handle, by the node it opens.
     var files: [UInt64: UInt64] = [:]
+    /// Each handle whose open was answered without `FOPEN_KEEP_CACHE` and has not returned, by the node it opens.
+    var opening: [UInt64: UInt64] = [:]
+    /// What the kernel keeps of each pulled file, by node: the version each READ at an offset answered.
+    var cache: [UInt64: [UInt64: Int]] = [:]
     var listings: [UInt64: Listing] = [:]
     var statted = false
     /// The paths a name the model does not hold was looked up in, once each.
@@ -504,7 +539,7 @@ private struct World {
         fileSystem = FUSEFileSystem(
             content: scenario.content, uid: 501, gid: 20, mounted: FileTime(seconds: 1_000, nanoseconds: 0))
         for offer in scenario.offers {
-            for item in offer.items { pulls[FUSEItem(offer: offer.name, index: item.index)] = .idle(version: nil) }
+            for item in offer.items { pulls[FUSEItem(offer: offer.name, index: item.index)] = .idle(version: 0) }
         }
     }
 
@@ -581,7 +616,7 @@ private struct World {
         if nextOffer < scenario.offers.count { actions.append(.publish(nextOffer)) }
         for registration in registrations { actions.append(.withdraw(registration)) }
         for (item, state) in pulls.sorted(by: { Self.order($0.key, $1.key) }) {
-            guard case .running(_, let file, _) = state, let model = self.model(item) else { continue }
+            guard case .running(_, _, let file) = state, let model = self.model(item) else { continue }
             if model.isFolder {
                 actions += [.end(item, landed: true), .end(item, landed: false)]
                 continue
@@ -624,7 +659,7 @@ private struct World {
                 path.count > node.path.count && Array(path.prefix(node.path.count)) == node.path
             }
             let pinned =
-                files.values.contains(id) || listings.values.contains { $0.node == id }
+                files.values.contains(id) || opening.values.contains(id) || listings.values.contains { $0.node == id }
                 || nodes.values.contains { below($0.path) }
                 || held.values.contains { Self.path(of: $0) == node.path || below(Self.path(of: $0)) }
             if id != 1, scenario.probes { actions.append(.getattr(id)) }
@@ -644,6 +679,7 @@ private struct World {
             case nil: break
             }
         }
+        for handle in opening.keys.sorted() { actions.append(.openReturns(handle)) }
         for handle in files.keys.sorted() {
             actions += [.read(handle, offset: 0), .read(handle, offset: 4_500)]
             if let path = nodes[files[handle] ?? 0]?.path, let model = item(path), path.count == 3 {
@@ -733,10 +769,10 @@ private struct World {
             var closing: [ModelArrivingFile] = []
             for (item, state) in pulls where item.offer == registration.offer {
                 switch state {
-                case .idle:
-                    pulls[item] = .failed
-                case .running(let attempt, let file, _):
-                    pulls[item] = .failed
+                case .idle(let version):
+                    pulls[item] = .failed(version: version)
+                case .running(let attempt, let version, let file):
+                    pulls[item] = .failed(version: version)
                     gone[item, default: []].append(attempt)
                     if let file { closing.append(file) }
                 case .landed, .failed:
@@ -747,24 +783,23 @@ private struct World {
             if let open = closing.first(where: { !$0.closed }) { return "(b) the withdrawal left \(open.path) open" }
             return violation
         case .arrive(let item):
-            guard case .running(let attempt, .none, let version) = pulls[item], let model = model(item) else {
+            guard case .running(let attempt, let version, .none) = pulls[item], let model = model(item) else {
                 return nil
             }
-            let file = ModelArrivingFile(path: model.staging, content: scenario.content)
-            let time = FileTime(seconds: 1_800_000_000 + Int64(attempt), nanoseconds: 0)
-            pulls[item] = .running(attempt: attempt, file: file, version: version ?? time)
-            return answers(
-                fileSystem.handle(.arrived(item, attempt: attempt, file: file, modificationTime: time)),
-                expecting: [:])
+            let file = ModelArrivingFile(path: model.staging, version: version, content: scenario.content)
+            pulls[item] = .running(attempt: attempt, version: version, file: file)
+            return answers(fileSystem.handle(.arrived(item, attempt: attempt, file: file)), expecting: [:])
         case .advance(let item, let to):
-            guard case .running(let attempt, let file?, _) = pulls[item] else { return nil }
+            guard case .running(let attempt, _, let file?) = pulls[item] else { return nil }
             file.landed = to
             return answers(
                 fileSystem.handle(.advanced(item, attempt: attempt, readable: UInt64(to))),
                 expecting: expectedReads(of: item))
         case .end(let item, let landed):
-            guard case .running(let attempt, let file, _) = pulls[item], let model = model(item) else { return nil }
-            pulls[item] = landed ? .landed : .failed
+            guard case .running(let attempt, let version, let file) = pulls[item], let model = model(item) else {
+                return nil
+            }
+            pulls[item] = landed ? .landed(version: version) : .failed(version: version)
             var expected: [UInt64: Expected] = [:]
             if model.isFolder {
                 for (unique, waiting) in held where waits(waiting, on: item) {
@@ -773,20 +808,20 @@ private struct World {
             } else {
                 expected = expectedReads(of: item)
             }
+            let path = ModelContent.path(model.staging, version: version)
             let violation = answers(
-                fileSystem.handle(.ended(item, attempt: attempt, path: landed ? model.staging : nil)),
-                expecting: expected)
+                fileSystem.handle(.ended(item, attempt: attempt, path: landed ? path : nil)), expecting: expected)
             if !landed, let file, !file.closed { return "(b) a failed pull left \(model.staging) open" }
             return violation
         case .stale(let item, let attempt):
+            // A version no pull of the item reads: bytes of it answered anywhere are the gone pull's.
             guard let model = model(item) else { return nil }
-            let file = ModelArrivingFile(path: model.staging, content: scenario.content, other: true)
+            let file = ModelArrivingFile(path: model.staging, version: 200, content: scenario.content)
             file.landed = size(model)
-            let time = FileTime(seconds: 1, nanoseconds: 0)
             for input in [
-                FUSEFileSystem<ModelContent>.Input.arrived(item, attempt: attempt, file: file, modificationTime: time),
+                FUSEFileSystem<ModelContent>.Input.arrived(item, attempt: attempt, file: file),
                 .advanced(item, attempt: attempt, readable: UInt64(size(model))),
-                .ended(item, attempt: attempt, path: model.staging),
+                .ended(item, attempt: attempt, path: ModelContent.path(model.staging, version: 200)),
             ] {
                 if let violation = answers(fileSystem.handle(input), expecting: [:]) {
                     return "events of a pull that is gone: \(violation)"
@@ -796,7 +831,7 @@ private struct World {
         case .close:
             closed = true
             let open = pulls.values.compactMap { state -> ModelArrivingFile? in
-                if case .running(_, let file?, _) = state { file } else { nil }
+                if case .running(_, _, let file?) = state { file } else { nil }
             }
             let violation = answers(fileSystem.handle(.close), expecting: held.mapValues { _ in .error(.inputOutput) })
             if open.contains(where: { !$0.closed }) { return "(b) close left a file being landed open" }
@@ -840,9 +875,8 @@ private struct World {
             outputs = fileSystem.handle(.withdraw(registration))
         case .arrive(let item), .stale(let item, _):
             guard let model = model(item) else { return nil }
-            let file = ModelArrivingFile(path: model.staging, content: scenario.content)
-            outputs = fileSystem.handle(
-                .arrived(item, attempt: 1, file: file, modificationTime: FileTime(seconds: 1, nanoseconds: 0)))
+            let file = ModelArrivingFile(path: model.staging, version: 0, content: scenario.content)
+            outputs = fileSystem.handle(.arrived(item, attempt: 1, file: file))
             if !file.closed { return "(b) a file handed over after close was left open" }
         case .advance(let item, let to):
             outputs = fileSystem.handle(.advanced(item, attempt: 1, readable: UInt64(to)))
@@ -854,6 +888,7 @@ private struct World {
         case .getattr(let node): outputs = request(.getattr, node: node)
         case .readlink(let node): outputs = request(.readlink, node: node)
         case .open(let node): outputs = request(.open(flags: 0), node: node)
+        case .openReturns: return nil
         case .read(let handle, let offset):
             outputs = request(.read(handle: handle, offset: offset, size: Self.readSize), node: files[handle] ?? 1)
         case .release(let handle): outputs = request(.release(handle: handle), node: files[handle] ?? 1)
@@ -892,22 +927,22 @@ private struct World {
 
     /// What a READ of `path` at `offset` gets now: its reply, or nil when it waits, with the pull it starts.
     private func readOutcome(_ path: [[UInt8]], offset: UInt64) -> (Expected?, startsPull: Bool) {
-        guard let staging = staging(path) else { return (.error(.stale), false) }
+        guard var staging = staging(path) else { return (.error(.stale), false) }
+        let pulled = path.count == 3 ? reference(path) : nil
+        if let version = pulled.flatMap({ pulls[$0]?.version }) { staging = ModelContent.path(staging, version: version) }
         let count = Int(Self.readSize)
         let landedBytes: Expected =
             scenario.content.read(at: staging, from: Int(offset), count: count).map {
                 .bytes($0)
             } ?? .error(.inputOutput)
-        guard path.count == 3, let pulled = reference(path), let model = item(path), !model.isFolder else {
-            return (landedBytes, false)
-        }
+        guard let pulled, let model = item(path), !model.isFolder else { return (landedBytes, false) }
         let size = UInt64(self.size(model))
         guard offset < size else { return (.bytes([]), false) }
         switch pulls[pulled] {
         case .failed?, nil: return (.error(.inputOutput), false)
         case .landed?: return (landedBytes, false)
         case .idle?: return (nil, true)
-        case .running(_, let file, _)?:
+        case .running(_, _, let file)?:
             let end = min(offset + UInt64(count), size)
             guard let file, end < size, UInt64(file.landed) >= end else { return (nil, false) }
             return (landedBytes, false)
@@ -967,6 +1002,7 @@ private struct World {
                         ? "(a) READ of \(path) at \(offset) gave \(body.count) bytes, not the file's \(content.count)"
                         : "(a) READ of \(path) at \(offset) failed \(error), not the file's \(content.count) bytes"
                 }
+                if case .read(let handle, let path, let offset)? = waiting { keep(body, read: path, offset, by: handle) }
             case .landed(.lookup(let path)):
                 let exists = staging(path).flatMap { scenario.content.status(at: $0) } != nil
                 if exists {
@@ -990,6 +1026,14 @@ private struct World {
         }
         guard expected.isEmpty else { return "(b) \(expected.keys.sorted()) got no reply" }
         return nil
+    }
+
+    /// The kernel keeps `bytes`, which a READ of `path` at `offset` through `handle` answered, when they are a pulled
+    /// file's, as of the version its pull reads.
+    private mutating func keep(_ bytes: [UInt8], read path: [[UInt8]], _ offset: UInt64, by handle: UInt64) {
+        guard !bytes.isEmpty, path.count == 3, let id = files[handle], let version = reference(path).flatMap({ pulls[$0]?.version })
+        else { return }
+        cache[id, default: [:]][offset] = version
     }
 
     /// The kernel took an entry for `path`: it holds one more lookup of it.
@@ -1072,18 +1116,12 @@ private struct World {
             switch output {
             case .reply(let bytes): replies.append(bytes)
             case .cancel: return ([], "(f) a cancel outside a RELEASE: \(output)")
-            case .pull(let asked, let attempt, let version):
+            case .pull(let asked, let attempt):
                 pulls += 1
-                guard let item, asked == item, case .idle(let expected)? = self.pulls[item] else {
+                guard let item, asked == item, case .idle(let version)? = self.pulls[item] else {
                     return ([], "(c) a pull started where none may: \(output)")
                 }
-                guard version == expected else {
-                    return (
-                        [],
-                        "(c) a pull of \(asked) held to \(String(describing: version)), not \(String(describing: expected))"
-                    )
-                }
-                self.pulls[item] = .running(attempt: attempt, file: nil, version: version)
+                self.pulls[item] = .running(attempt: attempt, version: version, file: nil)
             }
         }
         guard pulls == (item == nil ? 0 : 1) else {
@@ -1130,13 +1168,38 @@ private struct World {
             switch single(outputs, unique) {
             case .failure(let failure): return "OPEN of \(path): \(failure)"
             case .body(let body):
-                let handle = FUSEReader(body).u64(0)
-                guard files[handle] == nil, listings[handle] == nil else { return "OPEN gave handle \(handle) again" }
-                files[handle] = id
+                let reader = FUSEReader(body)
+                let handle = reader.u64(0)
+                guard files[handle] == nil, opening[handle] == nil, listings[handle] == nil else {
+                    return "OPEN gave handle \(handle) again"
+                }
+                // `FOPEN_KEEP_CACHE` (fuse.h).
+                guard reader.u32(8) & 1 << 1 == 0 else {
+                    let version = reference(path).flatMap { pulls[$0]?.version }
+                    if let kept = cache[id]?.values.first(where: { $0 != version }) {
+                        return "(a) OPEN of \(path) kept the cache, which holds bytes of version \(kept), not \(version ?? 0)"
+                    }
+                    files[handle] = id
+                    return nil
+                }
+                opening[handle] = id
                 return nil
             }
+        case .openReturns(let handle):
+            guard let id = opening.removeValue(forKey: handle) else { return nil }
+            cache[id] = nil
+            files[handle] = id
+            return nil
         case .read(let handle, let offset):
             guard let id = files[handle], let path = nodes[id]?.path else { return nil }
+            if let kept = cache[id]?[offset] {
+                // The kernel answers from what it kept, asking nothing.
+                let version = reference(path).flatMap { pulls[$0]?.version }
+                guard kept == version else {
+                    return "(a) READ of \(path) at \(offset) gave the kept bytes of version \(kept), not \(version ?? 0)"
+                }
+                return nil
+            }
             let outputs = request(.read(handle: handle, offset: offset, size: Self.readSize), node: id)
             let (expected, startsPull) = readOutcome(path, offset: offset)
             let (replies, violation) = pulled(outputs, of: startsPull ? reference(path) : nil)
@@ -1151,11 +1214,12 @@ private struct World {
             guard let id = files.removeValue(forKey: handle), let path = nodes[id]?.path else { return nil }
             let outputs = request(.release(handle: handle), node: id)
             var cancelled: [FUSEFileSystem<ModelContent>.Output] = []
-            if path.count == 3, let item = reference(path), !files.values.contains(id),
-                case .running(let attempt, let file, let version)? = pulls[item]
+            if path.count == 3, let item = reference(path), !files.values.contains(id), !opening.values.contains(id),
+                case .running(let attempt, let version, let file)? = pulls[item]
             {
                 cancelled = [.cancel(item, attempt: attempt)]
-                pulls[item] = .idle(version: version)
+                // The file may change before it is pulled again.
+                pulls[item] = .idle(version: version + 1)
                 gone[item, default: []].append(attempt)
                 if let file, !file.closed { return "(f) the cancelled pull of \(path) left its file open" }
             }
@@ -1250,6 +1314,8 @@ private struct World {
             return nil
         case .forget(let id):
             guard let node = nodes.removeValue(forKey: id) else { return nil }
+            // The kernel's inode goes, and its pages with it.
+            cache[id] = nil
             let outputs = request(.forget([FUSEForget(node: id, count: node.lookups)]), node: id)
             return outputs.isEmpty ? nil : "(b) FORGET was answered"
         case .statfs:

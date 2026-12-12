@@ -9,7 +9,6 @@ import KernovaContainerPipeline
 import KernovaFileTree
 import KernovaLogging
 import KernovaSynchronization
-import KernovaWire
 
 /// Lands a pulled representation from its container's bytes: a `ContainerDecodePipeline` feeding a
 /// ``TreeWriter``. The item takes the name its caller supplies — the container's root carries none — only in
@@ -40,9 +39,6 @@ public final class TreeReceiver<FileSystem: MutableTreeFileSystem> {
     /// How far the root file reads as landed, once it is opened to read: every byte below it is in the file as it
     /// will stay.
     public var rootReadable: UInt64? { writer.rootReadable }
-
-    /// The modification time the root file's entry declares, as it reads, once a root file begins.
-    public var rootModificationTime: Kernova_V2_Timespec? { writer.rootModificationTime }
 
     /// The root file opened to read, once the receiver opens it: its caller's to close from then on.
     public func takeRootReader() -> Int32? {

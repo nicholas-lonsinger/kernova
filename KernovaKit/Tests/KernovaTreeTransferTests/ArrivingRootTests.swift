@@ -86,10 +86,8 @@ struct ArrivingRootTests {
     func otherSizeIsRefused() throws {
         for declared: UInt64 in [4, 6] {
             let landing = try Landing(kernelContainment: false)
-            let receiver = try arriving(landing, ContainerRootExpectation(size: 5, version: nil))
-            let result = Result { () throws(TreeWriteFailure) in
-                try receiver.receive(Self.fileContainer(size: declared, time: Self.time))
-            }
+            let receiver = try arriving(landing, size: 5)
+            let result = Result { () throws(TreeWriteFailure) in try receiver.receive(Self.fileContainer(size: declared)) }
             #expect(result.failure?.reason == .container(.rootSizeChanged(declared: declared, expected: 5)))
             #expect(result.failure?.wireError.code == .itemChanged)
             #expect(result.failure?.wireError.item.path == [Data("r".utf8)])
@@ -97,50 +95,21 @@ struct ArrivingRootTests {
         }
     }
 
-    @Test("A root of the size it is held to is admitted whatever its time, and with a resource fork")
+    @Test("A root of the size it is held to is admitted with a resource fork")
     func statedSizeIsAdmitted() throws {
         let landing = try Landing(kernelContainment: false)
-        let receiver = try arriving(landing, ContainerRootExpectation(size: 5, version: nil))
-        try receiver.receive(Self.fileContainer(size: 5, time: Self.time, resourceFork: 3))
-        #expect(receiver.rootModificationTime == Self.time)
+        let receiver = try arriving(landing, size: 5)
+        try receiver.receive(Self.fileContainer(size: 5, resourceFork: 3))
         let reader = try #require(receiver.takeRootReader())
         landing.fileSystem.close(reader)
     }
 
-    @Test("A root held to a version is refused at another time and admitted at its own")
-    func versionIsHeld() throws {
-        var later = Self.time
-        later.nanoseconds += 1
-        for (time, admitted) in [(later, false), (Self.time, true)] {
-            let landing = try Landing(kernelContainment: false)
-            let receiver = try arriving(landing, ContainerRootExpectation(size: 5, version: Self.time))
-            let result = Result { () throws(TreeWriteFailure) in
-                try receiver.receive(Self.fileContainer(size: 5, time: time))
-            }
-            if admitted {
-                #expect(result.failure == nil)
-                if let reader = receiver.takeRootReader() { landing.fileSystem.close(reader) }
-            } else {
-                #expect(result.failure?.reason == .container(.rootVersionChanged))
-                #expect(result.failure?.wireError.code == .itemChanged)
-            }
-        }
-    }
-
     // MARK: - Support
 
-    private static var time: Kernova_V2_Timespec {
-        var time = Kernova_V2_Timespec()
-        time.seconds = 1_765_000_000
-        time.nanoseconds = 123_456_789
-        return time
-    }
-
-    /// A FILE container whose root declares `size` bytes of data, modified at `time`, carrying `size` bytes and a
-    /// resource fork of `resourceFork` bytes.
-    private static func fileContainer(size: UInt64, time: Kernova_V2_Timespec, resourceFork: UInt64 = 0) -> Data {
-        var header = withResourceFork(file(depth: 0, size: size), size: resourceFork)
-        header.modificationTime = time
+    /// A FILE container whose root declares `size` bytes of data, carrying `size` bytes and a resource fork of
+    /// `resourceFork` bytes.
+    private static func fileContainer(size: UInt64, resourceFork: UInt64 = 0) -> Data {
+        let header = withResourceFork(file(depth: 0, size: size), size: resourceFork)
         var container = RawContainer()
         container.file(header, pattern(Int(size)))
         if resourceFork > 0 { container.chunk(pattern(Int(resourceFork), seed: 9)) }
@@ -148,12 +117,10 @@ struct ArrivingRootTests {
         return container.data
     }
 
-    /// A receiver landing a FILE in `landing`, its root held to `expected` and opened to read as it lands.
-    private func arriving(_ landing: Landing, _ expected: ContainerRootExpectation) throws
-        -> TreeReceiver<POSIXTreeFileSystem>
-    {
+    /// A receiver landing a FILE in `landing`, its root held to `size` and opened to read as it lands.
+    private func arriving(_ landing: Landing, size: UInt64) throws -> TreeReceiver<POSIXTreeFileSystem> {
         var accepted = acceptance(.file)
-        accepted.expectedRoot = expected
+        accepted.expectedRootSize = size
         return TreeReceiver(
             name: .exactly(bytes("r")), accepting: accepted, decodingWorkers: 0, fileSystem: landing.fileSystem,
             destination: try landing.openDestination(), destinationPathByteCount: landing.destinationPath.utf8.count,

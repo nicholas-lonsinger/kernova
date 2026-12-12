@@ -228,7 +228,7 @@ enum ErrorCode {
   ERROR_CODE_CLIPBOARD_ALREADY_HELD = 1010;         // a CLIPBOARD_OFFER_REQUEST's RESET by the peer: its clipboard holds the host's offer, which the host holds already
   reserved 1011, 1012;
   reserved "ERROR_CODE_CLIPBOARD_FILES_WITHHELD", "ERROR_CODE_CLIPBOARD_PARTS_GONE";
-  ERROR_CODE_ITEM_CHANGED = 1013;                   // the item's entry is not the one its puller holds the pull to: it changed since it was offered, or since an earlier pull read it; Error.item names it
+  ERROR_CODE_ITEM_CHANGED = 1013;                   // the item's entry is not the one its offer stated: it changed since it was offered; Error.item names it
   reserved 1014 to 1199;
 }
 

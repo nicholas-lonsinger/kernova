@@ -88,13 +88,15 @@ public struct FUSERegistration: Hashable, Sendable {
 ///
 /// An offer stands while the registration ``publish(offer:items:at:)`` gave for it holds it. An item's lookups and
 /// attributes are its stated ones, which never change, and nothing is pulled for them. A file is pulled
-/// (``Output/pull(_:attempt:version:)``) at its first READ below its size, and read as it lands
-/// (``Input/arrived(_:attempt:file:modificationTime:)``, ``Input/advanced(_:attempt:readable:)``): a READ is answered
-/// once every byte it asks for has landed, and the one holding its last byte once the pull has landed whole
+/// (``Output/pull(_:attempt:)``) at its first READ below its size, and read as it lands
+/// (``Input/arrived(_:attempt:file:)``, ``Input/advanced(_:attempt:readable:)``): a READ is answered once every byte it
+/// asks for has landed, and the one holding its last byte once the pull has landed whole
 /// (``Input/ended(_:attempt:path:)``), so no reader finishes a file whose pull then fails. A file's pull is cancelled
-/// (``Output/cancel(_:attempt:)``) when its last handle closes before it landed; a later READ pulls it again, held to the
-/// version the first pull read. A folder lands whole at its first listing or lookup inside it, which wait for it. Every
-/// reply but one an INTERRUPT ends is sent once, and nothing is answered after close.
+/// (``Output/cancel(_:attempt:)``) when its last handle closes before it landed, and a later READ pulls it again: the
+/// file may have changed on the far side meanwhile, so every OPEN until then is answered without `FOPEN_KEEP_CACHE`,
+/// which has the kernel drop the pages the cancelled pull's READs left (`fuse_open`, `fs/fuse/file.c`). A folder lands
+/// whole at its first listing or lookup inside it, which wait for it. Every reply but one an INTERRUPT ends is sent
+/// once, and nothing is answered after close.
 struct FUSEFileSystem<Content: FUSEContent> {
     /// What moves it.
     enum Input {
@@ -103,9 +105,8 @@ struct FUSEFileSystem<Content: FUSEContent> {
         /// `registration` no longer holds its offer: new lookups of it fail, and what of it still waits on a pull
         /// fails `EIO`; files of it already landed keep reading through their open handles.
         case withdraw(FUSERegistration)
-        /// Attempt `attempt` at pulling the file `item` created it, its entry declaring `modificationTime`: `file`,
-        /// which the filesystem closes.
-        case arrived(FUSEItem, attempt: UInt64, file: any FUSEArrivingFile, modificationTime: FileTime)
+        /// Attempt `attempt` at pulling the file `item` created it: `file`, which the filesystem closes.
+        case arrived(FUSEItem, attempt: UInt64, file: any FUSEArrivingFile)
         /// Attempt `attempt` at pulling the file `item` landed every byte below `readable`.
         case advanced(FUSEItem, attempt: UInt64, readable: UInt64)
         /// Attempt `attempt` at pulling `item` landed whole at `path`, an absolute path, or failed when nil.
@@ -118,9 +119,8 @@ struct FUSEFileSystem<Content: FUSEContent> {
     enum Output: Equatable, Sendable {
         /// Write this reply to the device.
         case reply([UInt8])
-        /// Pull `item` as attempt `attempt`, a file held to the modification time `version` when one is given, then
-        /// send what it does as that attempt's.
-        case pull(FUSEItem, attempt: UInt64, version: FileTime?)
+        /// Pull `item` as attempt `attempt`, then send what it does as that attempt's.
+        case pull(FUSEItem, attempt: UInt64)
         /// Cancel attempt `attempt` at pulling `item`: nothing reads it any more.
         case cancel(FUSEItem, attempt: UInt64)
     }
@@ -159,7 +159,7 @@ struct FUSEFileSystem<Content: FUSEContent> {
         switch input {
         case .request(let incoming): request(incoming, &outputs)
         case .withdraw(let registration): withdraw(registration, &outputs)
-        case .arrived(let item, let attempt, let file, let time): arrived(item, attempt, file, time, &outputs)
+        case .arrived(let item, let attempt, let file): arrived(item, attempt, file, &outputs)
         case .advanced(let item, let attempt, let readable): advanced(item, attempt, readable, &outputs)
         case .ended(let item, let attempt, let path): ended(item, attempt, path, &outputs)
         case .close: close(&outputs)
@@ -201,10 +201,13 @@ struct FUSEFileSystem<Content: FUSEContent> {
 
     /// A published file's pull.
     private enum Arrival {
-        /// None runs; a READ starts one, held to `version`, the modification time an earlier one read.
-        case unpulled(version: FileTime?)
-        /// Attempt `attempt` runs: held to `version` once one is read, every byte below `readable` landed.
-        case arriving(attempt: UInt64, version: FileTime?, readable: UInt64)
+        /// None has run; a READ starts one.
+        case unpulled
+        /// None runs since one was cancelled; a READ starts the next. The kernel may hold pages of what the cancelled
+        /// one landed, which the next, reading the file as it is then, need not match.
+        case cancelled
+        /// Attempt `attempt` runs, every byte below `readable` landed.
+        case arriving(attempt: UInt64, readable: UInt64)
         /// It landed whole at `path`.
         case landed(path: [UInt8])
         case failed
@@ -447,7 +450,7 @@ struct FUSEFileSystem<Content: FUSEContent> {
         let attempt = nextAttempt
         nextAttempt += 1
         nodes[id]?.kind = .folder(item, stated, .landing(attempt: attempt))
-        outputs.append(.pull(item, attempt: attempt, version: nil))
+        outputs.append(.pull(item, attempt: attempt))
     }
 
     private func readlink(_ id: UInt64, _ pending: FUSEPending<FUSEAnswer.Link>) -> [UInt8] {
@@ -465,11 +468,15 @@ struct FUSEFileSystem<Content: FUSEContent> {
     private mutating func open(_ id: UInt64, flags: UInt32, _ pending: FUSEPending<FUSEAnswer.Opened>) -> [UInt8] {
         // Linux's `O_ACCMODE` and `O_RDONLY`: the flags are the guest's.
         guard flags & 3 == 0 else { return pending.error(.readOnly) }
+        var keepsCache = true
         switch nodes[id]?.kind {
         case .file(_, _, _, .failed):
             return pending.error(.inputOutput)
         case .file(_, _, _, .landed):
             if let failure = openLanded(id) { return pending.error(failure) }
+        case .file(_, _, _, .cancelled):
+            // A READ through this handle comes only once its open has dropped those pages; it starts the next pull.
+            keepsCache = false
         case .file:
             break
         case .landed(let status) where status.kind == .regular:
@@ -485,7 +492,7 @@ struct FUSEFileSystem<Content: FUSEContent> {
         nextHandle += 1
         handles[handle] = .file(id)
         nodes[id]?.handles += 1
-        return pending.reply(handle: handle, keepsCache: true)
+        return pending.reply(handle: handle, keepsCache: keepsCache)
     }
 
     /// Opens the landed file `id` for its handles to read, unless they read it already; the failure, or nil.
@@ -518,19 +525,18 @@ struct FUSEFileSystem<Content: FUSEContent> {
                 reply(pending.error(.inputOutput))
             case .landed:
                 reply(bytes(of: id, size: fileSize, offset: offset, count: size, pending))
-            case .arriving(_, _, let readable):
+            case .arriving(_, let readable):
                 guard Self.covers(readable, offset: offset, count: size, of: fileSize) else {
                     held[pending.unique] = .read(node: id, offset: offset, size: size)
                     return
                 }
                 reply(bytes(of: id, size: fileSize, offset: offset, count: size, pending))
-            case .unpulled(let version):
+            case .unpulled, .cancelled:
                 let attempt = nextAttempt
                 nextAttempt += 1
-                nodes[id]?.kind = .file(
-                    item, size: fileSize, stated, .arriving(attempt: attempt, version: version, readable: 0))
+                nodes[id]?.kind = .file(item, size: fileSize, stated, .arriving(attempt: attempt, readable: 0))
                 held[pending.unique] = .read(node: id, offset: offset, size: size)
-                outputs.append(.pull(item, attempt: attempt, version: version))
+                outputs.append(.pull(item, attempt: attempt))
             }
         default:
             reply(pending.error(.stale))
@@ -598,9 +604,9 @@ struct FUSEFileSystem<Content: FUSEContent> {
         if nodes[id]?.handles == 0 {
             close(nodes[id]?.reader)
             nodes[id]?.reader = nil
-            if case .file(let item, let size, let stated, .arriving(let attempt, let version, _)) = nodes[id]?.kind {
-                // Nothing reads the file any more: its pull stops, and what it read so far stays its version.
-                nodes[id]?.kind = .file(item, size: size, stated, .unpulled(version: version))
+            if case .file(let item, let size, let stated, .arriving(let attempt, _)) = nodes[id]?.kind {
+                // Nothing reads the file any more: its pull stops.
+                nodes[id]?.kind = .file(item, size: size, stated, .cancelled)
                 outputs.append(.cancel(item, attempt: attempt))
                 fail({ $0.node == id }, &outputs)
             }
@@ -694,12 +700,12 @@ struct FUSEFileSystem<Content: FUSEContent> {
         for (unique, request) in held.sorted(by: { $0.key < $1.key }) {
             guard case .read(id, let offset, let count) = request else { continue }
             switch arrival {
-            case .arriving(_, _, let readable) where !Self.covers(readable, offset: offset, count: count, of: size):
+            case .arriving(_, let readable) where !Self.covers(readable, offset: offset, count: count, of: size):
                 continue
             case .arriving, .landed:
                 held[unique] = nil
                 outputs.append(.reply(bytes(of: id, size: size, offset: offset, count: count, FUSEPending(unique))))
-            case .unpulled, .failed:
+            case .unpulled, .cancelled, .failed:
                 continue
             }
         }
@@ -725,7 +731,7 @@ struct FUSEFileSystem<Content: FUSEContent> {
             let stated = Stated(mode: entry.mode, time: entry.modificationTime)
             let kind: Kind
             switch entry.kind {
-            case .file(let size): kind = .file(item, size: size, stated, .unpulled(version: nil))
+            case .file(let size): kind = .file(item, size: size, stated, .unpulled)
             case .folder: kind = .folder(item, stated, .unlanded)
             }
             items[item] = add(kind, named: entry.name, in: directory)
@@ -742,7 +748,8 @@ struct FUSEFileSystem<Content: FUSEContent> {
             guard let node = nodes[id] else { continue }
             nodes[id]?.linked = false
             switch node.kind {
-            case .file(let item, let size, let stated, .arriving), .file(let item, let size, let stated, .unpulled):
+            case .file(let item, let size, let stated, .arriving), .file(let item, let size, let stated, .unpulled),
+                .file(let item, let size, let stated, .cancelled):
                 // Its pull ends with the offer: a file still landing is read no further.
                 items[item] = nil
                 nodes[id]?.kind = .file(item, size: size, stated, .failed)
@@ -769,34 +776,27 @@ struct FUSEFileSystem<Content: FUSEContent> {
     }
 
     private mutating func arrived(
-        _ item: FUSEItem, _ attempt: UInt64, _ file: any FUSEArrivingFile, _ time: FileTime, _ outputs: inout [Output]
+        _ item: FUSEItem, _ attempt: UInt64, _ file: any FUSEArrivingFile, _ outputs: inout [Output]
     ) {
-        guard !closed, let id = items[item],
-            case .file(_, let size, let stated, .arriving(attempt, let version, let readable)) = nodes[id]?.kind,
+        guard !closed, let id = items[item], case .file(_, _, _, .arriving(attempt, _)) = nodes[id]?.kind,
             nodes[id]?.reader == nil
         else { return file.close() }
         nodes[id]?.reader = .arriving(file)
-        // The first pull read pins the file's version: a later one is held to it, so what the page cache kept of
-        // this one and what that one lands are one file.
-        nodes[id]?.kind = .file(
-            item, size: size, stated, .arriving(attempt: attempt, version: version ?? time, readable: readable))
         answerReads(of: id, &outputs)
     }
 
     private mutating func advanced(_ item: FUSEItem, _ attempt: UInt64, _ readable: UInt64, _ outputs: inout [Output]) {
-        guard !closed, let id = items[item],
-            case .file(_, let size, let stated, .arriving(attempt, let version, _)) = nodes[id]?.kind,
+        guard !closed, let id = items[item], case .file(_, let size, let stated, .arriving(attempt, _)) = nodes[id]?.kind,
             nodes[id]?.reader != nil
         else { return }
-        nodes[id]?.kind = .file(
-            item, size: size, stated, .arriving(attempt: attempt, version: version, readable: min(readable, size)))
+        nodes[id]?.kind = .file(item, size: size, stated, .arriving(attempt: attempt, readable: min(readable, size)))
         answerReads(of: id, &outputs)
     }
 
     private mutating func ended(_ item: FUSEItem, _ attempt: UInt64, _ path: [UInt8]?, _ outputs: inout [Output]) {
         guard !closed, let id = items[item] else { return }
         switch nodes[id]?.kind {
-        case .file(_, let size, let stated, .arriving(attempt, _, _)):
+        case .file(_, let size, let stated, .arriving(attempt, _)):
             if let path {
                 nodes[id]?.kind = .file(item, size: size, stated, .landed(path: path))
                 guard nodes[id]?.handles ?? 0 > 0 else { return }

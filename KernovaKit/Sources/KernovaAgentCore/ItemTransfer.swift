@@ -137,34 +137,28 @@ public struct ItemPullOrder: Sendable, Equatable {
 }
 
 /// A staged FILE pull's own file, handed to its owner as it lands. The sink holds the pull's root entry to ``size``,
-/// and to ``version`` when one is given, refusing any other `ITEM_CHANGED`; it then hands over the file, and after
-/// every bytes it lands, how far the file reads. The pull's end arrives as every pull's does, after them.
+/// refusing any other `ITEM_CHANGED`; it then hands over the file, and after every bytes it lands, how far the file
+/// reads. The pull's end arrives as every pull's does, after them.
 public final class ItemArrival: Sendable, Equatable {
     /// The data's logical size the root entry must declare.
     public let size: UInt64
-    /// The modification time the root entry must declare, as `EntryHeader.modification_time` reads, unset as its
-    /// default: the version an earlier pull of the same file admitted. Nil when none did.
-    public let version: Kernova_V2_Timespec?
-    private let began: @Sendable (any ItemArrivingFile, Kernova_V2_Timespec) -> Void
+    private let began: @Sendable (any ItemArrivingFile) -> Void
     private let advanced: @Sendable (UInt64) -> Void
 
-    /// An arrival held to `size` and `version`, handing the file and the modification time its entry declares to
-    /// `began`, then each count of the bytes it reads through to `advanced`, on the pull's own queue.
+    /// An arrival held to `size`, handing the file to `began`, then each count of the bytes it reads through to
+    /// `advanced`, on the pull's own queue.
     public init(
-        size: UInt64, version: Kernova_V2_Timespec?,
-        began: @escaping @Sendable (any ItemArrivingFile, Kernova_V2_Timespec) -> Void,
+        size: UInt64, began: @escaping @Sendable (any ItemArrivingFile) -> Void,
         advanced: @escaping @Sendable (UInt64) -> Void
     ) {
         self.size = size
-        self.version = version
         self.began = began
         self.advanced = advanced
     }
 
-    /// The sink created the file and admitted its entry, declaring `modificationTime`: `file`, which the arrival's
-    /// owner closes.
-    public func fileBegan(_ file: any ItemArrivingFile, modificationTime: Kernova_V2_Timespec) {
-        began(file, modificationTime)
+    /// The sink created the file and admitted its entry: `file`, which the arrival's owner closes.
+    public func fileBegan(_ file: any ItemArrivingFile) {
+        began(file)
     }
 
     /// Every byte of the file below `readable` reads as it landed.

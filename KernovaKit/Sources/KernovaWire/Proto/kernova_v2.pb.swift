@@ -403,7 +403,7 @@ public nonisolated enum Kernova_V2_ErrorCode: SwiftProtobuf.Enum, Swift.CaseIter
   /// a CLIPBOARD_OFFER_REQUEST's RESET by the peer: its clipboard holds the host's offer, which the host holds already
   case clipboardAlreadyHeld // = 1010
 
-  /// the item's entry is not the one its puller holds the pull to: it changed since it was offered, or since an earlier pull read it; Error.item names it
+  /// the item's entry is not the one its offer stated: it changed since it was offered; Error.item names it
   case itemChanged // = 1013
   case UNRECOGNIZED(Int)
 

@@ -66,16 +66,13 @@ final class ClipboardFolder: ClipboardFileFolder {
         let puller = publication.puller
         let pulled = representations
         let registration = mount.publish(offer: Self.directoryName(publication.offer), items: published) {
-            index, version, events in
+            index, events in
             guard let (representation, size) = pulled[index] else {
                 events.ended(nil)
                 return Hold(pull: nil)
             }
             let arrival = size.map { size in
-                ItemArrival(
-                    size: size, version: version.map(Kernova_V2_Timespec.init),
-                    began: { file, time in events.arrived(Arriving(file: file), FileTime(time)) },
-                    advanced: events.advanced)
+                ItemArrival(size: size, began: { events.arrived(Arriving(file: $0)) }, advanced: events.advanced)
             }
             let pull = puller.pullOwned(item: index, representation: representation, arrival: arrival) { url in
                 events.ended(
@@ -136,15 +133,6 @@ extension FileTime {
     /// The time `timespec` states.
     fileprivate init(_ timespec: Kernova_V2_Timespec) {
         self.init(seconds: timespec.seconds, nanoseconds: Int64(timespec.nanoseconds))
-    }
-}
-
-extension Kernova_V2_Timespec {
-    /// The time `time` is.
-    fileprivate init(_ time: FileTime) {
-        self.init()
-        seconds = time.seconds
-        nanoseconds = UInt32(clamping: time.nanoseconds)
     }
 }
 #endif
