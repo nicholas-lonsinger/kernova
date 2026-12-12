@@ -244,8 +244,8 @@ package struct ClipboardTransferWording: Equatable {
             return ClipboardTransferWording(
                 headline: headline(for: .peerAsk, vm: vm),
                 message:
-                    "Something in the VM asked for \(entry.map { quoted($0) } ?? "a copied file"), which changed on this Mac after it was copied. Copy it again to paste it in the VM.",
-                menuLine: "Clipboard: a file changed on this Mac after it was copied")
+                    "Something in the VM asked for \(entry.map { quoted($0) } ?? "a copied file"), which changed after it was copied. Copy it again to paste it in the VM.",
+                menuLine: "Clipboard: a file changed after it was copied")
         case .sourceChanged:
             reason = "the Mac\u{2019}s clipboard changed before all of it was sent"
             menuLine = "Clipboard: the Mac's clipboard changed mid-copy"
