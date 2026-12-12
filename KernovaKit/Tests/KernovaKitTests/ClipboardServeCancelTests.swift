@@ -224,6 +224,33 @@ struct ClipboardServeCancelTests {
         }
     }
 
+    // Rated S2 + D2: an app in the guest that reads a little of a file the Mac changed since its copy, closes it and
+    // opens it again gets "Input/output error" with no notice on the Mac to copy it again, whenever the reopen joins
+    // the run before the first read's cancel ends there.
+    @Test("A run reports what a serve of it failed with, though the far side cancelled another of it")
+    func cancelledServeLeavesFailureReported() async throws {
+        let pasteboard = FakePasteboard(pollsOnlyWhenTold: true)
+        let reporter = ClipboardTransferReporter(clock: GatedEngineClock())
+        let clock = GatedEngineClock()
+        let link = RecordingHostLink()
+        let end = try await hostEnd(pasteboard, reporter: reporter, clock: clock, link: link)
+        let token = try await copy([[(type: .string, data: Data("one".utf8))]], on: pasteboard, link: link)
+        let request = Self.request(token, item: 0)
+        for pull in [Self.pull(1), Self.pull(3)] { _ = try await BlockingCall { end.content(pull, request) }.returned() }
+        try await drainMainQueue()
+
+        end.deliver(.serveEnded(.clipboard, Self.pull(1), request, .closed(.resetByPeer(WireError(.cancelled)))), on: link)
+        end.deliver(
+            .serveEnded(.clipboard, Self.pull(3), request, .closed(.resetByPeer(WireError(.itemChanged)))), on: link)
+        // The run ends at its idle gap, failed.
+        let gap = try #require(
+            clock.parked.first { $0.seconds == ClipboardTransferOperation.defaultIdleGap }, "the run ended at once")
+        clock.release(gap)
+        await clock.completion(of: gap)
+        try await drainMainQueue()
+        #expect(reporter.report.refusal?.failure == .itemFailed(.changed(entry: nil)))
+    }
+
     /// Which way a concealed copy crosses.
     enum Direction: CaseIterable, Sendable {
         /// The guest pulls the Mac's copy.

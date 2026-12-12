@@ -17,15 +17,16 @@ import KernovaWire
 ///
 /// A run ends at its idle gap (``ClipboardTransferOperation/finishWhenIdle()``), at its Cancel, or once the offer has
 /// ended and nothing it served is in flight; the next pull starts the next one, while the offer is open and this side
-/// has not withdrawn it. A serve the far side cancelled, `CANCELLED`, ends its run cancelled once nothing else of it is
-/// in flight: the far side cancels a pull only when what asked for it there stopped asking, and lets its pulls end as
-/// the offer does when it lets the offer go. A serve that ended only because the offer did
-/// (``ClipboardOfferCut/endedWithOffer(_:)``) is unfinished, and the offer's end decides how its run ends
-/// (``ClipboardOfferCut``): retired unreported when the far side released the offer; as this side's withdrawal says
-/// when this side withdrew it first (``withdrawing(_:)``); failed `.interrupted` when anything else ended it — the hub,
-/// the connection. Every other serve that landed nothing is read as every owner of a pull reads it
-/// (``ClipboardTransferFailure/init(pullEndedWith:fileCount:limitBytes:)``), and a run that ends otherwise complete
-/// fails with the latest such failure.
+/// has not withdrawn it. How a run ends comes from what its serves did. One whose every serve that ended was cancelled
+/// by the far side, `CANCELLED`, ends cancelled once nothing of it is in flight: the far side cancels a pull only when
+/// what asked for it there stopped asking, and lets its pulls end as the offer does when it lets the offer go. A serve
+/// that landed nothing for any other reason is read as every owner of a pull reads it
+/// (``ClipboardTransferFailure/init(pullEndedWith:fileCount:limitBytes:)``), and a run with such a serve fails with the
+/// latest such failure, whatever else its serves did. Otherwise a run with a serve the far side cancelled, or one that
+/// ended only because the offer did (``ClipboardOfferCut/endedWithOffer(_:)``), is unfinished, and the offer's end
+/// decides how it ends (``ClipboardOfferCut``): retired unreported when the far side released the offer; as this side's
+/// withdrawal says when this side withdrew it first (``withdrawing(_:)``); failed `.interrupted` when anything else
+/// ended it — the hub, the connection.
 ///
 /// The readout's Cancel spends the offer: it ends the run and withdraws the offer here in one step, under the lock
 /// every unit begins under, so no later pull begins a run; then `withdraw` withdraws it from the far side, so the far
@@ -39,10 +40,8 @@ final class ClipboardOfferServes: Sendable {
         var landed: Set<OfferedRepresentation> = []
         /// The readout of the run under way, or of the last one; nil once a run the offer's end let go retired.
         var readout: ClipboardTransferOperation?
-        /// Whether a serve of the run under way ended unfinished.
-        var unfinished = false
-        /// Whether the far side cancelled a serve of the run under way.
-        var cancelledByFarSide = false
+        /// How the serves of the run under way that ended did.
+        var served: Set<Served> = []
         /// How this side's withdrawal leaves a run it cuts short, once this side withdrew the offer: no pull begins a
         /// run from then on.
         var withdrawal: ClipboardOfferCut?
@@ -86,10 +85,7 @@ final class ClipboardOfferServes: Sendable {
                 on: &state.readout, as: .peerAsk, direction: .outbound,
                 unlanded: { isFile ? items.unlandedFileEstimates(landed: landed.contains) : [] },
                 onCancelRequested: { [weak self] in self?.cancel($0) ?? false })
-            if readout !== previous {
-                state.unfinished = false
-                state.cancelledByFarSide = false
-            }
+            if readout !== previous { state.served = [] }
         }
     }
 
@@ -108,21 +104,23 @@ final class ClipboardOfferServes: Sendable {
             switch result {
             case .landed:
                 state.landed.insert(key)
+                state.served.insert(.landed)
             case .closed(.resetByPeer(let error)) where error.code == .cancelled:
-                state.unfinished = true
-                state.cancelledByFarSide = true
+                state.served.insert(.cancelledByFarSide)
             case .failed(let error), .closed(.resetByPeer(let error)), .closed(.resetLocally(let error)):
                 if ClipboardOfferCut.endedWithOffer(error) {
-                    state.unfinished = true
+                    state.served.insert(.endedWithOffer)
                 } else {
                     readout.recordShortfall(ClipboardTransferFailure(pullEndedWith: error, fileCount: nil))
+                    state.served.insert(.failed)
                 }
             case .closed:
                 readout.recordShortfall(.interrupted(fileCount: nil))
+                state.served.insert(.failed)
             }
             readout.unitEnded(id: key.unit, succeeded: result == .landed)
             guard state.offerEnd != nil else {
-                if state.cancelledByFarSide, !state.ends.anyInFlight {
+                if state.served == [.cancelledByFarSide], !state.ends.anyInFlight {
                     _ = readout.endCancelledIfLive()
                 } else {
                     readout.finishWhenIdle()
@@ -159,6 +157,17 @@ final class ClipboardOfferServes: Sendable {
         return done
     }
 
+    /// How a serve that ended did, as its run's ending reads it.
+    private enum Served: Hashable {
+        case landed
+        /// The far side cancelled it, `CANCELLED`.
+        case cancelledByFarSide
+        /// It ended only because the offer did.
+        case endedWithOffer
+        /// It landed nothing for any other reason, its failure recorded on the run's readout.
+        case failed
+    }
+
     /// A run's terminal, run once the lock is released.
     private struct Ending {
         let readout: ClipboardTransferOperation
@@ -171,7 +180,9 @@ final class ClipboardOfferServes: Sendable {
     /// retires goes unreported here.
     private static func settle(_ state: inout State) -> Ending? {
         guard let offerEnd = state.offerEnd, !state.ends.anyInFlight, let readout = state.readout else { return nil }
-        guard state.unfinished else { return Ending(readout: readout, terminal: .completed) }
+        // Completing reports the run's shortfall, which a serve that failed recorded.
+        guard !state.served.contains(.failed), !state.served.isDisjoint(with: [.cancelledByFarSide, .endedWithOffer])
+        else { return Ending(readout: readout, terminal: .completed) }
         guard let terminal = offerEnd.terminal(of: readout) else {
             // The readout retires unreported (`ClipboardTransferOperation`'s deinit).
             state.readout = nil
