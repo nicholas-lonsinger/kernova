@@ -78,7 +78,7 @@ struct ClipboardHeldPullTests {
     }
 
     // Rated S1 + D3: a pasted file's landed copy stays on the guest's disk after its paste was cancelled or the Mac's
-    // clipboard moved on, until two more of the Mac's copies evict its offer's staging generation.
+    // clipboard moved on, until three later offers' landings evict its offer's staging generation.
     @Test(
         "What an attempt landed goes once every hold let go of it and it ended, in either order",
         arguments: LetGo.allCases, Ending.allCases)
