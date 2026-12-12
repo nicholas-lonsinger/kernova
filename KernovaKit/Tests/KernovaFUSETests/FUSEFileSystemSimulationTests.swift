@@ -12,19 +12,18 @@ import Testing
 /// A model kernel and a model clipboard drive the filesystem through thousands of walks of seeded random choices,
 /// each within its scenario's budget of requests: lookups, attribute reads, opens and reads at several offsets,
 /// listings in batches of several sizes, forgets, interrupts of held lookups and releases, interleaved with
-/// publications of an offer, again while it stands, withdrawals of each, landings that land or fail, and close, then a
-/// few of every input after it. The kernel model keeps the kernel's own rules: it names only nodes it holds, looks a
+/// publications of each offer, their withdrawals, landings that land or fail, and close, then a few of every input
+/// after it. The kernel model keeps the kernel's own rules: it names only nodes it holds, looks a
 /// name up only while it holds none of it, and holds a node while anything below it or open on it is held. The model
 /// content may read in short pieces, and may hold fewer bytes than its size says. It asserts:
 ///
 /// - (a) every READ returns the model file's bytes at its offset, or `EIO` where the file holds fewer bytes than its
 ///   size, and every size given out is the model file's, for the offer the node was looked up in; no node id ever
 ///   names two entries;
-/// - (b) every request but FORGET and INTERRUPT gets exactly one reply, a held lookup at the landing, the last
+/// - (b) every request but FORGET and INTERRUPT gets exactly one reply, a held lookup at the landing, the
 ///   withdrawal of its offer, its INTERRUPT or close, and nothing is answered twice, or at all after close;
 /// - (c) a landing starts only from the first lookup of an item, never from listing, attributes or opening;
-/// - (d) a listing read in batches of any size names each entry once, as the model holds it;
-/// - (e) an offer is served, at the paths each of its publications returned, while any of them stands.
+/// - (d) a listing read in batches of any size names each entry once, as the model holds it.
 @Suite("The FUSE filesystem's simulation")
 struct FUSEFileSystemSimulationTests {
     @Test("A file's bytes and size, across withdrawal, interrupts and a failed landing")
@@ -342,7 +341,7 @@ private enum Action: CustomStringConvertible {
     var description: String {
         switch self {
         case .publish(let index): "publish offer #\(index)"
-        case .withdraw(let registration): "withdraw registration \(registration.id)"
+        case .withdraw(let registration): "withdraw \(String(decoding: registration.offer, as: UTF8.self))"
         case .land(let item, let succeeds):
             "landing of \(String(decoding: item.offer, as: UTF8.self))/\(item.index) \(succeeds ? "lands" : "fails")"
         case .close: "close"
@@ -381,8 +380,8 @@ private struct Listing: Hashable {
 private struct World {
     let scenario: Scenario
     var fileSystem: FUSEFileSystem<ModelContent>
-    /// Each standing registration, and the offer it holds.
-    var registrations: [(registration: FUSERegistration, offer: [UInt8])] = []
+    /// Each standing registration.
+    var registrations: [FUSERegistration] = []
     var nextOffer = 0
     var landing: Set<FUSEItem> = []
     var landed: [FUSEItem: Bool] = [:]
@@ -460,12 +459,7 @@ private struct World {
         guard !closed else { return afterClose > 0 ? inputsAfterClose() : [] }
         var actions: [Action] = [.close]
         if nextOffer < scenario.offers.count { actions.append(.publish(nextOffer)) }
-        // A second registration of a standing offer, for (e): withdrawing either leaves the other's paths served.
-        for (index, offer) in scenario.offers.enumerated()
-        where registrations.filter({ $0.offer == offer.name }).count == 1 {
-            actions.append(.publish(index))
-        }
-        for (registration, _) in registrations { actions.append(.withdraw(registration)) }
+        for registration in registrations { actions.append(.withdraw(registration)) }
         let landings = landing.sorted {
             $0.index < $1.index || ($0.index == $1.index && $0.offer.lexicographicallyPrecedes($1.offer))
         }
@@ -528,7 +522,7 @@ private struct World {
         for item in landing.sorted(by: { $0.index < $1.index }) {
             actions += [.land(item, succeeds: true), .land(item, succeeds: false)]
         }
-        for (registration, _) in registrations { actions.append(.withdraw(registration)) }
+        for registration in registrations { actions.append(.withdraw(registration)) }
         for unique in heldAtClose { actions.append(.interrupt(unique)) }
         for id in nodes.keys.sorted() {
             actions += [.lookup(id, Self.unknown), .getattr(id), .readlink(id), .open(id), .opendir(id), .forget(id)]
@@ -565,17 +559,13 @@ private struct World {
         case .publish(let index):
             let offer = scenario.offers[index]
             nextOffer = max(nextOffer, index + 1)
-            guard let registration = publish(offer) else { return "(e) publishing \(action) gave no registration" }
-            let expected = offer.items.map { offer.name + [0x2F] + Array(String($0.index).utf8) + [0x2F] + $0.name }
-            guard registration.paths == expected else {
-                return "(e) \(action) is served at \(registration.paths.map { String(decoding: $0, as: UTF8.self) })"
-            }
-            registrations.append((registration, offer.name))
+            guard let registration = publish(offer) else { return "publishing \(action) gave no registration" }
+            registrations.append(registration)
             return nil
         case .withdraw(let registration):
-            guard let index = registrations.firstIndex(where: { $0.registration == registration }) else { return nil }
-            let offer = registrations.remove(at: index).offer
-            let failing = stands(offer) ? [:] : held.filter { $0.value[0] == offer }
+            guard let index = registrations.firstIndex(of: registration) else { return nil }
+            registrations.remove(at: index)
+            let failing = held.filter { $0.value[0] == registration.offer }
             return answers(
                 fileSystem.handle(.withdraw(registration)), expecting: failing.mapValues { _ in .error(.inputOutput) })
         case .land(let item, let succeeds):

@@ -50,9 +50,9 @@ public struct FUSEPublishedItem: Sendable {
     }
 }
 
-/// One publication's hold on its offer: the filesystem serves an offer while any registration of it stands.
+/// One publication's hold on its offer: the filesystem serves an offer while its registration stands.
 public struct FUSERegistration: Hashable, Sendable {
-    let id: UInt64
+    let offer: [UInt8]
     /// Where each item published is served, in the order published: a path relative to the filesystem's root from
     /// the filesystem, an absolute one from its mount.
     public let paths: [[UInt8]]
@@ -65,7 +65,7 @@ public struct FUSERegistration: Hashable, Sendable {
 ///     /<offer>/<i>/           dr-x------   one per item, `i` its index in the offer
 ///     /<offer>/<i>/<name>     the item, landed whole before its first lookup is answered
 ///
-/// An offer stands while a registration ``publish(offer:items:at:)`` gave holds it. The first lookup of an item asks for
+/// An offer stands while the registration ``publish(offer:items:at:)`` gave for it holds it. The first lookup of an item asks for
 /// it to land (``Output/land(_:)``) and is answered once it has (``Input/landed(_:path:)``): with the landed file's or
 /// folder's own attributes, which never change after, and below a landed folder, what is in it. Every reply but one an
 /// INTERRUPT ends is sent once, and nothing is answered after close.
@@ -74,8 +74,7 @@ struct FUSEFileSystem<Content: FUSEContent> {
     enum Input {
         /// A request read from the device, after `FUSE_INIT`.
         case request(FUSEIncoming)
-        /// `registration` no longer holds its offer; once none does, new lookups of it fail, and its items still
-        /// landing fail `EIO`.
+        /// `registration` no longer holds its offer: new lookups of it fail, and its items still landing fail `EIO`.
         case withdraw(FUSERegistration)
         /// What `item` landed at, an absolute path, or nil when it failed.
         case landed(FUSEItem, path: [UInt8]?)
@@ -105,9 +104,6 @@ struct FUSEFileSystem<Content: FUSEContent> {
     private var nextHandle: UInt64 = 1
     /// Each held `LOOKUP`, by its request, and the item node it waits on.
     private var held: [UInt64: UInt64] = [:]
-    /// The offer each standing registration holds, by its id.
-    private var registrations: [UInt64: [UInt8]] = [:]
-    private var nextRegistration: UInt64 = 1
     private var closed = false
 
     /// An empty filesystem whose nodes `uid` and `gid` own, mounted at `mounted`, reading landed content through
@@ -493,35 +489,29 @@ struct FUSEFileSystem<Content: FUSEContent> {
 
     // MARK: Offers
 
-    /// Publishes `published` under `offer` at `time`, beside what a standing registration of it already serves, and
-    /// returns the registration holding it, with each item's path; nil once closed.
+    /// Publishes `published`, items of distinct indexes, under `offer` at `time`, and returns the registration holding
+    /// it, with each item's path; nil once closed. An offer is published once: nil, too, while it stands.
     mutating func publish(offer: [UInt8], items published: [FUSEPublishedItem], at time: FileTime) -> FUSERegistration?
     {
         guard !closed else { return nil }
-        let offerNode = nodes[Self.root]?.children[offer] ?? add(.offer(time), named: offer, in: Self.root)
+        guard nodes[Self.root]?.children[offer] == nil else {
+            assertionFailure("an offer published while it stands")
+            return nil
+        }
+        let offerNode = add(.offer(time), named: offer, in: Self.root)
         var paths: [[UInt8]] = []
         for entry in published {
             let item = FUSEItem(offer: offer, index: entry.index)
             let directoryName = Array(String(entry.index).utf8)
-            if items[item] == nil {
-                let directory = add(.itemDirectory(time), named: directoryName, in: offerNode)
-                items[item] = add(
-                    .item(item, isFolder: entry.isFolder, time, .unlanded), named: entry.name, in: directory)
-            }
-            guard let id = items[item], let name = nodes[id]?.name else { continue }
-            paths.append(offer + [0x2F] + directoryName + [0x2F] + name)
+            let directory = add(.itemDirectory(time), named: directoryName, in: offerNode)
+            items[item] = add(.item(item, isFolder: entry.isFolder, time, .unlanded), named: entry.name, in: directory)
+            paths.append(offer + [0x2F] + directoryName + [0x2F] + entry.name)
         }
-        let id = nextRegistration
-        nextRegistration += 1
-        registrations[id] = offer
-        return FUSERegistration(id: id, paths: paths)
+        return FUSERegistration(offer: offer, paths: paths)
     }
 
     private mutating func withdraw(_ registration: FUSERegistration, _ outputs: inout [Output]) {
-        guard let offer = registrations.removeValue(forKey: registration.id),
-            !registrations.values.contains(offer),
-            let offerNode = nodes[Self.root]?.children.removeValue(forKey: offer)
-        else { return }
+        guard let offerNode = nodes[Self.root]?.children.removeValue(forKey: registration.offer) else { return }
         var unlinked: [UInt64] = []
         var pending = [offerNode]
         while let id = pending.popLast() {

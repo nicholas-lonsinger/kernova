@@ -56,8 +56,8 @@ public final class FUSEMount: Sendable {
 
     private struct State: Sendable {
         var fileSystem: FUSEFileSystem<POSIXTreeFileSystem>
-        /// How each standing registration's items land, and the offer it holds, by its id.
-        var landings: [UInt64: (offer: [UInt8], landing: Landing)] = [:]
+        /// How each standing offer's items land.
+        var landings: [[UInt8]: Landing] = [:]
         /// The device's wait, held until the device stops: whichever of a close and the device's end takes it
         /// closes the descriptor, once its last read is done.
         var registration: SocketReadiness.Registration?
@@ -128,23 +128,23 @@ public final class FUSEMount: Sendable {
     }
 
     /// Publishes `items` under `offer`, each landing through `landing`, and returns the registration holding them,
-    /// with each item's absolute path; nil once the filesystem has ended. The filesystem serves them before this
-    /// returns: it takes the lock every request is handled under, never the device's queue.
+    /// with each item's absolute path; nil once the filesystem has ended, or while `offer` stands. The filesystem
+    /// serves them before this returns: it takes the lock every request is handled under, never the device's queue.
     public func publish(offer: [UInt8], items: [FUSEPublishedItem], landing: @escaping Landing) -> FUSERegistration? {
         let now = Self.now()
         let prefix = Array(mountpoint.utf8) + [0x2F]
         return state.withLock { state in
             guard let registration = state.fileSystem.publish(offer: offer, items: items, at: now) else { return nil }
-            state.landings[registration.id] = (offer, landing)
-            return FUSERegistration(id: registration.id, paths: registration.paths.map { prefix + $0 })
+            state.landings[offer] = landing
+            return FUSERegistration(offer: offer, paths: registration.paths.map { prefix + $0 })
         }
     }
 
-    /// Drops `registration`: once none holds its offer, new lookups of it fail, and its items still landing fail.
+    /// Drops `registration`: new lookups of its offer fail, and its items still landing fail.
     public func withdraw(_ registration: FUSERegistration) {
         queue.async { [self] in
             apply { state in
-                state.landings[registration.id] = nil
+                state.landings[registration.offer] = nil
                 return state.fileSystem.handle(.withdraw(registration))
             }
         }
@@ -214,13 +214,12 @@ public final class FUSEMount: Sendable {
     }
 
     /// Changes the state by `change`, then carries out what the filesystem asked for: each reply written, and each
-    /// landing asked of the newest registration of its item's offer, which the same change saw standing.
+    /// landing asked of its item's offer's registration, which the same change saw standing.
     private func apply(_ change: (inout State) -> [FUSEFileSystem<POSIXTreeFileSystem>.Output]) {
         let effects = state.withLock { state in
             change(&state).map { output -> (FUSEFileSystem<POSIXTreeFileSystem>.Output, Landing?) in
                 guard case .land(let item) = output else { return (output, nil) }
-                let newest = state.landings.filter { $0.value.offer == item.offer }.max { $0.key < $1.key }
-                return (output, newest?.value.landing)
+                return (output, state.landings[item.offer])
             }
         }
         for (output, landing) in effects {

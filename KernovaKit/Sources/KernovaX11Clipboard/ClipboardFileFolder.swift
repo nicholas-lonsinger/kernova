@@ -17,8 +17,8 @@ public enum ClipboardFiles: Sendable {
 /// The folder the far side's files are pasted from on this side: a publication's files are named by paths in it
 /// before any of them has landed, and each lands as an application first opens its path.
 public protocol ClipboardFileFolder: Sendable {
-    /// Serves the FILE or FOLDER each of `publication`'s items is published as, beside what other registrations of its
-    /// offer serve, for as long as the registration returned stands; nil when it serves none.
+    /// Serves the FILE or FOLDER each of `publication`'s items is published as, for as long as the registration
+    /// returned stands; nil when it serves none. An offer's files are published once.
     func publish(_ publication: ClipboardPublication) -> (any ClipboardFolderRegistration)?
 }
 
@@ -26,8 +26,7 @@ public protocol ClipboardFileFolder: Sendable {
 public protocol ClipboardFolderRegistration: Sendable {
     /// Each published file's absolute path, in item order, every one served before the registration is returned.
     var paths: [[UInt8]] { get }
-    /// Drops this hold: once no registration holds its offer, the offer's paths are gone, and what of them is still
-    /// landing fails.
+    /// Drops this hold: the offer's paths are gone, and what of them is still landing fails.
     func withdraw()
 }
 #endif
