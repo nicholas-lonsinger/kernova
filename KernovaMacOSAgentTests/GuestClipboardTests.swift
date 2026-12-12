@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import KernovaAgentCore
-import KernovaAgentRuntime
 import KernovaClipboardItems
 import KernovaTestSupport
 import KernovaWire
@@ -32,19 +31,6 @@ struct GuestClipboardTests {
         PolicySnapshot([
             ClipboardPolicyValue(maxPasteBytes: UInt64(maxPasteBytes), passthrough: on).policy(enabled: true)
         ])
-    }
-
-    /// Opens the gate on `link`: on the console, passthrough on, the connection usable.
-    private func openGate(_ rig: Rig, _ link: RecordingLink) async throws {
-        rig.clipboard.peer.setOnConsole(true)
-        rig.clipboard.peer.apply(Self.policy(passthrough: true))
-        rig.clipboard.peer.end.linkChanged(link)
-        try await drainMainQueue()
-    }
-
-    /// A tick of the pasteboard's watch.
-    private func poll(_ rig: Rig) {
-        ClipboardPasteboardWatch.pollForTesting(rig.pasteboard)
     }
 
     private static func token(_ byte: UInt8) -> Data { Data(repeating: byte, count: 16) }

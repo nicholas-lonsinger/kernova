@@ -30,13 +30,6 @@ public final class FakeFilePromiseReceiver: FilePromiseReceiving {
     /// How many times it has been called in.
     public private(set) var callIns = 0
 
-    /// A promise of one file `name`, of type `fileType`, writing `contents`.
-    /// `named` false leaves `fileNames` empty until it is called in, as a
-    /// Photos asset does.
-    public convenience init(name: String, fileType: String, contents: Contents, named: Bool = true) {
-        self.init(files: [(name, contents)], fileType: fileType, named: named)
-    }
-
     /// A promise of `files`, each of type `fileType`. `named` false leaves
     /// `fileNames` empty until it is called in; `deferred` writes nothing when
     /// called in, each file then written and reported by ``deliver(_:)``.

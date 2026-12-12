@@ -75,7 +75,7 @@ public final class ClipboardFileStaging: Sendable {
     ///     same-label instances never share a root.
     ///   - root: the process root the label nests under — the process's own in
     ///     production.
-    public init(label: String, root: ProcessStagingRoot) {
+    init(label: String, root: ProcessStagingRoot) {
         stagingRoot = root
         self.root =
             root.url
@@ -88,7 +88,7 @@ public final class ClipboardFileStaging: Sendable {
     /// promised files arrive with the source app's own names.
     ///
     /// - Throws: a filesystem error if the directory can't be created.
-    public func reserveScratchDirectory(generation: UInt64) throws -> URL {
+    func reserveScratchDirectory(generation: UInt64) throws -> URL {
         try state.withLock { state in
             let directory = try state.directory(for: generation, root: root, stagingRoot: stagingRoot)
             let url = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)

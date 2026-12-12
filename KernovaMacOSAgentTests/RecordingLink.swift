@@ -26,7 +26,6 @@ final class RecordingLink: ClipboardGuestItemLink {
         self.sink = sink
     }
 
-    var offers: [ItemOffer] { calls.withLock(\.offers) }
     /// The `byte_ceiling` of each pull ordered, in order.
     var ceilings: [UInt64] { calls.withLock(\.ceilings) }
 
