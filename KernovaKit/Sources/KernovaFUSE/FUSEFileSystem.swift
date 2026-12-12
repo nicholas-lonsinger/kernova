@@ -40,7 +40,7 @@ public protocol FUSEArrivingFile: Sendable {
 }
 
 /// An item of a published offer: the offer's directory name and the item's index in it.
-public struct FUSEItem: Hashable, Sendable {
+struct FUSEItem: Hashable, Sendable {
     let offer: [UInt8]
     let index: Int
 }

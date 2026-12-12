@@ -101,9 +101,9 @@ public struct ContainerAcceptance: Equatable, Sendable {
 /// an earlier pull of the same file admitted.
 public struct ContainerRootExpectation: Equatable, Sendable {
     /// The data's logical size: its plain or LZ4 storage's size, or its decmpfs attribute's uncompressed size.
-    public var size: UInt64
+    var size: UInt64
     /// `EntryHeader.modification_time` as it reads, its default when unset; nil when no version is held.
-    public var version: Kernova_V2_Timespec?
+    var version: Kernova_V2_Timespec?
 
     public init(size: UInt64, version: Kernova_V2_Timespec?) {
         self.size = size
