@@ -83,10 +83,10 @@ extension VMInstance {
         return nil
     }
 
-    /// Why files copied on this Mac can't be pasted in the guest, as the agent carrying its clipboard says; nil while
-    /// sharing is off, no agent carries the clipboard, or they can be.
+    /// Why files copied on this Mac can't be pasted in the guest, as the agent that is CLIPBOARD's console peer says;
+    /// nil while sharing is off, no agent is that peer, or they can be.
     package var clipboardFilesAbsence: ClipboardFilesAbsence? {
-        guard configuration.clipboardSharingEnabled, hubClipboard.isConnected else { return nil }
+        guard configuration.clipboardSharingEnabled else { return nil }
         return agentHubSnapshot.clipboardFilesAbsence
     }
 

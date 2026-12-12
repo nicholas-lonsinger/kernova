@@ -13,11 +13,15 @@ import FoundationEssentials
 import Foundation
 #endif
 
+#if os(Linux)
+import CKernovaShims
+#endif
 import KernovaSynchronization
 
 /// A program to start as a child of this process: its arguments, found by `PATH` or named by path, run with this
 /// process's environment and `environment` over it, its standard streams as asked, and descriptors of this process
-/// passed under the numbers it reads them by. Nothing else of this process's is inherited that is close-on-exec.
+/// passed under the numbers it reads them by. Nothing else of this process's is inherited that is close-on-exec, and on
+/// Darwin nothing else at all (`POSIX_SPAWN_CLOEXEC_DEFAULT`).
 public struct ProcessSpawn: Sendable {
     /// Where the child's standard input reads from.
     public enum Input: Sendable {
@@ -72,12 +76,30 @@ public struct ProcessSpawn: Sendable {
         var pipeEnds: [Int32] = [-1, -1]
         let captures = output == .captured || error == .captured
         if captures {
+            #if canImport(Darwin)
+            // Darwin declares no `pipe2`: a child another API starts before the flag is set can inherit the pipe,
+            // though no ProcessSpawn child can, each spawned with `POSIX_SPAWN_CLOEXEC_DEFAULT`.
             guard pipe(&pipeEnds) == 0 else { throw SpawnFailure(number: errno) }
             for end in pipeEnds { _ = fcntl(end, F_SETFD, FD_CLOEXEC) }
+            #else
+            guard kernova_pipe_close_on_exec(&pipeEnds) == 0 else { throw SpawnFailure(number: errno) }
+            #endif
         }
         var actions = Self.emptyFileActions()
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
+        var attributes = Self.emptyAttributes()
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        #if canImport(Darwin)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
+        for (inherited, number) in [
+            (input == .inherited, Int32(0)), (output == .inherited, 1), (error == .inherited, 2),
+        ]
+        where inherited {
+            posix_spawn_file_actions_addinherit_np(&actions, number)
+        }
+        #endif
         if input == .discarded { posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0) }
         for (stream, number) in [(output, Int32(1)), (error, Int32(2))] {
             switch stream {
@@ -101,8 +123,8 @@ public struct ProcessSpawn: Sendable {
                     return EINVAL
                 }
                 return searchesPath
-                    ? posix_spawnp(&pid, arguments[0], &actions, nil, argvBase, envpBase)
-                    : posix_spawn(&pid, arguments[0], &actions, nil, argvBase, envpBase)
+                    ? posix_spawnp(&pid, arguments[0], &actions, &attributes, argvBase, envpBase)
+                    : posix_spawn(&pid, arguments[0], &actions, &attributes, argvBase, envpBase)
             }
         }
         if captures { close(pipeEnds[1]) }
@@ -116,8 +138,11 @@ public struct ProcessSpawn: Sendable {
     #if canImport(Darwin)
     /// Darwin's `posix_spawn_file_actions_t` is a pointer, which `posix_spawn_file_actions_init` fills.
     private static func emptyFileActions() -> posix_spawn_file_actions_t? { nil }
+    /// Darwin's `posix_spawnattr_t` is a pointer, which `posix_spawnattr_init` fills.
+    private static func emptyAttributes() -> posix_spawnattr_t? { nil }
     #else
     private static func emptyFileActions() -> posix_spawn_file_actions_t { posix_spawn_file_actions_t() }
+    private static func emptyAttributes() -> posix_spawnattr_t { posix_spawnattr_t() }
     #endif
 }
 

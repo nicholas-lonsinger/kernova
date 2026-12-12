@@ -12,16 +12,19 @@ import Testing
 /// A model kernel and a model clipboard drive the filesystem through thousands of walks of seeded random choices,
 /// each within its scenario's budget of requests: lookups, attribute reads, opens and reads at several offsets,
 /// listings in batches of several sizes, forgets, interrupts of held lookups and releases, interleaved with
-/// publications, withdrawals, landings that land or fail, and close. The kernel model keeps the kernel's own rules: it
-/// names only nodes it holds, looks a name up only while it holds none of it, and holds a node while anything below it
-/// or open on it is held. It asserts:
+/// publications of an offer, again while it stands, withdrawals of each, landings that land or fail, and close, then a
+/// few of every input after it. The kernel model keeps the kernel's own rules: it names only nodes it holds, looks a
+/// name up only while it holds none of it, and holds a node while anything below it or open on it is held. The model
+/// content may read in short pieces, and may hold fewer bytes than its size says. It asserts:
 ///
-/// - (a) every READ returns the model file's bytes at its offset, and every size given out is the model file's, for
-///   the offer the node was looked up in; no node id ever names two entries;
-/// - (b) every request but FORGET and INTERRUPT gets exactly one reply, a held lookup at the landing, the
-///   withdrawal, its INTERRUPT or close, and nothing is answered twice;
+/// - (a) every READ returns the model file's bytes at its offset, or `EIO` where the file holds fewer bytes than its
+///   size, and every size given out is the model file's, for the offer the node was looked up in; no node id ever
+///   names two entries;
+/// - (b) every request but FORGET and INTERRUPT gets exactly one reply, a held lookup at the landing, the last
+///   withdrawal of its offer, its INTERRUPT or close, and nothing is answered twice, or at all after close;
 /// - (c) a landing starts only from the first lookup of an item, never from listing, attributes or opening;
-/// - (d) a listing read in batches of any size names each entry once, as the model holds it.
+/// - (d) a listing read in batches of any size names each entry once, as the model holds it;
+/// - (e) an offer is served, at the paths each of its publications returned, while any of them stands.
 @Suite("The FUSE filesystem's simulation")
 struct FUSEFileSystemSimulationTests {
     @Test("A file's bytes and size, across withdrawal, interrupts and a failed landing")
@@ -42,7 +45,10 @@ struct FUSEFileSystemSimulationTests {
                 offers: [Offer(name: "A", items: [Item(index: 0, name: "d", isFolder: true, staging: "/s/A/0/d")])],
                 budget: 14,
                 content: [
-                    "/s/A/0/d": .directory(["x", "l", "s"]),
+                    // Entries of 32 and 40 bytes: a batch of 100 holds `.` and `..`, then has room for the 32-byte
+                    // entry after the 40-byte one that comes next, and not for that one.
+                    "/s/A/0/d": .directory(["x", "l", "s", "a-name-of-16-byt"]),
+                    "/s/A/0/d/a-name-of-16-byt": .file(size: 70, seed: 8),
                     "/s/A/0/d/x": .file(size: 5_000, seed: 2),
                     "/s/A/0/d/l": .symlink("x"),
                     "/s/A/0/d/s": .directory(["y"]),
@@ -62,6 +68,25 @@ struct FUSEFileSystemSimulationTests {
                 content: [
                     "/s/A/0/a": .file(size: 5_000, seed: 4),
                     "/s/B/0/a": .file(size: 300, seed: 5),
+                ]))
+    }
+
+    @Test("A file read in short pieces, and one holding fewer bytes than its size")
+    func shortReads() {
+        explore(
+            Scenario(
+                offers: [
+                    Offer(
+                        name: "A",
+                        items: [
+                            Item(index: 0, name: "a", isFolder: false, staging: "/s/A/0/a"),
+                            Item(index: 1, name: "t", isFolder: false, staging: "/s/A/1/t"),
+                        ])
+                ],
+                budget: 12, probes: false, readLimit: 1_000,
+                content: [
+                    "/s/A/0/a": .file(size: 9_000, seed: 9),
+                    "/s/A/1/t": .truncated(size: 6_000, seed: 10, stored: 5_000),
                 ]))
     }
 
@@ -91,8 +116,8 @@ struct FUSEFileSystemSimulationTests {
             var trace: [String] = []
             for _ in 0..<steps {
                 var actions = world.actions()
-                // Close ends a walk, so it is taken one time in twenty while anything else can be.
-                if actions.count > 1, random.next() % 20 != 0 { actions.removeFirst() }
+                // Close is taken one time in twenty while anything else can be.
+                if case .close? = actions.first, actions.count > 1, random.next() % 20 != 0 { actions.removeFirst() }
                 guard !actions.isEmpty else { break }
                 let action = actions[Int(random.next() % UInt64(actions.count))]
                 trace.append(String(describing: action))
@@ -131,11 +156,14 @@ private struct Scenario: Hashable {
     let probes: Bool
     let content: ModelContent
 
-    init(offers: [Offer], budget: Int, probes: Bool = true, content: [String: ModelContent.Entry]) {
+    init(
+        offers: [Offer], budget: Int, probes: Bool = true, readLimit: Int = .max, content: [String: ModelContent.Entry]
+    ) {
         self.offers = offers
         self.budget = budget
         self.probes = probes
-        self.content = ModelContent(entries: Dictionary(uniqueKeysWithValues: content.map { (Array($0.utf8), $1) }))
+        self.content = ModelContent(
+            entries: Dictionary(uniqueKeysWithValues: content.map { (Array($0.utf8), $1) }), readLimit: readLimit)
     }
 }
 
@@ -163,20 +191,25 @@ private struct Item: Hashable {
     }
 }
 
-/// Landed content: files whose bytes the model computes, folders and symlinks, each at an absolute path. A
-/// descriptor names a path for good, so opening and closing change nothing.
+/// Landed content: files whose bytes the model computes, folders and symlinks, each at an absolute path, a read of
+/// which gives no more than `readLimit` bytes. A descriptor names a path for good, so opening and closing change
+/// nothing.
 private struct ModelContent: FUSEContent, Hashable {
     enum Entry: Hashable {
         case file(size: Int, seed: UInt8)
+        /// A file whose status says `size` bytes and which holds only the first `stored` of them.
+        case truncated(size: Int, seed: UInt8, stored: Int)
         case directory([String])
         case symlink(String)
     }
 
     let entries: [[UInt8]: Entry]
+    let readLimit: Int
     private let paths: [[UInt8]]
 
-    init(entries: [[UInt8]: Entry]) {
+    init(entries: [[UInt8]: Entry], readLimit: Int) {
         self.entries = entries
+        self.readLimit = readLimit
         paths = entries.keys.sorted { $0.lexicographicallyPrecedes($1) }
     }
 
@@ -184,17 +217,32 @@ private struct ModelContent: FUSEContent, Hashable {
         UInt8(truncatingIfNeeded: Int(seed) &* 37 &+ offset &* 13 &+ offset >> 8)
     }
 
+    /// The bytes a file holds from `offset`, no more than `count`; nil for anything but a file.
     func bytes(at path: [UInt8], from offset: Int, count: Int) -> [UInt8]? {
-        guard case .file(let size, let seed) = entries[path] else { return nil }
-        guard offset < size else { return [] }
-        return (offset..<min(offset + count, size)).map { Self.byte(seed: seed, at: $0) }
+        let (stored, seed): (Int, UInt8)
+        switch entries[path] {
+        case .file(let size, let fileSeed): (stored, seed) = (size, fileSeed)
+        case .truncated(_, let fileSeed, let held): (stored, seed) = (held, fileSeed)
+        default: return nil
+        }
+        guard offset < stored else { return [] }
+        return (offset..<min(offset + count, stored)).map { Self.byte(seed: seed, at: $0) }
+    }
+
+    /// What a READ of `count` bytes at `offset` answers: the bytes the file's size covers there, or nil where it holds
+    /// fewer of them.
+    func read(at path: [UInt8], from offset: Int, count: Int) -> [UInt8]? {
+        guard let size = status(at: path)?.size, let bytes = bytes(at: path, from: offset, count: count) else {
+            return nil
+        }
+        return bytes.count == max(min(count, Int(size) - offset), 0) ? bytes : nil
     }
 
     func status(at path: [UInt8]) -> FileStatus? {
         guard let entry = entries[path], let index = paths.firstIndex(of: path) else { return nil }
         let time = FileTime(seconds: 1_700_000_000 + Int64(index), nanoseconds: Int64(index))
         switch entry {
-        case .file(let size, _):
+        case .file(let size, _), .truncated(let size, _, _):
             return FileStatus(
                 kind: .regular, permissions: 0o640, device: 1, inode: UInt64(index), size: Int64(size),
                 modificationTime: time)
@@ -237,7 +285,7 @@ private struct ModelContent: FUSEContent, Hashable {
     func openFile(_ name: [UInt8], in directory: Int32) throws(TreeFileSystemError) -> Int32 {
         let path = try path(name, in: directory)
         switch entries[path] {
-        case .file, .directory: return descriptor(path)
+        case .file, .truncated, .directory: return descriptor(path)
         case .symlink: throw TreeFileSystemError(code: ELOOP)
         case nil: throw TreeFileSystemError(code: ENOENT)
         }
@@ -261,7 +309,7 @@ private struct ModelContent: FUSEContent, Hashable {
         throws(TreeFileSystemError) -> Int
     {
         let path = try path([], in: descriptor).dropLast()
-        guard let bytes = bytes(at: Array(path), from: Int(offset), count: buffer.count) else {
+        guard let bytes = bytes(at: Array(path), from: Int(offset), count: min(buffer.count, readLimit)) else {
             throw TreeFileSystemError(code: EISDIR)
         }
         for (index, byte) in bytes.enumerated() { buffer[index] = byte }
@@ -273,7 +321,7 @@ private struct ModelContent: FUSEContent, Hashable {
 
 private enum Action: CustomStringConvertible {
     case publish(Int)
-    case withdraw([UInt8])
+    case withdraw(FUSERegistration)
     case land(FUSEItem, succeeds: Bool)
     case close
     case lookup(UInt64, [UInt8])
@@ -284,6 +332,8 @@ private enum Action: CustomStringConvertible {
     case release(UInt64)
     case opendir(UInt64)
     case readdir(UInt64, size: UInt32)
+    /// READDIRs of `size` bytes until one comes back empty.
+    case readdirToEnd(UInt64, size: UInt32)
     case releasedir(UInt64)
     case forget(UInt64)
     case interrupt(UInt64)
@@ -292,7 +342,7 @@ private enum Action: CustomStringConvertible {
     var description: String {
         switch self {
         case .publish(let index): "publish offer #\(index)"
-        case .withdraw(let offer): "withdraw \(String(decoding: offer, as: UTF8.self))"
+        case .withdraw(let registration): "withdraw registration \(registration.id)"
         case .land(let item, let succeeds):
             "landing of \(String(decoding: item.offer, as: UTF8.self))/\(item.index) \(succeeds ? "lands" : "fails")"
         case .close: "close"
@@ -304,6 +354,7 @@ private enum Action: CustomStringConvertible {
         case .release(let handle): "RELEASE fh \(handle)"
         case .opendir(let node): "OPENDIR \(node)"
         case .readdir(let handle, let size): "READDIR fh \(handle), \(size) bytes"
+        case .readdirToEnd(let handle, let size): "READDIR fh \(handle) to its end, \(size) bytes each"
         case .releasedir(let handle): "RELEASEDIR fh \(handle)"
         case .forget(let node): "FORGET \(node)"
         case .interrupt(let unique): "INTERRUPT \(unique)"
@@ -330,11 +381,16 @@ private struct Listing: Hashable {
 private struct World {
     let scenario: Scenario
     var fileSystem: FUSEFileSystem<ModelContent>
-    var published: [[UInt8]] = []
+    /// Each standing registration, and the offer it holds.
+    var registrations: [(registration: FUSERegistration, offer: [UInt8])] = []
     var nextOffer = 0
     var landing: Set<FUSEItem> = []
     var landed: [FUSEItem: Bool] = [:]
     var closed = false
+    /// The inputs still taken after close.
+    var afterClose = 8
+    /// The lookups held when it closed.
+    var heldAtClose: [UInt64] = []
     var budget: Int
     var nodes: [UInt64: KernelNode] = [1: KernelNode(path: [], lookups: 1)]
     /// Every node id ever given out, and the path it names: (a) checks none names two.
@@ -359,6 +415,9 @@ private struct World {
     // MARK: Expectations
 
     private func offer(_ name: [UInt8]) -> Offer? { scenario.offers.first { $0.name == name } }
+
+    /// Whether a registration holds `offer`.
+    private func stands(_ offer: [UInt8]) -> Bool { registrations.contains { $0.offer == offer } }
 
     private func item(_ path: [[UInt8]]) -> Item? {
         guard path.count >= 3, let offer = offer(path[0]) else { return nil }
@@ -398,10 +457,15 @@ private struct World {
     // MARK: Actions
 
     func actions() -> [Action] {
-        guard !closed else { return [] }
+        guard !closed else { return afterClose > 0 ? inputsAfterClose() : [] }
         var actions: [Action] = [.close]
         if nextOffer < scenario.offers.count { actions.append(.publish(nextOffer)) }
-        for offer in published { actions.append(.withdraw(offer)) }
+        // An offer is published again while it stands, as a raised paste ceiling republishes the offer held.
+        for (index, offer) in scenario.offers.enumerated()
+        where registrations.filter({ $0.offer == offer.name }).count == 1 {
+            actions.append(.publish(index))
+        }
+        for (registration, _) in registrations { actions.append(.withdraw(registration)) }
         let landings = landing.sorted {
             $0.index < $1.index || ($0.index == $1.index && $0.offer.lexicographicallyPrecedes($1.offer))
         }
@@ -436,7 +500,7 @@ private struct World {
                 continue
             }
             switch scenario.content.entries[staging] {
-            case .file:
+            case .file, .truncated:
                 if !files.values.contains(id) { actions.append(.open(id)) }
             case .directory:
                 if !listings.values.contains(where: { $0.node == id }) { actions.append(.opendir(id)) }
@@ -448,9 +512,30 @@ private struct World {
             actions += [.read(handle, offset: 0), .read(handle, offset: 4_500), .release(handle)]
         }
         for (handle, listing) in listings.sorted(by: { $0.key < $1.key }) {
-            if !listing.done { actions += [.readdir(handle, size: 48), .readdir(handle, size: 4_096)] }
+            if !listing.done {
+                actions += [
+                    .readdir(handle, size: 100), .readdir(handle, size: 4_096), .readdirToEnd(handle, size: 100),
+                ]
+            }
             actions.append(.releasedir(handle))
         }
+        return actions
+    }
+
+    /// One of every input after close: the landings it left, withdrawals, publications, and a request of each kind.
+    private func inputsAfterClose() -> [Action] {
+        var actions: [Action] = scenario.offers.indices.map { .publish($0) }
+        for item in landing.sorted(by: { $0.index < $1.index }) {
+            actions += [.land(item, succeeds: true), .land(item, succeeds: false)]
+        }
+        for (registration, _) in registrations { actions.append(.withdraw(registration)) }
+        for unique in heldAtClose { actions.append(.interrupt(unique)) }
+        for id in nodes.keys.sorted() {
+            actions += [.lookup(id, Self.unknown), .getattr(id), .readlink(id), .open(id), .opendir(id), .forget(id)]
+        }
+        for handle in files.keys.sorted() { actions += [.read(handle, offset: 0), .release(handle)] }
+        for handle in listings.keys.sorted() { actions += [.readdir(handle, size: 100), .releasedir(handle)] }
+        actions.append(.statfs)
         return actions
     }
 
@@ -462,7 +547,7 @@ private struct World {
         case 1: names += (offer(path[0])?.items.map { Array(String($0.index).utf8) } ?? [])
         case 2:
             // A withdrawn offer's items are gone from its listing as from its lookups.
-            guard published.contains(path[0]) || !listing else { break }
+            guard stands(path[0]) || !listing else { break }
             names += offer(path[0])?.items.filter { Array(String($0.index).utf8) == path[1] }.map(\.name) ?? []
         default:
             guard let staging = staging(path), case .directory(let children) = scenario.content.entries[staging] else {
@@ -475,21 +560,24 @@ private struct World {
 
     /// Carries out `action`; the violated property, or nil.
     mutating func apply(_ action: Action) -> String? {
+        guard !closed else { return applyAfterClose(action) }
         switch action {
         case .publish(let index):
             let offer = scenario.offers[index]
-            nextOffer += 1
-            published.append(offer.name)
-            let items = offer.items.map {
-                FUSEPublishedItem(FUSEItem(offer: offer.name, index: $0.index), name: $0.name, isFolder: $0.isFolder)
+            nextOffer = max(nextOffer, index + 1)
+            guard let registration = publish(offer) else { return "(e) publishing \(action) gave no registration" }
+            let expected = offer.items.map { offer.name + [0x2F] + Array(String($0.index).utf8) + [0x2F] + $0.name }
+            guard registration.paths == expected else {
+                return "(e) \(action) is served at \(registration.paths.map { String(decoding: $0, as: UTF8.self) })"
             }
-            return expectNothing(
-                fileSystem.handle(.publish(offer: offer.name, items: items, at: .init(seconds: 5, nanoseconds: 0))))
-        case .withdraw(let offer):
-            published.removeAll { $0 == offer }
-            let failing = held.filter { $0.value[0] == offer }
+            registrations.append((registration, offer.name))
+            return nil
+        case .withdraw(let registration):
+            guard let index = registrations.firstIndex(where: { $0.registration == registration }) else { return nil }
+            let offer = registrations.remove(at: index).offer
+            let failing = stands(offer) ? [:] : held.filter { $0.value[0] == offer }
             return answers(
-                fileSystem.handle(.withdraw(offer: offer)), expecting: failing.mapValues { _ in .error(.inputOutput) })
+                fileSystem.handle(.withdraw(registration)), expecting: failing.mapValues { _ in .error(.inputOutput) })
         case .land(let item, let succeeds):
             landing.remove(item)
             landed[item] = succeeds
@@ -502,6 +590,7 @@ private struct World {
                 expecting: waiting.mapValues { succeeds ? .entry($0) : .error(.inputOutput) })
         case .close:
             closed = true
+            heldAtClose = held.keys.sorted()
             return answers(fileSystem.handle(.close), expecting: held.mapValues { _ in .error(.inputOutput) })
         case .interrupt(let unique):
             let outputs = request(.interrupt(target: unique), node: 0)
@@ -513,6 +602,46 @@ private struct World {
             budget -= 1
             return kernelRequest(action)
         }
+    }
+
+    private mutating func publish(_ offer: Offer) -> FUSERegistration? {
+        let items = offer.items.map { FUSEPublishedItem(index: $0.index, name: $0.name, isFolder: $0.isFolder) }
+        return fileSystem.publish(offer: offer.name, items: items, at: .init(seconds: 5, nanoseconds: 0))
+    }
+
+    /// Carries out `action` after close, when it must yield nothing.
+    private mutating func applyAfterClose(_ action: Action) -> String? {
+        afterClose -= 1
+        let outputs: [FUSEFileSystem<ModelContent>.Output]
+        switch action {
+        case .publish(let index):
+            guard publish(scenario.offers[index]) == nil else { return "(b) \(action) after close was registered" }
+            return nil
+        case .withdraw(let registration):
+            outputs = fileSystem.handle(.withdraw(registration))
+        case .land(let item, let succeeds):
+            let path = scenario.offers.first { $0.name == item.offer }?.items.first { $0.index == item.index }?.staging
+            outputs = fileSystem.handle(.landed(item, path: succeeds ? path : nil))
+        case .close:
+            outputs = fileSystem.handle(.close)
+        case .lookup(let node, let name): outputs = request(.lookup(name: name), node: node)
+        case .getattr(let node): outputs = request(.getattr, node: node)
+        case .readlink(let node): outputs = request(.readlink, node: node)
+        case .open(let node): outputs = request(.open(flags: 0), node: node)
+        case .read(let handle, let offset):
+            outputs = request(.read(handle: handle, offset: offset, size: 4_096), node: files[handle] ?? 1)
+        case .release(let handle): outputs = request(.release(handle: handle), node: files[handle] ?? 1)
+        case .opendir(let node): outputs = request(.opendir, node: node)
+        case .readdir(let handle, let size), .readdirToEnd(let handle, let size):
+            let listing = listings[handle]
+            outputs = request(
+                .readdir(handle: handle, offset: listing?.cookie ?? 0, size: size), node: listing?.node ?? 1)
+        case .releasedir(let handle): outputs = request(.releasedir(handle: handle), node: listings[handle]?.node ?? 1)
+        case .forget(let node): outputs = request(.forget([FUSEForget(node: node, count: 1)]), node: node)
+        case .interrupt(let unique): outputs = request(.interrupt(target: unique), node: 0)
+        case .statfs: outputs = request(.statfs, node: 1)
+        }
+        return outputs.isEmpty ? nil : "(b) \(action) after close gave \(outputs)"
     }
 
     private func holds(_ path: [[UInt8]]) -> Bool { nodes.values.contains { $0.path == path } }
@@ -560,10 +689,6 @@ private struct World {
         }
         guard expected.isEmpty else { return "(b) \(expected.keys.sorted()) got no reply" }
         return nil
-    }
-
-    private mutating func expectNothing(_ outputs: [FUSEFileSystem<ModelContent>.Output]) -> String? {
-        outputs.isEmpty ? nil : "(c) \(outputs) at a publication"
     }
 
     /// The kernel took an entry for `path`: it holds one more lookup of it.
@@ -673,12 +798,15 @@ private struct World {
             }
         case .read(let handle, let offset):
             guard let id = files[handle], let path = nodes[id]?.path, let staging = staging(path) else { return nil }
-            let expected = scenario.content.bytes(at: staging, from: Int(offset), count: 4_096) ?? []
-            switch single(request(.read(handle: handle, offset: offset, size: 4_096), node: id), unique) {
-            case .failure(let failure): return "READ of \(path) at \(offset): \(failure)"
-            case .body(let body):
+            let expected = scenario.content.read(at: staging, from: Int(offset), count: 4_096)
+            switch (single(request(.read(handle: handle, offset: offset, size: 4_096), node: id), unique), expected) {
+            case (.failure(let failure), nil) where failure == "error \(FUSEErrno.inputOutput.rawValue)":
+                return nil
+            case (.failure(let failure), _): return "(a) READ of \(path) at \(offset): \(failure)"
+            case (.body(let body), let expected):
                 guard body == expected else {
-                    return "(a) READ of \(path) at \(offset) gave \(body.count) bytes, not the file's \(expected.count)"
+                    return
+                        "(a) READ of \(path) at \(offset) gave \(body.count) bytes, not \(expected.map { "the file's \($0.count)" } ?? "EIO")"
                 }
                 return nil
             }
@@ -745,6 +873,11 @@ private struct World {
                 listings[handle] = listing
                 return nil
             }
+        case .readdirToEnd(let handle, let size):
+            for _ in 0..<16 where listings[handle]?.done == false {
+                if let violation = kernelRequest(.readdir(handle, size: size)) { return violation }
+            }
+            return listings[handle]?.done == false ? "(d) a listing read in \(size)-byte batches never ended" : nil
         case .releasedir(let handle):
             guard let listing = listings.removeValue(forKey: handle) else { return nil }
             if case .failure(let failure) = single(request(.releasedir(handle: handle), node: listing.node), unique) {
@@ -771,7 +904,7 @@ private struct World {
     )
         -> String?
     {
-        let standing = published.contains(path[0])
+        let standing = stands(path[0])
         var expectation: Expected
         switch path.count {
         case 1:

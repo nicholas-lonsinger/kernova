@@ -185,16 +185,16 @@ struct ClipboardOffers: Sendable {
     static let feature = FeatureID.clipboard
 
     /// What it advertises.
-    var availability: Availability<Data>
+    var availability: Availability<ClipboardOffer>
 
     /// A machine advertising `availability`.
-    init(availability: Availability<Data>) {
+    init(availability: Availability<ClipboardOffer>) {
         self.availability = availability
     }
 
     /// The `ClipboardCapability` advert, or the absence.
     var localAdvert: LocalAdvert {
-        FeatureDescriptor.clipboard.advert(availability)
+        FeatureDescriptor.clipboard.advert(Availability(availability) { $0.params })
     }
 
     /// Resets every clipboard offer once CLIPBOARD is not usable.
@@ -260,16 +260,16 @@ struct DropOffers: Sendable {
     static let feature = FeatureID.drop
 
     /// What it advertises.
-    var availability: Availability<Data>
+    var availability: Availability<NoParams>
 
     /// A machine advertising `availability`.
-    init(availability: Availability<Data>) {
+    init(availability: Availability<NoParams>) {
         self.availability = availability
     }
 
     /// The `DropCapability` advert, or the absence.
     var localAdvert: LocalAdvert {
-        FeatureDescriptor.drop.advert(availability)
+        FeatureDescriptor.drop.advert(Availability(availability) { _ in Data() })
     }
 
     /// Resets every drop offer once DROP is not usable.
@@ -333,7 +333,7 @@ struct DragOffers: Sendable {
     }
 
     /// What it advertises.
-    var availability: Availability<Data>
+    var availability: Availability<NoParams>
     private let generation: ConnectionGeneration
     /// Peer: takes its owner was asked about and has not ended.
     private var asked: [Take] = []
@@ -346,14 +346,14 @@ struct DragOffers: Sendable {
     private var diagnostics: [Diagnostic] = []
 
     /// A machine for one connection, advertising `availability`.
-    init(availability: Availability<Data>, generation: ConnectionGeneration) {
+    init(availability: Availability<NoParams>, generation: ConnectionGeneration) {
         self.availability = availability
         self.generation = generation
     }
 
     /// The `DragCapability` advert, or the absence.
     var localAdvert: LocalAdvert {
-        FeatureDescriptor.drag.advert(availability)
+        FeatureDescriptor.drag.advert(Availability(availability) { _ in Data() })
     }
 
     mutating func takeOutputs() -> (events: [DragTakeEvent], diagnostics: [Diagnostic]) {

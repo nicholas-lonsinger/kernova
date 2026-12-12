@@ -13,27 +13,17 @@ import Foundation
 
 import KernovaClipboardItems
 import KernovaFUSE
-import KernovaSynchronization
 import KernovaWire
 import KernovaX11Clipboard
 
 /// The folder a GNOME guest pastes the far side's files from: a read-only FUSE filesystem mounted for the session's
 /// user, each published offer a directory named by its token, each item a directory named by its index holding the
-/// item under its own name, landed whole by its offer's pull at its first lookup.
+/// item under its own name, landed whole by its publication's pull at its first lookup.
 final class ClipboardFolder: ClipboardFileFolder {
     private let mount: FUSEMount
-    /// How each published item is pulled.
-    private let pulls: Locked<[FUSEItem: Pull]>
 
-    private struct Pull: Sendable {
-        let puller: any ClipboardItemPulling
-        let item: Int
-        let representation: Int
-    }
-
-    private init(mount: FUSEMount, pulls: Locked<[FUSEItem: Pull]>) {
+    private init(mount: FUSEMount) {
         self.mount = mount
-        self.pulls = pulls
     }
 
     /// Mounts the folder in a directory of this process's own under `parent`; `ended` hears once that the mount
@@ -41,28 +31,12 @@ final class ClipboardFolder: ClipboardFileFolder {
     static func mount(under parent: URL, ended: @escaping @Sendable () -> Void) throws(FUSEMountFailure)
         -> ClipboardFolder
     {
-        let pulls = Locked<[FUSEItem: Pull]>([:])
-        let mount = try FUSEMount.mount(
-            under: parent,
-            landing: { item, landed in
-                guard let pull = pulls.withLock({ $0[item] }) else { return landed(nil) }
-                pull.puller.pullFile(item: pull.item, representation: pull.representation) { url in
-                    landed(
-                        url.flatMap { url in
-                            url.withUnsafeFileSystemRepresentation { path in
-                                path.map { Array(UnsafeRawBufferPointer(start: $0, count: strlen($0))) }
-                            }
-                        })
-                }
-            }, ended: ended)
-        return ClipboardFolder(mount: mount, pulls: pulls)
+        ClipboardFolder(mount: try FUSEMount.mount(under: parent, ended: ended))
     }
 
-    func publish(_ publication: ClipboardPublication) -> [[UInt8]] {
-        let offer = Self.directoryName(publication.offer)
+    func publish(_ publication: ClipboardPublication) -> (any ClipboardFolderRegistration)? {
         var published: [FUSEPublishedItem] = []
-        var paths: [[UInt8]] = []
-        var added: [FUSEItem: Pull] = [:]
+        var representations: [Int: Int] = [:]
         for item in publication.items {
             guard
                 let representation = item.flavors.lazy.compactMap({ flavor -> Int? in
@@ -70,23 +44,26 @@ final class ClipboardFolder: ClipboardFileFolder {
                 }).first
             else { continue }
             let offered = item.offered.representations[representation]
-            let reference = FUSEItem(offer: offer, index: item.index)
-            let name = [UInt8](offered.name)
-            published.append(FUSEPublishedItem(reference, name: name, isFolder: offered.storage == .folder))
-            added[reference] = Pull(puller: publication.puller, item: item.index, representation: representation)
-            paths.append(
-                Array(mount.mountpoint.utf8) + [0x2F] + offer + [0x2F] + Array(String(item.index).utf8) + [0x2F] + name)
+            published.append(
+                FUSEPublishedItem(index: item.index, name: [UInt8](offered.name), isFolder: offered.storage == .folder))
+            representations[item.index] = representation
         }
-        guard !published.isEmpty else { return [] }
-        pulls.withLock { $0.merge(added) { _, new in new } }
-        mount.publish(offer: offer, items: published)
-        return paths
-    }
-
-    func withdraw(offer token: Data) {
-        let offer = Self.directoryName(token)
-        pulls.withLock { pulls in pulls = pulls.filter { $0.key.offer != offer } }
-        mount.withdraw(offer: offer)
+        guard !published.isEmpty else { return nil }
+        let puller = publication.puller
+        let pulled = representations
+        let registration = self.mount.publish(offer: Self.directoryName(publication.offer), items: published) {
+            index, landed in
+            guard let representation = pulled[index] else { return landed(nil) }
+            puller.pullFile(item: index, representation: representation) { url in
+                landed(
+                    url.flatMap { url in
+                        url.withUnsafeFileSystemRepresentation { path in
+                            path.map { Array(UnsafeRawBufferPointer(start: $0, count: strlen($0))) }
+                        }
+                    })
+            }
+        }
+        return registration.map { Registration(mount: self.mount, registration: $0) }
     }
 
     /// Unmounts the folder, failing what of it is still read, then calls `completion`.
@@ -98,6 +75,17 @@ final class ClipboardFolder: ClipboardFileFolder {
     private static func directoryName(_ token: Data) -> [UInt8] {
         let digits = Array("0123456789abcdef".utf8)
         return token.flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 0x0F)]] }
+    }
+
+    private struct Registration: ClipboardFolderRegistration {
+        let mount: FUSEMount
+        let registration: FUSERegistration
+
+        var paths: [[UInt8]] { registration.paths }
+
+        func withdraw() {
+            mount.withdraw(registration)
+        }
     }
 }
 #endif

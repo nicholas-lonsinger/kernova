@@ -59,6 +59,11 @@ long kernova_get_xattr(int descriptor, const char *name, void *value, size_t siz
 /// bytes read, 0 at the end of the stream, with `*descriptor` the received
 /// descriptor, close-on-exec, or -1 when none came; or -1 with `errno` set.
 long kernova_receive_descriptor(int socket, int *descriptor);
+
+/// `pipe2(2)` with `O_CLOEXEC`, which Swift's Glibc module does not declare:
+/// both ends close-on-exec from the moment they exist. Returns 0, or -1 with
+/// `errno` set.
+int kernova_pipe_close_on_exec(int ends[2]);
 #endif
 
 #endif

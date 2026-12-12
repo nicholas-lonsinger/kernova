@@ -15,14 +15,18 @@ import KernovaFileTree
 import KernovaLogging
 import KernovaSynchronization
 
-/// What a staging root's process end and the next launch's reclaim go through when something outside the staging
-/// names what is left or goes: a pasteboard item never outlives the file it names, so every one whose file lands there
-/// is withdrawn; a filesystem mounted in a root is unmounted before the root goes.
-public protocol StagedContentRetirement: Sendable {
+/// What the reclaim of exited processes' staging roots goes through when something outside the staging names what is
+/// in them: a pasteboard item never outlives the file it names, so every one whose file lands there is withdrawn; a
+/// filesystem mounted in a root is unmounted before the root goes.
+public protocol AbandonedStagingRetirement: Sendable {
     /// Exited processes' staging roots at `roots` are going: ends whatever outside the staging names them, then runs
     /// `remove`, both off the caller's stack. Called from any thread.
     func retireAbandoned(_ roots: [URL], then remove: @escaping @Sendable () -> Void)
+}
 
+/// A retirement for staging whose files something outside it still names when this process ends, so the process
+/// leaves its root to the next launch's reclaim rather than removing it.
+public protocol StagedContentRetirement: AbandonedStagingRetirement {
     /// This process is ending, leaving its staging at `root` for the next launch to reclaim: withdraws now every
     /// pasteboard item it wrote whose file lands there.
     @MainActor func processEnding(_ root: URL)
@@ -67,9 +71,8 @@ public final class ProcessStagingRoot: Sendable {
         retirement?.processEnding(url)
     }
 
-    /// This process is ending, and nothing outside the staging names a file in it: ``url`` and everything under it
-    /// go now. A process that ends any other way leaves its root to the next launch's
-    /// ``reclaimAbandonedRoots(then:)``.
+    /// Nothing outside the staging names a file in it: ``url`` and everything under it go now. A root a process leaves
+    /// any other way is the next launch's ``reclaimAbandonedRoots(then:)``'s to remove.
     public func remove() {
         assert(retirement == nil, "a root whose files something outside it names goes through processEnding()")
         Self.discard(url)
@@ -183,14 +186,22 @@ public final class ProcessStagingRoot: Sendable {
         return entry.st_dev == locked.st_dev && entry.st_ino == locked.st_ino
     }
 
-    /// Removes every visible entry under the parent whose lock no process holds — an exited process's root, and
-    /// anything else left there — once every pasteboard item whose file lands in one is withdrawn
-    /// (``StagedContentRetirement/retireAbandoned(_:then:)``), then runs `done`.
+    /// ``reclaimAbandonedRoots(under:retiring:then:)`` of this root's parent, through its retirement.
+    public func reclaimAbandonedRoots(then done: @escaping @Sendable () -> Void = {}) {
+        Self.reclaimAbandonedRoots(under: parent, retiring: retirement, then: done)
+    }
+
+    /// Removes every visible entry under `parent` whose lock no process holds — an exited process's root, and
+    /// anything else left there — once `retirement` has ended what outside the staging names one
+    /// (``AbandonedStagingRetirement/retireAbandoned(_:then:)``), then runs `done`.
     ///
     /// A root some process holds is kept, this process's own included; a hidden entry is a root still being built
     /// and is never judged. Each entry taken stays locked until it is gone, so no other reclaimer takes it too.
-    /// Safe to run from any process at any time, before or after ``claim()``.
-    public func reclaimAbandonedRoots(then done: @escaping @Sendable () -> Void = {}) {
+    /// Safe to run from any process at any time, before or after a root's ``claim()``.
+    public static func reclaimAbandonedRoots(
+        under parent: URL, retiring retirement: (any AbandonedStagingRetirement)?,
+        then done: @escaping @Sendable () -> Void = {}
+    ) {
         var abandoned: [(entry: URL, lock: ExclusiveFileLock)] = []
         let names = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
         for name in names where !name.hasPrefix(".") {
@@ -201,7 +212,7 @@ public final class ProcessStagingRoot: Sendable {
             } catch let error where error.code == .ENOENT {
                 // Another reclaimer removed it first.
             } catch {
-                Self.logger.log(
+                logger.log(
                     .warning,
                     "Could not reclaim staging entry '\(name, privacy: .public)': \(String(describing: error), privacy: .public)"
                 )
@@ -210,7 +221,7 @@ public final class ProcessStagingRoot: Sendable {
         let taken = abandoned
         let removeAll: @Sendable () -> Void = {
             for (entry, lock) in taken {
-                withExtendedLifetime(lock) { Self.discard(entry) }
+                withExtendedLifetime(lock) { discard(entry) }
             }
             done()
         }

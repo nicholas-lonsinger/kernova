@@ -16,8 +16,8 @@ package enum SimItems {
 
     /// Every item feature available.
     package static let served = ItemFeatureAvailability(
-        itemTransfer: .available(NoParams()), clipboard: .available(Data()), drop: .available(Data()),
-        drag: .available(Data()))
+        itemTransfer: .available(NoParams()), clipboard: .available(ClipboardOffer()), drop: .available(NoParams()),
+        drag: .available(NoParams()))
 
     /// `policy` with clipboard, drop and drag enabled too.
     package static func policy(_ policy: PolicySnapshot) -> PolicySnapshot {

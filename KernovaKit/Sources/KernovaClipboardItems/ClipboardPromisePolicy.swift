@@ -111,8 +111,8 @@ public enum ClipboardOfferPublishOutcome: Equatable, Sendable {
     case nothingToWrite
     /// The offer is files alone, over the paste ceiling `limitBytes`: refused whole, the clipboard untouched.
     case tooLarge(limitBytes: Int)
-    /// The clipboard holds what of the offer it carries: of every item, or on a clipboard of one item of the first it
-    /// carries anything of.
+    /// The clipboard holds what of the offer it carries: of every item, or on a clipboard of one item, of the first it
+    /// carries anything of and the files of each item after it.
     case written
     /// The clipboard holds the offer without its `count` files: with them, the offer is over the paste ceiling
     /// `limitBytes`.

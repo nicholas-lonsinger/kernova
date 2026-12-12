@@ -37,8 +37,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
     /// Nothing more is published, read or served: the connection ended, or ``close()`` began.
     private var ended = false
     private var closing: CheckedContinuation<Void, Never>?
-    private var publications: [Int: (publication: ClipboardPublication, released: @MainActor @Sendable () -> Void)] =
-        [:]
+    private var publications: [Int: Standing] = [:]
     private var nextPublication = 0
     /// Each read waiting, to hear what it found and the generation it found it at.
     private var reads: [Int: CheckedContinuation<(X11SelectionEngine.Reading, Int), Never>] = [:]
@@ -49,6 +48,19 @@ public final class X11SelectionClipboard: PlatformClipboard {
     private var observers: [(observation: Weak<Observation>, changed: @MainActor () -> Void)] = []
     /// Ticks the engine while it waits on the clock.
     private var clock: Task<Void, Never>?
+
+    /// A publication the engine holds: what hears its release, and its files' hold on the folder.
+    private struct Standing {
+        let publication: ClipboardPublication
+        let released: @MainActor @Sendable () -> Void
+        let files: (any ClipboardFolderRegistration)?
+
+        /// It stops standing: its files' hold goes, then its owner hears it.
+        @MainActor func release() {
+            files?.withdraw()
+            released()
+        }
+    }
 
     /// A serve waiting: what hears its end, the most bytes it keeps, and the file its `INCR` chunks go to.
     private struct Serve {
@@ -197,7 +209,8 @@ public final class X11SelectionClipboard: PlatformClipboard {
     /// Owns the selection with the publication — on a clipboard of one item the plan gives its first item's
     /// flavors, and every item's files — as every target each of its flavors is offered as. Its files are named
     /// as GTK names a copy's (`gdk/gdkcontentserializer.c`, GTK 4.22.4): by `text/uri-list`, and as text by their
-    /// paths, one a line, in place of the text the far side offered.
+    /// paths, one a line, in place of the text the far side offered. The folder serves those paths before the
+    /// selection names them, for as long as the publication stands.
     public func publish(
         _ publication: ClipboardPublication, released: @escaping @MainActor @Sendable () -> Void
     ) -> Bool {
@@ -205,7 +218,8 @@ public final class X11SelectionClipboard: PlatformClipboard {
         nextPublication += 1
         let id = nextPublication
         var offered: [X11SelectionEngine.Offered] = []
-        let paths = files?.publish(publication) ?? []
+        let registration = files?.publish(publication)
+        let paths = registration?.paths ?? []
         if !paths.isEmpty {
             offered.append(.init(target: setup.atoms.fileList, bytes: X11FileList.list(naming: paths)))
             let text = Data(paths.joined(separator: [UInt8(ascii: "\n")]))
@@ -222,8 +236,11 @@ public final class X11SelectionClipboard: PlatformClipboard {
             }
         }
         apply(engine.handle(.publish(id: id, concealed: publication.concealed, offered: offered)))
-        guard !ended else { return false }
-        publications[id] = (publication, released)
+        guard !ended else {
+            registration?.withdraw()
+            return false
+        }
+        publications[id] = Standing(publication: publication, released: released, files: registration)
         inbox.send { [weak self] in self?.changed() }
         return true
     }
@@ -300,16 +317,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
         }
         let publications = publications
         self.publications = [:]
-        for (publication, released) in publications.values {
-            withdrawFiles(of: publication)
-            released()
-        }
-    }
-
-    /// Stops serving `publication`'s files once no publication standing serves its offer's.
-    private func withdrawFiles(of publication: ClipboardPublication) {
-        guard !publications.values.contains(where: { $0.publication.offer == publication.offer }) else { return }
-        files?.withdraw(offer: publication.offer)
+        for standing in publications.values { standing.release() }
     }
 
     /// Sends `outputs`' requests, then carries out the rest in order; once ended, only what ends a close.
@@ -329,9 +337,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
             case _ where ended, .request:
                 break
             case .released(let id):
-                guard let (publication, released) = publications.removeValue(forKey: id) else { break }
-                withdrawFiles(of: publication)
-                released()
+                publications.removeValue(forKey: id)?.release()
             case .replaced:
                 changed()
             case .readEnded(let id, let reading):

@@ -58,7 +58,7 @@ public enum PeerInput: Sendable, Equatable {
     /// The availability the owner of CLIPBOARD, DROP or DRAG reports of it from now on, in place of the one this side
     /// served it with. What is advertised still follows ``ItemFeatureAvailability``'s rule for the role and
     /// ITEM_TRANSFER.
-    case itemFeature(FeatureID, Availability<Data>)
+    case itemFeature(ItemFeatureEntry)
     /// The item source's answer or the item sink's report; one naming another generation is dropped.
     case items(ItemTransferInput)
     /// The answer to a take of this side's drag; one to a take already ended is dropped.
@@ -141,8 +141,8 @@ package struct PeerMachines: RoleMachines {
             logs.handle(input: input, connection: &connection)
         case .update(let input):
             update.handle(input: input, connection: &connection)
-        case .itemFeature(let feature, let availability):
-            return .itemFeature(feature, availability)
+        case .itemFeature(let entry):
+            return .itemFeature(entry)
         case .items(let input):
             return .items(input)
         case .dragTake(let id, let answer):

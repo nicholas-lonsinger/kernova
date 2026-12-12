@@ -344,7 +344,7 @@ extension ClipboardFilesAbsence {
 
 extension ClipboardOffer {
     /// The advertised `ClipboardCapability`.
-    public var params: Data {
+    var params: Data {
         var capability = Kernova_V2_ClipboardCapability()
         capability.filesAbsence = filesAbsence?.wire ?? .unspecified
         return capability.encoded

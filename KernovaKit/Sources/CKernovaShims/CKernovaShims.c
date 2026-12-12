@@ -83,6 +83,7 @@ uint64_t kernova_monotonic_nanoseconds(void) {
 
 #if defined(__linux__)
 #include <errno.h>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <linux/vm_sockets.h>
@@ -189,5 +190,9 @@ long kernova_receive_descriptor(int socket, int *descriptor) {
         }
     }
     return (long)count;
+}
+
+int kernova_pipe_close_on_exec(int ends[2]) {
+    return pipe2(ends, O_CLOEXEC);
 }
 #endif

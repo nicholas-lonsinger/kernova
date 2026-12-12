@@ -39,7 +39,7 @@ private let streamSocket = SOCK_STREAM | SOCK_CLOEXEC
 /// nothing serves, is unmounted when the next one mounts.
 public final class FUSEMount: Sendable {
     /// Where the filesystem is mounted.
-    public let mountpoint: String
+    private let mountpoint: String
 
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "FUSE")
     /// `ro`, and `noexec` beside the `nosuid,nodev` `fusermount3` always adds; the kernel checks permissions by
@@ -52,11 +52,12 @@ public final class FUSEMount: Sendable {
     private let descriptor: Int32
     private let queue = DispatchQueue(label: "app.kernova.fuse")
     private let state: Locked<State>
-    private let landing: Landing
     private let ended: @Sendable () -> Void
 
     private struct State: Sendable {
         var fileSystem: FUSEFileSystem<POSIXTreeFileSystem>
+        /// How each standing registration's items land, and the offer it holds, by its id.
+        var landings: [UInt64: (offer: [UInt8], landing: Landing)] = [:]
         /// The device's wait, held until the device stops: whichever of a close and the device's end takes it
         /// closes the descriptor, once its last read is done.
         var registration: SocketReadiness.Registration?
@@ -64,18 +65,17 @@ public final class FUSEMount: Sendable {
         var stopped = false
     }
 
-    /// What lands an item: called at its first lookup with what hears, once, the absolute path it landed at, or nil
-    /// when it failed.
-    public typealias Landing = @Sendable (FUSEItem, _ landed: @escaping @Sendable ([UInt8]?) -> Void) -> Void
+    /// What lands a registration's item: called at its first lookup with the item's index and what hears, once, the
+    /// absolute path it landed at, or nil when it failed.
+    public typealias Landing = @Sendable (_ index: Int, _ landed: @escaping @Sendable ([UInt8]?) -> Void) -> Void
 
     /// Mounts an empty filesystem in a directory of this process's own under `parent`, once its `FUSE_INIT` is
-    /// answered, landing each item through `landing`; `ended` hears once that the mount went other than by
-    /// ``close(then:)``.
+    /// answered; `ended` hears once that the mount went other than by ``close(then:)``.
     public static func mount(
-        under parent: URL, landing: @escaping Landing, ended: @escaping @Sendable () -> Void
+        under parent: URL, ended: @escaping @Sendable () -> Void
     ) throws(FUSEMountFailure) -> FUSEMount {
-        let root = ProcessStagingRoot(parent: parent, retirement: MountRetirement())
-        root.reclaimAbandonedRoots()
+        ProcessStagingRoot.reclaimAbandonedRoots(under: parent, retiring: MountRetirement())
+        let root = ProcessStagingRoot(parent: parent)
         let directory = root.url.appendingPathComponent("mount", isDirectory: true)
         do {
             try root.createDirectory(at: directory)
@@ -102,8 +102,7 @@ public final class FUSEMount: Sendable {
             root.remove()
             throw error
         }
-        let mount = FUSEMount(
-            mountpoint: mountpoint, root: root, descriptor: descriptor, landing: landing, ended: ended)
+        let mount = FUSEMount(mountpoint: mountpoint, root: root, descriptor: descriptor, ended: ended)
         do throws(ByteStreamError) {
             try mount.serve()
         } catch {
@@ -116,13 +115,11 @@ public final class FUSEMount: Sendable {
     }
 
     private init(
-        mountpoint: String, root: ProcessStagingRoot, descriptor: Int32,
-        landing: @escaping Landing, ended: @escaping @Sendable () -> Void
+        mountpoint: String, root: ProcessStagingRoot, descriptor: Int32, ended: @escaping @Sendable () -> Void
     ) {
         self.mountpoint = mountpoint
         self.root = root
         self.descriptor = descriptor
-        self.landing = landing
         self.ended = ended
         let now = Self.now()
         state = Locked(
@@ -130,22 +127,37 @@ public final class FUSEMount: Sendable {
                 fileSystem: FUSEFileSystem(content: POSIXTreeFileSystem(), uid: getuid(), gid: getgid(), mounted: now)))
     }
 
-    /// Publishes `offer`, holding `items`.
-    public func publish(offer: [UInt8], items: [FUSEPublishedItem]) {
+    /// Publishes `items` under `offer`, each landing through `landing`, and returns the registration holding them,
+    /// with each item's absolute path; nil once the filesystem has ended. The filesystem serves them before this
+    /// returns: it takes the lock every request is handled under, never the device's queue.
+    public func publish(offer: [UInt8], items: [FUSEPublishedItem], landing: @escaping Landing) -> FUSERegistration? {
         let now = Self.now()
-        queue.async { [self] in apply(.publish(offer: offer, items: items, at: now)) }
+        let prefix = Array(mountpoint.utf8) + [0x2F]
+        return state.withLock { state in
+            guard let registration = state.fileSystem.publish(offer: offer, items: items, at: now) else { return nil }
+            state.landings[registration.id] = (offer, landing)
+            return FUSERegistration(id: registration.id, paths: registration.paths.map { prefix + $0 })
+        }
     }
 
-    /// Withdraws `offer`: new lookups of it fail, and its items still landing fail.
-    public func withdraw(offer: [UInt8]) {
-        queue.async { [self] in apply(.withdraw(offer: offer)) }
+    /// Drops `registration`: once none holds its offer, new lookups of it fail, and its items still landing fail.
+    public func withdraw(_ registration: FUSERegistration) {
+        queue.async { [self] in
+            apply { state in
+                state.landings[registration.id] = nil
+                return state.fileSystem.handle(.withdraw(registration))
+            }
+        }
     }
 
     /// Fails every request held, unmounts lazily so the path goes at once, stops reading and closes the device —
     /// which fails what open files still read — then removes the mount's directory and calls `completion`.
     public func close(then completion: @escaping @Sendable () -> Void) {
         queue.async { [self] in
-            apply(.close)
+            apply { state in
+                state.landings = [:]
+                return state.fileSystem.handle(.close)
+            }
             let registration = state.withLock { state -> SocketReadiness.Registration? in
                 state.stopped = true
                 defer { state.registration = nil }
@@ -183,7 +195,8 @@ public final class FUSEMount: Sendable {
             let count = buffer.withUnsafeMutableBytes { read(descriptor, $0.baseAddress, $0.count) }
             if count < 0 {
                 switch errno {
-                // ENOENT: a request was interrupted before it was read.
+                // ENOENT: the request being copied out was aborted (`lock_request`, `fs/fuse/dev.c`); the next read
+                // reports the connection's end.
                 case EINTR, ENOENT: continue
                 case EAGAIN:
                     state.withLock { $0.registration }?.arm(.read)
@@ -196,17 +209,33 @@ public final class FUSEMount: Sendable {
                 Self.logger.log(.error, "Read a request of \(count, privacy: .public) bytes that holds no FUSE request")
                 continue
             }
-            apply(.request(incoming))
+            apply { $0.fileSystem.handle(.request(incoming)) }
         }
     }
 
-    private func apply(_ input: FUSEFileSystem<POSIXTreeFileSystem>.Input) {
-        let outputs = state.withLock { state in state.fileSystem.handle(input) }
-        for output in outputs {
+    /// Changes the state by `change`, then carries out what the filesystem asked for: each reply written, and each
+    /// landing asked of the newest registration of its item's offer, which the same change saw standing.
+    private func apply(_ change: (inout State) -> [FUSEFileSystem<POSIXTreeFileSystem>.Output]) {
+        let effects = state.withLock { state in
+            change(&state).map { output -> (FUSEFileSystem<POSIXTreeFileSystem>.Output, Landing?) in
+                guard case .land(let item) = output else { return (output, nil) }
+                let newest = state.landings.filter { $0.value.offer == item.offer }.max { $0.key < $1.key }
+                return (output, newest?.value.landing)
+            }
+        }
+        for (output, landing) in effects {
             switch output {
             case .reply(let bytes): write(bytes)
             case .land(let item):
-                landing(item) { [self] path in queue.async { [self] in apply(.landed(item, path: path)) } }
+                let landed: @Sendable ([UInt8]?) -> Void = { [self] path in
+                    queue.async { [self] in apply { $0.fileSystem.handle(.landed(item, path: path)) } }
+                }
+                if let landing {
+                    landing(item.index, landed)
+                } else {
+                    assertionFailure("a landing of an offer no registration holds")
+                    landed(nil)
+                }
             }
         }
     }
@@ -215,9 +244,9 @@ public final class FUSEMount: Sendable {
         let written = bytes.withUnsafeBytes { systemWrite(descriptor, $0.baseAddress, $0.count) }
         guard written < 0 else { return }
         switch errno {
-        // The request it answers is gone: its asker was killed before it was read.
+        // No request waits under its id: the connection was aborted, or the id was answered already
+        // (`fuse_dev_do_write`, `fs/fuse/dev.c`).
         case ENOENT: break
-        case ENODEV: stop("the filesystem was unmounted")
         default:
             assertionFailure("the kernel refused a reply: errno \(errno)")
             Self.logger.log(.error, "The kernel refused a reply: errno \(errno, privacy: .public)")
@@ -235,7 +264,10 @@ public final class FUSEMount: Sendable {
         guard let registration else { return }
         Self.logger.log(
             .error, "The FUSE filesystem at \(mountpoint, privacy: .public) ended: \(reason, privacy: .public)")
-        _ = state.withLock { state in state.fileSystem.handle(.close) }
+        _ = state.withLock { state in
+            state.landings = [:]
+            return state.fileSystem.handle(.close)
+        }
         registration.cancel { [self] in
             Self.close(descriptor)
             ended()
@@ -367,7 +399,7 @@ public final class FUSEMount: Sendable {
     }
 
     /// Unmounts the mount an exited process's root holds before the root goes, which a dead mount would stop.
-    private struct MountRetirement: StagedContentRetirement {
+    private struct MountRetirement: AbandonedStagingRetirement {
         func retireAbandoned(_ roots: [URL], then remove: @escaping @Sendable () -> Void) {
             DispatchQueue.global().async { Self.unmount(roots, then: remove) }
         }
@@ -385,9 +417,6 @@ public final class FUSEMount: Sendable {
             }
             remove()
         }
-
-        /// A mount ends with its process, so its root holds nothing outside the staging names.
-        @MainActor func processEnding(_ root: URL) {}
     }
 }
 

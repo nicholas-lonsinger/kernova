@@ -32,6 +32,19 @@ struct X11FileListTests {
             ])
     }
 
+    /// The list the agent publishes for the host's files is read back, through the reader the GLib vectors below pin,
+    /// as the paths it names: every byte but `/` in a name, one at a time, and a name that is not UTF-8.
+    @Test("A list this side writes names every path it was given, whatever bytes their names hold")
+    func writesListGLibReads() {
+        let names: [[UInt8]] =
+            (UInt8(1)...UInt8(255)).filter { $0 != UInt8(ascii: "/") }.map {
+                [UInt8(ascii: "a"), $0, UInt8(ascii: "b")]
+            }
+            + [[0xC3, 0x28, 0xFF, 0x80]]
+        let paths = names.map { Array("/run/user/1000/kernova-agent/clipboard/1/mount/0a/0/".utf8) + $0 }
+        #expect(X11FileList.entries(X11FileList.list(naming: paths)) == paths.map { .path($0) })
+    }
+
     @Test("Each URI is read as GLib reads it", arguments: Self.vectors)
     func readsAsGLib(_ vector: Vector) {
         #expect(X11FileList.entries(Data(vector.list)) == vector.entries)

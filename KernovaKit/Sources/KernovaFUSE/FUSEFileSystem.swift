@@ -32,27 +32,30 @@ protocol FUSEContent {
 extension POSIXTreeFileSystem: FUSEContent {}
 
 /// An item of a published offer: the offer's directory name and the item's index in it.
-public struct FUSEItem: Hashable, Sendable {
-    public let offer: [UInt8]
+struct FUSEItem: Hashable, Sendable {
+    let offer: [UInt8]
     let index: Int
-
-    public init(offer: [UInt8], index: Int) {
-        self.offer = offer
-        self.index = index
-    }
 }
 
-/// An item published under its offer: its name, and whether it is a folder.
+/// An item to publish under its offer: its index in the offer, its name, and whether it is a folder.
 public struct FUSEPublishedItem: Sendable {
-    let item: FUSEItem
+    let index: Int
     let name: [UInt8]
     let isFolder: Bool
 
-    public init(_ item: FUSEItem, name: [UInt8], isFolder: Bool) {
-        self.item = item
+    public init(index: Int, name: [UInt8], isFolder: Bool) {
+        self.index = index
         self.name = name
         self.isFolder = isFolder
     }
+}
+
+/// One publication's hold on its offer: the filesystem serves an offer while any registration of it stands.
+public struct FUSERegistration: Hashable, Sendable {
+    let id: UInt64
+    /// Where each item published is served, in the order published: a path relative to the filesystem's root from
+    /// the filesystem, an absolute one from its mount.
+    public let paths: [[UInt8]]
 }
 
 /// A read-only filesystem over offers published into it, moved only by ``handle(_:)``. Its tree:
@@ -62,21 +65,21 @@ public struct FUSEPublishedItem: Sendable {
 ///     /<offer>/<i>/           dr-x------   one per item, `i` its index in the offer
 ///     /<offer>/<i>/<name>     the item, landed whole before its first lookup is answered
 ///
-/// The first lookup of an item asks for it to land (``Output/land(_:)``) and is answered once it has
-/// (``Input/landed(_:path:)``): with the landed file's or folder's own attributes, which never change after, and
-/// below a landed folder, what is in it. Every reply but one an INTERRUPT ends is sent once.
+/// An offer stands while a registration ``publish(offer:items:at:)`` gave holds it. The first lookup of an item asks for
+/// it to land (``Output/land(_:)``) and is answered once it has (``Input/landed(_:path:)``): with the landed file's or
+/// folder's own attributes, which never change after, and below a landed folder, what is in it. Every reply but one an
+/// INTERRUPT ends is sent once, and nothing is answered after close.
 struct FUSEFileSystem<Content: FUSEContent> {
     /// What moves it.
     enum Input {
         /// A request read from the device, after `FUSE_INIT`.
         case request(FUSEIncoming)
-        /// `offer` is published, holding `items`, at `time`.
-        case publish(offer: [UInt8], items: [FUSEPublishedItem], at: FileTime)
-        /// `offer` is no longer published: new lookups of it fail, and its items still landing fail `EIO`.
-        case withdraw(offer: [UInt8])
+        /// `registration` no longer holds its offer; once none does, new lookups of it fail, and its items still
+        /// landing fail `EIO`.
+        case withdraw(FUSERegistration)
         /// What `item` landed at, an absolute path, or nil when it failed.
         case landed(FUSEItem, path: [UInt8]?)
-        /// The filesystem ends: every request it holds fails `EIO`.
+        /// The filesystem ends: every request it holds fails `EIO`, and nothing after is answered.
         case close
     }
 
@@ -102,6 +105,9 @@ struct FUSEFileSystem<Content: FUSEContent> {
     private var nextHandle: UInt64 = 1
     /// Each held `LOOKUP`, by its request, and the item node it waits on.
     private var held: [UInt64: UInt64] = [:]
+    /// The offer each standing registration holds, by its id.
+    private var registrations: [UInt64: [UInt8]] = [:]
+    private var nextRegistration: UInt64 = 1
     private var closed = false
 
     /// An empty filesystem whose nodes `uid` and `gid` own, mounted at `mounted`, reading landed content through
@@ -120,8 +126,7 @@ struct FUSEFileSystem<Content: FUSEContent> {
         var outputs: [Output] = []
         switch input {
         case .request(let incoming): request(incoming, &outputs)
-        case .publish(let offer, let published, let time): publish(offer, published, time)
-        case .withdraw(let offer): withdraw(offer, &outputs)
+        case .withdraw(let registration): withdraw(registration, &outputs)
         case .landed(let item, let path): landed(item, path, &outputs)
         case .close: close(&outputs)
         }
@@ -163,10 +168,11 @@ struct FUSEFileSystem<Content: FUSEContent> {
         case directory(UInt64, [FUSEDirent])
     }
 
+    /// A node for `kind` named `name` in `parent`, unlinked as its parent is.
     private mutating func add(_ kind: Kind, named name: [UInt8], in parent: UInt64) -> UInt64 {
         let id = nextNode
         nextNode += 1
-        nodes[id] = Node(parent: parent, name: name, kind: kind)
+        nodes[id] = Node(parent: parent, name: name, kind: kind, linked: nodes[parent]?.linked ?? false)
         nodes[parent]?.children[name] = id
         return id
     }
@@ -219,7 +225,7 @@ struct FUSEFileSystem<Content: FUSEContent> {
         }
         nodes[id] = nil
         if let file = node.file { content.close(file) }
-        if case .item(let item, _, _, _) = node.kind { items[item] = nil }
+        if case .item(let item, _, _, _) = node.kind, items[item] == id { items[item] = nil }
         if nodes[node.parent]?.children[node.name] == id { nodes[node.parent]?.children[node.name] = nil }
     }
 
@@ -264,11 +270,7 @@ struct FUSEFileSystem<Content: FUSEContent> {
     private mutating func request(_ incoming: FUSEIncoming, _ outputs: inout [Output]) {
         let header = incoming.header
         func reply(_ bytes: [UInt8]) { outputs.append(.reply(bytes)) }
-        guard !closed else {
-            if case .forget = incoming.request { return }
-            if case .interrupt = incoming.request { return }
-            return reply(FUSEPending<FUSEAnswer.Empty>(header.unique).error(.inputOutput))
-        }
+        guard !closed else { return }
         switch incoming.request {
         case .initialize:
             reply(FUSEPending<FUSEAnswer.Initialized>(header.unique).error(.protocolError))
@@ -492,23 +494,41 @@ struct FUSEFileSystem<Content: FUSEContent> {
 
     // MARK: Offers
 
-    private mutating func publish(_ offer: [UInt8], _ published: [FUSEPublishedItem], _ time: FileTime) {
-        guard !closed, nodes[Self.root]?.children[offer] == nil else { return }
-        let offerNode = add(.offer(time), named: offer, in: Self.root)
-        for entry in published where items[entry.item] == nil {
-            let directory = add(.itemDirectory(time), named: Array(String(entry.item.index).utf8), in: offerNode)
-            items[entry.item] = add(
-                .item(entry.item, isFolder: entry.isFolder, time, .unlanded), named: entry.name, in: directory)
+    /// Publishes `published` under `offer` at `time`, beside what a standing registration of it already serves, and
+    /// returns the registration holding it, with each item's path; nil once closed.
+    mutating func publish(offer: [UInt8], items published: [FUSEPublishedItem], at time: FileTime) -> FUSERegistration?
+    {
+        guard !closed else { return nil }
+        let offerNode = nodes[Self.root]?.children[offer] ?? add(.offer(time), named: offer, in: Self.root)
+        var paths: [[UInt8]] = []
+        for entry in published {
+            let item = FUSEItem(offer: offer, index: entry.index)
+            let directoryName = Array(String(entry.index).utf8)
+            if items[item] == nil {
+                let directory = add(.itemDirectory(time), named: directoryName, in: offerNode)
+                items[item] = add(
+                    .item(item, isFolder: entry.isFolder, time, .unlanded), named: entry.name, in: directory)
+            }
+            guard let id = items[item], let name = nodes[id]?.name else { continue }
+            paths.append(offer + [0x2F] + directoryName + [0x2F] + name)
         }
+        let id = nextRegistration
+        nextRegistration += 1
+        registrations[id] = offer
+        return FUSERegistration(id: id, paths: paths)
     }
 
-    private mutating func withdraw(_ offer: [UInt8], _ outputs: inout [Output]) {
-        guard let offerNode = nodes[Self.root]?.children.removeValue(forKey: offer) else { return }
+    private mutating func withdraw(_ registration: FUSERegistration, _ outputs: inout [Output]) {
+        guard let offer = registrations.removeValue(forKey: registration.id),
+            !registrations.values.contains(offer),
+            let offerNode = nodes[Self.root]?.children.removeValue(forKey: offer)
+        else { return }
         var unlinked: [UInt64] = []
         var pending = [offerNode]
         while let id = pending.popLast() {
             guard let node = nodes[id] else { continue }
             nodes[id]?.linked = false
+            if case .item(let item, _, _, _) = node.kind { items[item] = nil }
             unlinked.append(id)
             pending += node.children.values
         }

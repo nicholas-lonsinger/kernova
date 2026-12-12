@@ -175,17 +175,13 @@ final class X11ClipboardOwner: Sendable {
                 .notice,
                 "Clipboard sharing is unavailable: connecting to X11 display \(display, privacy: .public) failed: \(reason, privacy: .public)"
             )
-            calls.report(
-                .absent(.missingOsComponent, debugDetail: "the X11 connection failed: \(reason)"), of: .clipboard)
+            calls.report(.clipboard(.absent(.missingOsComponent, debugDetail: "the X11 connection failed: \(reason)")))
         case .success(let connection):
             let milliseconds = (DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000
             Self.logger.log(
                 .notice, "Connected to X11 display \(display, privacy: .public) in \(milliseconds, privacy: .public) ms"
             )
             let folder = mountFolder()
-            if case .failure(let absence) = folder {
-                calls.report(.available(ClipboardOffer(filesAbsence: absence).params), of: .clipboard)
-            }
             // The build runs on the main actor, which never waits on this queue; until it has run, no later input does.
             queue.suspend()
             inbox.send { [self] in

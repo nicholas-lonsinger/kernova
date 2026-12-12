@@ -64,11 +64,13 @@ public struct ItemAdapters: Sendable {
         }
         var availability = ItemFeatureAvailability.notImplemented
         availability.itemTransfer = .available(NoParams())
-        for feature in ItemFeatureAvailability.offering {
-            availability[offering: feature] =
-                adapters.features.contains(feature)
-                ? .available(Data()) : .absent(.notImplemented, debugDetail: "no owner registered")
+        func served<Params>(_ feature: FeatureID, _ params: Params) -> Availability<Params> {
+            adapters.features.contains(feature)
+                ? .available(params) : .absent(.notImplemented, debugDetail: "no owner registered")
         }
+        availability.set(.clipboard(served(.clipboard, ClipboardOffer())))
+        availability.set(.drop(served(.drop, NoParams())))
+        availability.set(.drag(served(.drag, NoParams())))
         return availability
     }
 }

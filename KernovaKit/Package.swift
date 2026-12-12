@@ -155,7 +155,7 @@ var targets: [Target] = [
     // and Linux.
     .target(
         name: "KernovaPlatformPOSIX",
-        dependencies: ["KernovaAgentRuntime", "KernovaSynchronization"],
+        dependencies: ["KernovaAgentRuntime", "KernovaSynchronization", "CKernovaShims"],
         swiftSettings: sharedSwiftSettings
     ),
     // Trees walked and changed through descriptors, one name at a time: the

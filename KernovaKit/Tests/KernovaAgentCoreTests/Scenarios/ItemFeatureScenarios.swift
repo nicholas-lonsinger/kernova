@@ -524,7 +524,7 @@ enum ItemFeatureScenarios {
             world.at(in: .ms(1_000) ... .ms(1_500)) { world in
                 guard let link = world.links.first else { return world.checker.fail("no link") }
                 world.peerInput(
-                    .itemFeature(.clipboard, .absent(.missingOsComponent, debugDetail: "no X11 display")), link: link,
+                    .itemFeature(.clipboard(.absent(.missingOsComponent, debugDetail: "no X11 display"))), link: link,
                     after: 0)
             }
         },

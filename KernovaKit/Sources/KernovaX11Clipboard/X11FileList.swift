@@ -31,8 +31,8 @@ enum X11FileList {
         }
     }
 
-    /// The list naming `paths`, absolute paths, as GTK writes a copy's: each a `file:` URI of its path, every byte
-    /// but `/` and RFC 3986's unreserved characters percent-encoded, and each line ended by CRLF.
+    /// The list naming `paths`, absolute paths: each a `file:` URI of its path, every byte but `/` and RFC 3986's
+    /// unreserved characters percent-encoded, and each line ended by CRLF.
     static func list(naming paths: [[UInt8]]) -> Data {
         var list = Data()
         for path in paths {
