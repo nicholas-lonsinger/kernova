@@ -417,7 +417,7 @@ var targets: [Target] = [
     // Its suites, like the target they test, compile only for Darwin and Linux.
     .testTarget(
         name: "KernovaX11ClipboardTests",
-        dependencies: ["KernovaX11Clipboard"],
+        dependencies: ["KernovaX11Clipboard", "KernovaClipboardItems", "KernovaStaging", "KernovaWire"],
         swiftSettings: sharedSwiftSettings
     ),
     // Its suites, like the target they test, compile only for Darwin and Linux.

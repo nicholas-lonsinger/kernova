@@ -234,6 +234,8 @@ struct MIMEClipboardVocabulary: ClipboardTypeVocabulary {
 
     var filesAbsence: ClipboardFilesAbsence? { nil }
 
+    var carriesBytesBesideFiles: Bool { true }
+
     var carriesSeveralItems: Bool { true }
 
     func inlineName(for type: TypeDescriptor) -> String? {

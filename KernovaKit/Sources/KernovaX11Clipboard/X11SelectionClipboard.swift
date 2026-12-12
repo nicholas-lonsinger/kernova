@@ -209,32 +209,16 @@ public final class X11SelectionClipboard: PlatformClipboard {
     /// Owns the selection with the publication — on a clipboard of one item the plan gives its first item's
     /// flavors, and every item's files — as every target each of its flavors is offered as. Its files are named
     /// as GTK names a copy's (`gdk/gdkcontentserializer.c`, GTK 4.22.4): by `text/uri-list`, and as text by their
-    /// paths, one a line, in place of the text the far side offered. The folder serves those paths before the
-    /// selection names them, for as long as the publication stands.
+    /// paths, one a line; a publication of files holds nothing else (``X11TypeVocabulary/carriesBytesBesideFiles``).
+    /// The folder serves those paths before the selection names them, for as long as the publication stands.
     public func publish(
         _ publication: ClipboardPublication, released: @escaping @MainActor @Sendable () -> Void
     ) -> Bool {
         guard !ended else { return false }
         nextPublication += 1
         let id = nextPublication
-        var offered: [X11SelectionEngine.Offered] = []
         let registration = files?.publish(publication)
-        let paths = registration?.paths ?? []
-        if !paths.isEmpty {
-            offered.append(.init(target: setup.atoms.fileList, bytes: X11FileList.list(naming: paths)))
-            let text = Data(paths.joined(separator: [UInt8(ascii: "\n")]))
-            for target in setup.atoms.targets(offering: X11TypeVocabulary.plainText) {
-                offered.append(.init(target: target, bytes: text))
-            }
-        }
-        for item in publication.items {
-            for case .inline(let name, let representation) in item.flavors {
-                for target in setup.atoms.targets(offering: name)
-                where !offered.contains(where: { $0.target == target }) {
-                    offered.append(.init(target: target, item: item.index, representation: representation))
-                }
-            }
-        }
+        let offered = Self.offered(publication, paths: registration?.paths ?? [], atoms: setup.atoms)
         apply(engine.handle(.publish(id: id, concealed: publication.concealed, offered: offered)))
         guard !ended else {
             registration?.withdraw()
@@ -243,6 +227,29 @@ public final class X11SelectionClipboard: PlatformClipboard {
         publications[id] = Standing(publication: publication, released: released, files: registration)
         inbox.send { [weak self] in self?.changed() }
         return true
+    }
+
+    /// The targets `publication` is offered as, its files at `paths`: the file list and the paths as text, then each
+    /// target of each of its inline flavors.
+    nonisolated static func offered(
+        _ publication: ClipboardPublication, paths: [[UInt8]], atoms: X11Atoms
+    ) -> [X11SelectionEngine.Offered] {
+        var offered: [X11SelectionEngine.Offered] = []
+        if !paths.isEmpty {
+            offered.append(.init(target: atoms.fileList, bytes: X11FileList.list(naming: paths)))
+            let text = Data(paths.joined(separator: [UInt8(ascii: "\n")]))
+            for target in atoms.targets(offering: X11TypeVocabulary.plainText) {
+                offered.append(.init(target: target, bytes: text))
+            }
+        }
+        for item in publication.items {
+            for case .inline(let name, let representation) in item.flavors {
+                for target in atoms.targets(offering: name) {
+                    offered.append(.init(target: target, item: item.index, representation: representation))
+                }
+            }
+        }
+        return offered
     }
 
     /// Sets the owner to None for either withdrawal: X11 keeps nothing beside the owner.

@@ -17,10 +17,12 @@ wait the consumer abandons.
 Bytes cross the boundary only when a consumer of the receiving clipboard
 asks for them, whether a copy or a clipboard command offered them: a
 paste, or another app reading the clipboard. On a GNOME desktop the
-desktop itself is one: its clipboard manager reads the text or image of
-every new clipboard owner at once, so a Mac copy's text or image crosses
-into a Linux guest as soon as it is offered
-([research note](research/2026-12-06-linux-background-clipboard.md)).
+desktop itself is one: its clipboard manager reads the text, or else the
+image, of every new clipboard owner at once, so a Mac copy's text or image
+crosses into a Linux guest as soon as it is offered
+([research note](research/2026-12-06-linux-background-clipboard.md));
+a copy of files is offered there as a Files copy is, as their list and
+paths alone, which the agent answers without the Mac.
 The source's own disk is paid the
 same way: a file iCloud Drive or another File Provider evicted is
 downloaded by the pull that reads it (`DatalessMaterialization`). Given an optimization

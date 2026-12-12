@@ -51,6 +51,8 @@ public struct PasteboardTypeVocabulary: ClipboardTypeVocabulary {
 
     public var filesAbsence: ClipboardFilesAbsence? { nil }
 
+    public var carriesBytesBesideFiles: Bool { true }
+
     public var carriesSeveralItems: Bool { true }
 
     /// `type`'s pasteboard type (``TypeDescriptor/appleUTI``), unless it is one no representation crosses as bytes

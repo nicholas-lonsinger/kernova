@@ -77,6 +77,10 @@ public protocol ClipboardTypeVocabulary: Sendable {
     /// Why the far side's FILE and FOLDER representations are not published on this clipboard; nil where they are. A
     /// read reports the files a copy holds whatever this says.
     var filesAbsence: ClipboardFilesAbsence? { get }
+    /// Whether a copy of files on this clipboard holds bytes beside them, as a Mac pasteboard item holds a file with
+    /// its other flavors; where it holds only the files, an offer published with its files is published with nothing
+    /// else.
+    var carriesBytesBesideFiles: Bool { get }
     /// Whether the clipboard holds several items at once: where it holds one, an offer is published as its first item
     /// with anything the clipboard carries, and the files of the items after it.
     var carriesSeveralItems: Bool { get }

@@ -286,7 +286,7 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
             [
                 .body("Shares text, images and files between this Mac and the guest."),
                 .body(
-                    "The guest pastes files copied on this Mac from a folder the guest agent mounts with FUSE, which needs the guest\u{2019}s fuse3 package. Each file or folder is sent from this Mac when the guest first opens it, and the paste waits until all of it has arrived."
+                    "The guest pastes files copied on this Mac from a folder the guest agent mounts with FUSE, which needs the guest\u{2019}s fuse3 package. Each file or folder is sent from this Mac when the guest first opens it, and the paste waits until all of it has arrived. As with a copy in Files, the guest is offered the files and their paths, so an image file pastes as a file, not as its picture."
                 ),
                 .body(
                     "Needs a GNOME desktop, and the session agent installed for the user logged in to it at the guest's screen."

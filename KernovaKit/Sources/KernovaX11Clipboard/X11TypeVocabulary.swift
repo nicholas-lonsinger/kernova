@@ -46,6 +46,12 @@ struct X11TypeVocabulary: ClipboardTypeVocabulary {
     /// A selection is one owner's one set of targets.
     var carriesSeveralItems: Bool { false }
 
+    /// A GNOME Files copy offers the file list and the files' paths as text, and no other content
+    /// (`nautilus_clipboard_prepare_for_files`, Nautilus 50.2 `src/nautilus-clipboard.c:303`; GTK 4.22.4's file-list
+    /// serializers), and Files' paste takes a picture over a file list (`paste_files`, `src/nautilus-files-view.c`,
+    /// Nautilus 46.2:2882 and 50.2:2771).
+    var carriesBytesBesideFiles: Bool { false }
+
     /// The type's MIME type when the table has it.
     func inlineName(for type: TypeDescriptor) -> String? {
         Self.table.joined().contains { $0.mime == type.mime } ? type.mime : nil
