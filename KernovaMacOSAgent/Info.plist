@@ -36,6 +36,8 @@
 	<string>Kernova Guest Agent installs itself from the installer disk, and reads files on removable volumes that you drag or copy for the Mac running this virtual machine. With Automatic Clipboard Passthrough on in Kernova, it reads each file you copy.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>Kernova Guest Agent reads files on network volumes that you drag or copy for the Mac running this virtual machine. With Automatic Clipboard Passthrough on in Kernova, it reads each file you copy.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Kernova Guest Agent reads a photo you copy so the Mac running this virtual machine can paste it. With Automatic Clipboard Passthrough on in Kernova, it reads each photo you copy.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSHumanReadableCopyright</key>
