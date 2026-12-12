@@ -92,6 +92,9 @@ public enum ContainerError: Error, Equatable, Sendable {
     case decmpfsTypeNotAccepted(UInt32)
     /// The entries' declared sizes total more than the pull's byte ceiling.
     case exceedsByteCeiling(declared: UInt64, ceiling: UInt64)
+    /// The root file's data declares another logical size than the one its puller holds it to
+    /// (`ContainerAcceptance.expectedRootSize`).
+    case rootSizeChanged(declared: UInt64, expected: UInt64)
 
     // MARK: Chunks
 
@@ -139,6 +142,7 @@ public enum ContainerError: Error, Equatable, Sendable {
         switch self {
         case .exceedsByteCeiling: .tooLarge
         case .decmpfsTypeNotAccepted: .itemDecmpfsRefused
+        case .rootSizeChanged: .itemChanged
         default: .itemContainerMalformed
         }
     }

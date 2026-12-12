@@ -156,7 +156,8 @@ package struct ClipboardTransferWording: Equatable {
                 copy: "the VM\u{2019}s copy", clipboard: "this Mac\u{2019}s clipboard",
                 menuClipboard: "this Mac's clipboard")
 
-        case (.transferFailed, _), (.itemFailed(.failed), _), (.shortfall, _), (.dropStopped, _), (.sendFailed, _):
+        case (.transferFailed, _), (.itemFailed(.failed), _), (.itemFailed(.changed), _), (.shortfall, _),
+            (.dropStopped, _), (.sendFailed, _):
             return ClipboardTransferWording(
                 headline: "Clipboard not pasted from \(vm).",
                 message: "The transfer from the guest failed, so the paste didn\u{2019}t finish.",
@@ -239,6 +240,12 @@ package struct ClipboardTransferWording: Equatable {
         let reason: String
         let menuLine: String
         switch failure {
+        case .itemFailed(.changed(let entry)):
+            return ClipboardTransferWording(
+                headline: headline(for: .peerAsk, vm: vm),
+                message:
+                    "Something in the VM asked for \(entry.map { quoted($0) } ?? "a copied file"), which changed after it was copied. Copy it again to paste it in the VM.",
+                menuLine: "Clipboard: a file changed after it was copied")
         case .sourceChanged:
             reason = "the Mac\u{2019}s clipboard changed before all of it was sent"
             menuLine = "Clipboard: the Mac's clipboard changed mid-copy"

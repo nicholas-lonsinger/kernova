@@ -45,6 +45,10 @@ public struct ContainerAcceptance: Equatable, Sendable {
     /// The pulled representation's storage, which fixes the root entry's type: DATA for INLINE, FILE for
     /// FILE, DIRECTORY for FOLDER.
     public var storage: Representation.Storage
+    /// The logical size the root FILE entry's data must declare, when its puller holds it to the size it already
+    /// gave out: its plain or LZ4 storage's size, or its decmpfs attribute's uncompressed size. Nil on the sending
+    /// side, and for every other pull.
+    public var expectedRootSize: UInt64?
 
     /// An acceptance of the given limits.
     ///

@@ -27,7 +27,7 @@ struct ItemTallyTests {
             case .failed(.unreadable(let entry), _, _): unreadEntries.append(entry)
             case .failed(.unwritable(let entry), _, _): unwrittenEntries.append(entry)
             case .failed(.unsupplied, _, _): account.unsupplied += 1
-            case .failed(.failed, _, _): account.failed += 1
+            case .failed(.failed, _, _), .failed(.changed, _, _): account.failed += 1
             }
         }
         account.unreadable = failedItems(unreadEntries)

@@ -21,6 +21,9 @@ public enum ItemPullFailure: Equatable, Sendable {
     case unwritable(entry: ItemEntry?)
     /// The serving side had nothing to serve for the item.
     case unsupplied
+    /// The item changed on the serving side after it was offered, so the landing side refused it: `entry` when the
+    /// refusal named it. A new copy offers it as it is.
+    case changed(entry: ItemEntry?)
     /// Any other failure of the item's own.
     case failed
 }
@@ -40,6 +43,7 @@ extension ClipboardTransferFailure {
         case .tooLarge: self = .tooLarge(limitBytes: Int(clamping: limitBytes ?? error.limit))
         case .readFailed: self = .itemFailed(.unreadable(entry: ItemEntry(namedBy: error)))
         case .itemRepresentationUnavailable: self = .itemFailed(.unsupplied)
+        case .itemChanged: self = .itemFailed(.changed(entry: ItemEntry(namedBy: error)))
         case .writeFailed: self = Self.writeFailed(error)
         case .itemUnpackRefused, .itemDecmpfsRefused: self = .itemFailed(.unwritable(entry: ItemEntry(namedBy: error)))
         default: self = .transferFailed
