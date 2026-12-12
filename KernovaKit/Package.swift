@@ -236,7 +236,7 @@ var targets: [Target] = [
         name: "KernovaClipboardItems",
         dependencies: [
             "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaLogging", "KernovaSynchronization",
-            "KernovaTransferProgress", "KernovaStaging", "KernovaItemTransfer", "KernovaFileTree",
+            "KernovaTransferProgress", "KernovaStaging", "KernovaItemTransfer", "KernovaFileTree", "KernovaTreeTransfer",
         ],
         swiftSettings: sharedSwiftSettings
     ),

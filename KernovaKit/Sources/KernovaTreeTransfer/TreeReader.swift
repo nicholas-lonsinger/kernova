@@ -575,6 +575,17 @@ extension Kernova_V2_Timespec {
     }
 }
 
+extension EntryFacts {
+    /// The facts of an entry `status` describes, as a ``TreeReader`` reading it now declares them in its header: a
+    /// regular file's size, and every entry's modification time and permission bits.
+    public init(_ status: FileStatus) {
+        self.init()
+        if status.kind == .regular { size = UInt64(max(0, status.size)) }
+        modificationTime = Kernova_V2_Timespec(status.modificationTime)
+        mode = status.permissions
+    }
+}
+
 /// The path a ``TreeReader`` opens an item by: absolute, holding no NUL, which would end it early as a C string,
 /// and its last component naming one entry — not empty, `.` or `..`. That component is held to no length:
 /// the item's own header carries no name, and APFS takes names longer than `PathComponent.maxByteCount`.

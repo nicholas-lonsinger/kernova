@@ -39,7 +39,7 @@ public enum ClipboardOfferComposer {
                     var composed = Composed(file, vocabulary: vocabulary)
                     let inlinedImage = file.isImage ? file.contents : nil
                     if let inlinedImage {
-                        composed.append(.inline(file.type, size: file.kind.bytes), route: inlinedImage)
+                        composed.append(.inline(file.type, size: file.kind.fileBytes), route: inlinedImage)
                     }
                     guard index == 0 else { return composed }
                     composed.append(inline: flavors.filter { inlinedImage == nil || $0.type != file.type })
@@ -72,16 +72,24 @@ public enum ClipboardOfferComposer {
             append(inline: flavors)
         }
 
-        /// `file`, FILE or FOLDER as its kind says, named as `vocabulary` names an unnamed one.
+        /// `file`, FILE or FOLDER as its kind says, named as `vocabulary` names an unnamed one, with its entry's facts
+        /// when they are known.
         init(_ file: ClipboardHeldFile, vocabulary: any ClipboardTypeVocabulary) {
-            let storage: Representation.Storage
+            var representation = Representation.named(file.type, name: file.name, vocabulary)
             switch file.kind {
-            case .file: storage = .file
-            case .folder: storage = .folder
+            case .file(let facts):
+                representation.storage = .file
+                representation.sizeEstimate = facts.size
+                representation.facts = facts
+            case .folder(let facts, let estimatedBytes):
+                representation.storage = .folder
+                representation.sizeEstimate = UInt64(max(estimatedBytes, 0))
+                representation.facts = facts
+            case .promised(let isFolder):
+                representation.storage = isFolder ? .folder : .file
+                representation.promised = true
             }
-            append(
-                .named(file.type, storage, size: file.kind.bytes, name: file.name, promised: file.promised, vocabulary),
-                route: file.route)
+            append(representation, route: file.route)
         }
 
         mutating func append(_ representation: Representation, route: ClipboardRoute) {
@@ -157,35 +165,31 @@ public final class ClipboardLocalOffer {
 }
 
 extension ClipboardHeldFile.Kind {
-    /// The bytes a pull reads, estimated for a folder.
-    fileprivate var bytes: Int {
-        switch self {
-        case .file(let bytes), .folder(let bytes): bytes
-        }
+    /// A file's bytes, as its read stated them; 0 for anything else.
+    fileprivate var fileBytes: UInt64 {
+        if case .file(let facts) = self { facts.size } else { 0 }
     }
 }
 
 extension Representation {
     /// An INLINE representation of `type`, of `size` bytes, 0 when unknown.
-    fileprivate static func inline(_ type: TypeDescriptor, size: Int) -> Representation {
+    fileprivate static func inline(_ type: TypeDescriptor, size: UInt64) -> Representation {
         var representation = Representation()
         representation.type = type
         representation.storage = .inline
-        representation.sizeEstimate = UInt64(max(size, 0))
+        representation.sizeEstimate = size
         return representation
     }
 
-    /// A FILE or FOLDER representation of `type`, of `size` bytes, named by
-    /// ``PathComponent/itemName(_:untitledExtension:)`` with the extension `vocabulary` gives `type`.
-    fileprivate static func named(
-        _ type: TypeDescriptor, _ storage: Storage, size: Int, name: String, promised: Bool,
-        _ vocabulary: any ClipboardTypeVocabulary
-    ) -> Representation {
-        var representation = inline(type, size: size)
-        representation.storage = storage
+    /// A representation of `type`, named by ``PathComponent/itemName(_:untitledExtension:)`` with the extension
+    /// `vocabulary` gives `type`; its storage is its caller's to set.
+    fileprivate static func named(_ type: TypeDescriptor, name: String, _ vocabulary: any ClipboardTypeVocabulary)
+        -> Representation
+    {
+        var representation = Representation()
+        representation.type = type
         representation.name = Data(
             PathComponent.itemName(name, untitledExtension: vocabulary.filenameExtension(for: type)).utf8)
-        representation.promised = promised
         return representation
     }
 }

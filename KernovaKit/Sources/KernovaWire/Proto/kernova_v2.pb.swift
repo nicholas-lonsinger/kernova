@@ -402,6 +402,9 @@ public nonisolated enum Kernova_V2_ErrorCode: SwiftProtobuf.Enum, Swift.CaseIter
 
   /// a CLIPBOARD_OFFER_REQUEST's RESET by the peer: its clipboard holds the host's offer, which the host holds already
   case clipboardAlreadyHeld // = 1010
+
+  /// the item's entry is not the one its puller holds the pull to: it changed since it was offered, or since an earlier pull read it; Error.item names it
+  case itemChanged // = 1013
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -457,6 +460,7 @@ public nonisolated enum Kernova_V2_ErrorCode: SwiftProtobuf.Enum, Swift.CaseIter
     case 1007: self = .itemOfferReplaced
     case 1009: self = .clipboardNothingToCopy
     case 1010: self = .clipboardAlreadyHeld
+    case 1013: self = .itemChanged
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -510,6 +514,7 @@ public nonisolated enum Kernova_V2_ErrorCode: SwiftProtobuf.Enum, Swift.CaseIter
     case .itemOfferReplaced: return 1007
     case .clipboardNothingToCopy: return 1009
     case .clipboardAlreadyHeld: return 1010
+    case .itemChanged: return 1013
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -563,6 +568,7 @@ public nonisolated enum Kernova_V2_ErrorCode: SwiftProtobuf.Enum, Swift.CaseIter
     .itemOfferReplaced,
     .clipboardNothingToCopy,
     .clipboardAlreadyHeld,
+    .itemChanged,
   ]
 
 }
@@ -2031,6 +2037,18 @@ public nonisolated struct Kernova_V2_Representation: Sendable {
   /// string: names need not be valid UTF-8.
   public var name: Data = Data()
 
+  /// FILE and FOLDER: the item's own entry as the sender's volume held it when
+  /// the offer was made. Unset when the sender cannot state it: a
+  /// representation produced only when pulled.
+  public var facts: Kernova_V2_EntryFacts {
+    get {_facts ?? Kernova_V2_EntryFacts()}
+    set {_facts = newValue}
+  }
+  /// Returns true if `facts` has been explicitly set.
+  public var hasFacts: Bool {self._facts != nil}
+  /// Clears the value of `facts`. Subsequent reads from it will return its default value.
+  public mutating func clearFacts() {self._facts = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum Storage: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -2086,6 +2104,39 @@ public nonisolated struct Kernova_V2_Representation: Sendable {
   public init() {}
 
   fileprivate var _type: Kernova_V2_TypeDescriptor? = nil
+  fileprivate var _facts: Kernova_V2_EntryFacts? = nil
+}
+
+/// A FILE or FOLDER representation's own entry, stated with its offer: what a
+/// pull's root EntryHeader declares, unless the entry changed since.
+public nonisolated struct Kernova_V2_EntryFacts: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// FILE: the data's logical size, which its storage declares
+  /// (PlainStorage.size, Lz4Storage.size, or the decmpfs attribute's
+  /// uncompressed size). 0 for a FOLDER.
+  public var size: UInt64 = 0
+
+  /// as EntryHeader.modification_time
+  public var modificationTime: Kernova_V2_Timespec {
+    get {_modificationTime ?? Kernova_V2_Timespec()}
+    set {_modificationTime = newValue}
+  }
+  /// Returns true if `modificationTime` has been explicitly set.
+  public var hasModificationTime: Bool {self._modificationTime != nil}
+  /// Clears the value of `modificationTime`. Subsequent reads from it will return its default value.
+  public mutating func clearModificationTime() {self._modificationTime = nil}
+
+  /// as EntryHeader.mode
+  public var mode: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _modificationTime: Kernova_V2_Timespec? = nil
 }
 
 /// One offered item. Item MESSAGE on an offer stream, at most 64 KiB.
@@ -3072,7 +3123,7 @@ nonisolated extension Kernova_V2_StreamKind: SwiftProtobuf._ProtoNameProviding {
 }
 
 nonisolated extension Kernova_V2_ErrorCode: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ERROR_CODE_UNSPECIFIED\0\u{1}ERROR_CODE_PROTOCOL_ERROR\0\u{1}ERROR_CODE_FRAME_TOO_LARGE\0\u{1}ERROR_CODE_FLOW_CONTROL_ERROR\0\u{1}ERROR_CODE_HELLO_TIMEOUT\0\u{1}ERROR_CODE_LIVENESS_EXPIRED\0\u{1}ERROR_CODE_SHUTTING_DOWN\0\u{1}ERROR_CODE_DUPLICATE_PEER\0\u{1}ERROR_CODE_STREAM_IDS_EXHAUSTED\0\u{1}ERROR_CODE_INTERNAL\0\u{1}ERROR_CODE_SUPERSEDED\0\u{2}(ERROR_CODE_CANCELLED\0\u{1}ERROR_CODE_UNSUPPORTED_KIND\0\u{1}ERROR_CODE_FEATURE_UNAVAILABLE\0\u{1}ERROR_CODE_STREAM_PROTOCOL_ERROR\0\u{1}ERROR_CODE_MALFORMED_MESSAGE\0\u{1}ERROR_CODE_TOO_MANY_STREAMS\0\u{1}ERROR_CODE_TIMEOUT\0\u{1}ERROR_CODE_CAPABILITY_WITHDRAWN\0\u{1}ERROR_CODE_DISABLED_BY_POLICY\0\u{1}ERROR_CODE_TOO_LARGE\0\u{1}ERROR_CODE_DISK_FULL\0\u{1}ERROR_CODE_READ_FAILED\0\u{1}ERROR_CODE_WRITE_FAILED\0\u{2}&ERROR_CODE_POWER_NOT_ON_CONSOLE\0\u{1}ERROR_CODE_POWER_NOT_PERMITTED\0\u{1}ERROR_CODE_POWER_ACTION_UNSUPPORTED\0\u{1}ERROR_CODE_POWER_IN_PROGRESS\0\u{1}ERROR_CODE_POWER_OS_FAILED\0\u{2}\u{10}ERROR_CODE_UPDATE_UNAVAILABLE\0\u{1}ERROR_CODE_UPDATE_STALE\0\u{1}ERROR_CODE_UPDATE_HASH_MISMATCH\0\u{1}ERROR_CODE_UPDATE_SIZE_MISMATCH\0\u{1}ERROR_CODE_UPDATE_FORMAT_UNSUPPORTED\0\u{1}ERROR_CODE_UPDATE_INSTALL_FAILED\0\u{1}ERROR_CODE_UPDATE_IN_PROGRESS\0\u{1}ERROR_CODE_UPDATE_LAUNCH_REFUSED\0\u{2}i\u{d}ERROR_CODE_ITEM_OFFER_STALE\0\u{1}ERROR_CODE_ITEM_REPRESENTATION_UNAVAILABLE\0\u{1}ERROR_CODE_ITEM_CONTAINER_MALFORMED\0\u{1}ERROR_CODE_ITEM_UNPACK_REFUSED\0\u{1}ERROR_CODE_ITEM_DECMPFS_REFUSED\0\u{1}ERROR_CODE_DRAG_NOT_CURRENT\0\u{1}ERROR_CODE_DRAG_PRESS_OVER\0\u{1}ERROR_CODE_ITEM_OFFER_REPLACED\0\u{2}\u{2}ERROR_CODE_CLIPBOARD_NOTHING_TO_COPY\0\u{1}ERROR_CODE_CLIPBOARD_ALREADY_HELD\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ERROR_CODE_UNSPECIFIED\0\u{1}ERROR_CODE_PROTOCOL_ERROR\0\u{1}ERROR_CODE_FRAME_TOO_LARGE\0\u{1}ERROR_CODE_FLOW_CONTROL_ERROR\0\u{1}ERROR_CODE_HELLO_TIMEOUT\0\u{1}ERROR_CODE_LIVENESS_EXPIRED\0\u{1}ERROR_CODE_SHUTTING_DOWN\0\u{1}ERROR_CODE_DUPLICATE_PEER\0\u{1}ERROR_CODE_STREAM_IDS_EXHAUSTED\0\u{1}ERROR_CODE_INTERNAL\0\u{1}ERROR_CODE_SUPERSEDED\0\u{2}(ERROR_CODE_CANCELLED\0\u{1}ERROR_CODE_UNSUPPORTED_KIND\0\u{1}ERROR_CODE_FEATURE_UNAVAILABLE\0\u{1}ERROR_CODE_STREAM_PROTOCOL_ERROR\0\u{1}ERROR_CODE_MALFORMED_MESSAGE\0\u{1}ERROR_CODE_TOO_MANY_STREAMS\0\u{1}ERROR_CODE_TIMEOUT\0\u{1}ERROR_CODE_CAPABILITY_WITHDRAWN\0\u{1}ERROR_CODE_DISABLED_BY_POLICY\0\u{1}ERROR_CODE_TOO_LARGE\0\u{1}ERROR_CODE_DISK_FULL\0\u{1}ERROR_CODE_READ_FAILED\0\u{1}ERROR_CODE_WRITE_FAILED\0\u{2}&ERROR_CODE_POWER_NOT_ON_CONSOLE\0\u{1}ERROR_CODE_POWER_NOT_PERMITTED\0\u{1}ERROR_CODE_POWER_ACTION_UNSUPPORTED\0\u{1}ERROR_CODE_POWER_IN_PROGRESS\0\u{1}ERROR_CODE_POWER_OS_FAILED\0\u{2}\u{10}ERROR_CODE_UPDATE_UNAVAILABLE\0\u{1}ERROR_CODE_UPDATE_STALE\0\u{1}ERROR_CODE_UPDATE_HASH_MISMATCH\0\u{1}ERROR_CODE_UPDATE_SIZE_MISMATCH\0\u{1}ERROR_CODE_UPDATE_FORMAT_UNSUPPORTED\0\u{1}ERROR_CODE_UPDATE_INSTALL_FAILED\0\u{1}ERROR_CODE_UPDATE_IN_PROGRESS\0\u{1}ERROR_CODE_UPDATE_LAUNCH_REFUSED\0\u{2}i\u{d}ERROR_CODE_ITEM_OFFER_STALE\0\u{1}ERROR_CODE_ITEM_REPRESENTATION_UNAVAILABLE\0\u{1}ERROR_CODE_ITEM_CONTAINER_MALFORMED\0\u{1}ERROR_CODE_ITEM_UNPACK_REFUSED\0\u{1}ERROR_CODE_ITEM_DECMPFS_REFUSED\0\u{1}ERROR_CODE_DRAG_NOT_CURRENT\0\u{1}ERROR_CODE_DRAG_PRESS_OVER\0\u{1}ERROR_CODE_ITEM_OFFER_REPLACED\0\u{2}\u{2}ERROR_CODE_CLIPBOARD_NOTHING_TO_COPY\0\u{1}ERROR_CODE_CLIPBOARD_ALREADY_HELD\0\u{2}\u{3}ERROR_CODE_ITEM_CHANGED\0")
 }
 
 nonisolated extension Kernova_V2_AbsenceReason: SwiftProtobuf._ProtoNameProviding {
@@ -4470,7 +4521,7 @@ nonisolated extension Kernova_V2_TypeDescriptor: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Kernova_V2_Representation: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Representation"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}storage\0\u{1}promised\0\u{3}size_estimate\0\u{1}name\0\u{b}reference\0\u{c}\u{6}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}storage\0\u{1}promised\0\u{3}size_estimate\0\u{1}name\0\u{2}\u{2}facts\0\u{b}reference\0\u{c}\u{6}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -4483,6 +4534,7 @@ nonisolated extension Kernova_V2_Representation: SwiftProtobuf.Message, SwiftPro
       case 3: try { try decoder.decodeSingularBoolField(value: &self.promised) }()
       case 4: try { try decoder.decodeSingularUInt64Field(value: &self.sizeEstimate) }()
       case 5: try { try decoder.decodeSingularBytesField(value: &self.name) }()
+      case 7: try { try decoder.decodeSingularMessageField(value: &self._facts) }()
       default: break
       }
     }
@@ -4508,6 +4560,9 @@ nonisolated extension Kernova_V2_Representation: SwiftProtobuf.Message, SwiftPro
     if !self.name.isEmpty {
       try visitor.visitSingularBytesField(value: self.name, fieldNumber: 5)
     }
+    try { if let v = self._facts {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -4517,6 +4572,7 @@ nonisolated extension Kernova_V2_Representation: SwiftProtobuf.Message, SwiftPro
     if lhs.promised != rhs.promised {return false}
     if lhs.sizeEstimate != rhs.sizeEstimate {return false}
     if lhs.name != rhs.name {return false}
+    if lhs._facts != rhs._facts {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -4524,6 +4580,50 @@ nonisolated extension Kernova_V2_Representation: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Kernova_V2_Representation.Storage: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STORAGE_UNSPECIFIED\0\u{1}STORAGE_INLINE\0\u{1}STORAGE_FILE\0\u{1}STORAGE_FOLDER\0")
+}
+
+nonisolated extension Kernova_V2_EntryFacts: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".EntryFacts"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}size\0\u{3}modification_time\0\u{1}mode\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.size) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._modificationTime) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.mode) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.size != 0 {
+      try visitor.visitSingularUInt64Field(value: self.size, fieldNumber: 1)
+    }
+    try { if let v = self._modificationTime {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    if self.mode != 0 {
+      try visitor.visitSingularUInt32Field(value: self.mode, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kernova_V2_EntryFacts, rhs: Kernova_V2_EntryFacts) -> Bool {
+    if lhs.size != rhs.size {return false}
+    if lhs._modificationTime != rhs._modificationTime {return false}
+    if lhs.mode != rhs.mode {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
 }
 
 nonisolated extension Kernova_V2_Item: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

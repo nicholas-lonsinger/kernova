@@ -7,6 +7,7 @@ import Foundation
 
 import KernovaFileTree
 import KernovaStaging
+import KernovaTreeTransfer
 import KernovaWire
 
 /// One clipboard end's hold on its platform's clipboard, in Kernova's terms: what the clipboard holds, read as facts;
@@ -188,23 +189,25 @@ public struct ClipboardHeldFlavor: Sendable {
 
 /// A file or folder a held item names.
 public struct ClipboardHeldFile: Sendable {
-    /// What it is, and the bytes a pull of it reads.
+    /// What it is, and what is known of it before it is pulled.
     public enum Kind: Sendable, Equatable {
-        case file(bytes: Int)
-        /// Its bytes estimated, every file in it counted.
-        case folder(estimatedBytes: Int)
+        /// A file on this side's volume, its entry as it stands at the read: its size is the bytes a pull reads.
+        case file(EntryFacts)
+        /// A folder on this side's volume, its own entry as it stands at the read, and the bytes of the files in it
+        /// estimated, every one counted.
+        case folder(EntryFacts, estimatedBytes: Int)
+        /// A file or folder produced only when pulled, nothing of it known until then.
+        case promised(isFolder: Bool)
     }
 
     /// The name the copy gave it.
     let name: String
     /// Its type.
     let type: TypeDescriptor
-    /// Whether it is a file or a folder, and its size.
+    /// What it is, and what is known of it.
     let kind: Kind
     /// Whether its type is an image's.
     let isImage: Bool
-    /// Whether it is produced only when pulled, its size unknown until then.
-    let promised: Bool
     /// Where the file or folder is served from.
     let route: ClipboardRoute
     /// Where its bytes are served from as bytes; nil for a folder, or a file produced only when pulled.
@@ -212,16 +215,27 @@ public struct ClipboardHeldFile: Sendable {
 
     /// A file or folder named `name`, of `type`, as `kind` says, served by `route`, its bytes by `contents`.
     public init(
-        name: String, type: TypeDescriptor, kind: Kind, isImage: Bool, promised: Bool, route: ClipboardRoute,
+        name: String, type: TypeDescriptor, kind: Kind, isImage: Bool, route: ClipboardRoute,
         contents: ClipboardRoute?
     ) {
         self.name = name
         self.type = type
         self.kind = kind
         self.isImage = isImage
-        self.promised = promised
         self.route = route
         self.contents = contents
+    }
+}
+
+extension ClipboardHeldFile.Kind {
+    /// What the entry `status` describes is, stated as a pull of it would declare it (``EntryFacts/init(_:)``): a
+    /// folder's files' bytes estimated by `estimate`; nil for anything but a regular file or a directory.
+    public static func onVolume(_ status: FileStatus, estimatingFolder estimate: () -> Int) -> Self? {
+        switch status.kind {
+        case .regular: .file(EntryFacts(status))
+        case .directory: .folder(EntryFacts(status), estimatedBytes: estimate())
+        default: nil
+        }
     }
 }
 
