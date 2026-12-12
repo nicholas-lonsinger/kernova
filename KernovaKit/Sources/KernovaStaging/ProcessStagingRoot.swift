@@ -16,11 +16,11 @@ import KernovaLogging
 import KernovaSynchronization
 
 /// What a staging root's process end and the next launch's reclaim go through when something outside the staging
-/// may name a file in what is left or goes: a pasteboard item never outlives the file it names, so every one whose
-/// file lands there is withdrawn.
+/// names what is left or goes: a pasteboard item never outlives the file it names, so every one whose file lands there
+/// is withdrawn; a filesystem mounted in a root is unmounted before the root goes.
 public protocol StagedContentRetirement: Sendable {
-    /// Exited processes' staging roots at `roots` are going: withdraws every item of the pasteboard whose file
-    /// lands there, then runs `remove`, both off the caller's stack. Called from any thread.
+    /// Exited processes' staging roots at `roots` are going: ends whatever outside the staging names them, then runs
+    /// `remove`, both off the caller's stack. Called from any thread.
     func retireAbandoned(_ roots: [URL], then remove: @escaping @Sendable () -> Void)
 
     /// This process is ending, leaving its staging at `root` for the next launch to reclaim: withdraws now every

@@ -256,8 +256,8 @@ var targets: [Target] = [
     .target(
         name: "KernovaFUSE",
         dependencies: [
-            "KernovaFileTree", "KernovaPlatformPOSIX", "KernovaStaging", "KernovaLogging", "KernovaSynchronization",
-            "CKernovaShims",
+            "KernovaFileTree", "KernovaPlatformPOSIX", "KernovaAgentRuntime", "KernovaStaging", "KernovaLogging",
+            "KernovaSynchronization", "CKernovaShims",
         ],
         swiftSettings: sharedSwiftSettings
     ),
