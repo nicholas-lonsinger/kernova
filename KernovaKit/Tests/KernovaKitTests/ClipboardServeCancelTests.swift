@@ -236,10 +236,13 @@ struct ClipboardServeCancelTests {
         let end = try await hostEnd(pasteboard, reporter: reporter, clock: clock, link: link)
         let token = try await copy([[(type: .string, data: Data("one".utf8))]], on: pasteboard, link: link)
         let request = Self.request(token, item: 0)
-        for pull in [Self.pull(1), Self.pull(3)] { _ = try await BlockingCall { end.content(pull, request) }.returned() }
+        for pull in [Self.pull(1), Self.pull(3)] {
+            _ = try await BlockingCall { end.content(pull, request) }.returned()
+        }
         try await drainMainQueue()
 
-        end.deliver(.serveEnded(.clipboard, Self.pull(1), request, .closed(.resetByPeer(WireError(.cancelled)))), on: link)
+        end.deliver(
+            .serveEnded(.clipboard, Self.pull(1), request, .closed(.resetByPeer(WireError(.cancelled)))), on: link)
         end.deliver(
             .serveEnded(.clipboard, Self.pull(3), request, .closed(.resetByPeer(WireError(.itemChanged)))), on: link)
         // The run ends at its idle gap, failed.

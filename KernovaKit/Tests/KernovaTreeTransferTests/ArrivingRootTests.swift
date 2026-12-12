@@ -87,7 +87,9 @@ struct ArrivingRootTests {
         for declared: UInt64 in [4, 6] {
             let landing = try Landing(kernelContainment: false)
             let receiver = try arriving(landing, size: 5)
-            let result = Result { () throws(TreeWriteFailure) in try receiver.receive(Self.fileContainer(size: declared)) }
+            let result = Result { () throws(TreeWriteFailure) in
+                try receiver.receive(Self.fileContainer(size: declared))
+            }
             #expect(result.failure?.reason == .container(.rootSizeChanged(declared: declared, expected: 5)))
             #expect(result.failure?.wireError.code == .itemChanged)
             #expect(result.failure?.wireError.item.path == [Data("r".utf8)])

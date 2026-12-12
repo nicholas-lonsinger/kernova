@@ -47,14 +47,17 @@ struct ClipboardHeldPullTests {
             Issue.record("a hold heard the end of an attempt it let go of")
         }
         let (id1, order1) = try await link.order(1)
-        #expect(try await link.sink(.begin(id1, order1, Self.representation), .bytes(id1, Self.container(content))) == nil)
+        #expect(
+            try await link.sink(.begin(id1, order1, Self.representation), .bytes(id1, Self.container(content))) == nil)
         #expect(offer.pasteRoom.bytes == Self.ceiling - UInt64(Self.size))
         first.cancel()
         #expect(link.cancelled.withLock { $0 } == [id1])
 
         // Read again before the sink handled the first attempt's abort, whose end follows it.
         let heard = Locked<[URL?]>([])
-        let second = offer.pullFile(item: 0, representation: 0, arrival: nil) { url in heard.withLock { $0.append(url) } }
+        let second = offer.pullFile(item: 0, representation: 0, arrival: nil) { url in
+            heard.withLock { $0.append(url) }
+        }
         try await link.abort(id1)
         offer.ended(id1, .closed(.resetLocally(WireError(.cancelled))))
 
