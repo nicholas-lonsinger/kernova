@@ -11,8 +11,8 @@ public struct ItemFeatureAvailability: Sendable, Equatable {
     /// ITEM_TRANSFER: whether this side pulls and serves offered items; available only where item adapters
     /// serve them.
     public var itemTransfer: Availability<NoParams>
-    /// CLIPBOARD.
-    var clipboard: Availability<NoParams>
+    /// CLIPBOARD, with what this side's clipboard takes of the far side's offers.
+    var clipboard: Availability<ClipboardOffer>
     /// DROP.
     var drop: Availability<NoParams>
     /// DRAG.
@@ -25,7 +25,7 @@ public struct ItemFeatureAvailability: Sendable, Equatable {
 
     /// Creates an availability.
     public init(
-        itemTransfer: Availability<NoParams>, clipboard: Availability<NoParams>, drop: Availability<NoParams>,
+        itemTransfer: Availability<NoParams>, clipboard: Availability<ClipboardOffer>, drop: Availability<NoParams>,
         drag: Availability<NoParams>
     ) {
         self.itemTransfer = itemTransfer
@@ -37,24 +37,12 @@ public struct ItemFeatureAvailability: Sendable, Equatable {
     /// The features that offer items over ITEM_TRANSFER, each one of this availability's entries.
     public static let offering: Set<FeatureID> = [.clipboard, .drop, .drag]
 
-    /// The entry of `feature`, one of `offering`; nil for any other feature, and setting one changes nothing.
-    public subscript(offering feature: FeatureID) -> Availability<NoParams>? {
-        get {
-            switch feature {
-            case .clipboard: clipboard
-            case .drop: drop
-            case .drag: drag
-            default: nil
-            }
-        }
-        set {
-            guard let newValue else { return }
-            switch feature {
-            case .clipboard: clipboard = newValue
-            case .drop: drop = newValue
-            case .drag: drag = newValue
-            default: break
-            }
+    /// Serves `entry`'s feature as it says.
+    public mutating func set(_ entry: ItemFeatureEntry) {
+        switch entry {
+        case .clipboard(let availability): clipboard = availability
+        case .drop(let availability): drop = availability
+        case .drag(let availability): drag = availability
         }
     }
 
@@ -64,18 +52,38 @@ public struct ItemFeatureAvailability: Sendable, Equatable {
     /// moves their bytes, is.
     func advertised(by role: PeerRole) -> ItemFeatureAvailability {
         var advertised = self
-        let offering: Availability<NoParams>?
         switch (role, itemTransfer) {
-        case (.systemPeer, _): offering = .absent(.notServedByRole, debugDetail: "")
-        case (_, .absent(let reason, let detail)): offering = .absent(reason, debugDetail: detail)
-        case (_, .available): offering = nil
-        }
-        if let offering {
-            advertised.clipboard = offering
-            advertised.drop = offering
-            advertised.drag = offering
+        case (.systemPeer, _): advertised.setAbsent(.notServedByRole, debugDetail: "")
+        case (_, .absent(let reason, let detail)): advertised.setAbsent(reason, debugDetail: detail)
+        case (_, .available): break
         }
         return advertised
+    }
+
+    /// Every feature that offers items absent for `reason`.
+    private mutating func setAbsent(_ reason: AbsenceReason, debugDetail: String) {
+        clipboard = .absent(reason, debugDetail: debugDetail)
+        drop = .absent(reason, debugDetail: debugDetail)
+        drag = .absent(reason, debugDetail: debugDetail)
+    }
+}
+
+/// A feature that offers items, and the availability a side serves it with.
+public enum ItemFeatureEntry: Sendable, Equatable {
+    /// CLIPBOARD, with what the side's clipboard takes of the far side's offers.
+    case clipboard(Availability<ClipboardOffer>)
+    /// DROP.
+    case drop(Availability<NoParams>)
+    /// DRAG.
+    case drag(Availability<NoParams>)
+
+    /// The feature.
+    public var feature: FeatureID {
+        switch self {
+        case .clipboard: .clipboard
+        case .drop: .drop
+        case .drag: .drag
+        }
     }
 }
 
@@ -103,16 +111,16 @@ struct ItemMachines: Sendable {
         self.role = role
     }
 
-    /// This side serves `feature`, one of `ItemFeatureAvailability.offering`, as `availability` says from now on.
-    mutating func setAvailability(_ availability: Availability<NoParams>, of feature: FeatureID) {
-        served[offering: feature] = availability
+    /// This side serves `entry`'s feature as it says from now on; its advert changes only where what it says does.
+    mutating func setAvailability(_ entry: ItemFeatureEntry) {
+        var served = served
+        served.set(entry)
+        guard served != self.served else { return }
+        self.served = served
         let advertised = served.advertised(by: role)
-        switch feature {
-        case .clipboard: clipboard.availability = advertised.clipboard
-        case .drop: drop.availability = advertised.drop
-        case .drag: drag.availability = advertised.drag
-        default: return assertionFailure("\(feature) offers no items")
-        }
+        clipboard.availability = advertised.clipboard
+        drop.availability = advertised.drop
+        drag.availability = advertised.drag
         advertChanged = true
     }
 

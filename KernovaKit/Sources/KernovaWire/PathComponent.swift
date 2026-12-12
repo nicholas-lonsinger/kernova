@@ -19,7 +19,7 @@ public enum PathComponent {
     }
 
     /// The name of an item that has none the protocol carries: `Untitled`, with `extension` when there is one.
-    public static func untitled(extension: String?) -> String {
+    static func untitled(extension: String?) -> String {
         `extension`.map { "Untitled.\($0)" } ?? "Untitled"
     }
 }

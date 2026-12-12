@@ -21,9 +21,6 @@ final class FakeDragPasteboard: ClipboardReadPasteboard, Sendable {
 
     var changeCount: Int { state.withLock { $0.changeCount } }
     var items: [any ClipboardPasteboardItemReading] { state.withLock { $0.items } }
-    /// The watcher reads no promise off the drag pasteboard; the catcher's drop
-    /// reads them.
-    @MainActor var filePromiseReceivers: [any FilePromiseReceiving] { [] }
     /// The grants a read of the drag's file URLs is held in, which reading takes none of.
     let fileGrants = FakeSandbox().fileGrants
 

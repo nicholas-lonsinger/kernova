@@ -465,6 +465,17 @@ public struct PowerOffer: Sendable, Equatable {
     }
 }
 
+/// What a side's clipboard takes of the far side's offers: the `ClipboardCapability` it advertises.
+public struct ClipboardOffer: Sendable, Equatable {
+    /// Why the far side's files are not published on this side's clipboard; nil where they are.
+    public var filesAbsence: ClipboardFilesAbsence?
+
+    /// Creates an offer.
+    public init(filesAbsence: ClipboardFilesAbsence? = nil) {
+        self.filesAbsence = filesAbsence
+    }
+}
+
 /// What a peer's installer accepts, and the payload its install rejected.
 public struct UpdateOffer: Sendable, Equatable {
     /// The formats it installs.

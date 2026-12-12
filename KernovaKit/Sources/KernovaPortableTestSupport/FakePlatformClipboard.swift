@@ -232,7 +232,9 @@ struct MIMEClipboardVocabulary: ClipboardTypeVocabulary {
     /// The vocabulary.
     init() {}
 
-    var publishesFiles: Bool { true }
+    var filesAbsence: ClipboardFilesAbsence? { nil }
+
+    var carriesBytesBesideFiles: Bool { true }
 
     var carriesSeveralItems: Bool { true }
 

@@ -273,6 +273,9 @@ public enum ClipboardRefusalValue: Sendable, Equatable {
     /// Something on its side asked its clipboard for the far side's published offer, and the clipboard did not take
     /// the bytes: the asker got nothing.
     case offerAskRefused
+    /// It published the far side's offer without its `count` files, or, of files alone, nothing: its clipboard
+    /// publishes no files, for `absence`.
+    case offerFilesNotPublished(count: Int, absence: ClipboardFilesAbsence)
 
     /// A peer's `ClipboardRefusal`; nil for one the schema has reset `MALFORMED_MESSAGE`.
     init?(_ wire: Kernova_V2_ClipboardRefusal) {
@@ -285,7 +288,10 @@ public enum ClipboardRefusalValue: Sendable, Equatable {
         case .offerTooLarge: self = .offerTooLarge(limitBytes: limit)
         case .offerNotPublished: self = .offerNotPublished
         case .offerAskRefused: self = .offerAskRefused
-        case .copyItemsSkipped, .offerFilesLeftOut, .unspecified, .UNRECOGNIZED: return nil
+        case .offerFilesNotPublished where count > 0:
+            guard let absence = ClipboardFilesAbsence(wire.filesAbsence) else { return nil }
+            self = .offerFilesNotPublished(count: count, absence: absence)
+        case .copyItemsSkipped, .offerFilesLeftOut, .offerFilesNotPublished, .unspecified, .UNRECOGNIZED: return nil
         }
     }
 
@@ -309,8 +315,45 @@ public enum ClipboardRefusalValue: Sendable, Equatable {
             wire.kind = .offerNotPublished
         case .offerAskRefused:
             wire.kind = .offerAskRefused
+        case .offerFilesNotPublished(let count, let absence):
+            wire.kind = .offerFilesNotPublished
+            wire.count = UInt32(clamping: count)
+            wire.filesAbsence = absence.wire
         }
         return wire
+    }
+}
+
+extension ClipboardFilesAbsence {
+    /// The absence `wire` names; nil for `FILES_ABSENCE_UNSPECIFIED`, files published, and a value of a later schema.
+    init?(_ wire: Kernova_V2_ClipboardCapability.FilesAbsence) {
+        switch wire {
+        case .fuseMissing: self = .fuseMissing
+        case .mountFailed: self = .mountFailed
+        case .unspecified, .UNRECOGNIZED: return nil
+        }
+    }
+
+    var wire: Kernova_V2_ClipboardCapability.FilesAbsence {
+        switch self {
+        case .fuseMissing: .fuseMissing
+        case .mountFailed: .mountFailed
+        }
+    }
+}
+
+extension ClipboardOffer {
+    /// The advertised `ClipboardCapability`.
+    var params: Data {
+        var capability = Kernova_V2_ClipboardCapability()
+        capability.filesAbsence = filesAbsence?.wire ?? .unspecified
+        return capability.encoded
+    }
+
+    /// Decodes a side's `ClipboardCapability` params; nil when they do not decode.
+    public init?(params: Data) {
+        guard let capability = try? Kernova_V2_ClipboardCapability(serializedBytes: params) else { return nil }
+        self.init(filesAbsence: ClipboardFilesAbsence(capability.filesAbsence))
     }
 }
 

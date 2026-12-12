@@ -112,6 +112,8 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
     private var dropFilesSwitch = NSSwitch()
     private var clipboardSwitch = NSSwitch()
     private var clipboardPassthroughSwitch = NSSwitch()
+    /// Why the guest takes no files copied on this Mac, while its agent says so.
+    private var clipboardFilesNote: GroupedFormStateNote?
 
     // Remembered USB accessories
     private var pairingListStack = NSStackView()
@@ -282,7 +284,10 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
             [.body("Shares the clipboard between this Mac and the guest.")]
         case .linux:
             [
-                .body("Shares text and images between this Mac and the guest. Files don't cross."),
+                .body("Shares text, images and files between this Mac and the guest."),
+                .body(
+                    "The guest pastes files copied on this Mac from a folder the guest agent mounts with FUSE, which needs the guest\u{2019}s fuse3 package. Each file or folder is sent from this Mac when the guest first opens it, and the paste waits until all of it has arrived. As with a copy in Files, the guest is offered the files and their paths, so an image file pastes as a file, not as its picture."
+                ),
                 .body(
                     "Needs a GNOME desktop, and the session agent installed for the user logged in to it at the guest's screen."
                 ),
@@ -361,14 +366,18 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
             Self.installPromptDisabledCaption,
             shownWhen: { [weak self] in self?.viewModel.agentInstallPromptDisabled ?? false })
         installReminderOverrideCaption = overrideCaption
+        let filesNote = GroupedFormStateNote(content: { [weak self] in self?.instance.clipboardFilesAbsence?.reason })
+        clipboardFilesNote = filesNote
         let rows: [NSView] = [
             makeGroupedFormCardRow(
                 "Forward guest logs", control: logForwardingSwitch, info: Self.logForwardingInfo(for: guestOS)),
             // Passthrough rides on sharing — it goes inert when sharing is off —
             // so it nests as a sub-option rather than an equal sibling toggle.
             makeGroupedFormSubOptionGroup(
-                primary: makeGroupedFormCardRow(
-                    "Clipboard sharing", control: clipboardSwitch, info: Self.clipboardSharingInfo(for: guestOS)),
+                primary: GroupedFormNotedRow(
+                    makeGroupedFormCardRow(
+                        "Clipboard sharing", control: clipboardSwitch, info: Self.clipboardSharingInfo(for: guestOS)),
+                    notes: [filesNote]),
                 subOption: makeGroupedFormCardRow(
                     "Automatic clipboard passthrough", control: clipboardPassthroughSwitch,
                     info: Self.passthroughInfoParagraphs)),
@@ -403,6 +412,7 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
             isAvailable(VMConfigurationKeyRegistry.clipboardSharing, writing: String(!shares)),
             control: clipboardSwitch)
         let passthroughOn = instance.configuration.clipboardPassthroughEnabled
+        clipboardFilesNote?.refresh()
         clipboardPassthroughSwitch.state = passthroughOn ? .on : .off
         applyGroupedFormRowEnabled(
             isAvailable(VMConfigurationKeyRegistry.clipboardPassthrough, writing: String(!passthroughOn)),

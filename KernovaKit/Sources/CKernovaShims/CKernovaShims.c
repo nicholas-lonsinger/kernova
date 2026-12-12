@@ -83,6 +83,7 @@ uint64_t kernova_monotonic_nanoseconds(void) {
 
 #if defined(__linux__)
 #include <errno.h>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <linux/vm_sockets.h>
@@ -159,5 +160,39 @@ long kernova_list_xattr(int descriptor, char *names, size_t size) {
 
 long kernova_get_xattr(int descriptor, const char *name, void *value, size_t size) {
     return (long)syscall(SYS_fgetxattr, descriptor, name, value, size);
+}
+
+long kernova_receive_descriptor(int socket, int *descriptor) {
+    char byte;
+    struct iovec vector = {.iov_base = &byte, .iov_len = 1};
+    union {
+        struct cmsghdr header;
+        char space[CMSG_SPACE(sizeof(int))];
+    } control;
+    struct msghdr message;
+    memset(&message, 0, sizeof message);
+    message.msg_iov = &vector;
+    message.msg_iovlen = 1;
+    message.msg_control = control.space;
+    message.msg_controllen = sizeof control.space;
+    *descriptor = -1;
+    ssize_t count;
+    do {
+        count = recvmsg(socket, &message, MSG_DONTWAIT | MSG_CMSG_CLOEXEC);
+    } while (count < 0 && errno == EINTR);
+    if (count < 0) {
+        return -1;
+    }
+    for (struct cmsghdr *header = CMSG_FIRSTHDR(&message); header != NULL; header = CMSG_NXTHDR(&message, header)) {
+        if (header->cmsg_level == SOL_SOCKET && header->cmsg_type == SCM_RIGHTS
+            && header->cmsg_len >= CMSG_LEN(sizeof(int))) {
+            memcpy(descriptor, CMSG_DATA(header), sizeof(int));
+        }
+    }
+    return (long)count;
+}
+
+int kernova_pipe_close_on_exec(int ends[2]) {
+    return pipe2(ends, O_CLOEXEC);
 }
 #endif

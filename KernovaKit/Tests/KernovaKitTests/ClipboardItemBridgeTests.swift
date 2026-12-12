@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import KernovaClipboardItems
-import KernovaStaging
 import KernovaSynchronization
 import KernovaTestSupport
 import KernovaWire
@@ -18,62 +17,6 @@ struct ClipboardItemBridgeTests {
     private let scratch = TestScratchDirectory(prefix: "item-bridge")
     private let concealedType = NSPasteboard.PasteboardType(ClipboardSnapshotPolicy.concealedMarkerUTI)
     private let pngBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
-
-    /// Serves a destination's pulls from the source's offer, landing a file or
-    /// folder as a receiver does: under the offer's name, in its staging root.
-    private final class OfferPuller: ClipboardItemPulling {
-        let source: ClipboardLocalOffer
-        let items: [OfferedItem]
-        let stagingRoot: ProcessStagingRoot
-        /// Where a serve that never ends fails the test.
-        private let waits = OffTaskWaits()
-
-        @MainActor
-        init(source: ClipboardLocalOffer, stagingRoot: ProcessStagingRoot) {
-            self.source = source
-            self.items = source.items
-            self.stagingRoot = stagingRoot
-        }
-
-        func pullBytes(item: Int, representation: Int, completion: @escaping @Sendable (Data?) -> Void) {
-            serve(item, representation) { served in
-                guard case .bytes(let data)? = served else { return completion(nil) }
-                completion(data)
-            }
-        }
-
-        func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void) {
-            let name = String(decoding: items[item].representations[representation].name, as: UTF8.self)
-            let destination = stagingRoot.url.appendingPathComponent(name)
-            serve(item, representation) { served in
-                switch served {
-                case .file(let url)?, .folder(let url)?:
-                    let copied = (try? FileManager.default.copyItem(at: url, to: destination)) != nil
-                    completion(copied ? destination : nil)
-                default:
-                    completion(nil)
-                }
-            }
-        }
-
-        /// Serves on the main actor, completing from there rather than on the
-        /// paste's thread.
-        private func serve(
-            _ item: Int, _ representation: Int,
-            then completion: @escaping @Sendable (ClipboardServedRepresentation?) -> Void
-        ) {
-            let (source, waits) = (self.source, waits)
-            Task { @MainActor in
-                var served: ClipboardServedRepresentation?
-                await waits.run {
-                    do {
-                        served = try await source.served(item: item, representation: representation)
-                    } catch is ClipboardServeError {}
-                }
-                completion(served)
-            }
-        }
-    }
 
     /// Completes every pull with `bytes`, counting the pulls it was asked to
     /// start.
@@ -92,26 +35,6 @@ struct ClipboardItemBridgeTests {
         func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void) {
             starts.withLock { $0 += 1 }
             completion(nil)
-        }
-    }
-
-    /// One publication onto a fresh destination, with what it promised.
-    private struct Published {
-        let destination: FakePasteboard
-        let registry: LazyClipboardProviderRegistry
-        let landing: URL
-
-        /// Fires item `item`'s provider for `type` as a paste does, off the
-        /// main actor so the pull can reach it.
-        func paste(_ type: NSPasteboard.PasteboardType, item: Int = 0) async throws -> Data? {
-            let destination = self.destination
-            return try await offCooperativePool { destination.invokeProvider(forType: type, itemIndex: item) }
-        }
-
-        /// The file a paste of item `item`'s `public.file-url` lands.
-        func pasteFile(item: Int = 0) async throws -> URL? {
-            guard let data = try await paste(.fileURL, item: item) else { return nil }
-            return URL(string: String(decoding: data, as: UTF8.self))
         }
     }
 
@@ -147,33 +70,12 @@ struct ClipboardItemBridgeTests {
             vocabulary: PasteboardTypeVocabulary())
     }
 
-    /// `source`'s offer published whole on a fresh destination.
-    private func publish(_ source: ClipboardLocalOffer) throws -> Published {
-        let stagingRoot = TestStagingRoot().root
-        try stagingRoot.claim()
-        let destination = FakePasteboard()
-        let registry = LazyClipboardProviderRegistry()
-        let publisher = ClipboardPasteboardPublisher(pasteboard: destination, providerRegistry: registry)
-        guard
-            case .publish(let publication, filesLeftOut: 0) = Self.plan(
-                source.items, puller: OfferPuller(source: source, stagingRoot: stagingRoot))
-        else { throw TestFailure("the offer is not published whole") }
-        let written = publisher.publish(publication, onReleased: {})
-        #expect(written)
-        return Published(destination: destination, registry: registry, landing: stagingRoot.url)
-    }
-
     /// An INLINE representation of `uti`, its size unknown.
     private static func inline(_ uti: String) -> Representation {
         var representation = Representation()
         representation.type = TypeDescriptor(appleUTI: uti)
         representation.storage = .inline
         return representation
-    }
-
-    private func single(_ source: ClipboardLocalOffer) -> [Representation] {
-        #expect(source.items.count == 1)
-        return source.items.first?.representations ?? []
     }
 
     // MARK: - Text and images

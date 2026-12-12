@@ -31,6 +31,32 @@ enum X11FileList {
         }
     }
 
+    /// The list naming `paths`, absolute paths: each a `file:` URI of its path, every byte but `/` and RFC 3986's
+    /// unreserved characters percent-encoded, and each line ended by CRLF.
+    static func list(naming paths: [[UInt8]]) -> Data {
+        var list = Data()
+        for path in paths {
+            list += Array("file://".utf8)
+            for byte in path {
+                if byte == slash || isUnreserved(byte) {
+                    list.append(byte)
+                } else {
+                    let hex = Array("0123456789ABCDEF".utf8)
+                    list += [UInt8(ascii: "%"), hex[Int(byte >> 4)], hex[Int(byte & 0x0F)]]
+                }
+            }
+            list += [carriageReturn, lineFeed]
+        }
+        return list
+    }
+
+    private static func isUnreserved(_ byte: UInt8) -> Bool {
+        switch byte {
+        case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x2D, 0x2E, 0x5F, 0x7E: true
+        default: false
+        }
+    }
+
     /// The URIs `list` holds, in its order. A line is a URI unless it begins with `#`: past the ASCII whitespace that
     /// leads it, up to a CR or the line's end, less the whitespace that trails it; an empty one is skipped.
     static func entries(_ list: Data) -> [Entry] {

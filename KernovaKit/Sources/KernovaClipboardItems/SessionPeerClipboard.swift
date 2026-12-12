@@ -20,7 +20,7 @@ import KernovaWire
 @MainActor
 public final class SessionPeerClipboard {
     /// The label of the clipboard staging an agent's end lands in, and its clipboard calls its own copies in under.
-    public static let stagingLabel = "agent"
+    static let stagingLabel = "agent"
 
     /// The guest's clipboard end.
     public let end: ClipboardEnd<ClipboardGuest>
@@ -30,6 +30,8 @@ public final class SessionPeerClipboard {
 
     /// The paste ceiling the host's policy sets: what the end's publishes and pulls read, from any thread.
     private let pasteCeiling: Locked<Int>
+    /// What CLIPBOARD advertises this side's clipboard takes of the host's offers, as its vocabulary says.
+    private nonisolated let offer: ClipboardOffer
     private let logger: KernovaLogger
 
     /// A clipboard over `clipboard`, landing the host's representations under `stagingRoot` and logging through
@@ -40,6 +42,7 @@ public final class SessionPeerClipboard {
         pasteCeiling: Int = ClipboardPasteLimit.defaultBytes, logger: KernovaLogger
     ) {
         self.logger = logger
+        offer = ClipboardOffer(filesAbsence: clipboard.vocabulary.filesAbsence)
         let ceiling = Locked(pasteCeiling)
         self.pasteCeiling = ceiling
         end = ClipboardEnd(
@@ -57,12 +60,17 @@ public final class SessionPeerClipboard {
         onEvent?(event)
     }
 
-    /// CLIPBOARD's owner on the session peer's connection, calling into it through `calls`.
+    /// CLIPBOARD's owner on the session peer's connection, calling into it through `calls`. Each time the connection
+    /// can use CLIPBOARD, it reports CLIPBOARD available with what this side's clipboard takes of the host's offers.
     nonisolated public func owner(calls: PeerItemCalls) -> ItemFeatureOwner<Void> {
         let end = end
         let link = AgentClipboardLink(calls: calls)
+        let offer = offer
         return ItemFeatureOwner(
-            usable: { usable in end.linkChanged(usable == nil ? nil : link) },
+            usable: { usable in
+                if usable != nil { calls.report(.clipboard(.available(offer))) }
+                end.linkChanged(usable == nil ? nil : link)
+            },
             events: { _, event in end.deliver(event, on: link) },
             content: { id, request, _ in end.content(id, request) },
             policy: { [weak self] policy in self?.apply(policy) })

@@ -185,16 +185,16 @@ struct ClipboardOffers: Sendable {
     static let feature = FeatureID.clipboard
 
     /// What it advertises.
-    var availability: Availability<NoParams>
+    var availability: Availability<ClipboardOffer>
 
     /// A machine advertising `availability`.
-    init(availability: Availability<NoParams>) {
+    init(availability: Availability<ClipboardOffer>) {
         self.availability = availability
     }
 
     /// The `ClipboardCapability` advert, or the absence.
     var localAdvert: LocalAdvert {
-        FeatureDescriptor.clipboard.advert(Availability(availability) { _ in Data() })
+        FeatureDescriptor.clipboard.advert(Availability(availability) { $0.params })
     }
 
     /// Resets every clipboard offer once CLIPBOARD is not usable.

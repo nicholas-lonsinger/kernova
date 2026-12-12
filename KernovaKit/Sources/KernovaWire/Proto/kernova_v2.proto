@@ -920,6 +920,13 @@ message EndRecord {
 
 // FeatureAdvert.params for CLIPBOARD, both sides.
 message ClipboardCapability {
+  // Why the far side's files are not published on this side's clipboard.
+  enum FilesAbsence {
+    FILES_ABSENCE_UNSPECIFIED = 0;     // they are published
+    FILES_ABSENCE_FUSE_MISSING = 1;    // a Linux peer: `fusermount3`, which mounts the folder they are pasted from, is not installed
+    FILES_ABSENCE_MOUNT_FAILED = 2;    // a Linux peer: the folder they are pasted from could not be mounted
+  }
+  FilesAbsence files_absence = 1;
 }
 
 // FeaturePolicy.params for CLIPBOARD. Sharing on or off is
@@ -950,14 +957,18 @@ message ClipboardRefusal {
     KIND_OFFER_TOO_LARGE = 4;       // it published nothing of the host's offer, whose files are over `limit`, its paste ceiling
     KIND_OFFER_NOT_PUBLISHED = 5;   // its clipboard did not take the host's offer
     KIND_OFFER_ASK_REFUSED = 6;     // something in the peer asked its clipboard for the host's published offer, and the clipboard did not take the bytes: the asker got nothing
+    KIND_OFFER_FILES_NOT_PUBLISHED = 7;  // it published the host's offer without its `count` files, or, of files alone, nothing: its clipboard publishes no files, as `files_absence` says
   }
   Kind kind = 1;
-  // COPY_ITEMS_SKIPPED and OFFER_FILES_LEFT_OUT: at least 1, else the OPEN is
-  // reset MALFORMED_MESSAGE. 0 on every other kind.
+  // COPY_ITEMS_SKIPPED, OFFER_FILES_LEFT_OUT and OFFER_FILES_NOT_PUBLISHED: at
+  // least 1, else the OPEN is reset MALFORMED_MESSAGE. 0 on every other kind.
   uint32 count = 2;
   // OFFER_FILES_LEFT_OUT and OFFER_TOO_LARGE: the paste ceiling, in bytes. 0
   // on every other kind.
   uint64 limit = 3;
+  // OFFER_FILES_NOT_PUBLISHED: why, anything but UNSPECIFIED, else the OPEN is
+  // reset MALFORMED_MESSAGE. UNSPECIFIED on every other kind.
+  ClipboardCapability.FilesAbsence files_absence = 4;
 }
 
 // FeatureAdvert.params for DROP, both sides.

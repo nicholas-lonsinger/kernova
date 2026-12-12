@@ -110,7 +110,7 @@ package enum SharedInput: Sendable {
     /// The answer to a take of this side's drag.
     case dragTake(DragTakeID, DragTakeAnswer)
     /// An item feature's owner reports the feature's availability from now on.
-    case itemFeature(FeatureID, Availability<NoParams>)
+    case itemFeature(ItemFeatureEntry)
     /// The policy changed: every machine hears it, then that usability may have changed.
     case policyChanged
 }
@@ -285,8 +285,8 @@ package struct Endpoint<Role: RoleMachines>: Sendable {
             items.handle(input, connection: &connection)
         case .dragTake(let id, let answer):
             items.answer(id, answer, connection: &connection)
-        case .itemFeature(let feature, let availability):
-            items.setAvailability(availability, of: feature)
+        case .itemFeature(let entry):
+            items.setAvailability(entry)
         case .policyChanged:
             policyChanged()
         }

@@ -61,7 +61,7 @@ public final class PeerAgentRuntime: Sendable {
         var power: Availability<PowerOffer>
         var update: Availability<UpdateOffer>
         /// Each item feature's availability its owner last reported, over what the item adapters serve.
-        var itemFeatures: [FeatureID: Availability<NoParams>] = [:]
+        var itemFeatures: [FeatureID: ItemFeatureEntry] = [:]
         var timer = TimerSlot()
         var closeCompletions: [@Sendable () -> Void] = []
         var items = ItemRequests<ConnectionGeneration>()
@@ -225,10 +225,10 @@ public final class PeerAgentRuntime: Sendable {
         queue.async { [self] in state.withLock { $0.driver }?.handle(.dragTake(id, answer)) }
     }
 
-    /// Advertises `feature`, a feature that offers items, as `availability` says, on the current connection and every
+    /// Advertises `entry`'s feature, a feature that offers items, as it says, on the current connection and every
     /// later one, in place of what the item adapters serve.
-    public func reportAvailability(_ availability: Availability<NoParams>, of feature: FeatureID) {
-        report(.itemFeature(feature, availability))
+    public func reportAvailability(_ entry: ItemFeatureEntry) {
+        report(.itemFeature(entry))
     }
 
     private static var connectionEnded: WireError { ItemRequests<ConnectionGeneration>.connectionEnded }
@@ -306,7 +306,7 @@ public final class PeerAgentRuntime: Sendable {
             var configuration = unledgered
             configuration.powerLedger = ledger
             configuration.items = ItemAdapters.availability(registry.items)
-            for (feature, availability) in itemFeatures { configuration.items[offering: feature] = availability }
+            for entry in itemFeatures.values { configuration.items.set(entry) }
             let driver = ConnectionDriver(
                 endpoint: PeerEndpoint(configuration, generation: generation, now: scheduler.now), stream: stream,
                 scheduler: scheduler, logger: logger, handlers: driverHandlers(generation))
@@ -405,7 +405,7 @@ public final class PeerAgentRuntime: Sendable {
                 switch input {
                 case .power(.availability(let availability)): state.power = availability
                 case .update(.availability(let availability)): state.update = availability
-                case .itemFeature(let feature, let availability): state.itemFeatures[feature] = availability
+                case .itemFeature(let entry): state.itemFeatures[entry.feature] = entry
                 case .power, .update, .logs, .items, .dragTake, .itemCommand, .peerState: break
                 }
                 return state.driver

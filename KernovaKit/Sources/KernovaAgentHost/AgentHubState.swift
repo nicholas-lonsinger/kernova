@@ -183,9 +183,16 @@ struct AgentHubState: Sendable {
             power: provision(ignoringApps: false, features: features),
             powerIgnoringApps: provision(ignoringApps: true, features: features),
             routing: power.progress, consolePeers: consolePeers,
+            clipboardFilesAbsence: consolePeers[.clipboard].flatMap { clipboardFilesAbsence(of: $0) },
             inBandUpdatesWithheld: ordered.contains {
                 BundledPayload.bundle(from: bundles, for: $0.claim).map { $0.offered == nil } ?? false
             }, attachment: attachment?.tag)
+    }
+
+    /// Why `handle`'s peer does not publish the host's files, as its CLIPBOARD advert says.
+    private func clipboardFilesAbsence(of handle: PeerHandle) -> ClipboardFilesAbsence? {
+        guard case .available(let params)? = connections[handle]?.peer?.features?[.clipboard] else { return nil }
+        return ClipboardOffer(params: params)?.filesAbsence
     }
 
     /// The merged POWER entry for a shutdown, without waiting for apps when `ignoringApps`: the first candidate

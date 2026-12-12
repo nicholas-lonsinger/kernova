@@ -16,6 +16,12 @@ enum XDGDirectories {
         baseDirectory("XDG_CACHE_HOME", underHome: ".cache", environment)
     }
 
+    /// `XDG_RUNTIME_DIR`; nil when it is unset or relative, which the XDG Base Directory specification says to
+    /// ignore.
+    static func runtimeDirectory(environment: [String: String]) -> String? {
+        environment["XDG_RUNTIME_DIR"].flatMap { $0.hasPrefix("/") ? $0 : nil }
+    }
+
     /// The base directory `variable` names, or else `name` in the home directory; nil with neither set. A relative
     /// value of either is ignored, as the XDG Base Directory specification says.
     private static func baseDirectory(

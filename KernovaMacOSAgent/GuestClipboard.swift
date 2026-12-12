@@ -47,7 +47,8 @@ final class GuestClipboard {
             if case .disabled = activity { activity = .enabled }
         case .readEnded(_, .offered):
             activity = .offeredToHost
-        case .published(.written), .published(.writtenWithoutFiles):
+        case .published(.written), .published(.writtenWithoutFiles),
+            .published(.filesNotPublished(_, _, written: true)):
             activity = .offeredFromHost
         case .served:
             activity = .sentToHost

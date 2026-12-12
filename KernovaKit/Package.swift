@@ -137,7 +137,7 @@ var targets: [Target] = [
             "KernovaAgentInstall", "KernovaPlatformLinux", "KernovaAgentRuntime", "KernovaAgentCore", "KernovaDBus",
             "KernovaDigest", "KernovaLogging", "KernovaSynchronization", "KernovaWire", "KernovaConsole",
             "KernovaItemTransfer", "KernovaFileTree", "KernovaX11Clipboard", "KernovaClipboardItems", "KernovaStaging",
-            "CKernovaAgentVersion",
+            "KernovaFUSE", "CKernovaAgentVersion",
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -155,7 +155,7 @@ var targets: [Target] = [
     // and Linux.
     .target(
         name: "KernovaPlatformPOSIX",
-        dependencies: ["KernovaAgentRuntime", "KernovaSynchronization"],
+        dependencies: ["KernovaAgentRuntime", "KernovaSynchronization", "CKernovaShims"],
         swiftSettings: sharedSwiftSettings
     ),
     // Trees walked and changed through descriptors, one name at a time: the
@@ -250,6 +250,17 @@ var targets: [Target] = [
         ],
         swiftSettings: sharedSwiftSettings
     ),
+    // A read-only filesystem served over the kernel's FUSE protocol: the protocol, the filesystem, and its mount
+    // through `fusermount3`, which compiles only for Linux. Its other sources, like `KernovaX11Clipboard`'s,
+    // compile only for Darwin and Linux.
+    .target(
+        name: "KernovaFUSE",
+        dependencies: [
+            "KernovaFileTree", "KernovaPlatformPOSIX", "KernovaAgentRuntime", "KernovaStaging", "KernovaLogging",
+            "KernovaSynchronization", "CKernovaShims",
+        ],
+        swiftSettings: sharedSwiftSettings
+    ),
     // The deterministic, fault-injecting harness that runs `KernovaAgentCore`
     // endpoints against each other on virtual time.
     .target(
@@ -278,6 +289,7 @@ var targets: [Target] = [
         dependencies: [
             "KernovaAgentRuntime", "KernovaAgentCore", "KernovaWire", "KernovaDigest", "KernovaLogging",
             "KernovaSynchronization", "KernovaContainer", "KernovaTreeTransfer", "KernovaFileTree",
+            "KernovaPlatformPOSIX",
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -405,7 +417,13 @@ var targets: [Target] = [
     // Its suites, like the target they test, compile only for Darwin and Linux.
     .testTarget(
         name: "KernovaX11ClipboardTests",
-        dependencies: ["KernovaX11Clipboard"],
+        dependencies: ["KernovaX11Clipboard", "KernovaClipboardItems", "KernovaStaging", "KernovaWire"],
+        swiftSettings: sharedSwiftSettings
+    ),
+    // Its suites, like the target they test, compile only for Darwin and Linux.
+    .testTarget(
+        name: "KernovaFUSETests",
+        dependencies: ["KernovaFUSE", "KernovaFileTree"],
         swiftSettings: sharedSwiftSettings
     ),
     // Like `KernovaPortableTests`, it cannot reach `KernovaTestSupport`. Its suites, like the target they test,
