@@ -38,9 +38,9 @@ public struct ProcessSpawn: Sendable {
     }
 
     /// The program and its arguments, the program first.
-    public var arguments: [String]
+    var arguments: [String]
     /// Whether the program is found by `PATH`, as `posix_spawnp` finds it, rather than named by path.
-    public var searchesPath: Bool
+    var searchesPath: Bool
     /// Variables set in the child's environment over this process's.
     public var environment: [String: String]
     /// Standard input.
@@ -138,7 +138,7 @@ public final class SpawnedProcess: Sendable {
     }
 
     /// The child's process ID.
-    public let pid: pid_t
+    let pid: pid_t
     /// The read end of the captured stream's pipe, until it is read or this goes.
     private let captured: Locked<Int32?>
 

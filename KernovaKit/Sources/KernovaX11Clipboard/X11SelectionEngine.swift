@@ -62,7 +62,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         }
 
         /// `target`, served by `bytes`.
-        public init(target: X11Atom, bytes: Data) {
+        init(target: X11Atom, bytes: Data) {
             self.target = target
             source = .bytes(bytes)
         }

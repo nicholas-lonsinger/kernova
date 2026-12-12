@@ -384,7 +384,8 @@ private struct World {
 
     private func check(_ entry: [UInt8], path: [[UInt8]]) -> String? {
         let reader = FUSEReader(Array(entry.dropFirst(16)))
-        guard entry.count == 16 + FUSELayout.entryOut else { return "an entry of \(entry.count) bytes" }
+        // `fuse_out_header` and `fuse_entry_out` (fuse.h).
+        guard entry.count == 16 + 128 else { return "an entry of \(entry.count) bytes" }
         let node = reader.u64(0)
         if let other = named[node], other != path { return "node \(node) names \(other) and \(path)" }
         guard let expected = attributes(path) else { return "an entry for \(path), which is nothing" }

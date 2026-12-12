@@ -15,7 +15,7 @@ import KernovaFileTree
 // platform this builds for.
 
 /// The request a FUSE kernel sent, as the filesystem answers it.
-public enum FUSERequest: Equatable, Sendable {
+enum FUSERequest: Equatable, Sendable {
     /// `FUSE_INIT`: the kernel's protocol and what it offers.
     case initialize(FUSEInitRequest)
     /// `FUSE_LOOKUP` of `name` in the header's node.
@@ -49,34 +49,34 @@ public enum FUSERequest: Equatable, Sendable {
 }
 
 /// One lookup count the kernel drops.
-public struct FUSEForget: Equatable, Sendable {
+struct FUSEForget: Equatable, Sendable {
     /// The node.
-    public let node: UInt64
+    let node: UInt64
     /// How many lookups of it the kernel drops.
-    public let count: UInt64
+    let count: UInt64
 }
 
 /// `fuse_in_header`'s fields the filesystem reads.
-public struct FUSERequestHeader: Equatable, Sendable {
+struct FUSERequestHeader: Equatable, Sendable {
     /// The request's id, which its reply names.
-    public let unique: UInt64
+    let unique: UInt64
     /// The node it is about.
-    public let node: UInt64
+    let node: UInt64
     /// The asking process's user, group and process IDs.
-    public let uid: UInt32
-    public let gid: UInt32
-    public let pid: UInt32
+    let uid: UInt32
+    let gid: UInt32
+    let pid: UInt32
 }
 
 /// A request read from the device.
-public struct FUSEIncoming: Equatable, Sendable {
-    public let header: FUSERequestHeader
-    public let request: FUSERequest
+struct FUSEIncoming: Equatable, Sendable {
+    let header: FUSERequestHeader
+    let request: FUSERequest
 
     /// The request `bytes`, one read of the device, hold; nil when they hold none: shorter than a header, or
     /// not the length the header states. A request whose arguments are short for its opcode decodes as
     /// `.unsupported`.
-    public init?(_ bytes: [UInt8]) {
+    init?(_ bytes: [UInt8]) {
         let reader = FUSEReader(bytes)
         guard bytes.count >= FUSELayout.inHeader, Int(reader.u32(0)) == bytes.count else { return nil }
         header = FUSERequestHeader(
@@ -157,17 +157,13 @@ enum FUSELayout {
     static let inHeader = 40
     static let outHeader = 16
     static let readIn = 40
-    static let attr = 88
-    static let entryOut = 128
-    static let attrOut = 104
-    static let openOut = 16
     static let statfsOut = 80
     static let initOut = 64
     static let direntHeader = 24
 }
 
 /// An error a reply carries: Linux's number for it, which the kernel reads whatever platform encodes it.
-public enum FUSEErrno: Int32, Equatable, Sendable {
+enum FUSEErrno: Int32, Equatable, Sendable {
     case noEntry = 2
     case interrupted = 4
     case inputOutput = 5
@@ -186,7 +182,7 @@ public enum FUSEErrno: Int32, Equatable, Sendable {
     case stale = 116
 
     /// The error `code`, an `errno` of the platform this runs on, names; `.inputOutput` for any without a case.
-    public init(hostCode code: Int32) {
+    init(hostCode code: Int32) {
         switch code {
         case ENOENT: self = .noEntry
         case EINTR: self = .interrupted
@@ -207,17 +203,17 @@ public enum FUSEErrno: Int32, Equatable, Sendable {
 }
 
 /// A node's attributes, as `fuse_attr` carries them.
-public struct FUSEAttributes: Hashable, Sendable {
+struct FUSEAttributes: Hashable, Sendable {
     /// The node, which is also its inode number.
-    public var node: UInt64
+    var node: UInt64
     /// The type and permission bits, `st_mode`.
-    public var mode: UInt32
-    public var size: UInt64
-    public var links: UInt32
-    public var uid: UInt32
-    public var gid: UInt32
+    var mode: UInt32
+    var size: UInt64
+    var links: UInt32
+    var uid: UInt32
+    var gid: UInt32
     /// The access, modification and change time alike.
-    public var time: FileTime
+    var time: FileTime
 
     fileprivate func encode(into writer: inout FUSEWriter) {
         writer.u64(node)
@@ -236,23 +232,23 @@ public struct FUSEAttributes: Hashable, Sendable {
 }
 
 /// A lookup's answer: the node, its attributes, and how long the kernel keeps the name and the attributes.
-public struct FUSEEntry: Equatable, Sendable {
-    public var attributes: FUSEAttributes
+struct FUSEEntry: Equatable, Sendable {
+    var attributes: FUSEAttributes
     /// Seconds the kernel keeps the name's lookup, and the attributes, before asking again.
-    public var validSeconds: UInt64
+    var validSeconds: UInt64
 }
 
 /// One entry of a directory listing, as `fuse_dirent` carries it.
-public struct FUSEDirent: Hashable, Sendable {
-    public var node: UInt64
+struct FUSEDirent: Hashable, Sendable {
+    var node: UInt64
     /// The cookie a listing resumes after this entry from.
-    public var cookie: UInt64
+    var cookie: UInt64
     /// The entry's type, `st_mode >> 12`: the `DT_*` value.
-    public var type: UInt32
-    public var name: [UInt8]
+    var type: UInt32
+    var name: [UInt8]
 
     /// The bytes it takes in a listing: its header and name, padded to 8 (`FUSE_DIRENT_SIZE`).
-    public var encodedSize: Int { (FUSELayout.direntHeader + name.count + 7) & ~7 }
+    var encodedSize: Int { (FUSELayout.direntHeader + name.count + 7) & ~7 }
 
     fileprivate func encode(into writer: inout FUSEWriter) {
         let start = writer.bytes.count
@@ -266,47 +262,47 @@ public struct FUSEDirent: Hashable, Sendable {
 }
 
 /// A reply the filesystem owes request `unique`, typed by what that request is answered with.
-public struct FUSEPending<Answer>: Hashable, Sendable {
-    public let unique: UInt64
+struct FUSEPending<Answer>: Hashable, Sendable {
+    let unique: UInt64
 
-    public init(_ unique: UInt64) {
+    init(_ unique: UInt64) {
         self.unique = unique
     }
 
     /// The reply carrying `error`, whatever the request; an error reply has no body.
-    public func error(_ error: FUSEErrno) -> [UInt8] {
+    func error(_ error: FUSEErrno) -> [UInt8] {
         FUSEWriter.message(unique, error: error) { _ in }
     }
 }
 
 /// What a request's reply carries besides an error.
-public enum FUSEAnswer {
+enum FUSEAnswer {
     /// Nothing: `FLUSH`, `RELEASE`, `RELEASEDIR`.
-    public enum Empty {}
+    enum Empty {}
     /// `fuse_entry_out`: `LOOKUP`.
-    public enum Entry {}
+    enum Entry {}
     /// `fuse_attr_out`: `GETATTR`.
-    public enum Attributes {}
+    enum Attributes {}
     /// `fuse_open_out`: `OPEN`, `OPENDIR`.
-    public enum Opened {}
+    enum Opened {}
     /// A file's bytes: `READ`.
-    public enum Bytes {}
+    enum Bytes {}
     /// `fuse_dirent`s: `READDIR`.
-    public enum Listing {}
+    enum Listing {}
     /// A symlink's target: `READLINK`.
-    public enum Link {}
+    enum Link {}
     /// `fuse_kstatfs`: `STATFS`.
-    public enum Statistics {}
+    enum Statistics {}
     /// `fuse_init_out`: `INIT`.
-    public enum Initialized {}
+    enum Initialized {}
 }
 
 extension FUSEPending where Answer == FUSEAnswer.Empty {
-    public func reply() -> [UInt8] { FUSEWriter.message(unique) { _ in } }
+    func reply() -> [UInt8] { FUSEWriter.message(unique) { _ in } }
 }
 
 extension FUSEPending where Answer == FUSEAnswer.Entry {
-    public func reply(_ entry: FUSEEntry) -> [UInt8] {
+    func reply(_ entry: FUSEEntry) -> [UInt8] {
         FUSEWriter.message(unique) { writer in
             writer.u64(entry.attributes.node)
             writer.u64(0)  // generation: a node is never reused
@@ -320,7 +316,7 @@ extension FUSEPending where Answer == FUSEAnswer.Entry {
 }
 
 extension FUSEPending where Answer == FUSEAnswer.Attributes {
-    public func reply(_ attributes: FUSEAttributes, validSeconds: UInt64) -> [UInt8] {
+    func reply(_ attributes: FUSEAttributes, validSeconds: UInt64) -> [UInt8] {
         FUSEWriter.message(unique) { writer in
             writer.u64(validSeconds)
             writer.u32(0)
@@ -332,7 +328,7 @@ extension FUSEPending where Answer == FUSEAnswer.Attributes {
 
 extension FUSEPending where Answer == FUSEAnswer.Opened {
     /// The handle, with `FOPEN_KEEP_CACHE` when `keepsCache`: what the kernel cached of the node stays valid.
-    public func reply(handle: UInt64, keepsCache: Bool) -> [UInt8] {
+    func reply(handle: UInt64, keepsCache: Bool) -> [UInt8] {
         FUSEWriter.message(unique) { writer in
             writer.u64(handle)
             writer.u32(keepsCache ? 1 << 1 : 0)
@@ -343,14 +339,14 @@ extension FUSEPending where Answer == FUSEAnswer.Opened {
 
 extension FUSEPending where Answer == FUSEAnswer.Bytes {
     /// `bytes`, fewer than asked only at the file's end.
-    public func reply(_ bytes: [UInt8]) -> [UInt8] {
+    func reply(_ bytes: [UInt8]) -> [UInt8] {
         FUSEWriter.message(unique) { $0.bytes += bytes }
     }
 }
 
 extension FUSEPending where Answer == FUSEAnswer.Listing {
     /// `entries`, which fit the size the request asked for.
-    public func reply(_ entries: [FUSEDirent]) -> [UInt8] {
+    func reply(_ entries: [FUSEDirent]) -> [UInt8] {
         FUSEWriter.message(unique) { writer in
             for entry in entries { entry.encode(into: &writer) }
         }
@@ -358,14 +354,14 @@ extension FUSEPending where Answer == FUSEAnswer.Listing {
 }
 
 extension FUSEPending where Answer == FUSEAnswer.Link {
-    public func reply(_ target: [UInt8]) -> [UInt8] {
+    func reply(_ target: [UInt8]) -> [UInt8] {
         FUSEWriter.message(unique) { $0.bytes += target }
     }
 }
 
 extension FUSEPending where Answer == FUSEAnswer.Statistics {
     /// A volume of no blocks and no files, of 4,096-byte blocks and names up to 255 bytes.
-    public func reply() -> [UInt8] {
+    func reply() -> [UInt8] {
         FUSEWriter.message(unique) { writer in
             writer.zeros(40)
             writer.u32(4096)  // bsize
@@ -377,7 +373,7 @@ extension FUSEPending where Answer == FUSEAnswer.Statistics {
 }
 
 extension FUSEPending where Answer == FUSEAnswer.Initialized {
-    public func reply(_ reply: FUSEInitReply) -> [UInt8] {
+    func reply(_ reply: FUSEInitReply) -> [UInt8] {
         FUSEWriter.message(unique) { writer in
             writer.u32(FUSEInitNegotiation.major)
             writer.u32(reply.minor)
@@ -394,13 +390,13 @@ extension FUSEPending where Answer == FUSEAnswer.Initialized {
 }
 
 /// `FUSE_INIT`'s arguments the negotiation reads; `flags2` is not one, since nothing asked for is in it.
-public struct FUSEInitRequest: Equatable, Sendable {
-    public let major: UInt32
-    public let minor: UInt32
-    public let maxReadahead: UInt32
-    public let flags: UInt32
+struct FUSEInitRequest: Equatable, Sendable {
+    let major: UInt32
+    let minor: UInt32
+    let maxReadahead: UInt32
+    let flags: UInt32
 
-    public init(major: UInt32, minor: UInt32, maxReadahead: UInt32, flags: UInt32) {
+    init(major: UInt32, minor: UInt32, maxReadahead: UInt32, flags: UInt32) {
         self.major = major
         self.minor = minor
         self.maxReadahead = maxReadahead
@@ -409,29 +405,29 @@ public struct FUSEInitRequest: Equatable, Sendable {
 }
 
 /// What the filesystem answers `FUSE_INIT` with.
-public struct FUSEInitReply: Equatable, Sendable {
+struct FUSEInitReply: Equatable, Sendable {
     /// The minor both sides speak: the lower of the kernel's and ``FUSEInitNegotiation/newestMinor``.
-    public let minor: UInt32
-    public let maxReadahead: UInt32
-    public let flags: UInt32
-    public let maxPages: UInt16
+    let minor: UInt32
+    let maxReadahead: UInt32
+    let flags: UInt32
+    let maxPages: UInt16
 }
 
 /// A kernel whose protocol the filesystem does not speak.
-public struct FUSEIncompatibleKernel: Error, Equatable, Sendable {
-    public let major: UInt32
-    public let minor: UInt32
+struct FUSEIncompatibleKernel: Error, Equatable, Sendable {
+    let major: UInt32
+    let minor: UInt32
 }
 
 /// `FUSE_INIT`'s negotiation (fuse.h, "Version negotiation"): major 7, the lower of the two minors.
-public enum FUSEInitNegotiation {
+enum FUSEInitNegotiation {
     static let major: UInt32 = 7
     /// The first minor whose `fuse_init_out` is the 64 bytes this writes.
-    public static let oldestMinor: UInt32 = 23
+    static let oldestMinor: UInt32 = 23
     /// The minor whose structures this writes: `fuse_open_out` grew past its 16 bytes at 7.47.
-    public static let newestMinor: UInt32 = 46
+    static let newestMinor: UInt32 = 46
     /// The pages a request carries at most.
-    public static let maxPages: UInt16 = 64
+    static let maxPages: UInt16 = 64
 
     /// `FUSE_ASYNC_READ`, `FUSE_PARALLEL_DIROPS` and `FUSE_MAX_PAGES`: readahead in parallel, lookups in a directory
     /// in parallel, and `maxPages`.
@@ -439,7 +435,7 @@ public enum FUSEInitNegotiation {
 
     /// The reply to `request`: its minor capped at ``newestMinor``, its readahead, and of the flags it offers, the
     /// ones asked for; a kernel of another major, or a minor under ``oldestMinor``, is refused.
-    public static func reply(to request: FUSEInitRequest) -> Result<FUSEInitReply, FUSEIncompatibleKernel> {
+    static func reply(to request: FUSEInitRequest) -> Result<FUSEInitReply, FUSEIncompatibleKernel> {
         guard request.major == major, request.minor >= oldestMinor else {
             return .failure(FUSEIncompatibleKernel(major: request.major, minor: request.minor))
         }
@@ -460,7 +456,6 @@ struct FUSEReader {
 
     var count: Int { bytes.count }
 
-    func u16(_ offset: Int) -> UInt16 { UInt16(value(offset, 2)) }
     func u32(_ offset: Int) -> UInt32 { UInt32(value(offset, 4)) }
     func u64(_ offset: Int) -> UInt64 { value(offset, 8) }
 

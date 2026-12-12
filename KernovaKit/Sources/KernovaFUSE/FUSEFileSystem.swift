@@ -11,7 +11,7 @@ import KernovaFileTree
 
 /// The calls into landed content the filesystem makes, each naming an entry by one name in an open directory, or an
 /// item's landed root by its absolute path in ``treeRootDirectory``.
-public protocol FUSEContent {
+protocol FUSEContent {
     /// The status of `name` in `directory`, not following a symlink.
     func status(of name: [UInt8], in directory: Int32) throws(TreeFileSystemError) -> FileStatus
     /// Opens the directory `name` in `directory`, refusing a symlink.
@@ -34,7 +34,7 @@ extension POSIXTreeFileSystem: FUSEContent {}
 /// An item of a published offer: the offer's directory name and the item's index in it.
 public struct FUSEItem: Hashable, Sendable {
     public let offer: [UInt8]
-    public let index: Int
+    let index: Int
 
     public init(offer: [UInt8], index: Int) {
         self.offer = offer
@@ -44,9 +44,9 @@ public struct FUSEItem: Hashable, Sendable {
 
 /// An item published under its offer: its name, and whether it is a folder.
 public struct FUSEPublishedItem: Sendable {
-    public let item: FUSEItem
-    public let name: [UInt8]
-    public let isFolder: Bool
+    let item: FUSEItem
+    let name: [UInt8]
+    let isFolder: Bool
 
     public init(_ item: FUSEItem, name: [UInt8], isFolder: Bool) {
         self.item = item
@@ -65,9 +65,9 @@ public struct FUSEPublishedItem: Sendable {
 /// The first lookup of an item asks for it to land (``Output/land(_:)``) and is answered once it has
 /// (``Input/landed(_:path:)``): with the landed file's or folder's own attributes, which never change after, and
 /// below a landed folder, what is in it. Every reply but one an INTERRUPT ends is sent once.
-public struct FUSEFileSystem<Content: FUSEContent> {
+struct FUSEFileSystem<Content: FUSEContent> {
     /// What moves it.
-    public enum Input {
+    enum Input {
         /// A request read from the device, after `FUSE_INIT`.
         case request(FUSEIncoming)
         /// `offer` is published, holding `items`, at `time`.
@@ -81,7 +81,7 @@ public struct FUSEFileSystem<Content: FUSEContent> {
     }
 
     /// What it asks for.
-    public enum Output: Equatable, Sendable {
+    enum Output: Equatable, Sendable {
         /// Write this reply to the device.
         case reply([UInt8])
         /// Land `item`, then send ``Input/landed(_:path:)``.
@@ -106,7 +106,7 @@ public struct FUSEFileSystem<Content: FUSEContent> {
 
     /// An empty filesystem whose nodes `uid` and `gid` own, mounted at `mounted`, reading landed content through
     /// `content`.
-    public init(content: Content, uid: UInt32, gid: UInt32, mounted: FileTime) {
+    init(content: Content, uid: UInt32, gid: UInt32, mounted: FileTime) {
         self.content = content
         self.uid = uid
         self.gid = gid
@@ -116,7 +116,7 @@ public struct FUSEFileSystem<Content: FUSEContent> {
 
     private static var root: UInt64 { 1 }
 
-    public mutating func handle(_ input: Input) -> [Output] {
+    mutating func handle(_ input: Input) -> [Output] {
         var outputs: [Output] = []
         switch input {
         case .request(let incoming): request(incoming, &outputs)

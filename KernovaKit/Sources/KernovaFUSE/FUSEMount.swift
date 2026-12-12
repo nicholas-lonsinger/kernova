@@ -57,6 +57,8 @@ public final class FUSEMount: Sendable {
 
     private struct State: Sendable {
         var fileSystem: FUSEFileSystem<POSIXTreeFileSystem>
+        /// The device's wait, held until the device stops: whichever of a close and the device's end takes it
+        /// closes the descriptor, once its last read is done.
         var registration: SocketReadiness.Registration?
         /// The device is no longer read: closed, or unmounted from outside.
         var stopped = false
@@ -105,7 +107,9 @@ public final class FUSEMount: Sendable {
         do throws(ByteStreamError) {
             try mount.serve()
         } catch {
-            mount.close {}
+            close(descriptor)
+            unmount(mountpoint)
+            root.remove()
             throw FUSEMountFailure(.handshakeFailed, "cannot wait for the device: \(error)")
         }
         return mount
@@ -148,13 +152,16 @@ public final class FUSEMount: Sendable {
                 return state.registration
             }
             Self.unmount(mountpoint)
-            let finish: @Sendable () -> Void = { [self] in
+            // Without the registration the device's end has taken it, and closes the descriptor.
+            guard let registration else {
+                root.remove()
+                return completion()
+            }
+            registration.cancel { [self] in
                 Self.close(descriptor)
                 root.remove()
                 completion()
             }
-            guard let registration else { return finish() }
-            registration.cancel(then: finish)
         }
     }
 
