@@ -33,7 +33,8 @@ struct ClipboardOwnedPullTests {
         let link = RecordingLink()
         let offer = Self.offer(link: link, staging: scratch.url)
         let heard = Locked<[URL?]>([])
-        let hold = offer.pullOwned(item: 0, representation: 0, arrival: nil) { url in heard.withLock { $0.append(url) } }
+        let hold = offer.pullOwned(item: 0, representation: 0, arrival: nil) { url in heard.withLock { $0.append(url) }
+        }
         let (id, directory) = try #require(link.opened.withLock { $0.first })
 
         if letGo != .afterItEnded {
@@ -68,7 +69,8 @@ struct ClipboardOwnedPullTests {
         item.representations = [representation]
         let root = ProcessStagingRoot(parent: staging.appendingPathComponent("staging", isDirectory: true))
         return ClipboardRemoteOffer(
-            header: ItemSetHeaderValue(feature: .clipboard, token: Data(repeating: 7, count: 16), concealed: false, count: 1),
+            header: ItemSetHeaderValue(
+                feature: .clipboard, token: Data(repeating: 7, count: 16), concealed: false, count: 1),
             items: [item], link: link, staging: ClipboardFileStaging(label: "test", root: root), generation: 0,
             ceiling: { 1 << 30 }, registry: ClipboardPullRegistry(),
             logger: KernovaLogger(subsystem: "app.kernova", category: "test"), readouts: nil, landed: {},

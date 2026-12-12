@@ -25,7 +25,8 @@ struct ArrivingRootTests {
     /// A volume's hole unit on every system these tests run on, which the runs below straddle.
     private static let block = 4_096
 
-    @Test("Every byte below the readable count reads as it landed, through runs of data and of zeros", arguments: 0..<60)
+    @Test(
+        "Every byte below the readable count reads as it landed, through runs of data and of zeros", arguments: 0..<60)
     func readableIsWhatLanded(_ seed: Int) throws {
         var random = SplitMix64(seed: UInt64(seed) &* 0x9E37_79B9)
         var container = RawContainer()
@@ -49,7 +50,8 @@ struct ArrivingRootTests {
 
         let landing = try Landing(kernelContainment: false)
         let receiver = TreeReceiver(
-            name: .exactly(bytes("r")), accepting: acceptance(.file), decodingWorkers: 0, fileSystem: landing.fileSystem,
+            name: .exactly(bytes("r")), accepting: acceptance(.file), decodingWorkers: 0,
+            fileSystem: landing.fileSystem,
             destination: try landing.openDestination(), destinationPathByteCount: landing.destinationPath.utf8.count,
             opensRoot: true)
         var reader: Int32?

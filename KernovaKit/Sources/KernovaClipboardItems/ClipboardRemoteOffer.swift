@@ -238,7 +238,8 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         do {
             let pulled = try link.order(
                 token: token, item: UInt32(key.item), representation: UInt32(key.representation),
-                byteCeiling: budget.remaining, landing: .staged(directory: directory.path, name: .exactly(representation.name)),
+                byteCeiling: budget.remaining,
+                landing: .staged(directory: directory.path, name: .exactly(representation.name)),
                 budget: budget)
             order = arrival.map { pulled.handingOver(to: $0) } ?? pulled
         } catch {

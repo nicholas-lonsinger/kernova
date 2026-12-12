@@ -262,7 +262,8 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
 
     /// Hands `arrival` the root file `receiver` opened to read, once, with the time its entry declares, then how far
     /// it reads as landed: after the writes it counts, so every byte below the count reads as it landed.
-    private static func handOver(_ receiver: TreeReceiver<FileSystem>, to arrival: ItemArrival?, fileSystem: FileSystem) {
+    private static func handOver(_ receiver: TreeReceiver<FileSystem>, to arrival: ItemArrival?, fileSystem: FileSystem)
+    {
         guard let arrival else { return }
         if let reader = receiver.takeRootReader() {
             arrival.fileBegan(

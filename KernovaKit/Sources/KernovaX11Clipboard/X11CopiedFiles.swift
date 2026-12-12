@@ -65,7 +65,8 @@ struct X11CopiedFiles: Sendable {
             let status = try? fileSystem.status(of: resolved, in: treeRootDirectory),
             status.kind == .regular || status.kind == .directory, LocalItem.openForReading(text) == 0,
             let kind = ClipboardHeldFile.Kind.onVolume(
-                status, estimatingFolder: { LocalItem.estimatedByteCount(ofFolderAt: resolved, fileSystem: fileSystem) })
+                status, estimatingFolder: { LocalItem.estimatedByteCount(ofFolderAt: resolved, fileSystem: fileSystem) }
+            )
         else { return nil }
         let url = URL(fileURLWithPath: text, isDirectory: status.kind == .directory)
         guard status.kind == .regular else { return File(name: name, url: url, kind: kind, type: TypeDescriptor()) }

@@ -894,9 +894,10 @@ private struct World {
     private func readOutcome(_ path: [[UInt8]], offset: UInt64) -> (Expected?, startsPull: Bool) {
         guard let staging = staging(path) else { return (.error(.stale), false) }
         let count = Int(Self.readSize)
-        let landedBytes: Expected = scenario.content.read(at: staging, from: Int(offset), count: count).map {
-            .bytes($0)
-        } ?? .error(.inputOutput)
+        let landedBytes: Expected =
+            scenario.content.read(at: staging, from: Int(offset), count: count).map {
+                .bytes($0)
+            } ?? .error(.inputOutput)
         guard path.count == 3, let pulled = reference(path), let model = item(path), !model.isFolder else {
             return (landedBytes, false)
         }
@@ -929,7 +930,9 @@ private struct World {
     private mutating func answers(
         _ outputs: [FUSEFileSystem<ModelContent>.Output], expecting expected: [UInt64: Expected]
     ) -> String? {
-        let replies = outputs.compactMap { output -> [UInt8]? in if case .reply(let bytes) = output { bytes } else { nil } }
+        let replies = outputs.compactMap { output -> [UInt8]? in
+            if case .reply(let bytes) = output { bytes } else { nil }
+        }
         guard replies.count == outputs.count else { return "(c) a pull or a cancel asked for unasked: \(outputs)" }
         return check(replies, expecting: expected)
     }
@@ -976,9 +979,11 @@ private struct World {
             case .landed(.opendir(let id, let path)):
                 guard error == 0 else { return "(b) the held listing of \(path) failed \(error)" }
                 listings[FUSEReader(Array(bytes.dropFirst(16))).u64(0)] = Listing(
-                    node: id, expected: [[0x2E], [0x2E, 0x2E]] + childNames(path, listing: true).dropFirst().sorted {
-                        $0.lexicographicallyPrecedes($1)
-                    })
+                    node: id,
+                    expected: [[0x2E], [0x2E, 0x2E]]
+                        + childNames(path, listing: true).dropFirst().sorted {
+                            $0.lexicographicallyPrecedes($1)
+                        })
             case .landed(.read):
                 return "(b) a held READ waited on a folder"
             }
@@ -1073,7 +1078,10 @@ private struct World {
                     return ([], "(c) a pull started where none may: \(output)")
                 }
                 guard version == expected else {
-                    return ([], "(c) a pull of \(asked) held to \(String(describing: version)), not \(String(describing: expected))")
+                    return (
+                        [],
+                        "(c) a pull of \(asked) held to \(String(describing: version)), not \(String(describing: expected))"
+                    )
                 }
                 self.pulls[item] = .running(attempt: attempt, file: nil, version: version)
             }
@@ -1161,7 +1169,9 @@ private struct World {
             guard let path = nodes[id]?.path else { return nil }
             let outputs = request(.opendir, node: id)
             guard path.count >= 2 else {
-                if case .failure(let failure) = single(outputs, unique), failure == "error \(FUSEErrno.accessDenied.rawValue)" {
+                if case .failure(let failure) = single(outputs, unique),
+                    failure == "error \(FUSEErrno.accessDenied.rawValue)"
+                {
                     return nil
                 }
                 return "the root or an offer was listed: \(outputs)"
