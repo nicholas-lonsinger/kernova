@@ -56,8 +56,10 @@ public final class FUSEMount: Sendable {
 
     private struct State: Sendable {
         var fileSystem: FUSEFileSystem<POSIXTreeFileSystem>
-        /// How each standing offer's items land.
-        var landings: [[UInt8]: Landing] = [:]
+        /// How each standing offer's items are pulled.
+        var pulls: [[UInt8]: Pull] = [:]
+        /// The pull of each item the filesystem asked for and has not let go of, and its attempt.
+        var holds: [FUSEItem: (attempt: UInt64, pull: any FUSEPull)] = [:]
         /// The device's wait, held until the device stops: whichever of a close and the device's end takes it
         /// closes the descriptor, once its last read is done.
         var registration: SocketReadiness.Registration?
@@ -65,9 +67,9 @@ public final class FUSEMount: Sendable {
         var stopped = false
     }
 
-    /// What lands a registration's item: called at its first lookup with the item's index and what hears, once, the
-    /// absolute path it landed at, or nil when it failed.
-    public typealias Landing = @Sendable (_ index: Int, _ landed: @escaping @Sendable ([UInt8]?) -> Void) -> Void
+    /// What pulls a registration's item: called with the item's index, the modification time a file's pull is held to
+    /// when an earlier one read one, and what hears the pull; it returns the hold on the pull.
+    public typealias Pull = @Sendable (_ index: Int, _ version: FileTime?, _ events: FUSEPullEvents) -> any FUSEPull
 
     /// Mounts an empty filesystem in a directory of this process's own under `parent`, once its `FUSE_INIT` is
     /// answered; `ended` hears once that the mount went other than by ``close(then:)``.
@@ -127,37 +129,49 @@ public final class FUSEMount: Sendable {
                 fileSystem: FUSEFileSystem(content: POSIXTreeFileSystem(), uid: getuid(), gid: getgid(), mounted: now)))
     }
 
-    /// Publishes `items` under `offer`, each landing through `landing`, and returns the registration holding them,
-    /// with each item's absolute path; nil once the filesystem has ended, or while `offer` stands. The filesystem
-    /// serves them before this returns: it takes the lock every request is handled under, never the device's queue.
-    public func publish(offer: [UInt8], items: [FUSEPublishedItem], landing: @escaping Landing) -> FUSERegistration? {
+    /// Publishes `items` under `offer`, each pulled through `pull`, and returns the registration holding them, with
+    /// each item's absolute path; nil once the filesystem has ended, or while `offer` stands. The filesystem serves
+    /// them before this returns: it takes the lock every request is handled under, never the device's queue.
+    public func publish(offer: [UInt8], items: [FUSEPublishedItem], pull: @escaping Pull) -> FUSERegistration? {
         let now = Self.now()
         let prefix = Array(mountpoint.utf8) + [0x2F]
         return state.withLock { state in
             guard let registration = state.fileSystem.publish(offer: offer, items: items, at: now) else { return nil }
-            state.landings[offer] = landing
+            state.pulls[offer] = pull
             return FUSERegistration(offer: offer, paths: registration.paths.map { prefix + $0 })
         }
     }
 
-    /// Drops `registration`: new lookups of its offer fail, and its items still landing fail.
+    /// Drops `registration`: new lookups of its offer fail, what of it waits on a pull fails, and every pull of it
+    /// is let go, what each landed with it.
     public func withdraw(_ registration: FUSERegistration) {
         queue.async { [self] in
-            apply { state in
-                state.landings[registration.offer] = nil
-                return state.fileSystem.handle(.withdraw(registration))
+            let released = state.withLock { state in
+                state.pulls[registration.offer] = nil
+                return Self.takeHolds(of: { $0.offer == registration.offer }, from: &state)
             }
+            apply { $0.fileSystem.handle(.withdraw(registration)) }
+            for pull in released { pull.release() }
         }
+    }
+
+    /// Takes from `state` the hold on every pull of an item `matching` says.
+    private static func takeHolds(of matching: (FUSEItem) -> Bool, from state: inout State) -> [any FUSEPull] {
+        let taken = state.holds.filter { matching($0.key) }
+        for item in taken.keys { state.holds[item] = nil }
+        return taken.values.map(\.pull)
     }
 
     /// Fails every request held, unmounts lazily so the path goes at once, stops reading and closes the device —
     /// which fails what open files still read — then removes the mount's directory and calls `completion`.
     public func close(then completion: @escaping @Sendable () -> Void) {
         queue.async { [self] in
-            apply { state in
-                state.landings = [:]
-                return state.fileSystem.handle(.close)
+            let released = state.withLock { state in
+                state.pulls = [:]
+                return Self.takeHolds(of: { _ in true }, from: &state)
             }
+            apply { $0.fileSystem.handle(.close) }
+            for pull in released { pull.release() }
             let registration = state.withLock { state -> SocketReadiness.Registration? in
                 state.stopped = true
                 defer { state.registration = nil }
@@ -213,30 +227,70 @@ public final class FUSEMount: Sendable {
         }
     }
 
-    /// Changes the state by `change`, then carries out what the filesystem asked for: each reply written, and each
-    /// landing asked of its item's offer's registration, which the same change saw standing.
+    /// What carries out one of the filesystem's outputs once the lock is released.
+    private enum Effect {
+        case write([UInt8])
+        /// Pull `item` as attempt `attempt` through its offer's `pull`, held to `version`.
+        case pull(FUSEItem, attempt: UInt64, version: FileTime?, Pull?)
+        /// Cancel this hold on a pull.
+        case cancel(any FUSEPull)
+    }
+
+    /// Changes the state by `change`, then carries out what the filesystem asked for, on the device's queue: each reply
+    /// written, each pull asked of its item's offer's registration, which the same change saw standing, its hold kept
+    /// until the filesystem cancels it or the registration goes, and each cancel.
     private func apply(_ change: (inout State) -> [FUSEFileSystem<POSIXTreeFileSystem>.Output]) {
         let effects = state.withLock { state in
-            change(&state).map { output -> (FUSEFileSystem<POSIXTreeFileSystem>.Output, Landing?) in
-                guard case .land(let item) = output else { return (output, nil) }
-                return (output, state.landings[item.offer])
-            }
-        }
-        for (output, landing) in effects {
-            switch output {
-            case .reply(let bytes): write(bytes)
-            case .land(let item):
-                let landed: @Sendable ([UInt8]?) -> Void = { [self] path in
-                    queue.async { [self] in apply { $0.fileSystem.handle(.landed(item, path: path)) } }
-                }
-                if let landing {
-                    landing(item.index, landed)
-                } else {
-                    assertionFailure("a landing of an offer no registration holds")
-                    landed(nil)
+            change(&state).compactMap { output -> Effect? in
+                switch output {
+                case .reply(let bytes):
+                    return .write(bytes)
+                case .pull(let item, let attempt, let version):
+                    return .pull(item, attempt: attempt, version: version, state.pulls[item.offer])
+                case .cancel(let item, let attempt):
+                    guard let hold = state.holds[item], hold.attempt == attempt else { return nil }
+                    state.holds[item] = nil
+                    return .cancel(hold.pull)
                 }
             }
         }
+        for effect in effects {
+            switch effect {
+            case .write(let bytes): write(bytes)
+            case .cancel(let pull): pull.cancel()
+            case .pull(let item, let attempt, let version, let pull):
+                let events = events(of: item, attempt: attempt)
+                guard let pull else {
+                    assertionFailure("a pull of an offer no registration holds")
+                    events.ended(nil)
+                    continue
+                }
+                let hold = pull(item.index, version, events)
+                let replaced = state.withLock { state in
+                    defer { state.holds[item] = (attempt, hold) }
+                    return state.holds[item]?.pull
+                }
+                replaced?.cancel()
+            }
+        }
+    }
+
+    /// What hears attempt `attempt` at pulling `item`, each event handed to the filesystem on the device's queue.
+    private func events(of item: FUSEItem, attempt: UInt64) -> FUSEPullEvents {
+        FUSEPullEvents(
+            arrived: { [self] file, time in
+                queue.async { [self] in
+                    apply { $0.fileSystem.handle(.arrived(item, attempt: attempt, file: file, modificationTime: time)) }
+                }
+            },
+            advanced: { [self] readable in
+                queue.async { [self] in
+                    apply { $0.fileSystem.handle(.advanced(item, attempt: attempt, readable: readable)) }
+                }
+            },
+            ended: { [self] path in
+                queue.async { [self] in apply { $0.fileSystem.handle(.ended(item, attempt: attempt, path: path)) } }
+            })
     }
 
     private func write(_ bytes: [UInt8]) {
@@ -263,10 +317,12 @@ public final class FUSEMount: Sendable {
         guard let registration else { return }
         Self.logger.log(
             .error, "The FUSE filesystem at \(mountpoint, privacy: .public) ended: \(reason, privacy: .public)")
-        _ = state.withLock { state in
-            state.landings = [:]
-            return state.fileSystem.handle(.close)
+        let released = state.withLock { state in
+            state.pulls = [:]
+            _ = state.fileSystem.handle(.close)
+            return Self.takeHolds(of: { _ in true }, from: &state)
         }
+        for pull in released { pull.release() }
         registration.cancel { [self] in
             Self.close(descriptor)
             ended()
@@ -417,6 +473,23 @@ public final class FUSEMount: Sendable {
             remove()
         }
     }
+}
+
+/// What hears a pull of a published item, from any thread: a file handed over as it lands, with the modification time
+/// its entry declares; every byte below a count landed; and the pull's end, once — the absolute path it landed at, or
+/// nil when it failed.
+public struct FUSEPullEvents: Sendable {
+    public let arrived: @Sendable (any FUSEArrivingFile, FileTime) -> Void
+    public let advanced: @Sendable (UInt64) -> Void
+    public let ended: @Sendable ([UInt8]?) -> Void
+}
+
+/// The filesystem's hold on a pull of a published item.
+public protocol FUSEPull: Sendable {
+    /// Lets go of it because nothing reads it any more: a pull still running is cancelled, and what it landed goes.
+    func cancel()
+    /// Lets go of it because its offer went: what it landed goes, a pull still running ending with the offer.
+    func release()
 }
 
 /// Why a filesystem was not mounted.
