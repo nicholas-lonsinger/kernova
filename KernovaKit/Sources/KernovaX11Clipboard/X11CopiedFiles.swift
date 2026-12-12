@@ -63,16 +63,15 @@ struct X11CopiedFiles: Sendable {
     private static func file(at path: [UInt8], _ fileSystem: POSIXTreeFileSystem) -> File? {
         guard let name = utf8(lastComponent(of: path)), let resolved = resolved(path), let text = utf8(resolved),
             let status = try? fileSystem.status(of: resolved, in: treeRootDirectory),
-            status.kind == .regular || status.kind == .directory, LocalItem.openForReading(text) == 0
+            status.kind == .regular || status.kind == .directory, LocalItem.openForReading(text) == 0,
+            let kind = ClipboardHeldFile.Kind.onVolume(
+                status, estimatingFolder: { LocalItem.estimatedByteCount(ofFolderAt: resolved, fileSystem: fileSystem) }
+            )
         else { return nil }
         let url = URL(fileURLWithPath: text, isDirectory: status.kind == .directory)
-        guard status.kind == .regular else {
-            let estimate = LocalItem.estimatedByteCount(ofFolderAt: resolved, fileSystem: fileSystem)
-            return File(name: name, url: url, kind: .folder(estimatedBytes: estimate), type: TypeDescriptor())
-        }
+        guard status.kind == .regular else { return File(name: name, url: url, kind: kind, type: TypeDescriptor()) }
         let type = utf8(lastComponent(of: resolved)).flatMap(X11TypeVocabulary.type(ofFileNamed:))
-        return File(
-            name: name, url: url, kind: .file(bytes: Int(clamping: status.size)), type: type ?? TypeDescriptor())
+        return File(name: name, url: url, kind: kind, type: type ?? TypeDescriptor())
     }
 
     /// `path` with every symlink in it resolved, `realpath(3)`; nil when it names nothing.

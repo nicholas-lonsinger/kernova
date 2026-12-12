@@ -302,10 +302,10 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
                 header.decmpfs.attribute = Data(compressedStorage)
                 dataSize = 0
             } else if acceptance.acceptsLZ4 {
-                dataSize = UInt64(max(0, status.size))
+                dataSize = EntryFacts(status).size
                 header.lz4.size = dataSize
             } else {
-                dataSize = UInt64(max(0, status.size))
+                dataSize = EntryFacts(status).size
                 header.plain.size = dataSize
             }
             let showingCompression = compressedStorage != nil
@@ -396,9 +396,10 @@ public final class TreeReader<FileSystem: TreeFileSystem> {
         header.depth = depth
         if depth > 0 { header.name = Data(name) }
         header.type = type
-        header.mode = status.permissions
+        let facts = EntryFacts(status)
+        header.mode = facts.mode
         header.darwinFlags = status.flags & ValidatedEntry.allowedDarwinFlags
-        header.modificationTime = Kernova_V2_Timespec(status.modificationTime)
+        header.modificationTime = facts.modificationTime
         if let birth = status.birthTime { header.birthTime = Kernova_V2_Timespec(birth) }
         let names = try Self.system(path) { () throws(TreeFileSystemError) in
             try fileSystem.extendedAttributeNames(of: target)
@@ -572,6 +573,17 @@ extension Kernova_V2_Timespec {
         self.init()
         seconds = time.seconds
         nanoseconds = UInt32(clamping: time.nanoseconds)
+    }
+}
+
+extension EntryFacts {
+    /// The facts of an entry `status` describes, which a ``TreeReader`` reading it now declares in its header: a
+    /// regular file's size, and every entry's modification time and permission bits.
+    public init(_ status: FileStatus) {
+        self.init()
+        if status.kind == .regular { size = UInt64(max(0, status.size)) }
+        modificationTime = Kernova_V2_Timespec(status.modificationTime)
+        mode = status.permissions
     }
 }
 

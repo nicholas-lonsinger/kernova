@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import KernovaAgentCore
 import KernovaClipboardItems
 import KernovaSynchronization
 import KernovaTestSupport
@@ -24,9 +25,18 @@ struct ClipboardItemPullMainThreadTests {
             RunLoop.main.perform { completion(Data("live".utf8)) }
         }
 
-        func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void) {
-            RunLoop.main.perform { completion(nil) }
+        func pullFile(
+            item: Int, representation: Int, arrival: ItemArrival?, ended: @escaping @Sendable (URL?) -> Void
+        ) -> any ClipboardPullHold {
+            RunLoop.main.perform { ended(nil) }
+            return Unheld()
         }
+    }
+
+    /// A hold on a pull the puller ends with nothing.
+    private struct Unheld: ClipboardPullHold {
+        func cancel() {}
+        func release() {}
     }
 
     @Test("a main-thread paste keeps the run loop turning: a block performed on it completes the pull")

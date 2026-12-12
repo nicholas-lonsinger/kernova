@@ -162,7 +162,8 @@ final class PasteboardHolding: ClipboardHoldingSource {
             return ClipboardServed(.bytes(bytes))
         case .upstream(let puller, let upstreamItem, let upstreamRepresentation, let storage):
             let landed = await withCheckedContinuation { continuation in
-                puller.pullFile(item: upstreamItem, representation: upstreamRepresentation) {
+                // Held for good: what landed stays as long as its staging does.
+                _ = puller.pullFile(item: upstreamItem, representation: upstreamRepresentation, arrival: nil) {
                     continuation.resume(returning: $0)
                 }
             }

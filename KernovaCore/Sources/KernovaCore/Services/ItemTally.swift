@@ -73,7 +73,7 @@ struct ItemTally {
         case .failed(.unreadable(let entry), _, _): Self.count(entry, at: index, by: delta, in: &unreadable)
         case .failed(.unwritable(let entry), _, _): Self.count(entry, at: index, by: delta, in: &unwritable)
         case .failed(.unsupplied, _, _): counts.unsupplied += delta
-        case .failed(.failed, _, _): counts.failed += delta
+        case .failed(.failed, _, _), .failed(.changed, _, _): counts.failed += delta
         }
     }
 

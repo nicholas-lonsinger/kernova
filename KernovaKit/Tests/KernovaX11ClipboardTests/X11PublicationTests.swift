@@ -1,5 +1,6 @@
 #if canImport(Darwin) || os(Linux)
 import Foundation
+import KernovaAgentCore
 import KernovaClipboardItems
 import KernovaStaging
 import KernovaWire
@@ -18,7 +19,9 @@ struct X11PublicationTests {
     private struct Unpulled: ClipboardItemPulling {
         let stagingRoot = ProcessStagingRoot(parent: URL(fileURLWithPath: "/nonexistent"))
         func pullBytes(item: Int, representation: Int, completion: @escaping @Sendable (Data?) -> Void) {}
-        func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void) {}
+        func pullFile(
+            item: Int, representation: Int, arrival: ItemArrival?, ended: @escaping @Sendable (URL?) -> Void
+        ) -> any ClipboardPullHold { Unheld() }
     }
 
     /// A Finder copy of `pic.png`: the file, then its bytes inline as `image/png`.
@@ -67,5 +70,10 @@ struct X11PublicationTests {
         #expect(Self.targets(absence: .fuseMissing, room: .max) == ["image/png"])
         #expect(Self.targets(absence: nil, room: 1) == ["image/png"])
     }
+}
+/// A hold on a pull a fake puller never makes.
+private struct Unheld: ClipboardPullHold {
+    func cancel() {}
+    func release() {}
 }
 #endif

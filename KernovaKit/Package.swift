@@ -237,6 +237,7 @@ var targets: [Target] = [
         dependencies: [
             "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaLogging", "KernovaSynchronization",
             "KernovaTransferProgress", "KernovaStaging", "KernovaItemTransfer", "KernovaFileTree",
+            "KernovaTreeTransfer",
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -430,7 +431,11 @@ var targets: [Target] = [
     // compile only for Darwin and Linux.
     .testTarget(
         name: "KernovaClipboardItemsTests",
-        dependencies: ["KernovaClipboardItems", "KernovaStaging", "KernovaPortableTestSupport"],
+        dependencies: [
+            "KernovaClipboardItems", "KernovaStaging", "KernovaPortableTestSupport", "KernovaAgentCore", "KernovaWire",
+            "KernovaLogging", "KernovaSynchronization", "KernovaAgentRuntime", "KernovaContainer", "KernovaFileTree",
+            "KernovaItemTransfer",
+        ],
         swiftSettings: sharedSwiftSettings
     ),
 ]

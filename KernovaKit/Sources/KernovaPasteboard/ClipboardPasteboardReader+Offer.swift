@@ -30,11 +30,11 @@ extension ClipboardPasteboardReader {
         let isFolder: Bool
         let isImage: Bool
 
-        /// The file, promised, its size unknown, served by `route`.
+        /// The file, promised, nothing of it known, served by `route`.
         func held(route: ClipboardRoute) -> ClipboardHeldFile {
             ClipboardHeldFile(
-                name: name, type: type, kind: isFolder ? .folder(estimatedBytes: 0) : .file(bytes: 0),
-                isImage: isImage, promised: true, route: route, contents: nil)
+                name: name, type: type, kind: .promised(isFolder: isFolder), isImage: isImage, route: route,
+                contents: nil)
         }
     }
 
@@ -235,7 +235,7 @@ extension ClipboardPasteboardReader {
             let route: ClipboardRoute
             let contents: ClipboardRoute?
             switch facts.kind {
-            case .folder:
+            case .folder, .promised:
                 route = routes.route(.local(origin, .folder))
                 contents = nil
             case .file:
@@ -243,26 +243,29 @@ extension ClipboardPasteboardReader {
                 contents = routes.route(.local(origin, .inline))
             }
             let file = ClipboardHeldFile(
-                name: url.lastPathComponent, type: facts.type, kind: facts.kind, isImage: facts.isImage,
-                promised: false, route: route, contents: contents)
+                name: url.lastPathComponent, type: facts.type, kind: facts.kind, isImage: facts.isImage, route: route,
+                contents: contents)
             return .copied(flavors: flavors(of: others, routes: &routes), files: [file], lost: [])
         }
     }
 
     /// What `source`, a file or folder this process can open, is: its type, whether it is an image's, and its kind,
-    /// a folder's bytes estimated by `sizeOf`. Nil when it is a file whose type or size cannot be told.
+    /// its entry stated from the status a pull of it reads (``ClipboardHeldFile/Kind/onVolume(_:estimatingFolder:)``)
+    /// and a folder's bytes estimated by `sizeOf`. Nil when it is neither a file nor a folder, or a file whose type or
+    /// status cannot be told.
     nonisolated private static func fileFacts(
         of source: URL, sizeOf: (@Sendable (URL) -> Int)?
     ) -> (type: TypeDescriptor, kind: ClipboardHeldFile.Kind, isImage: Bool)? {
-        guard let values = try? source.resourceValues(forKeys: [.contentTypeKey, .isDirectoryKey, .fileSizeKey])
+        guard let values = try? source.resourceValues(forKeys: [.contentTypeKey]),
+            let status = try? POSIXTreeFileSystem().status(of: Array(source.path.utf8), in: treeRootDirectory),
+            let kind = ClipboardHeldFile.Kind.onVolume(status, estimatingFolder: { sizeOf?(source) ?? 0 })
         else { return nil }
         let isImage = values.contentType?.conforms(to: .image) == true
-        if values.isDirectory == true {
-            let type = TypeDescriptor(appleUTI: values.contentType?.identifier ?? UTType.folder.identifier)
-            return (type, .folder(estimatedBytes: sizeOf?(source) ?? 0), isImage)
+        if status.kind == .directory {
+            return (TypeDescriptor(appleUTI: values.contentType?.identifier ?? UTType.folder.identifier), kind, isImage)
         }
-        guard let contentType = values.contentType, let size = values.fileSize else { return nil }
-        return (TypeDescriptor(appleUTI: contentType.identifier), .file(bytes: size), isImage)
+        guard let contentType = values.contentType else { return nil }
+        return (TypeDescriptor(appleUTI: contentType.identifier), kind, isImage)
     }
 
     /// Pasteboard item `others.item`'s `others.types`, none of them read.

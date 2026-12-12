@@ -228,7 +228,8 @@ enum ErrorCode {
   ERROR_CODE_CLIPBOARD_ALREADY_HELD = 1010;         // a CLIPBOARD_OFFER_REQUEST's RESET by the peer: its clipboard holds the host's offer, which the host holds already
   reserved 1011, 1012;
   reserved "ERROR_CODE_CLIPBOARD_FILES_WITHHELD", "ERROR_CODE_CLIPBOARD_PARTS_GONE";
-  reserved 1013 to 1199;
+  ERROR_CODE_ITEM_CHANGED = 1013;                   // the item's entry is not the one its offer stated: it changed since it was offered; Error.item names it
+  reserved 1014 to 1199;
 }
 
 // FROZEN. Why a feature is absent.
@@ -735,6 +736,21 @@ message Representation {
   bytes name = 5;
   reserved 6;
   reserved "reference";
+  // FILE and FOLDER: the item's own entry as the sender's volume held it when
+  // the offer was made. Unset when the sender cannot state it: a
+  // representation produced only when pulled.
+  EntryFacts facts = 7;
+}
+
+// A FILE or FOLDER representation's own entry, stated with its offer: what a
+// pull's root EntryHeader declares, unless the entry changed since.
+message EntryFacts {
+  // FILE: the data's logical size, which its storage declares
+  // (PlainStorage.size, Lz4Storage.size, or the decmpfs attribute's
+  // uncompressed size). 0 for a FOLDER.
+  uint64 size = 1;
+  Timespec modification_time = 2;  // as EntryHeader.modification_time
+  uint32 mode = 3;                 // as EntryHeader.mode
 }
 
 // One offered item. Item MESSAGE on an offer stream, at most 64 KiB.

@@ -22,6 +22,9 @@ public typealias TypeDescriptor = Kernova_V2_TypeDescriptor
 /// One form of an offered item: its type, and whether it travels as bytes, a file or a folder.
 public typealias Representation = Kernova_V2_Representation
 
+/// A FILE or FOLDER representation's own entry as its offer states it: size, modification time and mode.
+public typealias EntryFacts = Kernova_V2_EntryFacts
+
 /// One item of an offer: its representations, best first.
 public typealias OfferedItem = Kernova_V2_Item
 

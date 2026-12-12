@@ -24,13 +24,14 @@ import KernovaWire
 
 /// Lands the far side's items as `ItemSinkEffect` asks: a staged representation, INLINE as much as FILE or
 /// FOLDER, through a `TreeReceiver` staging beside its landing's directory and publishing under the landing's
-/// name, or creating it at its landing's exact path, its landed bytes charged to the order's budget when it has
-/// one; an INLINE one landing in memory decoded there, charged to that budget likewise, and published as its
+/// name, or creating it at its landing's exact path, its landed bytes charged to the order's account when it has
+/// one; an INLINE one landing in memory decoded there, charged to that account likewise, and published as its
 /// bytes. Each pull's work runs on a queue of its own, and each report of bytes consumed carries how far the
 /// pull has landed.
 public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink {
     private enum Pull {
-        case receiving(TreeReceiver<FileSystem>)
+        /// Landing through `receiver`, its own file handed to `arrival` as it lands when there is one.
+        case receiving(TreeReceiver<FileSystem>, arrival: ItemArrival?)
         case inline(InlineReceiver)
         /// The sink refused the pull; later bytes are dropped.
         case refused
@@ -38,7 +39,7 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
         /// How far a pull still receiving has landed.
         var landing: ItemLandingProgress {
             switch self {
-            case .receiving(let receiver):
+            case .receiving(let receiver, _):
                 ItemLandingProgress(landed: receiver.landedByteCount, declared: receiver.declaredByteCount)
             case .inline(let receiver):
                 ItemLandingProgress(landed: UInt64(receiver.bytes.count), declared: receiver.declaredBytes)
@@ -68,7 +69,7 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
     }
 
     /// The pull of representation `representation` of item `item` of the far side's offer `token`, to land as
-    /// `landing` says, its landed bytes charged to `budget` beside `byteCeiling`: it decodes every codec this
+    /// `landing` says, its landed bytes charged to `account` beside `byteCeiling`: it decodes every codec this
     /// sink does, and lands compressed the decmpfs types the volume holding the landing reads back
     /// (`DecmpfsMatrix.acceptedTypes`); a memory landing takes none.
     ///
@@ -79,7 +80,7 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
     ///   cannot be created, or its volume asked.
     public func order(
         token: Data, item: UInt32, representation: UInt32, byteCeiling: UInt64, landing: ItemLanding,
-        budget: ByteBudget? = nil
+        account: ByteBudget.Account? = nil
     ) throws(WireError) -> ItemPullOrder {
         var request = PullRequest()
         request.token = token
@@ -101,7 +102,7 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
         case .exactPath(let path):
             request.decmpfsTypes = try Self.acceptedTypes(at: Array(path.utf8), on: fileSystem).sorted()
         }
-        return ItemPullOrder(request, landing: landing, budget: budget)
+        return ItemPullOrder(request, landing: landing, account: account)
     }
 
     /// The decmpfs types a pull landing at exactly `path` accepts, asked through an empty file created there
@@ -135,7 +136,7 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
     public func handle(_ effect: ItemSinkEffect, reporter: ItemSinkReporter) {
         switch effect {
         case .begin(let id, let order, let representation):
-            let acceptance = ContainerAcceptance(order.request, storage: representation.storage)
+            let acceptance = Self.acceptance(of: order, storage: representation.storage)
             pulls.open(PullKey(connection: reporter.connection, id: id)) { [fileSystem, decodingWorkers] in
                 switch Self.begin(acceptance, order, fileSystem: fileSystem, decodingWorkers: decodingWorkers) {
                 case .success(let pull):
@@ -146,11 +147,12 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
                 }
             }
         case .bytes(let id, let bytes):
-            pulls.run(PullKey(connection: reporter.connection, id: id)) { pull in
+            pulls.run(PullKey(connection: reporter.connection, id: id)) { [fileSystem] pull in
                 do throws(WireError) {
                     switch pull {
-                    case .receiving(let receiver):
+                    case .receiving(let receiver, let arrival):
                         try Self.wire { () throws(TreeWriteFailure) in try receiver.receive(bytes) }
+                        Self.handOver(receiver, to: arrival, fileSystem: fileSystem)
                     case .inline(var receiver):
                         // Its bytes then have one owner, so appending to them never copies them.
                         pull = .refused
@@ -165,11 +167,12 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
                 }
             }
         case .finish(let id):
-            pulls.run(PullKey(connection: reporter.connection, id: id)) { pull in
+            pulls.run(PullKey(connection: reporter.connection, id: id)) { [fileSystem] pull in
                 do throws(WireError) {
                     switch pull {
-                    case .receiving(let receiver):
+                    case .receiving(let receiver, let arrival):
                         try Self.wire { () throws(TreeWriteFailure) in try receiver.finish() }
+                        Self.handOver(receiver, to: arrival, fileSystem: fileSystem)
                     case .inline(var receiver):
                         // Its bytes then have one owner, so appending to them never copies them.
                         pull = .refused
@@ -188,7 +191,7 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
         case .commit(let id):
             pulls.close(PullKey(connection: reporter.connection, id: id)) { pull in
                 switch pull {
-                case .receiving(let receiver):
+                case .receiving(let receiver, _):
                     do throws(WireError) {
                         let landed = try Self.wire { () throws(TreeWriteFailure) in try receiver.publish() }
                         reporter.report(.published(id, .named(Data(landed))))
@@ -196,7 +199,6 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
                         reporter.report(.publishFailed(id, error))
                     }
                 case .inline(let receiver):
-                    receiver.keep()
                     reporter.report(.published(id, .inline(receiver.bytes)))
                 case .refused, nil:
                     reporter.report(
@@ -204,7 +206,7 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
                 }
             }
         case .abort(let id):
-            // Dropping a receiver removes everything it created, and gives back what it charged.
+            // Dropping a receiver removes everything it created.
             pulls.close(PullKey(connection: reporter.connection, id: id), dropped: { reporter.report(.aborted(id)) })
         }
     }
@@ -223,13 +225,14 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
     ) -> Result<Pull, WireError> {
         switch order.landing {
         case .memory:
-            return .success(.inline(InlineReceiver(accepting: acceptance, budget: order.budget)))
+            return .success(.inline(InlineReceiver(accepting: acceptance, account: order.account)))
         case .exactPath(let path):
             return .success(
                 .receiving(
                     TreeReceiver(
                         exactPath: Array(path.utf8), accepting: acceptance, decodingWorkers: decodingWorkers,
-                        fileSystem: fileSystem, budget: order.budget)))
+                        fileSystem: fileSystem, account: order.account),
+                    arrival: nil))
         case .staged(let directory, let name):
             let path = Array(directory.utf8)
             do {
@@ -239,12 +242,30 @@ public final class ItemSinkAdapter<FileSystem: MutableTreeFileSystem>: ItemSink 
                         TreeReceiver(
                             name: PublishName(name), accepting: acceptance, decodingWorkers: decodingWorkers,
                             fileSystem: fileSystem, destination: destination, destinationPathByteCount: path.count,
-                            budget: order.budget)))
+                            account: order.account, opensRoot: order.arrival != nil),
+                        arrival: order.arrival))
             } catch {
                 return .failure(
                     WireError(.writeFailed, posixErrno: error.code, debugDetail: "the landing's directory: \(error)"))
             }
         }
+    }
+
+    /// What `order` accepts for a representation of `storage`: its root file held to its arrival's size when it has
+    /// one.
+    private static func acceptance(of order: ItemPullOrder, storage: Representation.Storage) -> ContainerAcceptance {
+        var acceptance = ContainerAcceptance(order.request, storage: storage)
+        acceptance.expectedRootSize = order.arrival?.size
+        return acceptance
+    }
+
+    /// Hands `arrival` the root file `receiver` opened to read, once, then how far it reads as landed: after the
+    /// writes it counts, so every byte below the count reads as it landed.
+    private static func handOver(_ receiver: TreeReceiver<FileSystem>, to arrival: ItemArrival?, fileSystem: FileSystem)
+    {
+        guard let arrival else { return }
+        if let reader = receiver.takeRootReader() { arrival.fileBegan(LandingFileReader(reader, on: fileSystem)) }
+        if let readable = receiver.rootReadable { arrival.fileAdvanced(readable: readable) }
     }
 
     /// Runs `body`, throwing its failure as the error a pull ends with.
@@ -267,9 +288,37 @@ extension PublishName {
     }
 }
 
+/// A root file the sink opened to read as it lands, read through the file system that landed it, and closed once its
+/// owner closes it or lets it go.
+final class LandingFileReader<FileSystem: TreeFileSystem & Sendable>: ItemArrivingFile {
+    private let fileSystem: FileSystem
+    private let descriptor: Locked<Int32?>
+
+    init(_ descriptor: Int32, on fileSystem: FileSystem) {
+        self.fileSystem = fileSystem
+        self.descriptor = Locked(descriptor)
+    }
+
+    deinit {
+        close()
+    }
+
+    func read(into buffer: UnsafeMutableRawBufferPointer, at offset: UInt64) -> Int? {
+        descriptor.withLock { descriptor in
+            guard let descriptor, offset <= UInt64(Int64.max) else { return nil }
+            return try? fileSystem.read(descriptor, into: buffer, at: Int64(offset))
+        }
+    }
+
+    func close() {
+        guard let open = descriptor.withLock({ $0.take() }) else { return }
+        fileSystem.close(open)
+    }
+}
+
 /// An INLINE representation's container decoded into the bytes of its one DATA entry, held to its acceptance's
-/// byte ceiling by the decoder, and to its budget, when it has one, by charging each byte as it decodes; what it
-/// charged returns to the budget unless ``keep()`` runs.
+/// byte ceiling by the decoder, and to its account's budget, when it has one, by charging each byte to the account
+/// as it decodes.
 struct InlineReceiver {
     private var decoder: ContainerDecoder
     private let acceptance: ContainerAcceptance
@@ -280,15 +329,10 @@ struct InlineReceiver {
     /// The bytes the DATA entry declares, once its header decoded.
     var declaredBytes: UInt64 { decoder.declaredBytes }
 
-    init(accepting acceptance: ContainerAcceptance, budget: ByteBudget? = nil) {
+    init(accepting acceptance: ContainerAcceptance, account: ByteBudget.Account? = nil) {
         decoder = ContainerDecoder(accepting: acceptance)
         self.acceptance = acceptance
-        account = budget?.account()
-    }
-
-    /// Makes what it charged the budget's for good: its bytes are published.
-    func keep() {
-        account?.keep()
+        self.account = account
     }
 
     /// Takes the container's next bytes.
@@ -331,7 +375,7 @@ struct InlineReceiver {
 }
 
 extension InlineReceiver {
-    /// Charges `count` decoded bytes to the budget, or refuses them `TOO_LARGE` when it has fewer left.
+    /// Charges `count` decoded bytes to the account, or refuses them `TOO_LARGE` when its budget has fewer left.
     fileprivate func charge(_ count: UInt64) throws(WireError) {
         guard let account, !account.charge(count) else { return }
         throw WireError(

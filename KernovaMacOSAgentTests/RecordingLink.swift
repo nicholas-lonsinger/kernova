@@ -72,12 +72,12 @@ final class RecordingLink: ClipboardGuestItemLink {
 
     func order(
         token: Data, item: UInt32, representation: UInt32, byteCeiling: UInt64, landing: ItemLanding,
-        budget: ByteBudget?
+        account: ByteBudget.Account?
     ) throws(WireError) -> ItemPullOrder {
         calls.withLock { $0.ceilings.append(byteCeiling) }
         guard let sink else { throw WireError(.writeFailed) }
         return try sink.order(
             token: token, item: item, representation: representation, byteCeiling: byteCeiling, landing: landing,
-            budget: budget)
+            account: account)
     }
 }

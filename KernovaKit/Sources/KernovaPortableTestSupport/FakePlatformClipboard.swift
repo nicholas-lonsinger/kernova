@@ -113,7 +113,7 @@ public final class FakePlatformClipboard: PlatformClipboard {
             return bytes.map(Asked.bytes)
         case .file(let representation):
             let url: URL? = try await backstop.park { resume in
-                puller.pullFile(item: index, representation: representation, completion: resume)
+                _ = puller.pullFile(item: index, representation: representation, arrival: nil, ended: resume)
             }
             return url.map(Asked.file)
         }

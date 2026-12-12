@@ -1,5 +1,5 @@
 /// A byte limit that several landings draw on together: each charges what it lands through an ``Account`` of
-/// its own, and what an account charged returns to the budget unless the account keeps it.
+/// its own, and what an account charged returns to the budget when its owner gives it back.
 ///
 /// The limit is read each time it is needed, so the budget follows a limit that moves: raised, there is that much
 /// more room; lowered under what the accounts hold, there is none until enough returns.
@@ -14,7 +14,7 @@ public final class ByteBudget: Sendable, Equatable {
         limitNow = limit
     }
 
-    /// The most bytes every kept and open account may hold together, as it stands now.
+    /// The most bytes every account may hold together, as it stands now.
     public var limit: UInt64 { limitNow() }
 
     /// The bytes its accounts hold.
@@ -53,16 +53,11 @@ public final class ByteBudget: Sendable, Equatable {
     }
 
     /// One landing's draw on a budget. What it charged returns to the budget when ``giveBack()`` runs or the
-    /// account is released, unless ``keep()`` made it the budget's for good.
-    public final class Account: Sendable {
-        private struct State {
-            var charged: UInt64 = 0
-            var kept = false
-        }
-
+    /// account goes. Accounts compare by identity.
+    public final class Account: Sendable, Equatable {
         /// The budget it draws on.
         public let budget: ByteBudget
-        private let state = Locked(State())
+        private let charged = Locked<UInt64>(0)
 
         fileprivate init(_ budget: ByteBudget) {
             self.budget = budget
@@ -70,28 +65,25 @@ public final class ByteBudget: Sendable, Equatable {
 
         deinit { giveBack() }
 
+        /// Whether `lhs` and `rhs` are one account.
+        public static func == (lhs: Account, rhs: Account) -> Bool { lhs === rhs }
+
         /// Charges `bytes` more, or nothing when the budget has fewer left.
         ///
         /// - Returns: whether it charged them.
         public func charge(_ bytes: UInt64) -> Bool {
-            state.withLock { state in
-                guard !state.kept, budget.take(bytes) else { return false }
-                state.charged += bytes
+            charged.withLock { charged in
+                guard budget.take(bytes) else { return false }
+                charged += bytes
                 return true
             }
         }
 
-        /// Makes what it charged the budget's for good: nothing it holds returns, and it charges no more.
-        public func keep() {
-            state.withLock { $0.kept = true }
-        }
-
-        /// Returns what it charged to the budget, unless it was kept.
+        /// Returns what it charged to the budget.
         public func giveBack() {
-            let returned = state.withLock { state -> UInt64 in
-                guard !state.kept else { return 0 }
-                defer { state.charged = 0 }
-                return state.charged
+            let returned = charged.withLock { charged in
+                defer { charged = 0 }
+                return charged
             }
             if returned > 0 { budget.give(returned) }
         }

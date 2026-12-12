@@ -188,14 +188,14 @@ public final class X11SelectionClipboard: PlatformClipboard {
         }
         let heldFiles = (files?.files ?? []).map { file in
             switch file.kind {
-            case .folder:
+            case .folder, .promised:
                 ClipboardHeldFile(
-                    name: file.name, type: file.type, kind: file.kind, isImage: false, promised: false,
+                    name: file.name, type: file.type, kind: file.kind, isImage: false,
                     route: route(.local(file.url, .folder)), contents: nil)
             case .file:
                 ClipboardHeldFile(
                     name: file.name, type: file.type, kind: file.kind, isImage: file.type.mime.hasPrefix("image/"),
-                    promised: false, route: route(.local(file.url, .file)), contents: route(.local(file.url, .inline)))
+                    route: route(.local(file.url, .file)), contents: route(.local(file.url, .inline)))
             }
         }
         let lost = files?.lost ?? []
