@@ -115,13 +115,13 @@ public struct ItemFeatureOwners: Sendable {
 public final class PeerItemCalls: Sendable {
     private let runtime = Locked<PeerAgentRuntime?>(nil)
     private let landing:
-        @Sendable (Data, UInt32, UInt32, UInt64, ItemLanding, ByteBudget?) throws(WireError) -> ItemPullOrder
+        @Sendable (Data, UInt32, UInt32, UInt64, ItemLanding, ByteBudget.Account?) throws(WireError) -> ItemPullOrder
 
     init<FileSystem: MutableTreeFileSystem>(sink: ItemSinkAdapter<FileSystem>) {
-        landing = { token, item, representation, byteCeiling, landing, budget throws(WireError) in
+        landing = { token, item, representation, byteCeiling, landing, account throws(WireError) in
             try sink.order(
                 token: token, item: item, representation: representation, byteCeiling: byteCeiling,
-                landing: landing, budget: budget)
+                landing: landing, account: account)
         }
     }
 
@@ -198,12 +198,12 @@ public final class PeerItemCalls: Sendable {
     }
 
     /// The pull the peer's item sink lands, as
-    /// ``ItemSinkAdapter/order(token:item:representation:byteCeiling:landing:budget:)`` builds it.
+    /// ``ItemSinkAdapter/order(token:item:representation:byteCeiling:landing:account:)`` builds it.
     public func order(
         token: Data, item: UInt32, representation: UInt32, byteCeiling: UInt64, landing: ItemLanding,
-        budget: ByteBudget? = nil
+        account: ByteBudget.Account? = nil
     ) throws(WireError) -> ItemPullOrder {
-        try self.landing(token, item, representation, byteCeiling, landing, budget)
+        try self.landing(token, item, representation, byteCeiling, landing, account)
     }
 }
 #endif

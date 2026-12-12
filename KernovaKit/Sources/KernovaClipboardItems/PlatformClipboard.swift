@@ -379,36 +379,37 @@ public struct ClipboardPublication: Sendable {
     public let puller: any ClipboardItemPulling
 }
 
-/// Pulls the far side's offered representations when a consumer asks for them. Each call starts a pull and returns
-/// without waiting for it; `completion` runs exactly once, on any thread, possibly before the call returns. The puller
-/// ends every pull it starts: a pull that stalls still ends with its offer.
+/// Pulls the far side's offered representations when a consumer asks for them. Each call starts a pull, or joins or
+/// is answered from the one of its representation, and returns without waiting for it; its completion runs at most
+/// once, on any thread, possibly before the call returns. The puller ends every pull it starts: a pull that stalls
+/// still ends with its offer.
 public protocol ClipboardItemPulling: Sendable {
-    /// The process staging root every file or folder ``pullFile(item:representation:completion:)`` lands under.
+    /// The process staging root every file or folder
+    /// ``pullFile(item:representation:arrival:ended:)`` lands under.
     var stagingRoot: ProcessStagingRoot { get }
 
     /// Starts pulling the INLINE representation `representation` of item `item`; `completion` gets its bytes, or nil
     /// when the pull failed.
     func pullBytes(item: Int, representation: Int, completion: @escaping @Sendable (Data?) -> Void)
 
-    /// Starts pulling the FILE or FOLDER representation `representation` of item `item`; `completion` gets the URL it
-    /// landed at, under the name the receiver chose, or nil when the pull failed.
-    func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void)
-
-    /// Starts pulling the FILE or FOLDER representation `representation` of item `item` into a landing of its caller's
-    /// own, which no other ask joins or is answered from: a FILE handed to `arrival` as it lands when one is given
-    /// (``ItemArrival``). `ended` gets, once, the URL it landed at or nil when it failed — unless the caller let go of
-    /// it first, through what this returns.
-    func pullOwned(
+    /// Holds the pull of the FILE or FOLDER representation `representation` of item `item`, starting one unless it
+    /// runs or landed: `ended` gets, once, the URL it landed at, under the name the receiver chose, or nil when it
+    /// failed — unless the hold was let go of first. A FILE whose pull this hold starts is handed to `arrival` as it
+    /// lands, when one is given (``ItemArrival``); a hold that joins a pull hears only its end. What a pull landed
+    /// stays while a hold on it has not been let go of, and one never let go of leaves it to its staging.
+    func pullFile(
         item: Int, representation: Int, arrival: ItemArrival?, ended: @escaping @Sendable (URL?) -> Void
-    ) -> any ClipboardOwnedPull
+    ) -> any ClipboardPullHold
 }
 
-/// A caller's hold on an owned pull (``ClipboardItemPulling/pullOwned(item:representation:arrival:ended:)``): letting
-/// go of it removes what it landed, or lands, and its `ended` is not called after.
-public protocol ClipboardOwnedPull: Sendable {
-    /// Lets go of it because what asked for it stopped asking: a pull still running is cancelled, `CANCELLED`.
+/// A hold on a pull of a FILE or FOLDER representation (``ClipboardItemPulling/pullFile(item:representation:arrival:ended:)``),
+/// let go of at most once.
+public protocol ClipboardPullHold: Sendable {
+    /// Lets go of it because what asked for it stopped asking: once no hold waits on a pull still running, it is
+    /// cancelled, `CANCELLED`; once none holds what it landed, that goes.
     func cancel()
-    /// Lets go of it because what served it ended: a pull still running ends as its offer does.
+    /// Lets go of it because what served it ended: once no hold waits on a pull still running, it ends as its offer
+    /// does; once none holds what it landed, that goes.
     func release()
 }
 

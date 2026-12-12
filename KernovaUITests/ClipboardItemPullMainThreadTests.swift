@@ -25,20 +25,16 @@ struct ClipboardItemPullMainThreadTests {
             RunLoop.main.perform { completion(Data("live".utf8)) }
         }
 
-        func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void) {
-            RunLoop.main.perform { completion(nil) }
-        }
-
-        func pullOwned(
+        func pullFile(
             item: Int, representation: Int, arrival: ItemArrival?, ended: @escaping @Sendable (URL?) -> Void
-        ) -> any ClipboardOwnedPull {
+        ) -> any ClipboardPullHold {
             RunLoop.main.perform { ended(nil) }
-            return EndedPull()
+            return Unheld()
         }
     }
 
-    /// A hold on an owned pull the puller ends with nothing.
-    private struct EndedPull: ClipboardOwnedPull {
+    /// A hold on a pull the puller ends with nothing.
+    private struct Unheld: ClipboardPullHold {
         func cancel() {}
         func release() {}
     }

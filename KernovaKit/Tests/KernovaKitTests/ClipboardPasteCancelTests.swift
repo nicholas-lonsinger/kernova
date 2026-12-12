@@ -87,14 +87,14 @@ struct ClipboardPasteCancelTests {
 
         func order(
             token: Data, item: UInt32, representation: UInt32, byteCeiling: UInt64, landing: ItemLanding,
-            budget: ByteBudget?
+            account: ByteBudget.Account?
         ) throws(WireError) -> ItemPullOrder {
             var request = PullRequest()
             request.token = token
             request.item = item
             request.representation = representation
             request.byteCeiling = byteCeiling
-            return ItemPullOrder(request, landing: landing, budget: budget)
+            return ItemPullOrder(request, landing: landing, account: account)
         }
     }
 

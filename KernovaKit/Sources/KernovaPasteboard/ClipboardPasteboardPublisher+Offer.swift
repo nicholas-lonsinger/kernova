@@ -67,7 +67,8 @@ extension ClipboardPasteboardPublisher {
                     }
                 case .file(let representation)?:
                     return held(eventLoopWait) {
-                        puller.pullFile(item: item.index, representation: representation, completion: $0)
+                        // Held for good: what landed stays as long as its staging does.
+                        _ = puller.pullFile(item: item.index, representation: representation, arrival: nil, ended: $0)
                     }
                     .map { Data($0.absoluteString.utf8) }
                 case nil:

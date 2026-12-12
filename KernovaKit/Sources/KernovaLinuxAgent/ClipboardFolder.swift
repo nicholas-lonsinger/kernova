@@ -22,7 +22,8 @@ import KernovaX11Clipboard
 /// The folder a GNOME guest pastes the far side's files from: a read-only FUSE filesystem mounted for the session's
 /// user, each published offer a directory named by its token, each item a directory named by its index holding the
 /// item under its own name, as the offer states it. A file is pulled as it is first read and read as it lands; a folder
-/// lands whole as it is first listed. Each lands in a landing of the folder's own, which goes with its offer.
+/// lands whole as it is first listed. What landed goes with the folder's hold on it: when a file's last reader stops
+/// before it landed, or with its offer.
 final class ClipboardFolder: ClipboardFileFolder {
     private let mount: FUSEMount
 
@@ -74,7 +75,7 @@ final class ClipboardFolder: ClipboardFileFolder {
             let arrival = size.map { size in
                 ItemArrival(size: size, began: { events.arrived(Arriving(file: $0)) }, advanced: events.advanced)
             }
-            let pull = puller.pullOwned(item: index, representation: representation, arrival: arrival) { url in
+            let pull = puller.pullFile(item: index, representation: representation, arrival: arrival) { url in
                 events.ended(
                     url.flatMap { url in
                         url.withUnsafeFileSystemRepresentation { path in
@@ -109,9 +110,9 @@ final class ClipboardFolder: ClipboardFileFolder {
         }
     }
 
-    /// The filesystem's hold on an owned pull; nil for one that never began.
+    /// The filesystem's hold on a pull; nil for one that never began.
     private struct Hold: FUSEPull {
-        let pull: (any ClipboardOwnedPull)?
+        let pull: (any ClipboardPullHold)?
 
         func cancel() { pull?.cancel() }
         func release() { pull?.release() }

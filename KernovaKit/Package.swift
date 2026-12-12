@@ -433,7 +433,8 @@ var targets: [Target] = [
         name: "KernovaClipboardItemsTests",
         dependencies: [
             "KernovaClipboardItems", "KernovaStaging", "KernovaPortableTestSupport", "KernovaAgentCore", "KernovaWire",
-            "KernovaLogging", "KernovaSynchronization",
+            "KernovaLogging", "KernovaSynchronization", "KernovaAgentRuntime", "KernovaContainer", "KernovaFileTree",
+            "KernovaItemTransfer",
         ],
         swiftSettings: sharedSwiftSettings
     ),

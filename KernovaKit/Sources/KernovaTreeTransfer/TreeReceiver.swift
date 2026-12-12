@@ -55,31 +55,31 @@ public final class TreeReceiver<FileSystem: MutableTreeFileSystem> {
     ///   - fileSystem: The calls the writer makes.
     ///   - destination: An open directory, which the receiver takes ownership of and closes when it ends.
     ///   - destinationPathByteCount: The length in bytes of the destination's absolute path.
-    ///   - budget: What each landed entry's bytes are charged to, as ``TreeWriter`` charges them.
+    ///   - account: What each landed entry's bytes are charged to, as ``TreeWriter`` charges them.
     ///   - opensRoot: Whether a root file written as it arrives is also opened to read it as it lands
     ///     (``takeRootReader()``).
     ///   - logger: Where a staging root the writer could not remove is reported.
     public init(
         name: PublishName, accepting acceptance: ContainerAcceptance, decodingWorkers: Int, fileSystem: FileSystem,
-        destination: Int32, destinationPathByteCount: Int, budget: ByteBudget? = nil, opensRoot: Bool = false,
+        destination: Int32, destinationPathByteCount: Int, account: ByteBudget.Account? = nil, opensRoot: Bool = false,
         logger: KernovaLogger = TreeWriterLog.logger
     ) {
         state = .receiving(ContainerDecodePipeline(accepting: acceptance, workers: decodingWorkers))
         writer = TreeWriter(
             name: name, fileSystem: fileSystem, destination: destination,
             destinationPathByteCount: destinationPathByteCount,
-            accepting: acceptance, budget: budget, opensRoot: opensRoot, logger: logger)
+            accepting: acceptance, account: account, opensRoot: opensRoot, logger: logger)
     }
 
     /// A receiver landing what `acceptance` admits at exactly the absolute path `path`, which its publish leaves
-    /// as it is: `TreeWriter.init(exactPath:fileSystem:accepting:budget:logger:)`.
+    /// as it is: `TreeWriter.init(exactPath:fileSystem:accepting:account:logger:)`.
     public init(
         exactPath path: [UInt8], accepting acceptance: ContainerAcceptance, decodingWorkers: Int,
-        fileSystem: FileSystem, budget: ByteBudget? = nil, logger: KernovaLogger = TreeWriterLog.logger
+        fileSystem: FileSystem, account: ByteBudget.Account? = nil, logger: KernovaLogger = TreeWriterLog.logger
     ) {
         state = .receiving(ContainerDecodePipeline(accepting: acceptance, workers: decodingWorkers))
         writer = TreeWriter(
-            exactPath: path, fileSystem: fileSystem, accepting: acceptance, budget: budget, logger: logger)
+            exactPath: path, fileSystem: fileSystem, accepting: acceptance, account: account, logger: logger)
     }
 
     /// Takes the container's next bytes, landing the entries they complete as their decompression completes: an entry

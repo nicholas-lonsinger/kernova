@@ -43,9 +43,8 @@ import KernovaWire
 /// (``FolderBatch``) before the writer creates anything else or leaves the folder, so a failure among them
 /// is still the first in the producer's order.
 ///
-/// Given a budget, the writer charges each entry's landed bytes to an account of its own as it admits the
-/// entry, refusing one the budget cannot hold; the account keeps what it charged once the item is published,
-/// and gives it back when the writer removes what it created.
+/// Given an account, the writer charges each entry's landed bytes to it as it admits the entry, refusing one the
+/// account's budget cannot hold; the account's owner gives them back.
 final class TreeWriter<FileSystem: MutableTreeFileSystem> {
     /// The name the item's own entry is created under: in the destination until it is published, or, at an
     /// exact path, that absolute path.
@@ -180,13 +179,13 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
     ///     this OS's limit on a landed entry's path is measured.
     ///   - acceptance: What the pull accepts, which every event is held to: the root's type, the byte ceiling,
     ///     the decmpfs types it lands compressed, and its codecs.
-    ///   - budget: What each entry's landed bytes are charged to, beside the acceptance's byte ceiling; an entry
-    ///     the budget cannot hold fails `.container(.exceedsByteCeiling)`.
+    ///   - account: What each entry's landed bytes are charged to, beside the acceptance's byte ceiling; an entry
+    ///     its budget cannot hold fails `.container(.exceedsByteCeiling)`.
     ///   - opensRoot: Whether a root file written as it arrives is also opened to read it as it lands.
     ///   - logger: Where a staging root the writer could not remove is reported.
     init(
         name: PublishName, fileSystem: FileSystem, destination: Int32, destinationPathByteCount: Int,
-        accepting acceptance: ContainerAcceptance, budget: ByteBudget? = nil, opensRoot: Bool = false,
+        accepting acceptance: ContainerAcceptance, account: ByteBudget.Account? = nil, opensRoot: Bool = false,
         logger: KernovaLogger = TreeWriterLog.logger
     ) {
         self.name = name.base
@@ -197,7 +196,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
         rootIsAbsolute = true
         self.destinationPathByteCount = destinationPathByteCount
         sequence = TreeEventSequence(accepting: acceptance)
-        account = budget?.account()
+        self.account = account
         self.opensRoot = opensRoot
         self.logger = logger
         var generator = SystemRandomNumberGenerator()
@@ -213,11 +212,11 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
     ///     lands, fails the item's own entry as it is created — `.container(.invalidName)`, or the refusal.
     ///   - fileSystem: The calls the writer makes.
     ///   - acceptance: What the pull accepts, which every event is held to.
-    ///   - budget: What each entry's landed bytes are charged to, as the staged writer charges them.
+    ///   - account: What each entry's landed bytes are charged to, as the staged writer charges them.
     ///   - logger: Where an entry the writer could not remove is reported.
     init(
         exactPath path: [UInt8], fileSystem: FileSystem, accepting acceptance: ContainerAcceptance,
-        budget: ByteBudget? = nil, logger: KernovaLogger = TreeWriterLog.logger
+        account: ByteBudget.Account? = nil, logger: KernovaLogger = TreeWriterLog.logger
     ) {
         let slash = UInt8(ascii: "/")
         let name = Array(path.split(separator: slash, omittingEmptySubsequences: false).last ?? [])
@@ -229,7 +228,7 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
         rootIsAbsolute = path.first == slash
         destinationPathByteCount = max(0, path.count - name.count - 1)
         sequence = TreeEventSequence(accepting: acceptance)
-        account = budget?.account()
+        self.account = account
         opensRoot = false
         self.logger = logger
         stagingName = path
@@ -312,7 +311,6 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
         guard let staged, FolderBatch.Identity(staged) == root else { throw fail(.moved, at: [name]) }
         if atExactPath {
             cursor = nil
-            account?.keep()
             phase = .published
             return name
         }
@@ -332,7 +330,6 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
             do {
                 try place(as: candidate, directory: staged.kind == .directory, exclusive: &exclusive)
                 cursor = nil
-                account?.keep()
                 phase = .published
                 return candidate
             } catch  where error.code == EEXIST && publishing.keepsBoth && number < KeepBothName.largestNumber {
@@ -394,7 +391,6 @@ final class TreeWriter<FileSystem: MutableTreeFileSystem> {
     /// open and again before the name is unlinked — so an entry that took the name is never touched.
     func discard() {
         let identity = currentRootIdentity()
-        account?.giveBack()
         if let written = file?.written { fileSystem.close(written.descriptor) }
         if let reader = rootReader.take() { fileSystem.close(reader) }
         // A compressed file closes itself as it goes.

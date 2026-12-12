@@ -29,15 +29,11 @@ struct ClipboardPasteboardPublisherTests {
         func pullBytes(item: Int, representation: Int, completion: @escaping @Sendable (Data?) -> Void) {
             completion(bytes)
         }
-        func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void) {
-            completion(url)
-        }
-
-        func pullOwned(
+        func pullFile(
             item: Int, representation: Int, arrival: ItemArrival?, ended: @escaping @Sendable (URL?) -> Void
-        ) -> any ClipboardOwnedPull {
-            ended(nil)
-            return EndedPull()
+        ) -> any ClipboardPullHold {
+            ended(url)
+            return Unheld()
         }
     }
 
@@ -71,8 +67,8 @@ struct ClipboardPasteboardPublisherTests {
     }
 }
 
-/// A hold on an owned pull a fake puller ended at once.
-private struct EndedPull: ClipboardOwnedPull {
+/// A hold on a pull a fake puller ended at once.
+private struct Unheld: ClipboardPullHold {
     func cancel() {}
     func release() {}
 }

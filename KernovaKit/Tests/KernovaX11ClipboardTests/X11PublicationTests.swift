@@ -19,14 +19,9 @@ struct X11PublicationTests {
     private struct Unpulled: ClipboardItemPulling {
         let stagingRoot = ProcessStagingRoot(parent: URL(fileURLWithPath: "/nonexistent"))
         func pullBytes(item: Int, representation: Int, completion: @escaping @Sendable (Data?) -> Void) {}
-        func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void) {}
-
-        func pullOwned(
+        func pullFile(
             item: Int, representation: Int, arrival: ItemArrival?, ended: @escaping @Sendable (URL?) -> Void
-        ) -> any ClipboardOwnedPull {
-            ended(nil)
-            return EndedPull()
-        }
+        ) -> any ClipboardPullHold { Unheld() }
     }
 
     /// A Finder copy of `pic.png`: the file, then its bytes inline as `image/png`.
@@ -76,8 +71,8 @@ struct X11PublicationTests {
         #expect(Self.targets(absence: nil, room: 1) == ["image/png"])
     }
 }
-/// A hold on an owned pull a fake puller ended at once.
-private struct EndedPull: ClipboardOwnedPull {
+/// A hold on a pull a fake puller never makes.
+private struct Unheld: ClipboardPullHold {
     func cancel() {}
     func release() {}
 }

@@ -33,16 +33,12 @@ struct ClipboardItemBridgeTests {
             completion(bytes)
         }
 
-        func pullFile(item: Int, representation: Int, completion: @escaping @Sendable (URL?) -> Void) {
-            starts.withLock { $0 += 1 }
-            completion(nil)
-        }
-
-        func pullOwned(
+        func pullFile(
             item: Int, representation: Int, arrival: ItemArrival?, ended: @escaping @Sendable (URL?) -> Void
-        ) -> any ClipboardOwnedPull {
+        ) -> any ClipboardPullHold {
+            starts.withLock { $0 += 1 }
             ended(nil)
-            return EndedPull()
+            return Unheld()
         }
     }
 
@@ -338,8 +334,8 @@ struct ClipboardItemBridgeTests {
     }
 }
 
-/// A hold on an owned pull a fake puller ended at once.
-private struct EndedPull: ClipboardOwnedPull {
+/// A hold on a pull a fake puller ended at once.
+private struct Unheld: ClipboardPullHold {
     func cancel() {}
     func release() {}
 }

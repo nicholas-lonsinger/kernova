@@ -103,7 +103,7 @@ public enum ItemOfferOrigin: Sendable, Equatable {
     case remote
 }
 
-/// One pull of a representation of the far side's offer, where its sink lands it, and the budget the landing
+/// One pull of a representation of the far side's offer, where its sink lands it, and the account the landing
 /// draws on. The sink builds it, since what the request accepts — the decmpfs types above all — is what that
 /// landing's volume reads back; nothing else can pair a request with a landing.
 public struct ItemPullOrder: Sendable, Equatable {
@@ -111,19 +111,21 @@ public struct ItemPullOrder: Sendable, Equatable {
     public let request: PullRequest
     /// Where the sink lands it.
     public let landing: ItemLanding
-    /// The budget the sink charges each landed entry's bytes to, shared with the owner's other pulls; nil
-    /// when the request's byte ceiling is the only bound.
-    public let budget: ByteBudget?
+    /// What the sink charges each landed entry's bytes to, on a budget shared with the owner's other pulls; the
+    /// owner gives them back. Nil when the request's byte ceiling is the only bound.
+    public let account: ByteBudget.Account?
     /// What hears a staged FILE's own file as it lands, and what its entry is held to; nil when the owner waits
     /// for the pull's end.
     public let arrival: ItemArrival?
 
-    /// Pairs `request` with `landing`, which the caller has made it accept, charging what lands to `budget` and
+    /// Pairs `request` with `landing`, which the caller has made it accept, charging what lands to `account` and
     /// handing the file over as it lands to `arrival`.
-    package init(_ request: PullRequest, landing: ItemLanding, budget: ByteBudget? = nil, arrival: ItemArrival? = nil) {
+    package init(
+        _ request: PullRequest, landing: ItemLanding, account: ByteBudget.Account? = nil, arrival: ItemArrival? = nil
+    ) {
         self.request = request
         self.landing = landing
-        self.budget = budget
+        self.account = account
         self.arrival = arrival
     }
 
@@ -132,7 +134,7 @@ public struct ItemPullOrder: Sendable, Equatable {
     public func handingOver(to arrival: ItemArrival) -> ItemPullOrder {
         var request = request
         request.decmpfsTypes = []
-        return ItemPullOrder(request, landing: landing, budget: budget, arrival: arrival)
+        return ItemPullOrder(request, landing: landing, account: account, arrival: arrival)
     }
 }
 
