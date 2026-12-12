@@ -244,7 +244,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
             order = arrival.map { pulled.handingOver(to: $0) } ?? pulled
         } catch {
             logger.log(.error, "Cannot land a clipboard pull: \(String(describing: error), privacy: .public)")
-            settleOwned(number, failedWith: error)
+            settleOwned(number, failedWith: error, directory: directory)
             return OwnedPull(offer: self, number: number)
         }
         link.pullItem(order) { [self] result in
@@ -262,7 +262,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
                 if !held { link.cancelPull(id) }
             case .failure(let error):
                 logger.log(.notice, "A clipboard pull did not open: \(String(describing: error), privacy: .public)")
-                settleOwned(number, failedWith: error)
+                settleOwned(number, failedWith: error, directory: directory)
             }
         }
         return OwnedPull(offer: self, number: number)
@@ -281,7 +281,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
 
     /// Owned pull `number` landed nothing, failing with `error`: its caller hears nil, unless it let go first, and its
     /// directory goes.
-    private func settleOwned(_ number: UInt64, failedWith error: WireError, directory: URL? = nil) {
+    private func settleOwned(_ number: UInt64, failedWith error: WireError, directory: URL?) {
         let (owned, readout, idles) = state.withLock { state -> (Owned?, ClipboardTransferOperation?, Bool) in
             guard let owned = state.owned.removeValue(forKey: number) else { return (nil, nil, false) }
             let readout = state.readout
