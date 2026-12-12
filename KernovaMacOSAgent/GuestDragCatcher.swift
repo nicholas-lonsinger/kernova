@@ -264,10 +264,7 @@ final class GuestDragCatcher {
         guard !showing.entered else { return .copy }
         take?.showing?.entered = true
         if current.carried == nil {
-            guard let offered = GuestDraggedItems.offerItems(items) else {
-                finish(refusing: WireError(.dragNotCurrent, debugDetail: "Some of the drag's items cannot go out"))
-                return []
-            }
+            let offered = GuestDraggedItems.offerItems(items)
             let carried = Carried(items: items, offered: offered.map(\.item), sources: offered.map(\.source))
             take?.carried = carried
             onCarried?(current.claim, carried)

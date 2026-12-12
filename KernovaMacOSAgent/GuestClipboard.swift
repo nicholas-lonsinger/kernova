@@ -19,7 +19,7 @@ final class GuestClipboard {
     /// The latest clipboard activity, for the menu-bar status line.
     private(set) var activity: ClipboardActivity = .disabled
 
-    /// A clipboard over `pasteboard`, landing the host's representations and calling in copied promises under
+    /// A clipboard over `pasteboard`, landing the host's representations under
     /// `stagingRoot`, logging through `logger`.
     init(
         pasteboard: any ClipboardPasteboard, stagingRoot: ProcessStagingRoot,
@@ -27,8 +27,7 @@ final class GuestClipboard {
     ) {
         // Its own provider registry: the providers it holds are the guest pasteboard's alone.
         let clipboard = NSPasteboardClipboard(
-            pasteboard: pasteboard, stagingLabel: SessionPeerClipboard.stagingLabel, stagingRoot: stagingRoot,
-            providerRegistry: LazyClipboardProviderRegistry())
+            pasteboard: pasteboard, providerRegistry: LazyClipboardProviderRegistry())
         peer = SessionPeerClipboard(clipboard: clipboard, stagingRoot: stagingRoot, logger: logger)
         peer.onEvent = { [weak self] in self?.heard($0) }
     }

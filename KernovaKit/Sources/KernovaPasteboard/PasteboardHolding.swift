@@ -33,9 +33,6 @@ final class PasteboardHolding: ClipboardHoldingSource {
         case pasteboard(item: Int, type: String)
         /// A file or folder, served as `storage` names it.
         case local(ClipboardFileReach, Representation.Storage)
-        /// A file promise, by its index in ``PasteboardHolding/promises``, called in on its first pull and served
-        /// as `storage` names it.
-        case promise(Int, Representation.Storage)
         /// A file a promise called in before the pasteboard was read lands, served as `storage` names it.
         case landing(Task<URL, any Error>, Representation.Storage)
         /// Another connection's representation, which a write of this process holds only as that connection's
@@ -53,9 +50,6 @@ final class PasteboardHolding: ClipboardHoldingSource {
     private let origins: [Origin]
     /// The pasteboard ``Origin/pasteboard(item:type:)`` reads, nil when the holding reads none of it.
     private let pasteboard: (any ClipboardReadPasteboard)?
-    private let promises: [any FilePromiseReceiving]
-    private let promiseDestination: @MainActor () throws -> URL
-    private var calledIn: [Int: Task<URL, any Error>] = [:]
     /// The pasteboard the holding was read from, and its generation then, whether or not it serves from it.
     private let readFrom: (pasteboard: any ClipboardReadPasteboard, generation: ClipboardGeneration)
     /// Watches the pasteboard the holding was read from while anything waits for it to move on.
@@ -65,16 +59,13 @@ final class PasteboardHolding: ClipboardHoldingSource {
 
     init(
         origins: [Origin], readFrom pasteboard: any ClipboardReadPasteboard, at generation: ClipboardGeneration,
-        servingFrom served: (any ClipboardReadPasteboard)?, promises: [any FilePromiseReceiving] = [],
-        promiseDestination: @escaping @MainActor () throws -> URL = { throw ClipboardServeError.unavailable },
+        servingFrom served: (any ClipboardReadPasteboard)?,
         fileAccess: PasteboardFileAccess? = nil, fileGrants: SandboxFileGrants = .shared
     ) {
         self.origins = origins
         self.fileAccess = fileAccess
         self.fileGrants = fileGrants
         self.pasteboard = served
-        self.promises = promises
-        self.promiseDestination = promiseDestination
         readFrom = (pasteboard, generation)
     }
 
@@ -137,8 +128,7 @@ final class PasteboardHolding: ClipboardHoldingSource {
     /// pasteboard that moved on ends the serve as that move (``ClipboardServeError/movedOn``). A declared type that
     /// yields no bytes while the copy stands, as while the app copying it is still writing them
     /// (docs/research/2026-12-09-pasteboard-copy-stages.md), is a read that failed. A drop's promise was called in
-    /// before its pasteboard was read, and a copy's is called in on its first serve, into a fresh directory from the
-    /// reader's `promiseDestination`; every serve of a promised file serves what its call-in wrote, waiting for it as
+    /// before its pasteboard was read; every serve of a promised file serves what its call-in wrote, waiting for it as
     /// long as its source takes, or until the task serving it is cancelled. A file or folder, a file's INLINE bytes
     /// included, is read by the item source serving the pull, under the grant served beside it. A copied file or
     /// folder is served from wherever its bookmark resolves now; one whose bookmark no longer resolves is gone. What
@@ -160,8 +150,6 @@ final class PasteboardHolding: ClipboardHoldingSource {
             return ClipboardServed(.bytes(data))
         case .local(let reach, let storage):
             return try await Self.served(reach, as: storage, through: fileGrants)
-        case .promise(let index, let storage):
-            return ClipboardServed(try await Self.served(landing: callIn(index), as: storage))
         case .landing(let file, let storage):
             return ClipboardServed(try await Self.served(landing: file, as: storage))
         case .upstream(let puller, let upstreamItem, let upstreamRepresentation, .inline):
@@ -195,20 +183,6 @@ final class PasteboardHolding: ClipboardHoldingSource {
                     try ClipboardServedRepresentation.local(reached.url, as: storage), access: reached.grant)
             }
         }.value.get()
-    }
-
-    /// The call-in of promise `index`, started on its first serve: the first file it lands is the item.
-    private func callIn(_ index: Int) -> Task<URL, any Error> {
-        if let task = calledIn[index] { return task }
-        let receiver = promises[index]
-        let task: Task<URL, any Error>
-        do {
-            task = CalledInFilePromise.callIn(receiver, into: try promiseDestination()).files[0].landed
-        } catch {
-            task = Task { throw error }
-        }
-        calledIn[index] = task
-        return task
     }
 
     /// The file `landing` lands, once it has, served as `storage` names it: `.readFailed` once the calling task
