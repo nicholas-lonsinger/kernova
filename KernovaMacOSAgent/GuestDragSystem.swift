@@ -235,7 +235,7 @@ final class GuestDragPasteboardDrop: GuestDragDrop {
     }
 
     func receivers() -> [any FilePromiseReceiving] {
-        pasteboard.filePromiseReceivers
+        pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver] ?? []
     }
 
     func items() -> [GuestDragItem]? {

@@ -80,8 +80,8 @@ public enum ClipboardPasteboardReader {
         /// caller counts.
         case vanished(URL)
         /// No concrete file URL: a plain snapshot, a promise whose file hasn't
-        /// been written yet and which the caller receives asynchronously, or an
-        /// item whose file-URL provider declined to vend one.
+        /// been written yet, or an item whose file-URL provider declined to
+        /// vend one.
         case notAFile
     }
 
@@ -111,16 +111,12 @@ public enum ClipboardPasteboardReader {
             // an address for a file still to be written.
             if type == .fileURL { missedConcreteURL = url }
         }
-        // A promise can still deliver through `NSFilePromiseReceiver`, so a
-        // missed URL is not a loss while one is advertised.
-        guard let missedConcreteURL, !carriesPromiseReceiver(item) else { return .notAFile }
-        return .vanished(missedConcreteURL)
+        return missedConcreteURL.map { .vanished($0) } ?? .notAFile
     }
 
     /// `true` when `readObjects(forClasses: [NSFilePromiseReceiver.self])`
-    /// yields a receiver for the item, whose asynchronous receipt can still
-    /// produce the file: exactly when it declares one of the receiver's
-    /// readable types.
+    /// yields a receiver for the item: exactly when it declares one of the
+    /// receiver's readable types.
     static func carriesPromiseReceiver(_ item: any ClipboardPasteboardItemReading) -> Bool {
         let readable = Set(NSFilePromiseReceiver.readableDraggedTypes)
         return item.types.contains { readable.contains($0.rawValue) }

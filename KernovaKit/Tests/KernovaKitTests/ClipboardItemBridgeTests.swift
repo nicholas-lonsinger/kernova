@@ -121,20 +121,9 @@ struct ClipboardItemBridgeTests {
         return url
     }
 
-    private func readOffer(
-        _ pasteboard: FakePasteboard, promises: [any FilePromiseReceiving] = []
-    ) async throws -> ClipboardLocalOffer {
-        let promiseFolder = try directory("promises")
+    private func readOffer(_ pasteboard: FakePasteboard) async throws -> ClipboardLocalOffer {
         let outcome = await Self.copyOffer(
-            ClipboardPasteboardReader.readCopy(
-                from: pasteboard, publisher: .elsewhere(), promises: promises,
-                promiseDestination: {
-                    let folder = promiseFolder.appendingPathComponent(UUID().uuidString)
-                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                    return folder
-                },
-                sizeOf: nil
-            ).reading)
+            ClipboardPasteboardReader.readCopy(from: pasteboard, publisher: .elsewhere(), sizeOf: nil).reading)
         guard case .offer(let source, let lost)? = outcome else {
             Issue.record("expected an offer, got \(String(describing: outcome))")
             throw CancellationError()
@@ -213,32 +202,6 @@ struct ClipboardItemBridgeTests {
         let pasteboard = FakePasteboard()
         pasteboard.setItem(promiseTypes.map { (type: $0, data: Data()) })
         return pasteboard
-    }
-
-    @Test("a promise is offered promised, called in only on its first pull, and served from that call-in after")
-    func promiseRoundTrips() async throws {
-        let receiver = FakeFilePromiseReceiver(name: "photo.png", fileType: "public.png", contents: .file(pngBytes))
-
-        let source = try await readOffer(promisePasteboard(), promises: [receiver])
-        let representation = try #require(single(source).first)
-        #expect(representation.promised)
-        #expect(representation.storage == .file)
-        #expect(representation.name == Data("photo.png".utf8))
-        #expect(representation.type.appleUTI == "public.png")
-        #expect(receiver.callIns == 0)
-
-        let published = try publish(source)
-        defer { published.registry.releaseAllForTesting() }
-        let landed = try #require(try await published.pasteFile())
-        #expect(landed.lastPathComponent == "photo.png")
-        #expect(try Data(contentsOf: landed) == pngBytes)
-
-        guard case .file(let again) = try await source.served(item: 0, representation: 0) else {
-            Issue.record("expected the promised file")
-            return
-        }
-        #expect(try Data(contentsOf: again) == pngBytes)
-        #expect(receiver.callIns == 1)
     }
 
     // MARK: - Drops
