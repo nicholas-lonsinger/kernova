@@ -15,6 +15,7 @@ import Foundation
 
 import KernovaDigest
 import KernovaFileTree
+import KernovaPlatformPOSIX
 
 /// Carries out an ``InstallPlan``: writes each file whole (``StagedFile``), then runs its commands.
 ///
@@ -362,68 +363,26 @@ public struct Installer {
     /// Runs `arguments` as ``spawn(_:)`` does, answering its exit status and what it wrote to standard
     /// output.
     public static func capture(_ arguments: [String]) -> (status: Int32, output: [UInt8]) {
-        var pipeEnds: [Int32] = [-1, -1]
-        guard pipe(&pipeEnds) == 0 else { return (-1, []) }
-        var actions = emptyFileActions()
-        posix_spawn_file_actions_init(&actions)
-        defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_adddup2(&actions, pipeEnds[1], 1)
-        posix_spawn_file_actions_addclose(&actions, pipeEnds[0])
-        let pid = start(arguments, actions: &actions)
-        close(pipeEnds[1])
-        var output: [UInt8] = []
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while true {
-            let count = buffer.withUnsafeMutableBytes { read(pipeEnds[0], $0.baseAddress, $0.count) }
-            if count < 0, errno == EINTR { continue }
-            guard count > 0 else { break }
-            output += buffer[0..<count]
-        }
-        close(pipeEnds[0])
-        guard let pid else { return (-1, []) }
-        return (wait(for: pid), output)
+        var spawn = ProcessSpawn(arguments)
+        spawn.output = .captured
+        guard let child = try? spawn.start() else { return (-1, []) }
+        let output = child.readCaptured()
+        return (exitStatus(child.wait()), output)
     }
 
     /// Runs `arguments` from `PATH`, with this process's environment, and answers its exit status: -1 when
     /// it could not start, 128 plus the signal that killed it.
     public static func spawn(_ arguments: [String]) -> Int32 {
-        guard let pid = start(arguments, actions: nil) else { return -1 }
-        return wait(for: pid)
+        guard let child = try? ProcessSpawn(arguments).start() else { return -1 }
+        return exitStatus(child.wait())
     }
 
-    #if canImport(Darwin)
-    /// Darwin's `posix_spawn_file_actions_t` is a pointer, which `posix_spawn_file_actions_init` fills.
-    private typealias FileActions = posix_spawn_file_actions_t?
-    private static func emptyFileActions() -> FileActions { nil }
-    #else
-    private typealias FileActions = posix_spawn_file_actions_t
-    private static func emptyFileActions() -> FileActions { posix_spawn_file_actions_t() }
-    #endif
-
-    private static func start(_ arguments: [String], actions: UnsafePointer<FileActions>?) -> pid_t? {
-        let argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
-        let envp: [UnsafeMutablePointer<CChar>?] =
-            ProcessInfo.processInfo.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
-        defer { (argv + envp).forEach { free($0) } }
-        var pid = pid_t()
-        let started = argv.withUnsafeBufferPointer { argvBuffer in
-            envp.withUnsafeBufferPointer { envpBuffer -> Int32 in
-                guard let argvBase = argvBuffer.baseAddress, let envpBase = envpBuffer.baseAddress else {
-                    return EINVAL
-                }
-                return posix_spawnp(&pid, arguments[0], actions, nil, argvBase, envpBase)
-            }
+    private static func exitStatus(_ termination: SpawnedProcess.Termination?) -> Int32 {
+        switch termination {
+        case .exited(let status): status
+        case .signaled(let signal): 128 + signal
+        case nil: -1
         }
-        return started == 0 ? pid : nil
-    }
-
-    private static func wait(for pid: pid_t) -> Int32 {
-        var status: Int32 = 0
-        while waitpid(pid, &status, 0) < 0 {
-            guard errno == EINTR else { return -1 }
-        }
-        let signal = status & 0x7F
-        return signal == 0 ? (status >> 8) & 0xFF : 128 + signal
     }
 }
 #endif

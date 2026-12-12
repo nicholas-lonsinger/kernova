@@ -278,6 +278,7 @@ var targets: [Target] = [
         dependencies: [
             "KernovaAgentRuntime", "KernovaAgentCore", "KernovaWire", "KernovaDigest", "KernovaLogging",
             "KernovaSynchronization", "KernovaContainer", "KernovaTreeTransfer", "KernovaFileTree",
+            "KernovaPlatformPOSIX",
         ],
         swiftSettings: sharedSwiftSettings
     ),
