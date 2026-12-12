@@ -225,7 +225,6 @@ struct FUSEFileSystem<Content: FUSEContent> {
         }
         nodes[id] = nil
         if let file = node.file { content.close(file) }
-        if case .item(let item, _, _, _) = node.kind, items[item] == id { items[item] = nil }
         if nodes[node.parent]?.children[node.name] == id { nodes[node.parent]?.children[node.name] = nil }
     }
 

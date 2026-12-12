@@ -460,7 +460,7 @@ private struct World {
         guard !closed else { return afterClose > 0 ? inputsAfterClose() : [] }
         var actions: [Action] = [.close]
         if nextOffer < scenario.offers.count { actions.append(.publish(nextOffer)) }
-        // An offer is published again while it stands, as a raised paste ceiling republishes the offer held.
+        // A second registration of a standing offer, for (e): withdrawing either leaves the other's paths served.
         for (index, offer) in scenario.offers.enumerated()
         where registrations.filter({ $0.offer == offer.name }).count == 1 {
             actions.append(.publish(index))
