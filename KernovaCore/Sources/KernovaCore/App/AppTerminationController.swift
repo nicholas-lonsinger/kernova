@@ -11,52 +11,22 @@ package protocol SoftQuitHosting: AnyObject {
 /// The one owner of what a quit does: which senders terminate the agent, the
 /// async save pass that suspends every live guest before the process exits, and
 /// the relaunch a TCC revocation needs.
-///
-/// The latches that decide a pending quit are read and written nowhere else.
 @MainActor
 package final class AppTerminationController {
     private let viewModel: VMLibraryViewModel
     /// Where a downgraded quit closes the GUI.
     private let residency: any SoftQuitHosting
 
-    /// Latched once a termination save pass has started, so a second quit can't
-    /// start a second one: its save would be refused as busy on the VM the
-    /// first is saving, and the catch would force-stop it mid-save.
-    ///
-    /// Never reset, matching the quit flags below: every later quit joins the
-    /// pass, which always ends by terminating the app.
-    private var isRunningTerminationSavePass = false
+    /// Where the termination save pass is. It runs at most once — a second
+    /// pass's save would be refused as busy on the VM the first is saving, and
+    /// the catch would force-stop it mid-save — so every later quit joins it,
+    /// and it always ends by ending the termination.
+    private var savePass: SavePass = .notStarted
 
-    /// Latched once that pass has finished, which is what lets the gate answer
-    /// `.now` for the quit the pass itself then asks for.
-    private var hasCompletedTerminationSavePass = false
-
-    /// Whether the gate has answered `.later` and AppKit is waiting on
-    /// the reply the finished pass owes it.
-    private var owesDeferredTerminationReply = false
-
-    /// Latched at the gate when a quit Apple Event's sender is System Settings /
-    /// TCC.
-    private var terminationIsTCCRevocation = false
-
-    /// Set in ``handleTerminationRequest()`` when TCC revocation is detected AND
-    /// running VMs require an async save (`.later`).
+    /// Whether `applicationWillTerminate` launches the relaunch helper: a TCC
+    /// revocation's quit that had to wait on the save pass, whose length
+    /// outlasts macOS's own relaunch.
     private var relaunchAfterTermination = false
-
-    /// Set by the true-quit affordances (the status item's Quit, the app menu's
-    /// "Quit Kernova") so ``handleTerminationRequest()`` proceeds instead of
-    /// downgrading the quit to a GUI close.
-    private var userRequestedAgentQuit = false
-
-    /// Latched at the gate via `classifyQuit` whenever an external quit Apple
-    /// Event must actually terminate the agent rather than downgrade to a GUI
-    /// close, short of a TCC revocation.
-    ///
-    /// Latches for every sender `classifyQuit` maps to `.terminateAndSave`: a
-    /// system quit must never leave the system waiting on the agent at logout, a
-    /// programmatic quit is explicit and honored, and an unattributable sender
-    /// fails toward saving state rather than vetoing a possible power-off.
-    private var externalQuitRequiresTermination = false
 
     /// Reads the quit Apple Event being handled — `nil` when the pending quit
     /// was not delivered by one.
@@ -109,14 +79,15 @@ package final class AppTerminationController {
         "com.apple.dock"
     ]
 
-    /// The outcome `classifyQuit` assigns to a quit Apple Event's sender.
+    /// What a quit demands of the app — for a quit Apple Event, what
+    /// `classifyQuit` assigns to its sender.
     enum QuitClassification: Equatable {
         /// Close the GUI only; the agent stays resident with VMs running headless.
         case stayResident
         /// Terminate the agent and save-suspend running VMs.
         case terminateAndSave
-        /// Terminate the agent, save-suspend running VMs, and relaunch after exit
-        /// (TCC revocation — see `terminationIsTCCRevocation`).
+        /// Terminate the agent, save-suspend running VMs, and relaunch after exit:
+        /// System Settings quitting the app on a TCC revocation.
         case terminateAndRelaunch
     }
 
@@ -125,7 +96,8 @@ package final class AppTerminationController {
     ///
     /// The governing principle: user-facing quit affordances soft-quit;
     /// programmatic and external quits are honored as real quits, and an
-    /// unattributable sender fails safe toward termination.
+    /// unattributable sender fails safe toward termination — saving state
+    /// rather than vetoing a possible logout or power-off.
     nonisolated static func classifyQuit(senderPID: pid_t?, sender: QuitSenderProbe) -> QuitClassification {
         // A non-positive PID targets a process group, not a single process, so it
         // can't be probed the same way: unattributable.
@@ -146,32 +118,17 @@ package final class AppTerminationController {
         return .terminateAndSave
     }
 
-    /// Whether a pending quit should actually terminate the resident app.
+    /// What the quit the gate is handling demands.
     ///
-    /// While *Continue running in the menu bar* is on (the default), GUI-origin quits (⌘Q,
-    /// "Close All Windows", the Dock's Quit) only close the GUI and leave the app
-    /// resident with its VMs running headless.
-    var shouldTerminateOnQuit: Bool {
-        userRequestedAgentQuit || externalQuitRequiresTermination
-            || terminationIsTCCRevocation || !viewModel.keepInMenuBarOnQuit
-    }
-
-    /// Latches what `classification` demands of the pending quit.
-    ///
-    /// Flags are only ever set to `true` here, never reset to `false`: a `true`
-    /// flag always drives the process toward actual termination on the same call
-    /// that set it, so there is never a stale `true` left over. Resetting on
-    /// `.stayResident` would let a later, unrelated GUI-origin quit clear the very
-    /// flag an in-flight `.later` VM-save depends on.
-    func latchQuitClassification(_ classification: QuitClassification) {
-        switch classification {
-        case .stayResident:
-            break
-        case .terminateAndSave:
-            externalQuitRequiresTermination = true
-        case .terminateAndRelaunch:
-            terminationIsTCCRevocation = true
-        }
+    /// While *Continue running in the menu bar* is on (the default), GUI-origin
+    /// quits (⌘Q, "Close All Windows", the Dock's Quit) only close the GUI and
+    /// leave the app resident with its VMs running headless. The true-quit
+    /// affordances need no demand: ``requestFullQuit()`` starts the save pass,
+    /// which outranks it.
+    private func pendingQuitDemand() -> QuitClassification {
+        let classification = classificationOfQuitEvent() ?? .stayResident
+        if classification == .stayResident, !viewModel.keepInMenuBarOnQuit { return .terminateAndSave }
+        return classification
     }
 
     /// A quit Apple Event, as the gate classifies it.
@@ -198,8 +155,8 @@ package final class AppTerminationController {
         }
     }
 
-    /// Latches what the quit Apple Event being handled demands, if the pending
-    /// quit was delivered by one: the sender is what decides — see
+    /// What the quit Apple Event being handled demands, or `nil` when the
+    /// pending quit was not delivered by one: the sender is what decides — see
     /// ``classifyQuit(senderPID:sender:)``.
     ///
     /// Read at the gate, from the event being handled, rather than by a handler
@@ -209,13 +166,13 @@ package final class AppTerminationController {
     /// Suite's `quit` over any handler registered before it — and every one of
     /// them calls `terminate:` inside the event's callout, where the event is
     /// `currentAppleEvent`.
-    private func latchClassificationOfQuitEvent() {
-        guard let event = pendingQuitEvent() else { return }
-        latchClassificationOfQuit(senderPID: event.senderPID)
+    private func classificationOfQuitEvent() -> QuitClassification? {
+        guard let event = pendingQuitEvent() else { return nil }
+        return classificationOfQuit(senderPID: event.senderPID)
     }
 
-    /// Latches what a quit delivered by `senderPID` demands.
-    private func latchClassificationOfQuit(senderPID: pid_t?) {
+    /// What a quit delivered by `senderPID` demands, logged.
+    private func classificationOfQuit(senderPID: pid_t?) -> QuitClassification {
         // Resolved once and fed to `classifyQuit` as fixed values so the same
         // attribution result also drives the logging below.
         let attributablePID: pid_t? = senderPID.flatMap { pid in
@@ -233,8 +190,7 @@ package final class AppTerminationController {
             senderPID: senderPID, attributablePID: attributablePID, bundleID: bundleID,
             classification: classification)
         Self.logger.log(record.level, record.message)
-
-        latchQuitClassification(classification)
+        return classification
     }
 
     /// The record a quit's classification leaves in the log.
@@ -270,6 +226,16 @@ package final class AppTerminationController {
 
     // MARK: - Termination Gate
 
+    /// Where the termination save pass is.
+    enum SavePass: Equatable {
+        case notStarted
+        /// Saving; `owesDeferredReply` when the gate has answered `.later` and
+        /// AppKit is waiting on the reply the finished pass owes it.
+        case running(owesDeferredReply: Bool)
+        /// Finished, and the termination it ran for is being ended.
+        case completed
+    }
+
     /// What the termination gate does with a quit request.
     enum TerminationOutcome: Equatable {
         /// Downgrade the quit to a GUI close; the app stays resident.
@@ -293,7 +259,7 @@ package final class AppTerminationController {
         case later
     }
 
-    /// Decides the termination gate's reply.
+    /// Decides the termination gate's reply to a quit demanding `demand`.
     ///
     /// `quitMustWaitOut` forces the deferred reply even when the gate has
     /// nothing of its own to save — ``VMLibrary/quitMustWaitOut``. The window
@@ -309,34 +275,36 @@ package final class AppTerminationController {
     /// quit asking to leave, with the saving already done, and the gate has only
     /// to get out of the way.
     nonisolated static func terminationOutcome(
-        hasCompletedSavePass: Bool,
-        shouldTerminateAgent: Bool,
-        isSavePassRunning: Bool,
+        savePass: SavePass,
+        demand: QuitClassification,
         quitMustWaitOut: Bool,
         hasInstancesToSave: Bool
     ) -> TerminationOutcome {
-        if hasCompletedSavePass { return .terminateNow }
-        if isSavePassRunning { return .deferToSavePass }
-        guard shouldTerminateAgent else { return .closeGUI }
-        if quitMustWaitOut || hasInstancesToSave { return .saveThenTerminate }
-        return .terminateNow
+        switch savePass {
+        case .completed:
+            return .terminateNow
+        case .running:
+            return .deferToSavePass
+        case .notStarted:
+            guard demand != .stayResident else { return .closeGUI }
+            return quitMustWaitOut || hasInstancesToSave ? .saveThenTerminate : .terminateNow
+        }
     }
 
     /// Answers `applicationShouldTerminate(_:)`.
     ///
     /// Every quit path funnels through `terminate:` and thus this method, so
-    /// this single gate covers them all — see ``shouldTerminateOnQuit``. A quit
+    /// this single gate covers them all — see ``pendingQuitDemand()``. A quit
     /// an Apple Event asked for is classified here by that event, whichever
     /// handler delivered it.
     ///
     /// `.later` is reached only by a termination AppKit begins on its own, and
     /// is answered by the save pass — see ``requestFullQuit()``.
     package func handleTerminationRequest() -> TerminationReply {
-        latchClassificationOfQuitEvent()
+        let demand = pendingQuitDemand()
         switch Self.terminationOutcome(
-            hasCompletedSavePass: hasCompletedTerminationSavePass,
-            shouldTerminateAgent: shouldTerminateOnQuit,
-            isSavePassRunning: isRunningTerminationSavePass,
+            savePass: savePass,
+            demand: demand,
             quitMustWaitOut: viewModel.quitMustWaitOut,
             hasInstancesToSave: viewModel.instances.contains { Self.sessionToSave(of: $0) != nil }
         ) {
@@ -355,10 +323,10 @@ package final class AppTerminationController {
             // logout, restart, or shut down. `.later` runs a
             // nested wait instead, and the reply this records is what the
             // running pass answers it with when it finishes.
-            if terminationIsTCCRevocation {
+            if demand == .terminateAndRelaunch {
                 relaunchAfterTermination = true
             }
-            owesDeferredTerminationReply = true
+            savePass = .running(owesDeferredReply: true)
             Self.logger.log(.notice, "Quit requested while the termination save pass is running — deferring to it")
             return .later
 
@@ -370,12 +338,10 @@ package final class AppTerminationController {
             // macOS quits and relaunches the app when a TCC permission is revoked, and
             // its built-in relaunch times out while VMs are saving. Mark for relaunch
             // so `applicationWillTerminate` launches the helper after saves complete.
-            if terminationIsTCCRevocation {
+            if demand == .terminateAndRelaunch {
                 relaunchAfterTermination = true
             }
-            isRunningTerminationSavePass = true
-            owesDeferredTerminationReply = true
-            runSavePassThenEndTermination()
+            runSavePassThenEndTermination(owesDeferredReply: true)
             return .later
         }
     }
@@ -407,14 +373,12 @@ package final class AppTerminationController {
     /// A second request while the pass runs joins it rather than starting
     /// another: the pass always ends by ending the termination.
     package func requestFullQuit() {
-        userRequestedAgentQuit = true
-        guard !isRunningTerminationSavePass else {
+        guard savePass == .notStarted else {
             Self.logger.log(.notice, "Full quit requested again — joining the save pass already running")
             return
         }
         Self.logger.log(.notice, "User-requested full quit — saving live guests, then terminating")
-        isRunningTerminationSavePass = true
-        runSavePassThenEndTermination()
+        runSavePassThenEndTermination(owesDeferredReply: false)
     }
 
     /// How a finished save pass ends the termination it ran for.
@@ -430,14 +394,16 @@ package final class AppTerminationController {
     ///
     /// The single body both passes share: one this controller started for a
     /// quit the app initiated, and one the gate started for a termination
-    /// AppKit began. They differ only in the ending, which
-    /// ``owesDeferredTerminationReply`` decides.
+    /// AppKit began. They differ only in the ending: whether AppKit is waiting
+    /// on a deferred reply when the pass finishes.
     ///
-    /// Begins the library's termination first, so from then on admission
+    /// The one site that starts the pass, and it begins the library's
+    /// termination first, so from then on admission
     /// refuses every operation the pass did not ask for — the launch
     /// auto-start's next guest, a create's start-after-create, a user's verb —
     /// and the pass never has to chase a guest brought up behind it.
-    private func runSavePassThenEndTermination() {
+    private func runSavePassThenEndTermination(owesDeferredReply: Bool) {
+        savePass = .running(owesDeferredReply: owesDeferredReply)
         viewModel.beginTermination()
         viewModel.abandonWorkForTermination()
         Task { @MainActor in
@@ -448,9 +414,9 @@ package final class AppTerminationController {
             // for the next launch's reclaim, and a drag's promises would be
             // resolved on the way out.
             self.viewModel.abandonWorkForTermination()
-            self.hasCompletedTerminationSavePass = true
-            let ending: TerminationEnding = self.owesDeferredTerminationReply ? .deferredReply : .terminate
-            self.owesDeferredTerminationReply = false
+            let ending: TerminationEnding =
+                self.savePass == .running(owesDeferredReply: true) ? .deferredReply : .terminate
+            self.savePass = .completed
             self.endTermination(ending)
         }
     }

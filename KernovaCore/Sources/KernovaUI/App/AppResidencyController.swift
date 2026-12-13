@@ -508,7 +508,7 @@ final class AppResidencyController: WindowResidencyHosting {
     ///
     /// `.accessory` is asserted rather than reconciled: this path has just
     /// closed every window and is only reached with *Continue running in the
-    /// menu bar* on (``AppTerminationController/shouldTerminateOnQuit``), so it knows
+    /// menu bar* on (``AppTerminationController/handleTerminationRequest()``), so it knows
     /// the answer the reconcile would have to infer — and while the app is
     /// hidden the reconcile infers nothing, which would leave a window-less app
     /// holding a Dock icon that only an unhide could clear.
