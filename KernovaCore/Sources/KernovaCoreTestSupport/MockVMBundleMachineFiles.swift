@@ -22,7 +22,6 @@ import Testing
 final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
     private struct State {
         var capturedPaths: [UUID: [String]] = [:]
-        var capturedConfigurations: [UUID: VMConfiguration] = [:]
         var discardedIDs: [UUID] = []
         var removedDirectoryIDs: [UUID] = []
         var sweptStagingBundleURLs: [URL] = []
@@ -34,19 +33,13 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
 
     private let state = Mutex(State())
 
-    /// Where a prepared snapshot's own `config.json` is written, as the real
-    /// store writes it into the bundle — what the manifest reads each
-    /// snapshot's MAC address from. `nil` writes it nowhere.
-    private let files: InMemoryVMBundleFiles?
-
     /// What every operation outside the snapshot store runs through.
     private let real: VMBundleMachineFiles
 
     init(
-        files: InMemoryVMBundleFiles? = nil, fileSystem: MockFileSystem = MockFileSystem(),
+        fileSystem: MockFileSystem = MockFileSystem(),
         platform: any VMPlatformFileWriting = FakePlatformFiles()
     ) {
-        self.files = files
         real = VMBundleMachineFiles(fileSystem: fileSystem, platform: platform)
     }
 
@@ -64,18 +57,7 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
         state.withLock { $0.snapshotSizes[snapshotID] = size }
     }
 
-    /// Seeds the configuration one snapshot captured, as `prepareSnapshot`
-    /// records it — what a revert reads back and installs.
-    func setCapturedConfiguration(_ configuration: VMConfiguration, for snapshotID: UUID) {
-        state.withLock { $0.capturedConfigurations[snapshotID] = configuration }
-    }
-
     // MARK: - Recorded calls
-
-    /// The configuration `prepareSnapshot` recorded for `snapshotID`.
-    func capturedConfiguration(for snapshotID: UUID) -> VMConfiguration? {
-        state.withLock { $0.capturedConfigurations[snapshotID] }
-    }
 
     /// Bundle-relative paths passed to `captureDisks`, keyed by snapshot id.
     var capturedPaths: [UUID: [String]] { state.withLock { $0.capturedPaths } }
@@ -97,15 +79,10 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
     func prepareSnapshot(
         bundleURL: URL, snapshotID: UUID, configuration: VMConfiguration
     ) throws -> VMSnapshotCapturePlan {
-        files?.setSnapshotConfiguration(configuration, id: snapshotID, at: bundleURL)
         let layout = VMBundleLayout(bundleURL: bundleURL)
-        return state.withLock { state in
-            state.capturedConfigurations[snapshotID] = configuration
-            return VMSnapshotCapturePlan(
-                saveFileURL: layout.snapshotLayout(id: snapshotID).saveFileURL,
-                relativePaths: VMBundleItems.capturedRelativePaths(
-                    for: configuration, layout: layout))
-        }
+        return VMSnapshotCapturePlan(
+            saveFileURL: layout.snapshotLayout(id: snapshotID).saveFileURL,
+            relativePaths: VMBundleItems.capturedRelativePaths(for: configuration, layout: layout))
     }
 
     func captureDisks(bundleURL: URL, snapshotID: UUID, relativePaths: [String]) throws {
@@ -114,25 +91,17 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
 
     func captureSuspendSlot(bundleURL: URL, snapshotID: UUID) throws {}
 
-    /// Answers the plan for a snapshot this store captured or was seeded with;
-    /// a snapshot with no recorded configuration refuses, exactly as a snapshot
-    /// directory missing its `config.json` does. The saved state a warm snapshot
+    /// Answers the plan for `configuration`. The saved state a warm snapshot
     /// also needs has no stand-in here — `VMBundleMachineFilesTests` covers that
     /// check against real files.
     func planRestore(
-        bundleURL: URL, snapshotID: UUID, kind: VMSnapshotKind
+        bundleURL: URL, snapshotID: UUID, kind: VMSnapshotKind, configuration: VMConfiguration
     ) throws -> VMSnapshotRestorePlan {
         let layout = VMBundleLayout(bundleURL: bundleURL)
-        return try state.withLock { state in
-            guard let configuration = state.capturedConfigurations[snapshotID] else {
-                throw VMSnapshotError.snapshotMissingConfiguration
-            }
-            return VMSnapshotRestorePlan(
-                configuration: configuration,
-                relativePaths: VMBundleItems.capturedRelativePaths(
-                    for: configuration, layout: layout),
-                kind: kind)
-        }
+        return VMSnapshotRestorePlan(
+            configuration: configuration,
+            relativePaths: VMBundleItems.capturedRelativePaths(for: configuration, layout: layout),
+            kind: kind)
     }
 
     func stageRestore(bundleURL: URL, snapshotID: UUID, plan: VMSnapshotRestorePlan) throws {}

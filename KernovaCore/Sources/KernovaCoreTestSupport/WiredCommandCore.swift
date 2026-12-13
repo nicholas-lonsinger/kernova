@@ -66,7 +66,7 @@ final class WiredCommandCore {
         bundleProducts: AppBundleProducts = .testing,
         clock: any EngineClock = makePlatformEngineClock()
     ) {
-        let machineFiles = MockVMBundleMachineFiles(files: storage.files, fileSystem: fileSystem)
+        let machineFiles = MockVMBundleMachineFiles(fileSystem: fileSystem)
         let vmnet = ScriptedVmnetNetworks()
         let arpTable = ScriptedARPTable()
         let passwords = InMemoryGuestAccountPasswordStore()
@@ -165,7 +165,6 @@ final class WiredCommandCore {
         // What each snapshot's own config.json holds, so a revert reads it back
         // and a bring-up after it finds the baseline readable.
         for snapshot in [baseline, other] {
-            machineFiles.setCapturedConfiguration(instance.configuration, for: snapshot.id)
             storage.files.setSnapshotConfiguration(
                 instance.configuration, id: snapshot.id, at: instance.bundleURL)
         }

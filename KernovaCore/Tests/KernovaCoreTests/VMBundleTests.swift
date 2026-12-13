@@ -293,8 +293,11 @@ struct VMBundleTests {
                 name: "Captured", createdAt: Date(timeIntervalSince1970: 1_700_000_000),
                 macAddress: "aa:bb:cc:dd:ee:09")
             let unrecorded = snapshot("No settings")
-            _ = try VMBundleMachineFiles(fileSystem: MockFileSystem(), platform: FakePlatformFiles()).prepareSnapshot(
-                bundleURL: url, snapshotID: captured.id, configuration: configuration)
+            // The file a capture writes into the snapshot's directory.
+            let snapshotLayout = VMBundleLayout(bundleURL: url).snapshotLayout(id: captured.id)
+            try FileManager.default.createDirectory(
+                at: snapshotLayout.bundleURL, withIntermediateDirectories: true)
+            try VMConfiguration.makeJSONEncoder().encode(configuration).write(to: snapshotLayout.configURL)
             try writer(url).update(.snapshotManifest) {
                 $0 = VMSnapshotManifest(snapshots: [captured, unrecorded])
             }
@@ -348,6 +351,33 @@ struct VMBundleTests {
 
         #expect(text(at: VMBundleLayout(bundleURL: bundle.url).snapshotLayout(id: id).saveFileURL) == "slot")
         #expect(text(at: VMBundleLayout(bundleURL: bundle.url).saveFileURL) == "slot")
+    }
+
+    @Test("The restore plan lists what the snapshot captured, not what the VM configures now")
+    func planListsTheCapturedDisks() async throws {
+        let bundle = try makeOnDiskBundle()
+        let layout = VMBundleLayout(bundleURL: bundle.url)
+        let extraID = UUID()
+        let extraPath = "AdditionalDisks/\(extraID.uuidString).asif"
+        try FileManager.default.createDirectory(
+            at: layout.bundleURL.appendingPathComponent("AdditionalDisks"), withIntermediateDirectories: true)
+        try Data("extra-disk".utf8).write(to: layout.bundleURL.appendingPathComponent(extraPath))
+        var captured = bundle.configuration
+        captured.storageDisks = NamedList(repairing: [
+            StorageDisk(path: "Disk.asif", isInternal: true),
+            StorageDisk(id: extraID, path: extraPath, isInternal: true),
+        ])
+        let snapshot = VMSnapshot(name: "Before", kind: .cold, macAddress: nil)
+
+        let plan = try await withOperation(on: bundle) { context in
+            let prepared = try await context.bundle.prepareSnapshot(snapshot.id, configuration: captured)
+            try await context.bundle.captureDisks(
+                intoSnapshot: snapshot.id, relativePaths: prepared.relativePaths)
+            return try await context.bundle.planRestore(from: snapshot)
+        }
+
+        #expect(plan.relativePaths.contains(extraPath))
+        #expect(plan.configuration.storageDisks == captured.storageDisks)
     }
 
     @Test("A partial capture's directory is removed outright, and a listed one is trashed")

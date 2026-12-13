@@ -327,6 +327,13 @@ package final class VMBundle {
         publish(committed, to: keyPath)
     }
 
+    fileprivate func createSnapshotConfiguration(
+        _ configuration: VMConfiguration, id: UUID, holdingRunLock: Bool
+    ) throws {
+        try files.createSnapshotConfiguration(
+            configuration, id: id, CommitKey(), holdingRunLock: holdingRunLock)
+    }
+
     // MARK: - Machine files
 
     fileprivate func offMainActor<T: Sendable>(
@@ -383,6 +390,25 @@ package final class VMBundle {
     ) async -> [UUID: VMBundleLayout.DiskSizes] {
         guard !images.isEmpty else { return [:] }
         return await offMainActorInfallibly { $0.diskSizes(bundleURL: $1, images: images) }
+    }
+}
+
+/// Runs `write`, given whether `owner`'s copy of Kernova holds the run lock
+/// — the one case a refusal can be about another copy — and records a hold it
+/// was refused for.
+///
+/// The hold's discovery is logged where it is recorded, and the refusal by
+/// whoever reports it.
+@MainActor
+private func recordingOtherCopyHold<T>(
+    on owner: VMInstance, _ write: (_ holdingRunLock: Bool) throws -> T
+) throws -> T {
+    let activity = owner.activity
+    do {
+        return try write(activity.holdsRunLock)
+    } catch let refused as VMAdmissionRefusal where refused.refusal == .heldByAnotherCopy {
+        activity.recordOtherCopyHold(heldElsewhere: true)
+        throw refused
     }
 }
 
@@ -474,15 +500,8 @@ extension VMBundle {
             _ file: VMBundleStateFile<Value>, to keyPath: ReferenceWritableKeyPath<VMBundle, Value>,
             _ change: (inout Value) throws -> Void
         ) throws {
-            let activity = owner.activity
-            do {
-                try bundle.commit(
-                    file, to: keyPath, holdingRunLock: activity.holdsRunLock, change)
-            } catch let refused as VMAdmissionRefusal where refused.refusal == .heldByAnotherCopy {
-                // The hold's discovery is logged where it is recorded, and the
-                // refusal by whoever reports it.
-                activity.recordOtherCopyHold(heldElsewhere: true)
-                throw refused
+            try recordingOtherCopyHold(on: owner) { holdsRunLock in
+                try bundle.commit(file, to: keyPath, holdingRunLock: holdsRunLock, change)
             }
         }
 
@@ -559,14 +578,25 @@ extension VMBundle {
 
         // MARK: Snapshots
 
-        /// Creates snapshot `id`'s directory holding `configuration`, answering
-        /// where its saved state goes and which bundle files it copies.
+        /// Creates snapshot `id`'s directory and writes the `config.json` that
+        /// records `configuration`, answering where its saved state goes and
+        /// which bundle files it copies.
+        ///
+        /// Refused, leaving no file in the directory, with
+        /// ``VMAdmission/Refusal/heldByAnotherCopy`` while another copy of
+        /// Kernova holds the bundle and this copy holds no run lock; the VM
+        /// records that hold.
         package func prepareSnapshot(
             _ id: UUID, configuration: VMConfiguration
         ) async throws -> VMSnapshotCapturePlan {
-            try await bundle.offMainActor {
+            let plan = try await bundle.offMainActor {
                 try $0.prepareSnapshot(bundleURL: $1, snapshotID: id, configuration: configuration)
             }
+            try recordingOtherCopyHold(on: owner) { holdsRunLock in
+                try bundle.createSnapshotConfiguration(
+                    configuration, id: id, holdingRunLock: holdsRunLock)
+            }
+            return plan
         }
 
         /// Clones `relativePaths` into snapshot `id`'s directory.
@@ -597,14 +627,29 @@ extension VMBundle {
 
         // MARK: Restore
 
-        /// What snapshot `id` holds, checked complete; touches nothing in the
+        /// What `snapshot` holds, checked complete; touches nothing in the
         /// bundle.
-        package func planRestore(
-            fromSnapshot id: UUID, kind: VMSnapshotKind
-        ) async throws -> VMSnapshotRestorePlan {
-            try await bundle.offMainActor {
-                try $0.planRestore(bundleURL: $1, snapshotID: id, kind: kind)
-            }
+        ///
+        /// Throws ``VMSnapshotError/configurationUnreadable(_:)`` when the
+        /// snapshot's `config.json` does not read.
+        package func planRestore(from snapshot: VMSnapshot) async throws -> VMSnapshotRestorePlan {
+            let files = bundle.files
+            let fileWorker = bundle.fileWorker
+            let url = bundle.url
+            let id = snapshot.id
+            let kind = snapshot.kind
+            let owner = UnreadableConfigFile.Owner.snapshot(
+                vm: bundle.configuration.name, snapshot: snapshot.name)
+            return try await Task.detached { () throws -> VMSnapshotRestorePlan in
+                let configuration: VMConfiguration
+                do throws(UnreadableConfigFile) {
+                    configuration = try files.snapshotConfiguration(id: id, owner: owner)
+                } catch {
+                    throw VMSnapshotError.configurationUnreadable(error)
+                }
+                return try fileWorker.planRestore(
+                    bundleURL: url, snapshotID: id, kind: kind, configuration: configuration)
+            }.value
         }
 
         /// Clones what `plan` restores from snapshot `id` into the restore

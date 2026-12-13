@@ -148,8 +148,7 @@ final class SuspendingMockVirtualizationService: VirtualizationProviding {
         commitConfiguration: @MainActor (borrowing VMEditPermit, VMSnapshotRestorePlan) throws -> Void
     ) async throws -> VMOperationEnding<Void> {
         let snapshot = context.snapshot
-        let plan = try await context.bringUp.operation.bundle.planRestore(
-            fromSnapshot: snapshot.id, kind: snapshot.kind)
+        let plan = try await context.bringUp.operation.bundle.planRestore(from: snapshot)
         if shouldSuspendOnRevert {
             await suspendIfNeeded()
         }

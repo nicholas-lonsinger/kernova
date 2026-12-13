@@ -93,7 +93,7 @@ func makeWiredLibrary(
 ) -> VMLibrary {
     let library = VMLibrary(
         storageService: storage,
-        machineFiles: machineFiles ?? MockVMBundleMachineFiles(files: storage.files),
+        machineFiles: machineFiles ?? MockVMBundleMachineFiles(),
         lifecycle: lifecycle ?? makeTestLifecycle(fileSystem: fileSystem),
         preferences: preferences,
         vmnetNetworks: vmnetNetworks,

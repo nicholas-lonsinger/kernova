@@ -400,8 +400,7 @@ package final class VirtualizationService {
         // incomplete refuses without having cost the user the live guest.
         let plan: VMSnapshotRestorePlan
         do {
-            plan = try await context.bringUp.operation.bundle.planRestore(
-                fromSnapshot: snapshotID, kind: snapshot.kind)
+            plan = try await context.bringUp.operation.bundle.planRestore(from: snapshot)
         } catch {
             return .failed(.asStarted, error)
         }

@@ -214,8 +214,7 @@ final class MockVirtualizationService: VirtualizationProviding {
         revertCallCount += 1
         let plan: VMSnapshotRestorePlan
         do {
-            plan = try await context.bringUp.operation.bundle.planRestore(
-                fromSnapshot: snapshot.id, kind: snapshot.kind)
+            plan = try await context.bringUp.operation.bundle.planRestore(from: snapshot)
         } catch {
             return .failed(.asStarted, error)
         }

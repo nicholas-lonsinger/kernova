@@ -29,7 +29,8 @@ struct VMSnapshotIntentTests {
     ) -> VMInstance {
         let instance = wired.register(name: name, snapshots: snapshots)
         for snapshot in snapshots {
-            wired.machineFiles.setCapturedConfiguration(instance.configuration, for: snapshot.id)
+            wired.storage.files.setSnapshotConfiguration(
+                instance.configuration, id: snapshot.id, at: instance.bundleURL)
         }
         return instance
     }

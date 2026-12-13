@@ -324,7 +324,7 @@ struct VMRunLockTests {
     @Test("The launch sweep of revert staging and spent suspend slots skips a bundle another copy holds")
     func stagingSweepSkipsABundleHeldElsewhere() throws {
         let files = InMemoryVMBundleFiles()
-        let store = MockVMBundleMachineFiles(files: files)
+        let store = MockVMBundleMachineFiles()
         let held = VMInstanceFixture.bundleURL(for: UUID())
         let free = VMInstanceFixture.bundleURL(for: UUID())
         files.holdElsewhere(held)
