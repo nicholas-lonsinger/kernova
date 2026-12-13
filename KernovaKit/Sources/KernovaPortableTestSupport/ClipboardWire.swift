@@ -40,7 +40,8 @@ final class ClipboardWireWork: Sendable {
 ///
 /// An offer's open is answered at once, or — on a wire that holds opens — only when the test answers it
 /// (``answerOldestOpen(of:)``): the far side may hear the offer first, as on a real connection, where the answer
-/// hops through the opener's queues.
+/// hops through the opener's queues. The far side's end of the offer reaches its opener only after that answer
+/// (``awaitsAnswer(toward:)``).
 public final class ClipboardWire: Sendable {
     public enum Side: Sendable, Hashable, CaseIterable {
         case host, guest
@@ -191,26 +192,25 @@ public final class ClipboardWire: Sendable {
         }
     }
 
-    /// Delivers the oldest message toward `side`, returning it; nil when none is queued. One ending an offer of
-    /// `side`'s whose open is still to be answered answers it first, and arrives after the answer: the far side's
-    /// end of an offer reaches its opener after the open's answer, which the connection gave before the far side
-    /// could hear of the offer.
-    @discardableResult
-    func deliverNext(toward side: Side) -> Message? {
-        let answering: Data? = state.withLock { state in
+    /// Whether the oldest message toward `side` ends an offer of `side`'s whose open is still to be answered. It
+    /// arrives only once the test answers that open: the connection gave the answer before the far side could hear
+    /// of the offer, so the far side's end of it reaches its opener after the answer.
+    func awaitsAnswer(toward side: Side) -> Bool {
+        state.withLock { state in
             switch state.queues[side]?.first {
             case .released(let token)?, .refused(let token, _)?:
-                state.unanswered[side]?.contains { $0.token == token } == true ? token : nil
+                state.unanswered[side]?.contains { $0.token == token } == true
             default:
-                nil
+                false
             }
         }
-        if let answering {
-            while let oldest = unansweredOpens(side).first {
-                answerOldestOpen(of: side)
-                if oldest == answering { break }
-            }
-        }
+    }
+
+    /// Delivers the oldest message toward `side`, which does not wait for an open's answer
+    /// (``awaitsAnswer(toward:)``), returning it; nil when none is queued.
+    @discardableResult
+    func deliverNext(toward side: Side) -> Message? {
+        precondition(!awaitsAnswer(toward: side), "the message ends an offer whose open is still to be answered")
         let (message, events) = state.withLock { state -> (Message?, [ItemTransferEvent]) in
             guard let message = state.queues[side]?.first else { return (nil, []) }
             state.queues[side]?.removeFirst()
