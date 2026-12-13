@@ -183,7 +183,8 @@ struct VMCapabilityAgreementTests {
                 let instance = RegisteredVMInstanceFixture.register(
                     name: "Agreeing", lifecycle: .stopped, guestOS: guestOS, snapshots: [snapshot],
                     library: harness.library, preferences: preferences, mutate: Self.twoShares)
-                harness.machineFiles.setCapturedConfiguration(instance.configuration, for: snapshot.id)
+                harness.storage.files.setSnapshotConfiguration(
+                    instance.configuration, id: snapshot.id, at: instance.bundleURL)
                 // The slot the operation started from is a file, as every
                 // predicate reads it.
                 if operation.admittedFrom == .rests(.suspended) {

@@ -250,7 +250,8 @@ struct VMCommandCoreAttachmentTests {
         b.seedSnapshotManifest(VMSnapshotManifest(snapshots: [snapshot]))
         var captured = b.configuration
         captured.removableMedia = [atCapture]
-        harness.machineFiles.setCapturedConfiguration(captured, for: snapshot.id)
+        harness.storage.files.setSnapshotConfiguration(
+            captured, id: snapshot.id, at: b.bundleURL)
 
         let refusal = try await #require(throws: CommandError.self) {
             try await harness.core.revertToSnapshot(.id(b.id), snapshot: snapshot.id, consent: .all)

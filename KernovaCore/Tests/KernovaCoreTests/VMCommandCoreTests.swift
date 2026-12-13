@@ -308,7 +308,8 @@ struct VMCommandCoreTests {
         ) { $0.genericMachineIdentifierData = identity }
         let snapshot = VMSnapshot(name: "Before", kind: .warm, macAddress: nil)
         reverting.seedSnapshotManifest(VMSnapshotManifest(snapshots: [snapshot]))
-        harness.machineFiles.setCapturedConfiguration(reverting.configuration, for: snapshot.id)
+        harness.storage.files.setSnapshotConfiguration(
+            reverting.configuration, id: snapshot.id, at: reverting.bundleURL)
 
         let error = try await #require(throws: CommandError.self) {
             try await harness.core.revertToSnapshot(
@@ -415,7 +416,8 @@ struct VMCommandCoreTests {
             in: harness, name: "Ephemeral", lifecycle: .suspended, hostState: .ephemeral(baseline: baseline.id))
         try VMInstanceFixture.writeSaveFile(for: instance)
         instance.seedSnapshotManifest(VMSnapshotManifest(snapshots: [baseline]))
-        harness.machineFiles.setCapturedConfiguration(instance.configuration, for: baseline.id)
+        harness.storage.files.setSnapshotConfiguration(
+            instance.configuration, id: baseline.id, at: instance.bundleURL)
 
         // Nothing to shut down: this stop deletes the suspended session and
         // rolls the disks back, which is what the force path refuses unconfirmed.
@@ -446,7 +448,8 @@ struct VMCommandCoreTests {
         let snapshot = VMSnapshot(name: "Clean install", macAddress: nil)
         let instance = makeInstance(
             in: harness, name: "Reverting", lifecycle: .suspended, snapshots: [snapshot])
-        harness.machineFiles.setCapturedConfiguration(instance.configuration, for: snapshot.id)
+        harness.storage.files.setSnapshotConfiguration(
+            instance.configuration, id: snapshot.id, at: instance.bundleURL)
 
         let revert = Task { @MainActor in
             try await harness.core.revertToSnapshot(
@@ -545,7 +548,8 @@ struct VMCommandCoreTests {
         let instance = makeInstance(in: harness, name: "Reverter", lifecycle: .stopped)
         let snapshot = VMSnapshot(name: "Clean", kind: .cold, macAddress: nil)
         instance.seedSnapshotManifest(VMSnapshotManifest(snapshots: [snapshot]))
-        harness.machineFiles.setCapturedConfiguration(instance.configuration, for: snapshot.id)
+        harness.storage.files.setSnapshotConfiguration(
+            instance.configuration, id: snapshot.id, at: instance.bundleURL)
 
         let error = try await #require(throws: CommandError.self) {
             try await harness.core.revertToSnapshot(
@@ -816,7 +820,8 @@ struct VMCommandCoreTests {
             hostState: ephemeral ? .ephemeral(baseline: baseline.id) : VMHostState())
         if ephemeral {
             instance.seedSnapshotManifest(VMSnapshotManifest(snapshots: [baseline]))
-            harness.machineFiles.setCapturedConfiguration(instance.configuration, for: baseline.id)
+            harness.storage.files.setSnapshotConfiguration(
+                instance.configuration, id: baseline.id, at: instance.bundleURL)
         }
         let restart = { (disposition: StopDisposition, consent: Consent) in
             Task { @MainActor in
@@ -979,7 +984,8 @@ struct VMCommandCoreTests {
             in: harness, name: "Ephemeral", lifecycle: .running(sessionID: UUID()),
             hostState: .ephemeral(baseline: baseline.id))
         instance.seedSnapshotManifest(VMSnapshotManifest(snapshots: [baseline]))
-        harness.machineFiles.setCapturedConfiguration(instance.configuration, for: baseline.id)
+        harness.storage.files.setSnapshotConfiguration(
+            instance.configuration, id: baseline.id, at: instance.bundleURL)
 
         try await harness.core.stop(
             .id(instance.id), disposition: .graceful, consent: .none, timeout: 60)

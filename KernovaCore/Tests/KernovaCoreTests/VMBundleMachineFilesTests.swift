@@ -167,7 +167,8 @@ struct VMBundleMachineFilesTests {
         try Data("stale-suspend".utf8).write(to: fixture.layout.saveFileURL)
 
         let plan = try store.planRestore(
-            bundleURL: fixture.bundleURL, snapshotID: snapshotID, kind: .cold)
+            bundleURL: fixture.bundleURL, snapshotID: snapshotID, kind: .cold,
+            configuration: fixture.configuration)
         try restore(with: store, fixture, snapshotID: snapshotID, plan: plan)
 
         #expect(contents(of: fixture.layout.diskImageURL) == "main-disk")
@@ -220,33 +221,14 @@ struct VMBundleMachineFilesTests {
         let moved = try moveOutAndLink(fixture.layout.diskImageURL)
         try Data("diverged".utf8).write(to: moved)
 
-        let plan = try store.planRestore(bundleURL: fixture.bundleURL, snapshotID: snapshotID, kind: .cold)
+        let plan = try store.planRestore(
+            bundleURL: fixture.bundleURL, snapshotID: snapshotID, kind: .cold, configuration: fixture.configuration)
         try restore(with: store, fixture, snapshotID: snapshotID, plan: plan)
 
         #expect(contents(of: fixture.layout.diskImageURL) == "main-disk")
         #expect(
             try fixture.layout.diskImageURL.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false)
         #expect(contents(of: moved) == "diverged")
-    }
-
-    @Test("The restore plan lists what the snapshot captured, not what the VM configures now")
-    func planListsTheCapturedDisks() throws {
-        let extraID = UUID()
-        let fixture = try makeFixture(additionalDiskID: extraID)
-        let store = VMBundleMachineFiles(fileSystem: MockFileSystem(), platform: FakePlatformFiles())
-        let snapshotID = UUID()
-
-        let prepared = try store.prepareSnapshot(
-            bundleURL: fixture.bundleURL, snapshotID: snapshotID,
-            configuration: fixture.configuration)
-        try store.captureDisks(
-            bundleURL: fixture.bundleURL, snapshotID: snapshotID,
-            relativePaths: prepared.relativePaths)
-        try Data("saved-state".utf8).write(to: prepared.saveFileURL)
-
-        let plan = try store.planRestore(bundleURL: fixture.bundleURL, snapshotID: snapshotID, kind: .warm)
-        #expect(plan.relativePaths.contains("AdditionalDisks/\(extraID.uuidString).asif"))
-        #expect(plan.relativePaths.contains("AuxiliaryStorage"))
     }
 
     @Test("A snapshot neither captures the host state nor writes it back")
@@ -270,7 +252,8 @@ struct VMBundleMachineFilesTests {
         try files.update(.hostState) { $0 = edited }
 
         let plan = try store.planRestore(
-            bundleURL: fixture.bundleURL, snapshotID: snapshotID, kind: .cold)
+            bundleURL: fixture.bundleURL, snapshotID: snapshotID, kind: .cold,
+            configuration: fixture.configuration)
         try restore(with: store, fixture, snapshotID: snapshotID, plan: plan)
 
         #expect(

@@ -81,7 +81,7 @@ struct VMOtherCopyHoldTests {
         let url = VMInstanceFixture.bundleURL(for: config.id)
         access.store.seed(config, at: url)
         return VMInstance(
-            bundle: VMBundle.Factory(machineFiles: MockVMBundleMachineFiles(files: access.store))
+            bundle: VMBundle.Factory(machineFiles: MockVMBundleMachineFiles())
                 .make(VMInstanceFixture.read(url, from: access), identity: nil),
             rest: .stopped, preferences: makeTestPreferences(),
             hostPasteboard: FakePasteboard(), bundleProducts: .testing)

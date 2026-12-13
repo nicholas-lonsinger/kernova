@@ -22,7 +22,7 @@ struct VMLibraryViewModelSnapshotTests {
     private func makeHarness() -> Harness {
         let storage = MockVMStorageService()
         let virtualization = MockVirtualizationService()
-        let snapshots = MockVMBundleMachineFiles(files: storage.files)
+        let snapshots = MockVMBundleMachineFiles()
         let viewModel = VMLibraryViewModel(
             storageService: storage,
             diskImageService: MockDiskImageService(),
@@ -68,13 +68,13 @@ struct VMLibraryViewModelSnapshotTests {
     /// Lists `snapshots` on `instance` and records what each captured, so a
     /// revert finds the configuration a real snapshot directory would hold.
     private func seed(
-        _ machineFiles: MockVMBundleMachineFiles, _ instance: VMInstance, _ snapshots: [VMSnapshot],
+        _ files: InMemoryVMBundleFiles, _ instance: VMInstance, _ snapshots: [VMSnapshot],
         currentID: UUID? = nil, capturedConfiguration: VMConfiguration? = nil
     ) {
         instance.seedSnapshotManifest(VMSnapshotManifest(snapshots: snapshots, currentID: currentID))
         for snapshot in snapshots {
-            machineFiles.setCapturedConfiguration(
-                capturedConfiguration ?? instance.configuration, for: snapshot.id)
+            files.setSnapshotConfiguration(
+                capturedConfiguration ?? instance.configuration, id: snapshot.id, at: instance.bundleURL)
         }
     }
 
@@ -186,7 +186,7 @@ struct VMLibraryViewModelSnapshotTests {
         let harness = makeHarness()
         let instance = makeInstance(in: harness.viewModel, files: harness.storage.files)
         let snapshot = makeSnapshot()
-        seed(harness.snapshots, instance, [snapshot])
+        seed(harness.storage.files, instance, [snapshot])
 
         harness.viewModel.requestRevert(instance, to: snapshot)
 
@@ -199,7 +199,7 @@ struct VMLibraryViewModelSnapshotTests {
         let instance = makeInstance(in: harness.viewModel, files: harness.storage.files, lifecycle: .stopped)
         var target = makeSnapshot()
         target.record.kind = .cold
-        seed(harness.snapshots, instance, [target])
+        seed(harness.storage.files, instance, [target])
 
         await harness.viewModel.revert(instance, to: target, takingSnapshotFirst: true)
 
@@ -214,7 +214,7 @@ struct VMLibraryViewModelSnapshotTests {
         harness.virtualization.takeSnapshotError = VMSnapshotError.captureSourceMissing("Disk.asif")
         let instance = makeInstance(in: harness.viewModel, files: harness.storage.files)
         let target = makeSnapshot()
-        seed(harness.snapshots, instance, [target])
+        seed(harness.storage.files, instance, [target])
 
         await harness.viewModel.revert(instance, to: target, takingSnapshotFirst: true)
 

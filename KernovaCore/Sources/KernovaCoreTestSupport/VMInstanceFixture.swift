@@ -45,7 +45,7 @@ enum VMInstanceFixture {
             name: name, guestOS: guestOS, hostState: Self.hostState(hostState, placedAt: lifecycle),
             snapshots: snapshots, pairings: pairings, files: files, mutate: mutate)
         let instance = VMInstance(
-            bundle: (bundleFactory ?? VMBundle.Factory(machineFiles: MockVMBundleMachineFiles(files: files)))
+            bundle: (bundleFactory ?? VMBundle.Factory(machineFiles: MockVMBundleMachineFiles()))
                 .make(read, identity: nil),
             rest: .stopped, preferences: preferences,
             hostPasteboard: hostPasteboard, bundleProducts: bundleProducts,

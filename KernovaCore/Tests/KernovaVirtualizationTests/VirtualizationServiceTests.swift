@@ -27,7 +27,7 @@ struct VirtualizationServiceTests {
         lifecycle: VMLifecycle
     ) throws -> (instance: VMInstance, moved: URL) {
         let files = InMemoryVMBundleFiles()
-        let factory = VMBundle.Factory(machineFiles: MockVMBundleMachineFiles(files: files))
+        let factory = VMBundle.Factory(machineFiles: MockVMBundleMachineFiles())
         let instance = VMInstanceFixture.make(lifecycle: lifecycle, files: files, bundleFactory: factory)
         let movedURL = scratch.url
             .appendingPathComponent("Moved.kernova", isDirectory: true)
@@ -344,7 +344,10 @@ struct VirtualizationServiceTests {
             session: MockSnapshotSession(guestState: .running))
 
         #expect(store.capturedPaths[captured.id]?.contains(VMBundleLayout.guestAgentDiskRelativePath) == true)
-        #expect(store.capturedConfiguration(for: captured.id)?.removableMedia == [installer])
+        let snapshotFile = VMBundleFiles(url: instance.bundleURL, access: instance.bundle.fileAccessForTesting)
+        let capturedConfiguration = try snapshotFile.snapshotConfiguration(
+            id: captured.id, owner: .snapshot(vm: instance.configuration.name, snapshot: "With the disk"))
+        #expect(capturedConfiguration.removableMedia == [installer])
         // The guest keeps its disk: the capture neither detached nor moved it.
         #expect(instance.configuration.removableMedia == [installer])
     }

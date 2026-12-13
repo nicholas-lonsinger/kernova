@@ -26,8 +26,7 @@ struct VMLibraryViewModelEphemeralTests {
     /// Registers an Ephemeral VM's bundle, its two snapshots, and what each of
     /// them captured, and answers the pair.
     private func seedVM(
-        named name: String, storage: MockVMStorageService, snapshots: MockVMBundleMachineFiles,
-        unsettled: Bool
+        named name: String, storage: MockVMStorageService, unsettled: Bool
     ) throws -> (config: VMConfiguration, baseline: VMSnapshot, later: VMSnapshot) {
         let baseline = VMSnapshot(
             name: "\(name) clean install", createdAt: Date(timeIntervalSince1970: 1_700_000_000),
@@ -48,7 +47,7 @@ struct VMLibraryViewModelEphemeralTests {
         // What each snapshot's own config.json holds, so a revert has something
         // to read back.
         for snapshot in [baseline, later] {
-            snapshots.setCapturedConfiguration(config, for: snapshot.id)
+            storage.files.setSnapshotConfiguration(config, id: snapshot.id, at: bundleURL)
         }
         return (config, baseline, later)
     }
@@ -63,9 +62,9 @@ struct VMLibraryViewModelEphemeralTests {
     private func makeHarness(unsettled: Bool = false) async throws -> Harness {
         let storage = MockVMStorageService()
         let virtualization = MockVirtualizationService()
-        let snapshots = MockVMBundleMachineFiles(files: storage.files)
+        let snapshots = MockVMBundleMachineFiles()
 
-        let seeded = try seedVM(named: "Throwaway", storage: storage, snapshots: snapshots, unsettled: unsettled)
+        let seeded = try seedVM(named: "Throwaway", storage: storage, unsettled: unsettled)
 
         let viewModel = VMLibraryViewModel(
             storageService: storage,

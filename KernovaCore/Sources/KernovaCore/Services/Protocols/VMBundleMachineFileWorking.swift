@@ -48,8 +48,9 @@ package struct VMSnapshotRestorePlan: Sendable {
 package protocol VMBundleMachineFileWorking: VMPlatformFileWriting {
     // MARK: Snapshots
 
-    /// Creates the snapshot's directory and writes the configuration the
-    /// capture is taken under, ready for a saved state to be written beside it.
+    /// Creates the snapshot's directory, ready for a saved state to be written
+    /// beside it, and answers where that goes and which bundle files the
+    /// capture under `configuration` copies.
     func prepareSnapshot(
         bundleURL: URL, snapshotID: UUID, configuration: VMConfiguration
     ) throws -> VMSnapshotCapturePlan
@@ -65,13 +66,14 @@ package protocol VMBundleMachineFileWorking: VMPlatformFileWriting {
     /// would resume from is left in place.
     func captureSuspendSlot(bundleURL: URL, snapshotID: UUID) throws
 
-    /// Reads what the snapshot holds and checks every captured file is present;
-    /// only a `.warm` snapshot is required to hold a saved state.
+    /// Checks the snapshot holds every file `configuration`, the one it was
+    /// captured under, names; only a `.warm` snapshot is required to hold a
+    /// saved state.
     ///
     /// Touches nothing in the bundle, so a revert runs it while the VM is still
     /// live and refuses without having cost the user anything.
     func planRestore(
-        bundleURL: URL, snapshotID: UUID, kind: VMSnapshotKind
+        bundleURL: URL, snapshotID: UUID, kind: VMSnapshotKind, configuration: VMConfiguration
     ) throws -> VMSnapshotRestorePlan
 
     /// Clones the snapshot's captured disks — and, for a warm plan, its saved
@@ -154,12 +156,9 @@ package enum VMSnapshotError: LocalizedError, StepNamingError {
     case captureSourceMissing(String)
     /// The snapshot holds no saved state to restore from.
     case snapshotMissingSavedState
-    /// The snapshot holds no record of the configuration it was captured under,
-    /// which VZ requires back before it restores the saved state.
-    case snapshotMissingConfiguration
-    /// The snapshot's record of the configuration it was captured under is
-    /// there and does not read — the config check lists it.
-    case snapshotConfigurationUnreadable
+    /// The snapshot's `config.json`, as the bundle's state-file read refuses
+    /// it (the config check lists the same file).
+    case configurationUnreadable(UnreadableConfigFile)
     /// The snapshot holds no copy of a file its own configuration names.
     case snapshotMissingFile(String)
 
@@ -169,10 +168,8 @@ package enum VMSnapshotError: LocalizedError, StepNamingError {
             "The snapshot could not be taken: \u{201C}\(path)\u{201D} is missing from the virtual machine's bundle."
         case .snapshotMissingSavedState:
             "This snapshot has no saved state, so it can't be reverted to."
-        case .snapshotMissingConfiguration:
-            "This snapshot has no record of the virtual machine's settings, so it can't be reverted to."
-        case .snapshotConfigurationUnreadable:
-            "Kernova can\u{2019}t read this snapshot\u{2019}s settings. "
+        case .configurationUnreadable(let file):
+            file.statement(after: "Kernova can\u{2019}t read this snapshot\u{2019}s settings") + " "
                 + UnreadableConfigFile.reviewPrompt(fileCount: 1)
         case .snapshotMissingFile(let path):
             "This snapshot doesn't include \u{201C}\(path)\u{201D}, so it can't be reverted to."
@@ -180,7 +177,7 @@ package enum VMSnapshotError: LocalizedError, StepNamingError {
     }
 
     package var offeredSteps: [ErrorAlertStep] {
-        if case .snapshotConfigurationUnreadable = self { [.checkConfigFiles] } else { [] }
+        if case .configurationUnreadable = self { [.checkConfigFiles] } else { [] }
     }
 }
 

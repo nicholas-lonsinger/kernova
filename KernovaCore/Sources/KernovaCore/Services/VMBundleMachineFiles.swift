@@ -3,8 +3,9 @@ import KernovaCommandModel
 import KernovaLogging
 
 /// The file operations behind ``VMBundle``'s machine files, against the real
-/// filesystem. A snapshot's directory holds its VZ saved state, the
-/// configuration it was captured under and copy-on-write disk copies.
+/// filesystem. A snapshot's directory holds its VZ saved state and
+/// copy-on-write disk copies; its `config.json` is a bundle state file, which
+/// only ``VMBundleFiles`` reads and writes.
 ///
 /// `VMBundleLayout` owns the names; this owns the file operations, and
 /// `platform` writes the firmware and platform files.
@@ -32,8 +33,6 @@ package struct VMBundleMachineFiles: VMBundleMachineFileWorking {
         let snapshotLayout = layout.snapshotLayout(id: snapshotID)
         try FileManager.default.createDirectory(
             at: snapshotLayout.bundleURL, withIntermediateDirectories: true)
-        let data = try VMConfiguration.makeJSONEncoder().encode(configuration)
-        try data.write(to: snapshotLayout.configURL, options: .atomic)
         return VMSnapshotCapturePlan(
             saveFileURL: snapshotLayout.saveFileURL,
             relativePaths: VMBundleItems.capturedRelativePaths(for: configuration, layout: layout))
@@ -57,9 +56,9 @@ package struct VMBundleMachineFiles: VMBundleMachineFileWorking {
 
     // MARK: - Restore
 
-    /// The files a revert writes back, taken from the configuration the capture
-    /// was made under — so they are the disks the snapshot holds rather than the
-    /// ones the VM configures now.
+    /// The files a revert writes back, taken from `configuration`, the one the
+    /// capture was made under — so they are the disks the snapshot holds rather
+    /// than the ones the VM configures now.
     ///
     /// Read-only, and throws on an incomplete snapshot, so a caller can run it
     /// while the VM is still live.
@@ -68,7 +67,7 @@ package struct VMBundleMachineFiles: VMBundleMachineFileWorking {
     /// on disk: a warm snapshot whose saved state was lost has to keep refusing,
     /// not quietly restore as a cold one.
     package func planRestore(
-        bundleURL: URL, snapshotID: UUID, kind: VMSnapshotKind
+        bundleURL: URL, snapshotID: UUID, kind: VMSnapshotKind, configuration: VMConfiguration
     ) throws -> VMSnapshotRestorePlan {
         let sourceLayout = VMBundleLayout(bundleURL: bundleURL).snapshotLayout(id: snapshotID)
         let manager = FileManager.default
@@ -77,14 +76,6 @@ package struct VMBundleMachineFiles: VMBundleMachineFileWorking {
             !manager.fileExists(atPath: sourceLayout.saveFileURL.path(percentEncoded: false))
         {
             throw VMSnapshotError.snapshotMissingSavedState
-        }
-        let configuration: VMConfiguration
-        do {
-            configuration = try VMConfiguration.load(fromBundle: sourceLayout.bundleURL)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            throw VMSnapshotError.snapshotMissingConfiguration
-        } catch {
-            throw VMSnapshotError.snapshotConfigurationUnreadable
         }
         let relativePaths = VMBundleItems.capturedRelativePaths(
             for: configuration, layout: sourceLayout)

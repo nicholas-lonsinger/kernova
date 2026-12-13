@@ -320,10 +320,12 @@ extension VMBundleStateFile where Value == VMSnapshotManifest {
 /// only by ``repair(_:trashingOriginalWith:)`` and, in a staged copy, by
 /// ``VMStagedBundle/arriveHostStateAsCopy()``.
 ///
-/// Every write reads the file, applies a change to what the file holds, and
-/// replaces it, all under one coordinated write — so a field another process
-/// changed since this one last read survives, and a write this process makes
-/// is never a copy of stale memory.
+/// Every write to a file that exists reads it, applies a change to what the
+/// file holds, and replaces it, all under one coordinated write — so a field
+/// another process changed since this one last read survives, and a write this
+/// process makes is never a copy of stale memory. A snapshot's `config.json`
+/// is written once, when the snapshot is captured, under a new identifier, so
+/// there is nothing in it to read first.
 struct VMBundleFiles: Sendable {
     let url: URL
     fileprivate let access: any VMBundleFileAccessing
@@ -652,6 +654,39 @@ struct VMBundleFiles: Sendable {
         _ change: (inout Value) throws -> Void
     ) throws -> Value {
         try replace(file, refusingAnotherCopysHold: !holdingRunLock, change).value
+    }
+
+    // swiffery:ignore:parameters key - an access token: its type admits the caller
+    /// Writes the `config.json` of snapshot `id`, taken under `configuration`
+    /// — the commit a ``VMBundle`` makes at a capture, which only it can mint
+    /// `key` for.
+    ///
+    /// The identifier is new, so the file is written without being read first.
+    /// Unless `holdingRunLock`, throws
+    /// ``VMAdmission/Refusal/heldByAnotherCopy``, writing nothing, while
+    /// another copy of Kernova holds the bundle's run lock. The snapshot's
+    /// directory must exist.
+    func createSnapshotConfiguration(
+        _ configuration: VMConfiguration, id: UUID, _ key: VMBundle.CommitKey, holdingRunLock: Bool
+    ) throws {
+        let file = VMBundleStateFile.snapshotConfiguration(id: id)
+        try access.writing(url, VMBundleFileWriteKey()) { files in
+            guard isAtItsPath else { throw VMBundleNotAtItsPath(url: url) }
+            if !holdingRunLock, try access.isBundleLockedElsewhere(at: url) {
+                throw VMAdmissionRefusal(refusal: .heldByAnotherCopy)
+            }
+            try files.replace(atRelativePath: file.relativePath, with: file.encode(configuration))
+        }
+    }
+
+    /// The configuration snapshot `id` was taken under, as the bundle's state
+    /// file read takes it; `owner` names the file should it be unreadable.
+    func snapshotConfiguration(
+        id: UUID, owner: UnreadableConfigFile.Owner
+    ) throws(UnreadableConfigFile) -> VMConfiguration {
+        try reading { files throws(UnreadableConfigFile) in
+            try VMBundleStateFile.snapshotConfiguration(id: id).read(from: files, in: url, owner: owner)
+        }
     }
 
     /// ``update(_:_:holdingRunLock:_:)``'s write, for the two writers this

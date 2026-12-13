@@ -617,12 +617,6 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
         return encoder
     }
 
-    /// Reads and decodes `config.json` from a VM bundle directory.
-    package static func load(fromBundle bundleURL: URL) throws -> VMConfiguration {
-        let data = try Data(contentsOf: VMBundleLayout(bundleURL: bundleURL).configURL)
-        return try makeJSONDecoder().decode(VMConfiguration.self, from: data)
-    }
-
     // MARK: - Network mode
 
     /// The network this VM joins, or `nil` when it carries no device at all.
