@@ -6,8 +6,8 @@ import Testing
 @testable import KernovaCoreTestSupport
 
 /// Covers ``AppTerminationController/handleTerminationRequest()`` — which quits
-/// terminate the agent and which downgrade to a GUI close — and the latch
-/// discipline behind ``AppTerminationController/shouldTerminateOnQuit``.
+/// terminate the agent and which downgrade to a GUI close — and the save pass
+/// it shares with ``AppTerminationController/requestFullQuit()``.
 ///
 /// Every controller here ends its termination into an ``EndingSpy`` and reads
 /// its quit event and that event's sender from the case.
@@ -187,7 +187,6 @@ struct AppTerminationGateTests {
         viewModel.keepInMenuBarOnQuit = true
 
         #expect(controller.handleTerminationRequest() == .now)
-        #expect(controller.shouldTerminateOnQuit)
         #expect(spy.closeCount == 0)
     }
 }

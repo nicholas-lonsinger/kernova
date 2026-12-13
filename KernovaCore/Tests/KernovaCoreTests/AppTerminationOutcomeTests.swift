@@ -8,16 +8,13 @@ import Testing
 @Suite("AppTerminationController outcome", .caseScoped)
 struct AppTerminationOutcomeTests {
     private func outcome(
-        hasCompletedSavePass: Bool = false,
-        shouldTerminateAgent: Bool = true,
-        isSavePassRunning: Bool = false,
+        savePass: AppTerminationController.SavePass = .notStarted,
         quitMustWaitOut: Bool = false,
         hasInstancesToSave: Bool = false
     ) -> AppTerminationController.TerminationOutcome {
         AppTerminationController.terminationOutcome(
-            hasCompletedSavePass: hasCompletedSavePass,
-            shouldTerminateAgent: shouldTerminateAgent,
-            isSavePassRunning: isSavePassRunning,
+            savePass: savePass,
+            demand: .terminateAndSave,
             quitMustWaitOut: quitMustWaitOut,
             hasInstancesToSave: hasInstancesToSave)
     }
@@ -45,7 +42,7 @@ struct AppTerminationOutcomeTests {
         // A second pass would be refused as busy on the VM already saving, and
         // force-stop it mid-write.
         #expect(
-            outcome(isSavePassRunning: true, hasInstancesToSave: hasInstancesToSave)
+            outcome(savePass: .running(owesDeferredReply: false), hasInstancesToSave: hasInstancesToSave)
                 == .deferToSavePass)
     }
 }
