@@ -210,8 +210,8 @@ public struct ClipboardEndSweep<Clipboard: PairedClipboard> {
             actions += [.gate(.host), .gate(.guest)]
             actions.append(.guestMayOffer(!model.mayOffer[.guest]!))
             for side in Side.allCases {
-                if let next = pair.wire?.queue(toward: side).first {
-                    actions.append(.deliver(side))
+                if let wire = pair.wire, let next = wire.queue(toward: side).first {
+                    if !wire.awaitsAnswer(toward: side) { actions.append(.deliver(side)) }
                     if case .opened = next { actions.append(.overBudget(side)) }
                 }
                 if pair.heldReads(on: side) > 0 { actions.append(.land(side)) }
