@@ -59,15 +59,10 @@ xcodebuild_project_flags() {
 # its package, not the checkout.
 #
 # A compile the cache serves writes no index unit, and the others' units name
-# the placeholder, so no build here writes an index store. A test gathers no
-# code coverage: its report names the placeholder, and lists no source file.
+# the placeholder, so no build here writes an index store.
 xcodebuild_flags() {
     local mappings
     mappings="\"\$(WORKSPACE_DIR:dir:standardizepath)=$kernova_source_placeholder\" \"$kernova_checkout=$kernova_source_placeholder\""
-    # xcodebuild refuses the coverage flag on any other action.
-    case "$2" in
-        build-for-testing | test | test-without-building) printf '%s\n' -enableCodeCoverage NO ;;
-    esac
     xcodebuild_project_flags
     printf '%s\n' -scheme "$kernova_scheme" -destination "$kernova_destination" -configuration "$1" \
         -derivedDataPath "$kernova_derived_data" \
