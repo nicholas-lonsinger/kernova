@@ -361,10 +361,3 @@ struct VMSettingsRenderedRow: Identifiable, Equatable {
     /// Whether the eject button takes a click.
     let ejectEnabled: Bool
 }
-
-/// The item id a row control carries in its `identifier`.
-@MainActor
-func attachmentUUID(from sender: Any?) -> UUID? {
-    guard let raw = (sender as? NSView)?.identifier?.rawValue else { return nil }
-    return UUID(uuidString: raw)
-}

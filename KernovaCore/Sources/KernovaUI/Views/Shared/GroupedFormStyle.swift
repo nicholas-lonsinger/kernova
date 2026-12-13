@@ -980,21 +980,6 @@ private func configureGroupedFormStepped(
     stepper.action = stepperAction
 }
 
-/// The read-only switch on an attachment row, tagged with the item's id; the
-/// row decides whether it takes an edit.
-@MainActor
-func makeGroupedFormReadOnlySwitch(
-    id: UUID, isOn: Bool, target: AnyObject, action: Selector
-) -> NSSwitch {
-    let toggle = NSSwitch()
-    toggle.controlSize = .small
-    toggle.state = isOn ? .on : .off
-    toggle.identifier = NSUserInterfaceItemIdentifier(id.uuidString)
-    toggle.target = target
-    toggle.action = action
-    return toggle
-}
-
 @MainActor
 func makeGroupedFormReadOnlyCaption() -> NSTextField {
     let caption = NSTextField(labelWithString: "Read Only")
@@ -1003,26 +988,6 @@ func makeGroupedFormReadOnlyCaption() -> NSTextField {
     caption.isSelectable = false
     caption.setContentHuggingPriority(.required, for: .horizontal)
     return caption
-}
-
-/// An inline trailing "eject" button for an attachment/share row.
-///
-/// Detaches only — the backing file or folder is untouched — so it is neutral-tinted
-/// rather than destructive red.
-@MainActor
-func makeGroupedFormEjectButton(
-    id: UUID, enabled: Bool, target: AnyObject, action: Selector
-) -> NSButton {
-    let button = NSButton()
-    button.image = .systemSymbol("eject.circle.fill", accessibilityDescription: "Eject")
-    button.imagePosition = .imageOnly
-    button.isBordered = false
-    button.contentTintColor = .secondaryLabelColor
-    button.isEnabled = enabled
-    button.identifier = NSUserInterfaceItemIdentifier(id.uuidString)
-    button.target = target
-    button.action = action
-    return button
 }
 
 @MainActor

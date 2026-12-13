@@ -260,9 +260,7 @@ final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPa
         storageList?.update(
             models,
             makeRow: { model in
-                makeAttachmentRow(
-                    model: model, kind: .storage,
-                    readOnlySelector: #selector(storageReadOnlyToggled))
+                makeAttachmentRow(model: model, kind: .storage)
             },
             applyRow: { model, row in row.update(model) })
     }
@@ -288,9 +286,7 @@ final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPa
         removableList?.update(
             models,
             makeRow: { model in
-                makeAttachmentRow(
-                    model: model, kind: .removable,
-                    readOnlySelector: #selector(removableReadOnlyToggled))
+                makeAttachmentRow(model: model, kind: .removable)
             },
             applyRow: { model, row in row.update(model) })
     }
@@ -303,12 +299,10 @@ final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPa
     }
 
     /// Builds one attachment row, wiring its icon Get Info, rename/notes
-    /// closures, and context menu; the per-list differences arrive via `kind`
-    /// and `readOnlySelector`.
+    /// closures, and context menu; the per-list differences arrive via `kind`.
     private func makeAttachmentRow(
         model: VMSettingsRenderedRow,
-        kind: AttachmentKind,
-        readOnlySelector: Selector
+        kind: AttachmentKind
     ) -> AttachmentRowView {
         let ref = AttachmentRef(kind: kind, id: model.id)
         let icon = AttachmentIconButton()
@@ -320,12 +314,6 @@ final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPa
         // Removable media is hot-pluggable and swapped often, so it carries an
         // inline one-click Eject button (detach only, no confirmation); storage
         // disks detach through the context menu alone.
-        let ejectButton: NSButton? =
-            kind == .removable
-            ? makeGroupedFormEjectButton(
-                id: model.id, enabled: model.ejectEnabled, target: self,
-                action: #selector(removableEjectTapped))
-            : nil
         let row = AttachmentRowView(
             itemID: model.id,
             title: model.title,
@@ -334,11 +322,13 @@ final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPa
             icon: icon,
             subtitle: makeAttachmentSubtitleLabel(
                 path: model.missingPath ?? model.subtitle, isMissing: model.isMissing),
-            readOnlyToggle: makeGroupedFormReadOnlySwitch(
-                id: model.id, isOn: model.readOnly, target: self, action: readOnlySelector),
-            readOnlyCaption: makeGroupedFormReadOnlyCaption(),
+            readOnly: model.readOnly,
             readAccessOnly: model.readAccessOnly,
-            ejectButton: ejectButton)
+            ejectEnabled: kind == .removable ? model.ejectEnabled : nil)
+        row.onReadOnlyToggled = { [weak self] _, readOnly in
+            self?.setReadOnly(readOnly, for: ref) ?? !readOnly
+        }
+        row.onEject = { [weak self] id in self?.ejectRemovableMedia(forItemID: id) }
         row.onEditBegan = { [weak self] id in self?.list(kind)?.activeEdit = id }
         row.onRenameCommitted = { [weak self] _, newLabel in
             self?.commitAttachmentRename(ref, newLabel: newLabel)
@@ -458,15 +448,6 @@ final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPa
         sheet.onDone = { [weak self] in self?.reorderSheetPresenter.close() }
         bootOrderSheet = sheet
         reorderSheetPresenter.show(content: sheet, in: window)
-    }
-
-    @objc private func storageReadOnlyToggled(_ sender: NSSwitch) {
-        guard let id = attachmentUUID(from: sender) else { return }
-        setStorageReadOnly(sender.state == .on, forDiskID: id)
-    }
-
-    private func setStorageReadOnly(_ readOnly: Bool, forDiskID id: UUID) {
-        viewModel.setStorageDiskReadOnly(id, readOnly: readOnly, on: instance)
     }
 
     private func presentStorageDeleteConfirmation(forDiskID id: UUID) {
@@ -676,9 +657,20 @@ final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPa
 
     @objc private func menuAttachmentToggleReadOnly(_ sender: NSMenuItem) {
         guard let ref = attachmentRef(from: sender), let info = attachmentInfo(ref) else { return }
+        setReadOnly(!info.readOnly, for: ref)
+    }
+
+    /// Asks the model for `readOnly` on `ref`'s attachment and returns the value
+    /// it holds afterwards, which differs when the edit is refused.
+    @discardableResult
+    private func setReadOnly(_ readOnly: Bool, for ref: AttachmentRef) -> Bool {
         switch ref.kind {
-        case .storage: setStorageReadOnly(!info.readOnly, forDiskID: ref.id)
-        case .removable: setRemovableReadOnly(!info.readOnly, forItemID: ref.id)
+        case .storage:
+            viewModel.setStorageDiskReadOnly(ref.id, readOnly: readOnly, on: instance)
+            return currentStorageDisks.first { $0.id == ref.id }?.readOnly ?? false
+        case .removable:
+            viewModel.setRemovableMediaReadOnly(ref.id, readOnly: readOnly, on: instance)
+            return currentRemovableMedia.first { $0.id == ref.id }?.readOnly ?? false
         }
     }
 
@@ -767,23 +759,6 @@ final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPa
     @objc private func createRemovableTapped() {
         guard let createRemovableButton else { return }
         removableMediaCoordinator.show(from: createRemovableButton)
-    }
-
-    @objc private func removableReadOnlyToggled(_ sender: NSSwitch) {
-        guard let id = attachmentUUID(from: sender) else { return }
-        setRemovableReadOnly(sender.state == .on, forItemID: id)
-    }
-
-    private func setRemovableReadOnly(_ readOnly: Bool, forItemID id: UUID) {
-        viewModel.setRemovableMediaReadOnly(id, readOnly: readOnly, on: instance)
-    }
-
-    /// Ejects a removable medium from its inline trailing button.
-    ///
-    /// Detach only — no confirmation, backing file untouched.
-    @objc private func removableEjectTapped(_ sender: NSButton) {
-        guard let id = attachmentUUID(from: sender) else { return }
-        ejectRemovableMedia(forItemID: id)
     }
 
     /// Detaches a removable medium (removes its config entry, keeping the file).
