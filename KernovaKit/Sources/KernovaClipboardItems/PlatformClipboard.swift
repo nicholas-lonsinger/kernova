@@ -41,7 +41,9 @@ public protocol PlatformClipboard: AnyObject {
     func read() async -> ClipboardReading
 
     /// Owns the clipboard with `publication`, each flavor pulled through its puller only when a consumer asks for it.
-    /// `released` runs once, when the publication stops standing. False when the platform refused it.
+    /// `released` runs once, when the clipboard holds nothing of the publication any more: no flavor a consumer can
+    /// still ask for, and nothing a consumer had that the platform kept, a reference to a landed file included. False
+    /// when the platform refused it, which never runs `released`.
     func publish(_ publication: ClipboardPublication, released: @escaping @MainActor @Sendable () -> Void) -> Bool
 
     /// Withdraws `withdrawal`'s part of this adapter's standing publication of the far side's offer `token`; nil, and
@@ -396,7 +398,8 @@ public protocol ClipboardItemPulling: Sendable {
     /// runs or landed: `ended` gets, once, the URL it landed at, under the name the receiver chose, or nil when it
     /// failed — unless the hold was let go of first. A FILE whose pull this hold starts is handed to `arrival` as it
     /// lands, when one is given (``ItemArrival``); a hold that joins a pull hears only its end. What a pull landed
-    /// stays while a hold on it has not been let go of, and one never let go of leaves it to its staging.
+    /// stays while a hold on it has not been let go of, and no longer than the puller keeps what it landed: a hold
+    /// never let go of holds it until then.
     func pullFile(
         item: Int, representation: Int, arrival: ItemArrival?, ended: @escaping @Sendable (URL?) -> Void
     ) -> any ClipboardPullHold

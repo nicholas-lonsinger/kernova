@@ -132,8 +132,9 @@ final class PasteboardHolding: ClipboardHoldingSource {
     /// long as its source takes, or until the task serving it is cancelled. A file or folder, a file's INLINE bytes
     /// included, is read by the item source serving the pull, under the grant served beside it. A copied file or
     /// folder is served from wherever its bookmark resolves now; one whose bookmark no longer resolves is gone. What
-    /// another connection promised is pulled through that connection's puller now. A pasteboard type or another
-    /// connection's bytes are read whole, so the pull holds them to its ceiling.
+    /// another connection promised is pulled through that connection's puller now, a file or folder held there until
+    /// whatever reads it has. A pasteboard type or another connection's bytes are read whole, so the pull holds them
+    /// to its ceiling.
     func serve(_ route: ClipboardRoute, byteCeiling _: UInt64) async throws(ClipboardServeError) -> ClipboardServed {
         guard origins.indices.contains(route.number) else { throw .unavailable }
         switch origins[route.number] {
@@ -161,14 +162,20 @@ final class PasteboardHolding: ClipboardHoldingSource {
             guard let bytes else { throw .unavailable }
             return ClipboardServed(.bytes(bytes))
         case .upstream(let puller, let upstreamItem, let upstreamRepresentation, let storage):
+            let pull = UpstreamPull()
             let landed = await withCheckedContinuation { continuation in
-                // Held for good: what landed stays as long as its staging does.
-                _ = puller.pullFile(item: upstreamItem, representation: upstreamRepresentation, arrival: nil) {
-                    continuation.resume(returning: $0)
-                }
+                pull.holds(
+                    puller.pullFile(item: upstreamItem, representation: upstreamRepresentation, arrival: nil) {
+                        continuation.resume(returning: $0)
+                    })
             }
-            guard let landed else { throw .unavailable }
-            return ClipboardServed(try ClipboardServedRepresentation.local(landed, as: storage))
+            do throws(ClipboardServeError) {
+                guard let landed else { throw .unavailable }
+                return ClipboardServed(try ClipboardServedRepresentation.local(landed, as: storage), access: pull)
+            } catch {
+                pull.release()
+                throw error
+            }
         }
     }
 
@@ -227,4 +234,35 @@ final class PasteboardHolding: ClipboardHoldingSource {
         }
     }
 
+}
+
+/// The hold on another connection's pull of a file or folder a serve relays, let go of once whatever reads what it
+/// landed has: a pull can end, and its serve with it, before the call that began it returns its hold.
+private final class UpstreamPull: ClipboardAccessHold {
+    private enum State {
+        case pulling
+        case held(any ClipboardPullHold)
+        case released
+    }
+
+    private let state = Locked(State.pulling)
+
+    /// The pull is held by `hold`, let go of at once when the serve already ended.
+    func holds(_ hold: any ClipboardPullHold) {
+        let released = state.withLock { state -> Bool in
+            guard case .pulling = state else { return true }
+            state = .held(hold)
+            return false
+        }
+        if released { hold.release() }
+    }
+
+    func release() {
+        let held = state.withLock { state -> (any ClipboardPullHold)? in
+            defer { state = .released }
+            if case .held(let hold) = state { return hold }
+            return nil
+        }
+        held?.release()
+    }
 }

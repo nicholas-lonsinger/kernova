@@ -156,7 +156,6 @@ public final class ClipboardItemExchange {
     private var requests: Set<Data> = []
     /// The tokens of the far side's offers whose items are still being read.
     private var reading: Set<Data> = []
-    private var nextGeneration: UInt64 = 1
     private let staging: ClipboardFileStaging
     private let pasteCeiling: @Sendable () -> Int
     private let pulls = ClipboardPullRegistry()
@@ -630,8 +629,7 @@ public final class ClipboardItemExchange {
         }
     }
 
-    /// Releases `remote`, which this end's clipboard no longer holds: this side pulls nothing more of it, and
-    /// what it landed stays servable.
+    /// Releases `remote`, which this end's clipboard no longer holds: this side pulls nothing more of it.
     func release(_ remote: ClipboardRemoteOffer) {
         if self.remote === remote { self.remote = nil }
         remote.release(.retired)
@@ -693,16 +691,14 @@ public final class ClipboardItemExchange {
         onRemoteOffer?(remote)
     }
 
-    /// The far side's offer `header` of `items`, its pulls landing in a staging generation of its own.
+    /// The far side's offer `header` of `items`, its pulls landing in this end's staging.
     private func remoteOffer(
         _ header: ItemSetHeaderValue, _ items: [OfferedItem], on link: any ClipboardItemLink
     ) -> ClipboardRemoteOffer {
-        let generation = nextGeneration
-        nextGeneration += 1
         let ceiling = pasteCeiling
         let inbox = inbox
         return ClipboardRemoteOffer(
-            header: header, items: items, link: link, staging: staging, generation: generation,
+            header: header, items: items, link: link, staging: staging,
             ceiling: { UInt64(clamping: max(ceiling(), 0)) }, registry: pulls, logger: logger,
             readouts: reports?.readouts(),
             landed: { [weak self] in inbox.send { self?.onLanded?() } },

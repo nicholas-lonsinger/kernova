@@ -30,6 +30,9 @@ public final class ClipboardEndPair<Clipboard: PairedClipboard> {
     /// How many reads of its clipboard each end began.
     private var readsBegun: [Side: Int] = [.host: 0, .guest: 0]
     private let holdsSteps: Bool
+    private let staging: ProcessStagingRoot
+    /// Names this pair's staging apart from every other pair's under the same root.
+    private let stagingName = UUID().uuidString
 
     /// Two ends under `gate`, each allowed to offer, under `pasteCeiling`, over a fresh connection that comes up —
     /// once they ``settle()`` — after each side `copied` names holds that copy; holding each read's landing and each
@@ -39,17 +42,20 @@ public final class ClipboardEndPair<Clipboard: PairedClipboard> {
         holdsSteps: Bool = false, pasteCeiling: @escaping @Sendable () -> Int = { ClipboardPasteLimit.defaultBytes }
     ) {
         self.holdsSteps = holdsSteps
+        self.staging = staging
         hostClipboard = Clipboard(label: "pair-host", staging: staging)
         guestClipboard = Clipboard(label: "pair-guest", staging: staging)
         hostReads = HeldReadClipboard(over: hostClipboard.clipboard, holdsReads: holdsSteps)
         guestReads = HeldReadClipboard(over: guestClipboard.clipboard, holdsReads: holdsSteps)
         host = ClipboardEnd(
-            clipboard: hostReads, gate: gate, stagingLabel: "pair-host", stagingRoot: staging,
+            clipboard: hostReads, gate: gate, stagingLabel: Self.stagingLabel(.host, of: stagingName),
+            stagingRoot: staging,
             pasteCeiling: pasteCeiling,
             reports: ClipboardEndReports(reporter: ClipboardTransferReporter(), peerName: { "guest" }),
             logger: pairLogger)
         guest = ClipboardEnd(
-            clipboard: guestReads, gate: gate, stagingLabel: "pair-guest", stagingRoot: staging,
+            clipboard: guestReads, gate: gate, stagingLabel: Self.stagingLabel(.guest, of: stagingName),
+            stagingRoot: staging,
             pasteCeiling: pasteCeiling, logger: pairLogger)
         for reads in [hostReads, guestReads] {
             reads.readsChanged = { [work] in work.changed.notify() }
@@ -156,6 +162,32 @@ public final class ClipboardEndPair<Clipboard: PairedClipboard> {
     /// What `side`'s clipboard holds.
     func holding(_ side: Side) -> PairedClipboardHolding {
         clipboard(side).holding
+    }
+
+    /// The label `side`'s end stages under, in the pair named `name`.
+    private static func stagingLabel(_ side: Side, of name: String) -> String {
+        "pair-\(side == .host ? "host" : "guest")-\(name)"
+    }
+
+    /// Whether `side`'s end holds nothing in staging of what its pulls of the far side's offers landed, once the
+    /// removals under way have run: an end removes a landing off the main actor. False when one is still there at the
+    /// wait's backstop.
+    func landingsGo(on side: Side, fileID: String = #fileID, line: Int = #line) async -> Bool {
+        let backstop = Backstop("an end's landings to leave staging", fileID: fileID, line: line)
+        while !landings(on: side).isEmpty {
+            guard !backstop.expired else { return false }
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+        return true
+    }
+
+    /// What `side`'s end holds in staging now: the directory of each landing of the far side's offers.
+    func landings(on side: Side) -> [String] {
+        let root = staging.url.appendingPathComponent(Self.stagingLabel(side, of: stagingName), isDirectory: true)
+        let manager = FileManager.default
+        return ((try? manager.contentsOfDirectory(atPath: root.path)) ?? []).flatMap {
+            (try? manager.contentsOfDirectory(atPath: root.appendingPathComponent($0).path)) ?? []
+        }
     }
 
     /// The copy `offer` carries, by its name.

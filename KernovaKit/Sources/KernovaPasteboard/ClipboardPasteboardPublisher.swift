@@ -170,9 +170,9 @@ public final class ClipboardPasteboardPublisher {
     ///
     /// The write serves `source`'s offer, the one ``retractWrite(servingOffer:withdrawing:)`` withdraws it for.
     /// Its record (``ClipboardStandingWrite``), `source` with it, lives as long as the write stands. `onReleased`
-    /// runs once the write no longer stands, which is when no paste can be served from the offer any more; a
-    /// paste of every promised type leaves the write standing, so it runs nothing. A write that fails, or neither
-    /// promises anything nor holds an item marked concealed, never runs it.
+    /// runs once the pasteboard holds nothing of the write: not the write, and not what a retraction left of it
+    /// (``retractWrite(servingOffer:withdrawing:)``), which can name a file the offer landed. A paste of every
+    /// promised type leaves the write standing, so it runs nothing. A write that fails never runs it.
     @discardableResult
     func write(
         _ specs: [ItemSpec], source: ClipboardPublication, onReleased: (@MainActor @Sendable () -> Void)? = nil
@@ -298,7 +298,8 @@ public final class ClipboardPasteboardPublisher {
     }
 
     /// Writes `remains` of the standing write again, alone, as data — the pasteboard cleared when nothing is
-    /// left — and says what that left.
+    /// left — and says what that left. What was written again stands in the standing write's place: the end that
+    /// write was to hear comes once this one stands no longer.
     private func writeAgain(
         _ remains: (items: [[(type: NSPasteboard.PasteboardType, bytes: Data)]], whole: Bool)
     ) -> ClipboardRetraction {
@@ -307,19 +308,21 @@ public final class ClipboardPasteboardPublisher {
             return .cleared
         }
         pasteboard.prepareForNewContents(with: .currentHostOnly)
-        endStanding()
+        let ended = standing?.handOver()
+        standing = nil
         let written = pasteboard.writeItems(
             remains.items.map { ClipboardWriteItem(data: $0, promised: [], provider: nil) })
         lastWriteChangeCount = pasteboard.changeCount
         guard written else {
             heldChangeCount = nil
             ledger.record(nil, by: self, on: pasteboard)
+            ended?()
             return .cleared
         }
         stand(
             ClipboardStandingWrite(
                 source: nil, by: self, written: remains.items.map { $0.map(\.type) },
-                promised: remains.items.map { _ in [] }, onEnded: nil))
+                promised: remains.items.map { _ in [] }, onEnded: ended))
         return remains.whole ? .keptEverything : .keptPart
     }
 

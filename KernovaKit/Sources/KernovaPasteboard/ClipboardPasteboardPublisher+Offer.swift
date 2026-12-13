@@ -24,7 +24,7 @@ extension ClipboardPasteboardPublisher {
     ///
     /// A concealed offer marks each item with `org.nspasteboard.ConcealedType`. The write serves the offer the
     /// publication names, so ``retractWrite(servingOffer:withdrawing:)`` withdraws it once that offer ends;
-    /// `onReleased` runs once the write no longer stands (``write(_:source:onReleased:)``).
+    /// `onReleased` runs once the pasteboard holds nothing of the write (``write(_:source:onReleased:)``).
     func publish(_ publication: ClipboardPublication, onReleased: @escaping @MainActor @Sendable () -> Void) -> Bool {
         guard write(Self.itemSpecs(for: publication), source: publication, onReleased: onReleased) else {
             Self.logger.log(.error, "The pasteboard refused an offer's write")
@@ -67,7 +67,7 @@ extension ClipboardPasteboardPublisher {
                     }
                 case .file(let representation)?:
                     return held(eventLoopWait) {
-                        // Held for good: what landed stays as long as its staging does.
+                        // Never let go of: the pasteboard keeps the URL as data for as long as the write stands.
                         _ = puller.pullFile(item: item.index, representation: representation, arrival: nil, ended: $0)
                     }
                     .map { Data($0.absoluteString.utf8) }

@@ -17,14 +17,18 @@ import KernovaWire
 /// The far side's clipboard offer as this side received it, its items read whole, and the pulls that land its
 /// representations here: each in a fresh directory of this side's clipboard staging, a FILE or FOLDER under the
 /// name the offer gives it, an INLINE one as a file of its bytes, served mapped — but a concealed offer's INLINE
-/// one in memory, within the paste ceiling, since staging persists and a password must reach no disk.
+/// one in memory, within the paste ceiling, since a password must reach no disk.
 ///
 /// A representation is pulled one attempt at a time, which every ask of it waits on, and what an attempt landed
-/// answers every later ask whose limit admits it, so a paste served before the offer ended still serves after. Each
-/// ask holds the representation's pull (``ClipboardPullHold``): once no hold waits on an attempt, it is cancelled, or
-/// left to end as the offer does, as the last hold to let go says; once no hold holds what it landed, that goes, off
-/// the caller's thread. An ask that comes meanwhile waits for the attempt's end, or the landing's removal, and then
-/// for the next attempt. An ask of INLINE bytes, and a FILE hold never let go of, leave what landed to staging.
+/// answers every later ask whose limit admits it. Each ask holds the representation's pull (``ClipboardPullHold``):
+/// once no hold waits on an attempt, it is cancelled, or left to end as the offer does, as the last hold to let go
+/// says; once no hold holds what it landed, that goes, off the caller's thread. An ask that comes meanwhile waits for
+/// the attempt's end, or the landing's removal, and then for the next attempt.
+///
+/// An ask of INLINE bytes, and a FILE hold never let go of, hold what landed for as long as the offer keeps anything:
+/// while it is open here, and while a publication of it stands on this side's clipboard (``published()``), which can
+/// still ask for it or name its file. Once neither holds, everything it landed goes, held or not, and what an attempt
+/// still running lands goes as it lands.
 ///
 /// Its pulls together land no more than the paste ceiling as it stands when each lands: one budget each attempt
 /// charges through an account of its own, which is also the room its write is planned within (``pasteRoom``). The
@@ -55,7 +59,6 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
 
     private let link: any ClipboardItemLink
     private let staging: ClipboardFileStaging
-    private let generation: UInt64
     /// What every pull of the offer lands against.
     private let budget: ByteBudget
     private let registry: ClipboardPullRegistry
@@ -186,8 +189,25 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         /// Numbers each attempt and each hold.
         var nextNumber: UInt64 = 0
         var standing = Standing.open
+        /// The publications of the offer standing on this side's clipboard.
+        var publications = 0
         /// The readout of the run of pulls under way, or of the last one; nil once this side let a run in flight go.
         var readout: ClipboardTransferOperation?
+
+        /// Whether the offer keeps what its pulls landed: it is not closed, or a publication of it stands.
+        var keepsLandings: Bool { standing != .closed || publications > 0 }
+
+        /// What every pull landed and holds still, each left going, once the offer keeps nothing.
+        mutating func takeLandings() -> [(key: OfferedRepresentation, landed: Landed)] {
+            guard !keepsLandings else { return [] }
+            var taken: [(OfferedRepresentation, Landed)] = []
+            for (key, pull) in pulls {
+                guard case .landed(let landed) = pull.stage else { continue }
+                pulls[key]?.stage = .removing
+                taken.append((key, landed))
+            }
+            return taken
+        }
 
         mutating func number() -> UInt64 {
             defer { nextNumber += 1 }
@@ -197,7 +217,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
 
     init(
         header: ItemSetHeaderValue, items: [OfferedItem], link: any ClipboardItemLink, staging: ClipboardFileStaging,
-        generation: UInt64, ceiling: @escaping @Sendable () -> UInt64, registry: ClipboardPullRegistry,
+        ceiling: @escaping @Sendable () -> UInt64, registry: ClipboardPullRegistry,
         logger: KernovaLogger, readouts: TransferReadouts?, landed: @escaping @Sendable () -> Void,
         cancelled: @escaping @MainActor @Sendable (ClipboardRemoteOffer) -> Void
     ) {
@@ -206,7 +226,6 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         self.items = items
         self.link = link
         self.staging = staging
-        self.generation = generation
         budget = ByteBudget(limit: ceiling)
         self.registry = registry
         self.logger = logger
@@ -372,9 +391,25 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
 
     // MARK: Lifecycle
 
-    /// Ends the offer here: what landed stays servable, nothing more is pulled, every pull in flight is
-    /// cancelled, and everyone waiting on one hears nil now. A run it cuts short — one with pulls in flight, or one a
-    /// pull ended because the offer did — ends as `cut` says.
+    /// A publication of the offer stands on this side's clipboard from now, until ``publicationEnded()``.
+    func published() {
+        state.withLock { $0.publications += 1 }
+    }
+
+    /// A publication of the offer stands no longer: nothing of it stays on this side's clipboard to ask for a
+    /// representation or name a file one landed.
+    func publicationEnded() {
+        let landings = state.withLock { state in
+            assert(state.publications > 0, "the end of a publication the offer does not count")
+            state.publications -= 1
+            return state.takeLandings()
+        }
+        for (key, landed) in landings { remove(landed, of: key) }
+    }
+
+    /// Ends the offer here: what landed stays servable while a publication of the offer stands, nothing more is
+    /// pulled, every pull in flight is cancelled, and everyone waiting on one hears nil now. A run it cuts short — one
+    /// with pulls in flight, or one a pull ended because the offer did — ends as `cut` says.
     func close(_ cut: ClipboardOfferCut) {
         close(cut, cancelling: true)
     }
@@ -386,7 +421,11 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
             let inFlight = state.pulls.values.contains { if case .pulling = $0.stage { true } else { false } }
             let cutShort = state.standing == .ending || inFlight
             let stopped = Self.cut(&state, cancelling: cancelling)
-            guard cutShort, let readout = state.readout else { return (stopped, nil) }
+            guard cutShort, let readout = state.readout else {
+                // A run still in its idle gap is let go of with the offer, which a standing publication outlives.
+                state.readout = nil
+                return (stopped, nil)
+            }
             guard let terminal = cut.terminal(of: readout) else {
                 // The readout retires unreported (`ClipboardTransferOperation`'s deinit).
                 state.readout = nil
@@ -398,14 +437,16 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         stop(stopped)
     }
 
-    /// What closing the offer stopped: the attempts it cancels, and the holds waiting that hear nil.
+    /// What closing the offer stopped: the attempts it cancels, the holds waiting that hear nil, and the landings
+    /// that go.
     private struct Stopped {
         var cancelled: [ItemPullID] = []
         var waiters: [Waiter] = []
+        var landings: [(key: OfferedRepresentation, landed: Landed)] = []
     }
 
-    /// Closes the offer in `state`: every attempt running stops, cancelled when `cancelling`, and no hold waits on
-    /// one any more.
+    /// Closes the offer in `state`: every attempt running stops, cancelled when `cancelling`, no hold waits on
+    /// one any more, and what landed goes unless a publication of the offer stands.
     private static func cut(_ state: inout State, cancelling: Bool) -> Stopped {
         state.standing = .closed
         var stopped = Stopped()
@@ -421,13 +462,15 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
             }
             state.pulls[key] = pull
         }
+        stopped.landings = state.takeLandings()
         return stopped
     }
 
-    /// Cancels the attempts `stopped` names, and answers every hold it took nil.
+    /// Cancels the attempts `stopped` names, answers every hold it took nil, and removes the landings it took.
     private func stop(_ stopped: Stopped) {
         for id in stopped.cancelled { link.cancelPull(id) }
         for waiter in stopped.waiters { waiter.ended(nil) }
+        for (key, landed) in stopped.landings { remove(landed, of: key) }
     }
 
     /// Tells the far side, over the connection the offer arrived on, that this side pulls nothing more of it, then
@@ -445,7 +488,8 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
         readout.unitProgressed(id: key.unit, landed: landing.landed, declared: landing.declared)
     }
 
-    /// The pull `id` of this offer ended with `result`. What it landed is kept even once the offer is closed.
+    /// The pull `id` of this offer ended with `result`. What it landed is kept while a hold holds it and the offer
+    /// keeps anything.
     func ended(_ id: ItemPullID, _ result: ItemPullResult) {
         guard let opened = state.withLock({ $0.opened.removeValue(forKey: id) }) else { return }
         var landed: (content: Content, byteCount: UInt64?)?
@@ -483,9 +527,10 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
                 directory: opened.directory)
             let waiters = Array(pull.waiting.values)
             pull.waiting = [:]
-            // Every hold let go of an attempt that lands after all: what it landed goes.
-            pull.stage = pull.holds == 0 ? .removing : .landed(landing)
-            return (waiters, state.readout, state.standing == .open, pull.holds == 0 ? landing : nil)
+            // Every hold let go of an attempt that lands after all, or the offer keeps nothing: what it landed goes.
+            let goes = pull.holds == 0 || !state.keepsLandings
+            pull.stage = goes ? .removing : .landed(landing)
+            return (waiters, state.readout, state.standing == .open, goes ? landing : nil)
         }
         readout?.unitEnded(id: opened.key.unit, succeeded: true)
         if idles { readout?.finishWhenIdle() }
@@ -532,7 +577,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
     }
 
     /// Opens `attempt` at `key`, a FILE it lands handed to `arrival`, or settles it failed. A concealed offer's INLINE
-    /// representation lands in memory: a password never reaches staging, which persists.
+    /// representation lands in memory: a password never reaches a disk.
     private func open(_ key: OfferedRepresentation, _ attempt: Attempt, arrival: ItemArrival?) {
         let representation = items[key.item].representations[key.representation]
         let isInline = representation.storage == .inline
@@ -543,7 +588,7 @@ final class ClipboardRemoteOffer: ClipboardItemPulling, Sendable {
             if isInline, concealed {
                 landing = .memory
             } else {
-                let reserved = try staging.reserveScratchDirectory(generation: generation)
+                let reserved = try staging.reserveScratchDirectory()
                 directory = reserved
                 landing = .staged(
                     directory: reserved.path, name: .exactly(isInline ? Self.inlineName : representation.name))
