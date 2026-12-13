@@ -4,6 +4,8 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import DequeModule
+
 /// One direction of a link's transport.
 package struct PipeParameters: Sendable {
     /// Bytes in flight before the writer waits (the VZ stall observation).
@@ -22,9 +24,9 @@ package struct PipeParameters: Sendable {
 /// The bytes one side wrote and the other has not yet read.
 final class SimPipe {
     let parameters: PipeParameters
-    private var segments: [(at: SimTime, data: Data)] = []
-    private var head = 0
-    private var offsetInHead = 0
+    private var segments: Deque<(at: SimTime, data: Data)> = []
+    /// How much of the first segment the reader has taken.
+    private var offsetInFirst = 0
     private(set) var inFlight = 0
     var writePending = false
     var readScheduled = false
@@ -47,7 +49,7 @@ final class SimPipe {
 
     var hasCapacity: Bool { inFlight < parameters.capacity }
     var isCut: Bool { cutAfter.map { accepted >= $0 } ?? false }
-    var isEmpty: Bool { head >= segments.count }
+    var isEmpty: Bool { segments.isEmpty }
 
     /// Accepts a write at `now`; returns when it completes and how many bytes went in.
     func write(_ data: Data, now: SimTime) -> (completesAt: SimTime, accepted: Int) {
@@ -68,26 +70,21 @@ final class SimPipe {
     }
 
     /// When the next byte is readable, if any is in flight.
-    var nextReadable: SimTime? { isEmpty ? nil : segments[head].at }
+    var nextReadable: SimTime? { segments.first?.at }
 
     /// Takes up to `count` bytes readable at `now`.
     func read(upTo count: Int, now: SimTime) -> Data {
         var out = Data()
-        while out.count < count, head < segments.count, segments[head].at <= now {
-            let segment = segments[head].data
-            let start = segment.startIndex + offsetInHead
+        while out.count < count, let first = segments.first, first.at <= now {
+            let segment = first.data
+            let start = segment.startIndex + offsetInFirst
             let take = min(count - out.count, segment.endIndex - start)
             out.append(segment[start..<(start + take)])
-            offsetInHead += take
-            if offsetInHead == segment.count {
-                segments[head].data = Data()
-                head += 1
-                offsetInHead = 0
+            offsetInFirst += take
+            if offsetInFirst == segment.count {
+                segments.removeFirst()
+                offsetInFirst = 0
             }
-        }
-        if head == segments.count {
-            segments.removeAll(keepingCapacity: true)
-            head = 0
         }
         inFlight -= out.count
         delivered += out.count

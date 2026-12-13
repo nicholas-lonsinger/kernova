@@ -4,6 +4,7 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import DequeModule
 import KernovaWire
 
 /// One DRAG_TAKE: the connection it runs on and its stream, on either side.
@@ -324,11 +325,10 @@ struct DragOffers: Sendable {
         var sizeTotal: UInt64 = 0
     }
 
-    /// A take's messages its stream has not taken yet, from `next` on, and the END that waits behind them: a
-    /// stream holds one unsent message at a time.
+    /// A take's messages its stream has not taken yet and the END that waits behind them: a stream holds one
+    /// unsent message at a time.
     private struct Outbox: Sendable {
-        var messages: [Data] = []
-        var next = 0
+        var messages: Deque<Data> = []
         var end: Data?
     }
 
@@ -692,7 +692,7 @@ struct DragOffers: Sendable {
         guard payloads.allSatisfy({ $0.count <= WireConstants.maxControlPayload }) else {
             return connection.misuse("a DRAG_TAKE message over one MESSAGE")
         }
-        outbox[stream, default: Outbox()].messages += payloads
+        outbox[stream, default: Outbox()].messages.append(contentsOf: payloads)
         flush(stream, &connection)
     }
 
@@ -708,13 +708,11 @@ struct DragOffers: Sendable {
     /// Hands `stream` what its outbox holds, as far as it takes it.
     private mutating func flush(_ stream: StreamID, _ connection: inout Connection) {
         guard var waiting = outbox.removeValue(forKey: stream) else { return }
-        while waiting.next < waiting.messages.count,
-            connection.canSendMessage(waiting.messages[waiting.next].count, on: stream)
-        {
-            connection.send(message: waiting.messages[waiting.next], on: stream)
-            waiting.next += 1
+        while let message = waiting.messages.first, connection.canSendMessage(message.count, on: stream) {
+            connection.send(message: message, on: stream)
+            waiting.messages.removeFirst()
         }
-        guard waiting.next == waiting.messages.count else {
+        guard waiting.messages.isEmpty else {
             outbox[stream] = waiting
             return
         }

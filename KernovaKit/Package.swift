@@ -46,7 +46,8 @@ var products: [Product] = [
 ]
 
 var dependencies: [Package.Dependency] = [
-    .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.41.0")
+    .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.41.0"),
+    .package(url: "https://github.com/apple/swift-collections.git", from: "1.7.7"),
 ]
 
 var targets: [Target] = [
@@ -74,6 +75,7 @@ var targets: [Target] = [
         dependencies: [
             "CKernovaShims",
             .product(name: "SwiftProtobuf", package: "swift-protobuf"),
+            .product(name: "DequeModule", package: "swift-collections"),
         ],
         // The generated Swift beside it is checked in (Tools/regen-protos.sh).
         exclude: ["Proto/kernova_v2.proto"],
@@ -174,6 +176,7 @@ var targets: [Target] = [
         name: "KernovaAgentCore",
         dependencies: [
             "KernovaWire", "KernovaSynchronization", .product(name: "SwiftProtobuf", package: "swift-protobuf"),
+            .product(name: "DequeModule", package: "swift-collections"),
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -269,6 +272,7 @@ var targets: [Target] = [
         dependencies: [
             "KernovaAgentCore", "KernovaContainer", "KernovaWire", "KernovaPortableTestSupport",
             .product(name: "SwiftProtobuf", package: "swift-protobuf"),
+            .product(name: "DequeModule", package: "swift-collections"),
         ],
         swiftSettings: sharedSwiftSettings
     ),

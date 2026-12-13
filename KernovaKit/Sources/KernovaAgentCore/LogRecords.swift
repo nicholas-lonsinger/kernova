@@ -4,6 +4,7 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import DequeModule
 import KernovaWire
 
 /// A forwarded record's level, mapped one-to-one onto the host's.
@@ -173,8 +174,7 @@ public struct LogRing: Sendable, Equatable {
     /// the forwarder waits for before asking for one.
     public static let batchBytes = 61_440
 
-    private var records: [LogRecordValue] = []
-    private var head = 0
+    private var records: Deque<LogRecordValue> = []
     /// Records evicted since the last batch.
     private(set) var droppedCount: UInt64 = 0
     /// What appends do.
@@ -184,7 +184,7 @@ public struct LogRing: Sendable, Equatable {
     public init() {}
 
     /// The records held.
-    public var count: Int { records.count - head }
+    public var count: Int { records.count }
 
     /// Appends `record`, evicting the oldest when full; refused while discarding.
     /// True when the ring was empty before, which is when the sink posts
@@ -193,15 +193,11 @@ public struct LogRing: Sendable, Equatable {
     public mutating func append(_ record: LogRecordValue) -> Bool {
         guard mode != .discarding else { return false }
         let wasEmpty = count == 0
-        if count == Self.capacity {
-            head += 1
+        if records.count == Self.capacity {
+            records.removeFirst()
             droppedCount += 1
         }
         records.append(record)
-        if head >= Self.capacity {
-            records.removeFirst(head)
-            head = 0
-        }
         return wasEmpty
     }
 
@@ -210,7 +206,6 @@ public struct LogRing: Sendable, Equatable {
         self.mode = mode
         if mode == .discarding {
             records.removeAll()
-            head = 0
             droppedCount = 0
         }
     }
@@ -224,16 +219,11 @@ public struct LogRing: Sendable, Equatable {
         let dropped = droppedCount
         var used = 1 + LogRecordValue.varintBytes(dropped)
         var taken: [LogRecordValue] = []
-        while head < records.count, taken.count < maxRecords {
-            let size = records[head].batchEntryBytes
+        while let next = records.first, taken.count < maxRecords {
+            let size = next.batchEntryBytes
             guard taken.isEmpty || used + size <= maxEncodedBytes else { break }
             used += size
-            taken.append(records[head])
-            head += 1
-        }
-        if head == records.count {
-            records.removeAll(keepingCapacity: true)
-            head = 0
+            taken.append(records.removeFirst())
         }
         droppedCount = 0
         return LogBatchValue(records: taken, droppedBefore: dropped)

@@ -51,7 +51,7 @@ extension Connection {
         return MemoryFootprint(
             heldRawBytes: connectionHeldRaw, decoderBufferedBytes: decoder.bufferedByteCountForTesting,
             queuedRawBytes: queuedRawTotal, maxQueuedMessagesPerStream: maxMessages, controlFrames: control,
-            pendingEvents: events.count - eventHead, streamRecords: streams.count,
+            pendingEvents: events.count, streamRecords: streams.count,
             connectionSendCredit: connectionSendCredit, connectionReceiveRemaining: connectionReceiveRemaining,
             unreturnedConnectionCredit: connectionUnreturned + pendingConnectionWindow)
     }

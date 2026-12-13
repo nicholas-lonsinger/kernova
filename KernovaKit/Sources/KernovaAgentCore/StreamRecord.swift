@@ -4,6 +4,7 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import DequeModule
 import KernovaWire
 
 /// A frame in a stream's own FIFO. Its credit was taken when it
@@ -30,8 +31,7 @@ struct StreamRecord: Sendable {
 
     // Sending
     var sendWindow = Limits.initialStreamWindow
-    var queue: [QueuedFrame] = []
-    var queueHead = 0
+    private var queue: Deque<QueuedFrame> = []
     /// Its OPEN has been handed out (always, for a stream the far side opened).
     var openHandedOut: Bool
     var pendingReset: WireError?
@@ -62,7 +62,7 @@ struct StreamRecord: Sendable {
     /// The far side may still send DATA, so stream credit is still returned.
     var canReceive: Bool { phase == .open || phase == .localEnded }
 
-    var hasQueuedFrames: Bool { queueHead < queue.count }
+    var hasQueuedFrames: Bool { !queue.isEmpty }
 
     /// Still counted against the far side's or this side's limit: not
     /// closed, or closed with this side's last frame not yet handed out.
@@ -98,16 +98,10 @@ struct StreamRecord: Sendable {
     }
 
     mutating func popFrame() -> QueuedFrame {
-        let frame = queue[queueHead]
-        queueHead += 1
-        if queueHead == queue.count {
-            queue.removeAll(keepingCapacity: true)
-            queueHead = 0
-        }
-        return frame
+        queue.removeFirst()
     }
 
-    var frontFrame: QueuedFrame? { hasQueuedFrames ? queue[queueHead] : nil }
+    var frontFrame: QueuedFrame? { queue.first }
 
     /// The FIFO's front is this side's unsent OPEN.
     var frontIsOpen: Bool {
