@@ -312,7 +312,7 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
     /// ``ClipboardPromisePolicy/plan(_:offer:concealed:puller:room:vocabulary:)`` decides: files over it are left
     /// out, and an offer of nothing else is not published but held, for a raised ceiling to publish. The offer is let
     /// go once its publication no longer stands — a copy over it, or a later publication — or at once when nothing
-    /// of it can be published.
+    /// of it can be published; it keeps what its pulls landed until then (``ClipboardRemoteOffer/published()``).
     private func publish(_ remote: ClipboardRemoteOffer) {
         let id = nextPublication
         nextPublication += 1
@@ -339,13 +339,13 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
             )
             if let publication {
                 outcome =
-                    clipboard.publish(publication, released: { [weak self] in self?.publicationEnded(id) })
+                    write(publication, of: remote, id: id)
                     ? .filesNotPublished(count: count, absence, written: true) : .writeFailed
             } else {
                 outcome = .filesNotPublished(count: count, absence, written: false)
             }
         case .publish(let publication, let filesLeftOut):
-            if !clipboard.publish(publication, released: { [weak self] in self?.publicationEnded(id) }) {
+            if !write(publication, of: remote, id: id) {
                 outcome = .writeFailed
             } else if filesLeftOut > 0 {
                 logger.log(
@@ -369,6 +369,20 @@ public final class ClipboardEnd<Role: ClipboardEndRole> {
             exchange.release(remote)
         }
         emit(.published(outcome))
+    }
+
+    /// Writes publication `id`, `publication` of `remote`, on the clipboard, the offer counting it as standing until
+    /// the clipboard holds nothing of it. False when the platform refused it.
+    private func write(_ publication: ClipboardPublication, of remote: ClipboardRemoteOffer, id: Int) -> Bool {
+        remote.published()
+        let written = clipboard.publish(
+            publication,
+            released: { [weak self] in
+                remote.publicationEnded()
+                self?.publicationEnded(id)
+            })
+        if !written { remote.publicationEnded() }
+        return written
     }
 
     /// Publication `id` no longer stands: its offer is let go, unless a later publication of it replaced it.

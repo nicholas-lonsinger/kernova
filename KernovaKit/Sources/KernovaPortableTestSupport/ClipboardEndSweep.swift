@@ -10,7 +10,8 @@ import Testing
 /// against a reference model of the clipboard rules: a side offers only at a trigger its gate admits, the far side
 /// takes an offer only as its own gate admits it and not across an offer of the host's, an offer lives only while
 /// its source holds what it offered and nothing reset either side since, what an end wrote of the far side's offer
-/// stands only while that offer does, a request of the host's whose answer is not taken is refused once unless a
+/// stands only while that offer does, an end keeps in staging what its pastes landed only while its clipboard holds
+/// something of the offer it pasted, a request of the host's whose answer is not taken is refused once unless a
 /// rule let it go unheard — and, once nothing is in flight, the last copy a trigger offered is written on the far
 /// side unless a rule let it go.
 ///
@@ -74,10 +75,12 @@ public struct ClipboardEndSweep<Clipboard: PairedClipboard> {
     }
 
     /// Where a sweep starts: both ends under one gate and linked, each clipboard empty or holding a copy its
-    /// user made before the link came up.
+    /// user made before the link came up — or, `pasted`, the guest having pasted a copy the host's user made since,
+    /// which no sequence of the sweep's depth from an empty clipboard reaches (``runPastedEndings()``).
     struct Start: CustomStringConvertible {
         let gate: ClipboardOfferGate
         let copiedBefore: Bool
+        var pasted = false
 
         static var all: [Start] {
             [ClipboardOfferGate.everyCopy, .onCommand].flatMap { gate in
@@ -85,7 +88,13 @@ public struct ClipboardEndSweep<Clipboard: PairedClipboard> {
             }
         }
 
-        var description: String { "\(gate)\(copiedBefore ? ", each side holding a copy made before the link" : "")" }
+        /// The steps that bring a start about, after which everything in flight finishes and — `pasted` — the
+        /// guest pastes.
+        var preamble: [Action] { pasted ? [.copy(.host), .poll] : [] }
+
+        var description: String {
+            "\(gate)\(copiedBefore ? ", each side holding a copy made before the link" : "")\(pasted ? ", the guest having pasted a copy of the host's" : "")"
+        }
     }
 
     /// The order a sequence finishes what it has in flight in, a step at a time.
@@ -143,6 +152,42 @@ public struct ClipboardEndSweep<Clipboard: PairedClipboard> {
         }
     }
 
+    /// Each way an offer of the host's that the guest pasted stops being the guest's clipboard, then the guest's own
+    /// copy where the end left the guest's clipboard holding what its paste had.
+    static var pastedEndings: [[Action]] {
+        let guestCopies: [Action] = [.copy(.guest), .poll]
+        return [
+            [.copy(.host), .poll],
+            guestCopies,
+            [.linkDown] + guestCopies,
+            [.gate(.guest)] + guestCopies,
+            [.gate(.host)] + guestCopies,
+        ]
+    }
+
+    /// Runs each of ``pastedEndings`` from a guest's paste of the host's copy, everything in flight finishing after
+    /// each step, recording each that breaks a rule or leaves something of the offer on the guest's clipboard.
+    public func runPastedEndings() async throws {
+        let start = Start(gate: .everyCopy, copiedBefore: false, pasted: true)
+        for ending in Self.pastedEndings {
+            let run = try await Run.start(staging: staging, start, replaying: [])
+            var taken: [Action] = []
+            var violation: String?
+            for action in ending where violation == nil {
+                taken.append(action)
+                violation = try await run.step(action)
+                if violation == nil, let (drained, broke) = try await run.drain(.deliveriesFirst) {
+                    taken += drained
+                    violation = broke
+                }
+            }
+            if violation == nil, run.holdsPasted(.guest) {
+                violation = "the guest's clipboard still holds the offer it pasted: \(run.pair.holding(.guest))"
+            }
+            if let violation { Issue.record("Starting \(start), after \(taken): \(violation)") }
+        }
+    }
+
     /// Explores every enabled action after `prefix`, which `run` has just stepped through, to `depth` more steps,
     /// and then lets everything in flight finish in each drain order; the last action, and the last drain order,
     /// continue on `run` itself, every other on a fresh replay of `prefix`. False once a sequence broke the rules,
@@ -194,6 +239,22 @@ public struct ClipboardEndSweep<Clipboard: PairedClipboard> {
             let pair = Pair(staging: staging, gate: start.gate, copied: copied, holdsSteps: true)
             let run = Run(pair: pair, model: model)
             try await run.pair.settle()
+            if start.pasted {
+                for action in start.preamble {
+                    if let violation = try await run.step(action) {
+                        throw TestFailure("the start \(start) departed at \(action): \(violation)")
+                    }
+                }
+                if let (steps, violation) = try await run.drain(.deliveriesFirst) {
+                    throw TestFailure("the start \(start) departed after \(steps): \(violation)")
+                }
+                if let violation = try await run.step(.paste(.guest)) {
+                    throw TestFailure("the start \(start) departed at its paste: \(violation)")
+                }
+                guard run.model.pasted[.guest] == true, !run.pair.landings(on: .guest).isEmpty else {
+                    throw TestFailure("the start \(start) landed no paste in the guest's staging")
+                }
+            }
             for action in prefix {
                 if let violation = try await run.step(action) {
                     throw TestFailure("a replay of \(prefix) departed at \(action): \(violation)")
@@ -291,9 +352,17 @@ public struct ClipboardEndSweep<Clipboard: PairedClipboard> {
                         return "\(paste.side)'s paste got bytes its write's offer does not hold"
                     }
                     model.pasted[paste.side] = true
+                    model.pastedWrite[paste.side] = name
                 } else if let serves = paste.serves {
                     return
                         "\(paste.side)'s paste of \(serves) got nothing, while its source stood and its offer was open"
+                }
+            }
+            // A side whose user copied since its watch ticked cannot know yet that its write is gone.
+            for side in Side.allCases where model.dirty[side] != true && !holdsPasted(side) {
+                guard await pair.landingsGo(on: side) else {
+                    return
+                        "\(side) keeps what a paste landed in staging, with nothing of the offer it pasted on its clipboard"
                 }
             }
             return check()
@@ -309,6 +378,16 @@ public struct ClipboardEndSweep<Clipboard: PairedClipboard> {
                 pair.holding(side.far) == .user(name)
             else { return nil }
             return name
+        }
+
+        /// Whether `side`'s clipboard holds something of an offer it pasted: its write of that offer, or the data a
+        /// retraction left of one.
+        func holdsPasted(_ side: Side) -> Bool {
+            switch pair.holding(side) {
+            case .data: true
+            case .write(let name): name == model.pastedWrite[side]
+            case .user, .nothing: false
+            }
         }
 
         /// What the rules say of the state the step left.
@@ -488,6 +567,8 @@ public struct ClipboardEndSweep<Clipboard: PairedClipboard> {
         var dirty: [Side: Bool] = [.host: false, .guest: false]
         /// A side pasted its write of the far side's offer since its user last copied.
         var pasted: [Side: Bool] = [.host: false, .guest: false]
+        /// The copy each side's latest paste got, by its name.
+        var pastedWrite: [Side: String] = [:]
         /// The host's request a guest offer may answer, until one does or it ends unanswered.
         var hostRequest: Data?
         /// How many of the host's requests ended with their answer not taken, each heard once.

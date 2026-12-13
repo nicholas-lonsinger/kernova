@@ -9,8 +9,9 @@ import KernovaSynchronization
 /// pasteboard holding the write is built from that publication, never read back through the write's own promises: a
 /// promise fired in-process holds the reading thread for as long as its pull takes. It ends at the first
 /// poll of its pasteboard's watch to find the change count moved, or when ``end()`` comes first: its source goes,
-/// and its end runs, for one that is ``withdrawable``. While it stands, its observation of the watch holds it;
-/// everything else holds it weakly.
+/// and its end runs — unless what a retraction left of it was written again, which stands in its place and runs that
+/// end as its own (``handOver()``). While it stands, its observation of the watch holds it; everything else holds it
+/// weakly.
 ///
 /// It keeps types, never bytes: the pasteboard holds each type as data, so the write keeps no second copy of what
 /// it wrote while it stands.
@@ -37,12 +38,11 @@ final class ClipboardStandingWrite {
     private(set) var source: ClipboardPublication?
     /// The publisher that made the write, held while it stands, so whatever must withdraw from the write can.
     private(set) var publisher: ClipboardPasteboardPublisher?
-    /// Runs once, when a ``withdrawable`` write ends.
+    /// Runs once, when the write ends.
     private var onEnded: (@MainActor () -> Void)?
     private var observation: ClipboardPasteboardWatch.Observation?
 
-    /// A write of `written` and `promised`, made from `source`, which `onEnded` hears end when it is
-    /// ``withdrawable``.
+    /// A write of `written` and `promised`, made from `source`, which `onEnded` hears end.
     init(
         source: ClipboardPublication?, by publisher: ClipboardPasteboardPublisher,
         written: [[NSPasteboard.PasteboardType]], promised: [[NSPasteboard.PasteboardType]],
@@ -56,7 +56,7 @@ final class ClipboardStandingWrite {
         self.publisher = publisher
         self.written = written
         self.promised = promised
-        self.onEnded = withdrawable ? onEnded : nil
+        self.onEnded = onEnded
     }
 
     /// Whether any item promises a type.
@@ -116,13 +116,18 @@ final class ClipboardStandingWrite {
 
     /// The write no longer stands.
     func end() {
+        handOver()?()
+    }
+
+    /// The write stands no longer as itself: what hears its end, for the write of what a retraction left of it to
+    /// run as its own; nil when it ended already.
+    func handOver() -> (@MainActor () -> Void)? {
         observation?.cancel()
         observation = nil
         source = nil
         publisher = nil
-        let ended = onEnded
-        onEnded = nil
-        ended?()
+        defer { onEnded = nil }
+        return onEnded
     }
 }
 

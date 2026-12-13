@@ -22,8 +22,8 @@ final class PasteboardPairedClipboard: PairedClipboard {
     }
 
     var holding: PairedClipboardHolding {
-        let promised = pasteboard.promisedTypesByItem
-        if !promised.isEmpty { return .write(Self.names(promised.flatMap { $0 })) }
+        let promised = pasteboard.promisedTypesByItem.flatMap { $0 }
+        if !promised.isEmpty { return .write(Self.names(promised)) }
         if pasteboard.dataByItem.contains(where: { !$0.isEmpty }) { return .data }
         let types = pasteboard.items.flatMap(\.types)
         return types.isEmpty ? .nothing : .user(Self.names(types))

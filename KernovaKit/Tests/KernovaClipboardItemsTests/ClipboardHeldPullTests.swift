@@ -80,8 +80,8 @@ struct ClipboardHeldPullTests {
         #expect(!FileManager.default.fileExists(atPath: url.path), "\(url.path) is still in staging")
     }
 
-    // Rated S1 + D3: a pasted file's landed copy stays on the guest's disk after its paste was cancelled or the Mac's
-    // clipboard moved on, until three later offers' landings evict its offer's staging generation.
+    // Rated S1 + D3: a file's landed copy stays on a Linux guest's disk after its paste was cancelled, or its reader
+    // closed it before it landed, for as long as the Mac's clipboard holds the copy.
     @Test(
         "What an attempt landed goes once every hold let go of it and it ended, in either order",
         arguments: LetGo.allCases, Ending.allCases)
@@ -139,7 +139,7 @@ struct ClipboardHeldPullTests {
         return ClipboardRemoteOffer(
             header: ItemSetHeaderValue(
                 feature: .clipboard, token: Data(repeating: 7, count: 16), concealed: false, count: 1),
-            items: [item], link: link, staging: ClipboardFileStaging(label: "test", root: root), generation: 0,
+            items: [item], link: link, staging: ClipboardFileStaging(label: "test", root: root),
             ceiling: { ceiling }, registry: ClipboardPullRegistry(),
             logger: KernovaLogger(subsystem: "app.kernova", category: "test"), readouts: nil, landed: {},
             cancelled: { _ in })
