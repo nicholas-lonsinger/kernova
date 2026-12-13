@@ -4,9 +4,12 @@ import KernovaCore
 /// A single attachment list row — a storage disk, a removable medium, or a
 /// shared directory.
 ///
-/// The controller builds the icon, subtitle, Read Only switch, and optional eject
-/// button and hands them in; the editable name and note, and their edit state
-/// machine, live in ``EditableRowTitleView``. The context menu is supplied lazily
+/// The controller builds the icon and subtitle and hands them in. The row owns
+/// its Read Only switch and optional eject button: a toggle goes to
+/// ``onReadOnlyToggled``, whose answer — the value the model now holds — is what
+/// the switch then shows, so a refused edit cannot leave the click on screen.
+/// The editable name and note, and their edit state machine, live in
+/// ``EditableRowTitleView``. The context menu is supplied lazily
 /// via ``contextMenu`` so it reflects current state at click time. `itemID` is
 /// the backing model's id (a `StorageDisk`, `RemovableMediaItem` or
 /// `SharedDirectory`).
@@ -22,13 +25,19 @@ final class AttachmentRowView: NSView {
     let infoAnchor: NSView
     private let subtitleField: NSTextField
     private let iconButton: AttachmentIconButton
-    private let readOnlyToggle: NSSwitch
+    private let readOnlyToggle = NSSwitch()
     /// Beside the Read Only switch of an entry whose bookmark grants reading
     /// alone, saying why it stays on; hidden on every other row.
     private let readOnlyInfo = InfoButtonView()
     /// Trailing inline Eject control, present only on removable-media rows.
     private let ejectButton: NSButton?
     private let titleView: EditableRowTitleView
+
+    /// Applies a Read Only toggle to the model and returns the value the model
+    /// holds afterwards; the switch shows that value.
+    var onReadOnlyToggled: ((UUID, Bool) -> Bool)?
+    /// Fires when the eject button is clicked.
+    var onEject: ((UUID) -> Void)?
 
     /// Fires when the user begins editing the title or the note, so the
     /// controller can suppress list rebuilds that would otherwise destroy the
@@ -74,10 +83,9 @@ final class AttachmentRowView: NSView {
         controlsEnabled: Bool,
         icon: AttachmentIconButton,
         subtitle: NSTextField,
-        readOnlyToggle: NSSwitch,
-        readOnlyCaption: NSView,
+        readOnly: Bool,
         readAccessOnly: ReadAccessOnly?,
-        ejectButton: NSButton? = nil,
+        ejectEnabled: Bool? = nil,
         isTitleEditable: Bool = true
     ) {
         self.itemID = itemID
@@ -85,15 +93,28 @@ final class AttachmentRowView: NSView {
         self.infoAnchor = icon
         self.iconButton = icon
         self.subtitleField = subtitle
-        self.readOnlyToggle = readOnlyToggle
-        self.ejectButton = ejectButton
+        self.ejectButton = ejectEnabled.map { enabled in
+            let button = NSButton()
+            button.image = .systemSymbol("eject.circle.fill", accessibilityDescription: "Eject")
+            button.imagePosition = .imageOnly
+            button.isBordered = false
+            button.contentTintColor = .secondaryLabelColor
+            button.isEnabled = enabled
+            return button
+        }
         self.titleView = EditableRowTitleView(
             itemID: itemID, name: title, notes: notes,
             controlsEnabled: controlsEnabled && isTitleEditable)
         super.init(frame: .zero)
+        readOnlyToggle.controlSize = .small
+        readOnlyToggle.state = readOnly ? .on : .off
+        readOnlyToggle.target = self
+        readOnlyToggle.action = #selector(readOnlyToggleClicked)
+        ejectButton?.target = self
+        ejectButton?.action = #selector(ejectClicked)
         layOutEditableListRow(
             in: self, icon: icon, title: titleView, subtitle: subtitle,
-            trailing: [readOnlyToggle, readOnlyCaption, readOnlyInfo, ejectButton].compactMap { $0 })
+            trailing: [readOnlyToggle, makeGroupedFormReadOnlyCaption(), readOnlyInfo, ejectButton].compactMap { $0 })
         applyReadOnlyEdit(controlsEnabled: controlsEnabled, readAccessOnly: readAccessOnly)
     }
 
@@ -109,6 +130,15 @@ final class AttachmentRowView: NSView {
         applyReadOnlyEdit(controlsEnabled: model.controlsEnabled, readAccessOnly: model.readAccessOnly)
         ejectButton?.isEnabled = model.ejectEnabled
         iconButton.configure(systemName: model.iconSystemName, missingPath: model.missingPath)
+    }
+
+    @objc private func readOnlyToggleClicked() {
+        let committed = onReadOnlyToggled?(itemID, readOnlyToggle.state == .on) ?? (readOnlyToggle.state != .on)
+        readOnlyToggle.state = committed ? .on : .off
+    }
+
+    @objc private func ejectClicked() {
+        onEject?(itemID)
     }
 
     /// Lets the Read Only switch take an edit while `controlsEnabled`, except

@@ -488,14 +488,19 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
             controlsEnabled: model.controlsEnabled,
             icon: icon,
             subtitle: makeAttachmentSubtitleLabel(path: model.subtitle, isMissing: model.isMissing),
-            readOnlyToggle: makeGroupedFormReadOnlySwitch(
-                id: model.id, isOn: model.readOnly, target: self, action: #selector(sharedReadOnlyToggled)),
-            readOnlyCaption: makeGroupedFormReadOnlyCaption(),
+            readOnly: model.readOnly,
             readAccessOnly: model.readAccessOnly,
-            ejectButton: makeGroupedFormEjectButton(
-                id: model.id, enabled: model.ejectEnabled, target: self,
-                action: #selector(sharedDeleteTapped)),
+            ejectEnabled: model.ejectEnabled,
             isTitleEditable: false)
+        row.onReadOnlyToggled = { [weak self] id, readOnly in
+            guard let self else { return !readOnly }
+            viewModel.setSharedDirectoryReadOnly(id, readOnly: readOnly, on: instance)
+            return currentSharedDirectories.first { $0.id == id }?.readOnly ?? false
+        }
+        row.onEject = { [weak self] id in
+            guard let self else { return }
+            viewModel.removeSharedDirectory(id, from: instance)
+        }
         row.contextMenu = { [weak self] in self?.buildSharedContextMenu(model.id) }
         return row
     }
@@ -574,20 +579,6 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         panel.prompt = "Share"
         guard panel.runModal() == .OK else { return }
         viewModel.addSharedDirectories(panel.urls.map(PickedFile.init(picking:)), to: instance)
-    }
-
-    @objc private func sharedReadOnlyToggled(_ sender: NSSwitch) {
-        guard let id = attachmentUUID(from: sender) else { return }
-        viewModel.setSharedDirectoryReadOnly(id, readOnly: sender.state == .on, on: instance)
-        // A refused edit leaves the row's model as it was, so the list's diff
-        // would leave the click showing; the switch shows what is committed.
-        let committed = currentSharedDirectories.first { $0.id == id }?.readOnly ?? false
-        sender.state = committed ? .on : .off
-    }
-
-    @objc private func sharedDeleteTapped(_ sender: NSButton) {
-        guard let id = attachmentUUID(from: sender) else { return }
-        viewModel.removeSharedDirectory(id, from: instance)
     }
 
     // MARK: - Mirrored toggles
