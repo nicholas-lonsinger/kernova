@@ -195,7 +195,7 @@ struct CLIVerbWireTests {
         #expect(
             trashed.sent == [
                 .delete(
-                    .idOrName("Alpha"), permanently: false, alsoRemoving: [], consent: .all)
+                    .idOrName("Alpha"), permanently: false, consent: .all)
             ])
 
         let permanent = try await CLIWire.exchange(
@@ -203,7 +203,7 @@ struct CLIVerbWireTests {
         #expect(
             permanent.sent == [
                 .delete(
-                    .idOrName("Alpha"), permanently: true, alsoRemoving: [], consent: .none)
+                    .idOrName("Alpha"), permanently: true, consent: .none)
             ])
     }
 

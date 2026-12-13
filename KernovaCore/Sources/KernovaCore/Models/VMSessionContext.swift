@@ -1,6 +1,5 @@
 import Foundation
 import KernovaAgentHost
-import KernovaCommandModel
 
 /// Everything scoped to the lifetime of one `VZVirtualMachine`, so a session's
 /// state is created and released as a unit rather than as loose fields a

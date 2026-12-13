@@ -1,5 +1,3 @@
-import KernovaCommandModel
-
 /// What an install from the Linux agent's disk installs: the session agent, the system service, or both —
 /// the agents the disk then waits for before it ejects.
 package enum LinuxAgentInstallChoice: CaseIterable, Sendable {

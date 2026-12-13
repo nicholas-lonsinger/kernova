@@ -236,7 +236,7 @@ extension KernovaCommand {
             // that cannot show what would go should not decide it silently.
             .delete(
                 try SelectorParsing.selector(from: vm, forcingID: options.id),
-                permanently: permanent, alsoRemoving: [], consent: options.consent)
+                permanently: permanent, consent: options.consent)
         }
 
         /// Deletes the VM.

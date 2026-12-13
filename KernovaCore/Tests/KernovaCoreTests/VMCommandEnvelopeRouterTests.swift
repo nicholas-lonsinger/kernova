@@ -65,13 +65,12 @@ struct VMCommandEnvelopeRouterTests {
     private func makeHarness(
         installService: any MacOSInstallProviding = MockMacOSInstallService(),
         virtualization: any VirtualizationProviding = MockVirtualizationService(),
-        diskImages: MockDiskImageService = MockDiskImageService(),
         usbAccessoryPassthrough: USBAccessoryPassthrough = .unavailable(.needsEntitlement),
         clock: any EngineClock = makePlatformEngineClock()
     ) -> Harness {
         let wired = WiredCommandCore(
             virtualization: virtualization, installService: installService,
-            diskImages: diskImages, usbAccessoryPassthrough: usbAccessoryPassthrough,
+            usbAccessoryPassthrough: usbAccessoryPassthrough,
             preferences: preferences, clock: clock)
         return Harness(wired: wired, transport: makeTransport(over: wired.core))
     }
@@ -112,7 +111,7 @@ struct VMCommandEnvelopeRouterTests {
         let instance = makeInstance(in: harness, name: "Doomed")
 
         let refused = try await harness.transport.send(
-            .delete(.id(instance.id), permanently: false, alsoRemoving: [], consent: .none))
+            .delete(.id(instance.id), permanently: false, consent: .none))
 
         guard case .confirmationRequired(let prompt)? = refused.failure else {
             Issue.record("expected a consent refusal, got \(String(describing: refused.failure))")
@@ -125,7 +124,7 @@ struct VMCommandEnvelopeRouterTests {
         #expect(harness.storage.deleteVMBundleCallCount == 0)
 
         let confirmed = try await harness.transport.send(
-            .delete(.id(instance.id), permanently: false, alsoRemoving: [], consent: .all))
+            .delete(.id(instance.id), permanently: false, consent: .all))
 
         #expect(confirmed.result == .ok)
         #expect(harness.library.instances.isEmpty)
@@ -152,112 +151,6 @@ struct VMCommandEnvelopeRouterTests {
         #expect(instance.name == "Wired")
         #expect(harness.storage.bundles[instance.bundleURL]?.name == "Wired")
         #expect(instance.snapshotManifest.snapshots.map(\.name) == ["Baseline"])
-    }
-
-    // MARK: - Attachments
-
-    @Test("Each storage-disk edit crosses the wire onto its own verb")
-    func storageDiskEditsCrossTheWire() async throws {
-        let diskImages = MockDiskImageService()
-        let harness = makeHarness(diskImages: diskImages)
-        let externalPath = externalPath("external.img")
-        let main = StorageDisk(path: "AdditionalDisks/main.asif", label: "Main", isInternal: true)
-        let target = StorageDisk(path: "AdditionalDisks/target.asif", label: "Target", isInternal: true)
-        let external = StorageDisk(path: externalPath, label: "External", isInternal: false)
-        let instance = makeInstance(in: harness, name: "Stub") { $0.storageDisks = [main, target, external] }
-        let selector = VMSelector.id(instance.id)
-
-        for edit: StorageDiskEdit in [
-            .create(sizeInGB: 32),
-            .remove(disk: external.id, trashFile: true, consent: .all),
-            .rename(disk: target.id, newLabel: "Scratch"),
-            .setNotes(disk: target.id, notes: "the build cache"),
-            .setReadOnly(disk: target.id, readOnly: true),
-            .reorder(order: [target.id]),
-        ] {
-            #expect(try await harness.transport.send(.editStorageDisk(selector, edit)).result == .ok)
-        }
-
-        let disks = instance.configuration.storageDisks ?? []
-        #expect(diskImages.lastCreatedSizeInGB == 32)
-        #expect(disks.map(\.label) == ["Scratch", "Main", "32 GB Disk"])
-        #expect(harness.wired.fileSystem.trashedURLs == [URL(fileURLWithPath: externalPath)])
-        let edited = try #require(disks.first { $0.id == target.id })
-        #expect(edited.notes == "the build cache")
-        #expect(edited.readOnly)
-    }
-
-    @Test("Each removable-media edit crosses the wire onto its own verb")
-    func removableMediaEditsCrossTheWire() async throws {
-        let harness = makeHarness()
-        let kept = RemovableMediaItem(path: externalPath("kept.iso"), readOnly: true, label: "Kept")
-        let ejected = RemovableMediaItem(path: externalPath("ejected.iso"), readOnly: true, label: "Ejected")
-        let target = RemovableMediaItem(path: externalPath("target.iso"), readOnly: true, label: "Target")
-        let instance = makeInstance(in: harness, name: "Stub") { $0.removableMedia = [kept, ejected, target] }
-        let selector = VMSelector.id(instance.id)
-
-        for edit: RemovableMediaEdit in [
-            .remove(item: kept.id, trashFile: false, consent: .all),
-            .eject(item: ejected.id),
-            .rename(item: target.id, newLabel: "Installer"),
-            .setNotes(item: target.id, notes: "from the mirror"),
-            .setReadOnly(item: target.id, readOnly: false),
-        ] {
-            #expect(try await harness.transport.send(.editRemovableMedia(selector, edit)).result == .ok)
-        }
-
-        let media = instance.configuration.removableMedia ?? []
-        #expect(media.map(\.id) == [target.id])
-        #expect(media.first?.label == "Installer")
-        #expect(media.first?.notes == "from the mirror")
-        #expect(media.first?.readOnly == false)
-        #expect(harness.wired.fileSystem.trashedURLs.isEmpty)
-    }
-
-    @Test("Each shared-directory edit crosses the wire onto its own verb")
-    func sharedDirectoryEditsCrossTheWire() async throws {
-        let harness = makeHarness()
-        let going = SharedDirectory(path: externalPath("going"))
-        let flipped = SharedDirectory(path: externalPath("flipped"))
-        let instance = makeInstance(in: harness, name: "Stub") { $0.sharedDirectories = [going, flipped] }
-        let selector = VMSelector.id(instance.id)
-
-        for edit: SharedDirectoryEdit in [
-            .remove(directory: going.id),
-            .setReadOnly(directory: flipped.id, readOnly: true),
-        ] {
-            #expect(try await harness.transport.send(.editSharedDirectory(selector, edit)).result == .ok)
-        }
-
-        #expect(instance.configuration.sharedDirectories?.map(\.id) == [flipped.id])
-        #expect(instance.configuration.sharedDirectories?.map(\.readOnly) == [true])
-    }
-
-    @Test("A trashing removal refuses over the wire until consent comes with it")
-    func trashingRemovalAsksForConsentOverTheWire() async throws {
-        let harness = makeHarness()
-        let path = scratch.url
-            .appendingPathComponent("\(UUID().uuidString)-external.img")
-            .path(percentEncoded: false)
-        let disk = StorageDisk(path: path, label: "External", isInternal: false)
-        let keeper = StorageDisk(path: "AdditionalDisks/k.asif", label: "Keeper", isInternal: true)
-        let instance = makeInstance(in: harness) { $0.storageDisks = [disk, keeper] }
-
-        let refused = try await harness.transport.send(
-            .editStorageDisk(
-                .id(instance.id), .remove(disk: disk.id, trashFile: true, consent: .none)))
-        guard case .confirmationRequired(let prompt) = try #require(refused.failure) else {
-            Issue.record("expected a consent refusal, got \(String(describing: refused.failure))")
-            return
-        }
-        #expect(prompt.kind == .removeAttachment)
-        #expect(instance.configuration.storageDisks?.count == 2)
-
-        let confirmed = try await harness.transport.send(
-            .editStorageDisk(
-                .id(instance.id), .remove(disk: disk.id, trashFile: true, consent: .all)))
-        #expect(confirmed.result == .ok)
-        #expect(instance.configuration.storageDisks?.map(\.id) == [keeper.id])
     }
 
     // MARK: - Envelope

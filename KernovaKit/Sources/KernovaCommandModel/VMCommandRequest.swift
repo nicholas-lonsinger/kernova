@@ -10,7 +10,7 @@ public struct VMCommandRequest: Codable, Sendable, Hashable {
     /// What this build speaks. A peer answering a different number is talking
     /// about a different vocabulary, so the mismatch is refused rather than
     /// negotiated.
-    public static let currentProtocolVersion = 29
+    public static let currentProtocolVersion = 30
 
     /// The vocabulary this request is written in.
     public var protocolVersion: Int
@@ -98,18 +98,15 @@ public struct VMCommandRequest: Codable, Sendable, Hashable {
         /// failure; without it the row the copy fills is answered at once.
         case clone(VMSelector, outcome: CloneOutcome?, waitForOutcome: Bool)
         case rename(VMSelector, newName: String)
-        case delete(VMSelector, permanently: Bool, alsoRemoving: [UUID], consent: Consent)
+        case delete(VMSelector, permanently: Bool, consent: Consent)
         /// `path` is read as this Mac names it; the app obtains the authority to
         /// read it, which a sandboxed client cannot hand over. `waitForOutcome`
         /// is the clone's.
         case importVM(path: String, waitForOutcome: Bool)
         case cancelPreparing(VMSelector, consent: Consent)
 
-        case editStorageDisk(VMSelector, StorageDiskEdit)
-        case editRemovableMedia(VMSelector, RemovableMediaEdit)
         case editSharedDirectory(VMSelector, SharedDirectoryEdit)
         case editUSBAccessory(VMSelector, USBAccessoryEdit)
-        case guestAgentDisk(VMSelector, GuestAgentDiskEdit)
 
         /// Every configuration key `configuration` and `setConfiguration`
         /// address, in the order they are presented. Addresses no VM: the
@@ -175,11 +172,8 @@ public struct VMCommandRequest: Codable, Sendable, Hashable {
             case .delete: .delete
             case .importVM: .importVM
             case .cancelPreparing: .cancelPreparing
-            case .editStorageDisk: .editStorageDisk
-            case .editRemovableMedia: .editRemovableMedia
             case .editSharedDirectory: .editSharedDirectory
             case .editUSBAccessory: .editUSBAccessory
-            case .guestAgentDisk: .guestAgentDisk
             case .configurationKeys: .configurationKeys
             case .configuration: .configuration
             case .setConfiguration: .setConfiguration

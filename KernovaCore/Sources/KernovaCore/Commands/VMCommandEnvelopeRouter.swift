@@ -212,10 +212,9 @@ package struct VMCommandEnvelopeRouter {
         case .rename(let selector, let newName):
             try commands.rename(selector, to: newName)
             return .ok
-        case .delete(let selector, let permanently, let alsoRemoving, let consent):
+        case .delete(let selector, let permanently, let consent):
             try await commands.delete(
-                selector, permanently: permanently, alsoRemoving: Set(alsoRemoving),
-                consent: consent)
+                selector, permanently: permanently, alsoRemoving: [], consent: consent)
             return .ok
         case .importVM(let path, let waitForOutcome):
             return .summary(try await commands.importVM(atPath: path, waitForOutcome: waitForOutcome))
@@ -223,24 +222,11 @@ package struct VMCommandEnvelopeRouter {
             try commands.cancelPreparing(selector, consent: consent)
             return .ok
 
-        case .editStorageDisk(let selector, let edit):
-            try await apply(edit, to: selector)
-            return .ok
-        case .editRemovableMedia(let selector, let edit):
-            try await apply(edit, to: selector)
-            return .ok
         case .editSharedDirectory(let selector, let edit):
             try await apply(edit, to: selector)
             return .ok
         case .editUSBAccessory(let selector, let edit):
             try await apply(edit, to: selector)
-            return .ok
-
-        case .guestAgentDisk(let selector, let edit):
-            switch edit {
-            case .mount(let awaiting): _ = try await commands.mountGuestAgentDisk(selector, awaiting: awaiting)
-            case .unmount: try commands.unmountGuestAgentDisk(selector)
-            }
             return .ok
 
         case .configurationKeys:
@@ -258,25 +244,6 @@ package struct VMCommandEnvelopeRouter {
         }
     }
 
-    /// One storage-disk edit, dispatched on the payload the verb carries.
-    private func apply(_ edit: StorageDiskEdit, to selector: VMSelector) async throws {
-        switch edit {
-        case .create(let sizeInGB):
-            try await commands.createStorageDisk(selector, sizeInGB: sizeInGB)
-        case .remove(let disk, let trashFile, let consent):
-            try await commands.removeStorageDisk(
-                selector, disk: disk, trashFile: trashFile, consent: consent)
-        case .rename(let disk, let newLabel):
-            try commands.renameStorageDisk(selector, disk: disk, to: newLabel)
-        case .setNotes(let disk, let notes):
-            try commands.setStorageDiskNotes(selector, disk: disk, notes: notes)
-        case .setReadOnly(let disk, let readOnly):
-            try commands.setStorageDiskReadOnly(selector, disk: disk, readOnly: readOnly)
-        case .reorder(let order):
-            try commands.reorderStorageDisks(selector, order: order)
-        }
-    }
-
     /// One USB accessory edit, dispatched on the payload the verb carries.
     private func apply(_ edit: USBAccessoryEdit, to selector: VMSelector) async throws {
         switch edit {
@@ -287,23 +254,6 @@ package struct VMCommandEnvelopeRouter {
         }
     }
 
-    /// One removable-media edit, dispatched on the payload the verb carries.
-    private func apply(_ edit: RemovableMediaEdit, to selector: VMSelector) async throws {
-        switch edit {
-        case .remove(let item, let trashFile, let consent):
-            try await commands.removeRemovableMedia(
-                selector, item: item, trashFile: trashFile, consent: consent)
-        case .eject(let item):
-            try commands.ejectRemovableMedia(selector, item: item)
-        case .rename(let item, let newLabel):
-            try commands.renameRemovableMedia(selector, item: item, to: newLabel)
-        case .setNotes(let item, let notes):
-            try commands.setRemovableMediaNotes(selector, item: item, notes: notes)
-        case .setReadOnly(let item, let readOnly):
-            try commands.setRemovableMediaReadOnly(selector, item: item, readOnly: readOnly)
-        }
-    }
-
     /// One shared-directory edit, dispatched on the payload the verb carries.
     private func apply(_ edit: SharedDirectoryEdit, to selector: VMSelector) async throws {
         switch edit {
@@ -311,11 +261,6 @@ package struct VMCommandEnvelopeRouter {
             try await commands.addSharedDirectory(selector, path: path, readOnly: readOnly)
         case .removePath(let path):
             try commands.removeSharedDirectory(selector, path: path)
-        case .remove(let directory):
-            try commands.removeSharedDirectory(selector, directory: directory)
-        case .setReadOnly(let directory, let readOnly):
-            try commands.setSharedDirectoryReadOnly(
-                selector, directory: directory, readOnly: readOnly)
         }
     }
 }
@@ -328,7 +273,7 @@ extension VMCommandRequest.Verb {
     /// changed.
     fileprivate var editsSettings: Bool {
         switch self {
-        case .setConfiguration, .editStorageDisk, .editRemovableMedia, .editSharedDirectory,
+        case .setConfiguration, .editSharedDirectory,
             .editUSBAccessory, .forgetUSBPairing, .rename,
             .createNetwork, .renameNetwork, .deleteNetwork:
             true
@@ -336,7 +281,7 @@ extension VMCommandRequest.Verb {
             .storageDisks, .usbAccessories, .availableUSBAccessories, .usbPairings, .networks,
             .wait, .configurationKeys, .configuration,
             .start, .cancelGuestSetup, .stop, .pause, .resume, .suspend, .restart, .cancelRestart, .groupAction,
-            .guestAgentDisk, .open, .reveal, .showInFinder,
+            .open, .reveal, .showInFinder,
             .takeSnapshot, .revertToSnapshot, .deleteSnapshot, .renameSnapshot, .setSnapshotNotes,
             .clone, .delete, .importVM, .cancelPreparing, .quit:
             false
