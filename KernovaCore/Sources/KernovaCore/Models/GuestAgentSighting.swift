@@ -3,6 +3,27 @@ import KernovaAgentCore
 import KernovaAgentHost
 import KernovaCommandModel
 
+/// When a guest agent starts, which is also which agent it is.
+package enum GuestAgentScope: String, Codable, Sendable, Hashable, CaseIterable {
+    /// At a user's login: a session agent.
+    case login
+    /// At boot: the system service.
+    case system
+}
+
+extension VMGuestOS {
+    /// The scopes every install of this guest OS's agent connects: a macOS
+    /// install, just for the user or for everyone, starts a session agent for
+    /// the user at the console; a Linux one is a session agent and a system
+    /// service.
+    package var installedAgentScopes: Set<GuestAgentScope> {
+        switch self {
+        case .macOS: [.login]
+        case .linux: [.login, .system]
+        }
+    }
+}
+
 extension GuestAgentScope {
     /// The scope `peer` is an agent of.
     package init(of peer: PeerSummary) {
