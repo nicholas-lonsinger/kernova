@@ -104,7 +104,7 @@ public struct Installer {
     }
 
     /// Runs `plan`'s ``InstallPlan/steps`` in order, handing `report` each one's description just before it
-    /// takes it; a command not run, as with `runsCommands` false or its path absent, is not reported. Answers
+    /// takes it; a command not run, as with `runsCommands` false or its condition unmet, is not reported. Answers
     /// the paths of the files it wrote: a file outside the root that already held its text is not among them.
     @discardableResult
     public func run(_ plan: InstallPlan, report: (String) -> Void = { _ in }) throws(Failure) -> [String] {
@@ -352,12 +352,18 @@ public struct Installer {
 
     // MARK: Commands
 
-    /// Whether `command` runs: not when commands are off or its path is absent.
+    /// Whether `command` runs: not when commands are off or its condition does not hold.
     private func willRun(_ command: InstallPlan.Command) -> Bool {
         guard runsCommands else { return false }
-        guard let path = command.onlyIfPresent else { return true }
-        var info = stat()
-        return lstat(staged(path), &info) == 0
+        switch command.condition {
+        case nil:
+            return true
+        case .present(let path):
+            var info = stat()
+            return lstat(staged(path), &info) == 0
+        case .succeeds(let arguments):
+            return Self.spawn(arguments) == 0
+        }
     }
 
     /// Runs `arguments` as ``spawn(_:)`` does, answering its exit status and what it wrote to standard

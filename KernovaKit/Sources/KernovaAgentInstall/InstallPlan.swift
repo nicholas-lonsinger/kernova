@@ -22,15 +22,23 @@ public struct InstallPlan: Equatable, Sendable {
 
     /// One command run, from `PATH`, unless the installer was asked to run none.
     public struct Command: Equatable, Sendable {
+        /// What must hold, when the installer reaches the command, for it to run.
+        public enum Condition: Equatable, Sendable {
+            /// The path exists.
+            case present(String)
+            /// The command, run from `PATH`, exits 0.
+            case succeeds([String])
+        }
+
         /// The command and its arguments.
         public var arguments: [String]
-        /// The command runs only when this path exists.
-        var onlyIfPresent: String?
+        /// The command runs only when this holds; always when nil.
+        var condition: Condition?
 
-        /// Runs `arguments`, only when `onlyIfPresent` exists if it is set.
-        public init(_ arguments: [String], onlyIfPresent: String? = nil) {
+        /// Runs `arguments`, only when `condition` holds if it is set.
+        public init(_ arguments: [String], onlyIf condition: Condition? = nil) {
             self.arguments = arguments
-            self.onlyIfPresent = onlyIfPresent
+            self.condition = condition
         }
     }
 
@@ -53,7 +61,7 @@ public struct InstallPlan: Equatable, Sendable {
 
     /// One thing the installer does.
     enum Step: Equatable, Sendable {
-        /// Runs a command; skipped when its ``Command/onlyIfPresent`` path is absent.
+        /// Runs a command; skipped when its ``Command/condition`` does not hold.
         case run(Command)
         /// Removes a path under ``root``, a directory with everything in it.
         case removeBelowRoot(String)
@@ -132,7 +140,12 @@ extension InstallPlan.Step: CustomStringConvertible {
         switch self {
         case .run(let command):
             let line = "run " + command.arguments.map(Self.quoted).joined(separator: " ")
-            return command.onlyIfPresent.map { line + ", if \($0) exists" } ?? line
+            switch command.condition {
+            case nil: return line
+            case .present(let path): return line + ", if \(path) exists"
+            case .succeeds(let arguments):
+                return line + ", if " + arguments.map(Self.quoted).joined(separator: " ") + " succeeds"
+            }
         case .removeBelowRoot(let path): return "remove \(path), if present"
         case .makeRoot(let path): return "make directory \(path), if missing"
         case .writeBelowRoot(let write), .write(let write):

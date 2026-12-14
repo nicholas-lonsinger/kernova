@@ -8,20 +8,27 @@ struct InstallPlanTests {
     static let user = UnitFilesTests.user
     static let system = UnitFilesTests.system
 
-    @Test("A user install stops the rollback check first, and starts it and the service once its files are written")
+    @Test(
+        """
+        A user install stops the rollback check first, then starts it, restarts a running service, and starts the \
+        service only inside the graphical session
+        """)
     func userCommands() {
         let plan = InstallPlan.install(Self.user)
         #expect(
             plan.before == [
                 InstallPlan.Command(
                     ["systemctl", "--user", "stop", "kernova-agent-rollback.timer", "kernova-agent-rollback.service"],
-                    onlyIfPresent: "/home/pbear/.config/systemd/user/kernova-agent-rollback.timer")
+                    onlyIf: .present("/home/pbear/.config/systemd/user/kernova-agent-rollback.timer"))
             ])
         #expect(
-            plan.after.map(\.arguments) == [
-                ["systemctl", "--user", "daemon-reload"],
-                ["systemctl", "--user", "enable", "--now", "kernova-agent-rollback.timer"],
-                ["systemctl", "--user", "restart", "kernova-agent.service"],
+            plan.after == [
+                InstallPlan.Command(["systemctl", "--user", "daemon-reload"]),
+                InstallPlan.Command(["systemctl", "--user", "enable", "--now", "kernova-agent-rollback.timer"]),
+                InstallPlan.Command(["systemctl", "--user", "try-restart", "kernova-agent.service"]),
+                InstallPlan.Command(
+                    ["systemctl", "--user", "start", "kernova-agent.service"],
+                    onlyIf: .succeeds(["systemctl", "--user", "is-active", "--quiet", "graphical-session.target"])),
             ])
     }
 
