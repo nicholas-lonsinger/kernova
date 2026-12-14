@@ -425,17 +425,13 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         let vmMenuItem = NSMenuItem()
         let vmMenu = NSMenu(title: "Virtual Machine")
         vmMenu.addItem(commandItem(.start, keyEquivalent: "r"))
-        // The ⌥⌘R shortcut is shared with "Resume" — unambiguous because a VM is
-        // never both stopped and paused, and recovery precedes Resume in menu order.
         let recoveryItem = commandItem(.startInRecovery, keyEquivalent: "r")
         recoveryItem.keyEquivalentModifierMask = [.command, .option]
         vmMenu.addItem(recoveryItem)
         let pauseItem = commandItem(.pause, keyEquivalent: "p")
         pauseItem.keyEquivalentModifierMask = [.command, .option]
         vmMenu.addItem(pauseItem)
-        let resumeItem = commandItem(.resume, keyEquivalent: "r")
-        resumeItem.keyEquivalentModifierMask = [.command, .option]
-        vmMenu.addItem(resumeItem)
+        vmMenu.addItem(commandItem(.resume))
         // Every power command is listed, with nothing behind Option, so each
         // can be found here; validation disables what the VM does not take.
         for command in [

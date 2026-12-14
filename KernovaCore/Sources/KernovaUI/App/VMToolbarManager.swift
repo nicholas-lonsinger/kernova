@@ -151,7 +151,7 @@ final class VMToolbarManager: NSObject {
             self.instanceProvider = instanceProvider
         }
 
-        @MainActor @objc func perform(_ sender: Any?) {
+        @MainActor @objc func runCommand(_ sender: Any?) {
             guard let instance = instanceProvider() else { return }
             VMCommandInvocation(command, .vm(instance)).send()
         }
@@ -285,7 +285,7 @@ final class VMToolbarManager: NSObject {
         item.image = image(for: presentation)
         item.toolTip = presentation.toolTip
         item.target = target
-        item.action = #selector(CommandTarget.perform(_:))
+        item.action = #selector(CommandTarget.runCommand(_:))
         item.isBordered = true
         // Autovalidation fights the update methods' writes visibly here: the
         // items flicker when switching between stopped VMs.
