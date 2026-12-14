@@ -241,7 +241,6 @@ struct VMCommandCoreArrivalTests {
         try await storage.cloneEntered.wait { storage.cloneVMBundleCallCount == 1 }
         #expect(await session.calls.isEmpty)
         let settled = storage.lastCloneRelativePaths ?? []
-        #expect(settled.contains(VMBundleLayout.hardwareModelRelativePath))
         #expect(Set(settled).isDisjoint(with: stateBoundPaths(of: source)))
         hold.signal()
         // The files the saved state restores onto copy while the guest is

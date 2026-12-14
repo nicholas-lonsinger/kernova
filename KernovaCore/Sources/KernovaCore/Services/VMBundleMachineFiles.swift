@@ -271,8 +271,8 @@ package struct VMBundleMachineFiles: VMBundleMachineFileWorking {
         try platform.ensureEFIVariableStore(bundleURL: bundleURL)
     }
 
-    package func createMacPlatformFiles(bundleURL: URL, hardwareModel: Data) throws -> Data {
-        try platform.createMacPlatformFiles(bundleURL: bundleURL, hardwareModel: hardwareModel)
+    package func createMacAuxiliaryStorage(bundleURL: URL, hardwareModel: Data) throws {
+        try platform.createMacAuxiliaryStorage(bundleURL: bundleURL, hardwareModel: hardwareModel)
     }
 
     // MARK: - In-bundle disks

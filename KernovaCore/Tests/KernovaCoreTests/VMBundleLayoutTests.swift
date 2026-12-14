@@ -25,20 +25,6 @@ struct VMBundleLayoutTests {
         #expect(snapshot.saveFileURL != layout.saveFileURL)
     }
 
-    @Test("hardwareModelURL appends HardwareModel to bundle path")
-    func hardwareModelURL() {
-        let layout = VMBundleLayout(bundleURL: bundleURL)
-        #expect(layout.hardwareModelURL.lastPathComponent == "HardwareModel")
-        #expect(layout.hardwareModelURL.deletingLastPathComponent() == bundleURL)
-    }
-
-    @Test("machineIdentifierURL appends MachineIdentifier to bundle path")
-    func machineIdentifierURL() {
-        let layout = VMBundleLayout(bundleURL: bundleURL)
-        #expect(layout.machineIdentifierURL.lastPathComponent == "MachineIdentifier")
-        #expect(layout.machineIdentifierURL.deletingLastPathComponent() == bundleURL)
-    }
-
     @Test("efiVariableStoreURL appends EFIVariableStore to bundle path")
     func efiVariableStoreURL() {
         let layout = VMBundleLayout(bundleURL: bundleURL)

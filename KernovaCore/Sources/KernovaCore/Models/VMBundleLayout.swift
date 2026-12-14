@@ -46,20 +46,10 @@ package struct VMBundleLayout: Sendable {
 
     /// The platform files, relative to the bundle root.
     static let auxiliaryStorageRelativePath = "AuxiliaryStorage"
-    static let hardwareModelRelativePath = "HardwareModel"
-    static let machineIdentifierRelativePath = "MachineIdentifier"
     static let efiVariableStoreRelativePath = "EFIVariableStore"
 
     package var auxiliaryStorageURL: URL {
         bundleURL.appendingPathComponent(Self.auxiliaryStorageRelativePath)
-    }
-
-    package var hardwareModelURL: URL {
-        bundleURL.appendingPathComponent(Self.hardwareModelRelativePath)
-    }
-
-    package var machineIdentifierURL: URL {
-        bundleURL.appendingPathComponent(Self.machineIdentifierRelativePath)
     }
 
     package var efiVariableStoreURL: URL {

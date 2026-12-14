@@ -4,7 +4,11 @@ import KernovaCommandModel
 // MARK: - Errors
 
 package enum ConfigurationBuilderError: LocalizedError {
+    /// A macOS guest's configuration holds no hardware model.
+    case missingHardwareModel
     case invalidHardwareModel
+    /// A macOS guest's configuration holds no machine identifier.
+    case missingMachineIdentifier
     case invalidMachineIdentifier
     /// An EFI boot found no variable store in the bundle.
     case efiVariableStoreMissing
@@ -42,8 +46,12 @@ package enum ConfigurationBuilderError: LocalizedError {
 
     package var errorDescription: String? {
         switch self {
+        case .missingHardwareModel:
+            "The virtual machine has no hardware model."
         case .invalidHardwareModel:
             "The stored hardware model data is invalid."
+        case .missingMachineIdentifier:
+            "The virtual machine has no machine identifier."
         case .invalidMachineIdentifier:
             "The stored machine identifier data is invalid."
         case .efiVariableStoreMissing:
@@ -116,7 +124,8 @@ package enum ConfigurationBuilderError: LocalizedError {
         case .sharedDirectoryNotReadable(let id, _, let label): (.sharedDirectory, id, label, .notReadable)
         case .sharedDirectoryNotWritable(let id, _, let label): (.sharedDirectory, id, label, .notWritable)
         case .sharedDirectoryNameRefused(let id, _, let label, _): (.sharedDirectory, id, label, .nameRefused)
-        case .invalidHardwareModel, .invalidMachineIdentifier, .efiVariableStoreMissing,
+        case .missingHardwareModel, .invalidHardwareModel, .missingMachineIdentifier, .invalidMachineIdentifier,
+            .efiVariableStoreMissing,
             .missingKernelPath,
             .kernelNotFound, .kernelPathIsDirectory, .initrdNotFound, .initrdPathIsDirectory,
             .networkNotEntitled:

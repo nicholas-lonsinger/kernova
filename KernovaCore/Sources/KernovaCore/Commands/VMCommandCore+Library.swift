@@ -234,16 +234,8 @@ extension VMCommandCore {
                 clonedConfig.genericMachineIdentifierData = library.virtualizationHost.makeGenericMachineIdentifier()
             }
         } else {
-            // Keep mode mints only what there is no identity to keep: a source
-            // whose identifier lives in the bundle file alone hands it to the
-            // clone through ``CloneCopy``, untouched here.
-            if clonedConfig.guestOS == .macOS, instance.effectiveMachineIdentifierData == nil {
-                clonedConfig.machineIdentifierData = library.virtualizationHost.makeMacMachineIdentifier()
-                logger.log(
-                    .notice,
-                    "Clone of '\(instance.name, privacy: .public)' had no machine identifier to keep — generated a new one"
-                )
-            }
+            // Keep mode mints only what there is no identity to keep; a macOS
+            // source with none is not installed, and its install mints one.
             if clonedConfig.bootMode == .efi || clonedConfig.bootMode == .linuxKernel,
                 clonedConfig.genericMachineIdentifierData == nil
             {
@@ -268,21 +260,19 @@ extension VMCommandCore {
             throw CommandError.failed(verb: .clone, error: error)
         }
 
-        let machineIdentifier = clonedConfig.guestOS == .macOS ? clonedConfig.machineIdentifierData : nil
         let registered = clonedConfig
         // What the clone's own state files start from — the source's host
         // state and snapshot list, which a return to the Ephemeral baseline
         // the copy may wait for leaves as they are.
         let starting = CloneCopy(
-            of: instance.bundle, outcome: resolved, mode: .stopped,
-            machineIdentifier: machineIdentifier)
+            of: instance.bundle, outcome: resolved, mode: .stopped)
         let copied = VMOutcome()
         do {
             try instance.activity.attemptWaitingOutRestorations(.clone, resolving: copied) {
                 [weak self, weak instance] copied in
                 guard let self, let instance else { throw CancellationError() }
                 try self.launchCloneCopy(
-                    of: instance, outcome: resolved, machineIdentifier: machineIdentifier,
+                    of: instance, outcome: resolved,
                     registered: registered, into: staged, resolving: copied)
             }
         } catch {
@@ -311,7 +301,7 @@ extension VMCommandCore {
     /// Decided from the source as it stands, so a copy that waited out the
     /// source's return to its Ephemeral baseline copies what that left.
     private func launchCloneCopy(
-        of instance: VMInstance, outcome resolved: CloneOutcome, machineIdentifier: Data?,
+        of instance: VMInstance, outcome resolved: CloneOutcome,
         registered: VMConfiguration, into staged: VMStagedBundle, resolving outcome: VMOutcome
     ) throws {
         let storage = storageService
@@ -324,8 +314,7 @@ extension VMCommandCore {
         // Run directly rather than on the bounded `copyQueue`: the source is
         // held for as long as the copy takes, and an APFS clone takes
         // milliseconds where a queued import copy can take minutes.
-        let copy = CloneCopy(
-            of: instance.bundle, outcome: resolved, mode: mode, machineIdentifier: machineIdentifier)
+        let copy = CloneCopy(of: instance.bundle, outcome: resolved, mode: mode)
         let config = Self.cloneConfiguration(registered, over: copy.configuration)
         try instance.activity.launchCopyOut(mode, resolving: outcome) { context in
             let source = context.operation.bundle.url
@@ -397,23 +386,16 @@ extension VMCommandCore {
         let mode: VMCaptureMode
         /// The source's configuration, which names the disks to copy.
         let configuration: VMConfiguration
-        /// The macOS machine identifier the clone boots as, written over any
-        /// the copy brought across.
-        let machineIdentifier: Data?
         /// What the clone's own state files start from — the defaults for a
         /// New Machine, the source's for an Exact Copy, its tags either way.
         let hostState: VMHostState
         let snapshotManifest: VMSnapshotManifest
 
         @MainActor
-        init(
-            of source: VMBundle, outcome: CloneOutcome, mode: VMCaptureMode,
-            machineIdentifier: Data?
-        ) {
+        init(of source: VMBundle, outcome: CloneOutcome, mode: VMCaptureMode) {
             self.outcome = outcome
             self.mode = mode
             configuration = source.configuration
-            self.machineIdentifier = machineIdentifier
             switch outcome {
             case .newMachine:
                 hostState = .newMachine(cloning: source.hostState)
@@ -445,17 +427,10 @@ extension VMCommandCore {
         }
 
         /// The bundle-relative files nothing writes while the clone holds its
-        /// source: the hardware model for both outcomes, and for an Exact Copy
-        /// its machine identifier and every snapshot the manifest lists.
+        /// source: for an Exact Copy, every snapshot the manifest lists.
         func settledPaths() -> [String] {
-            var paths = [VMBundleLayout.hardwareModelRelativePath]
-            if outcome == .exactCopy {
-                paths.append(VMBundleLayout.machineIdentifierRelativePath)
-                paths += snapshotManifest.snapshots.map {
-                    VMBundleLayout.snapshotRelativePath(id: $0.id)
-                }
-            }
-            return paths
+            guard outcome == .exactCopy else { return [] }
+            return snapshotManifest.snapshots.map { VMBundleLayout.snapshotRelativePath(id: $0.id) }
         }
     }
 
@@ -493,9 +468,6 @@ extension VMCommandCore {
             try VMBundleItems.copyItems(
                 [VMBundleLayout.saveFileRelativePath], from: source, to: staged.url,
                 ifMissing: .unchecked)
-        }
-        if let machineIdentifier = copy.machineIdentifier {
-            try machineIdentifier.write(to: staged.layout.machineIdentifierURL, options: .atomic)
         }
         // After the snapshot directories: reading the manifest back reads each
         // snapshot's own configuration.

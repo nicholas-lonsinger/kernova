@@ -235,9 +235,8 @@ final class MockVMStorageService: VMStorageProviding {
             waits.run { try Backstop("the test's release of the clone").wait(for: cloneHold) }
         }
         if let error = state.withLock({ $0.cloneVMBundleError }) { throw error }
-        // Mirrors the real service on disk: a macOS clone's `copyOut` writes
-        // its MachineIdentifier file straight into this URL afterward, and a
-        // test that lays real files into the source reads them in the clone.
+        // Mirrors the real service on disk: a test that lays real files into
+        // the source reads them in the clone.
         try FileManager.default.createDirectory(
             at: destinationBundleURL, withIntermediateDirectories: true)
         try VMBundleItems.copyItems(
