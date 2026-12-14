@@ -4,6 +4,7 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import DequeModule
 import KernovaWire
 
 /// The serving side of ITEM_PULL: checks the pull against this side's open offers, then sends exactly the
@@ -201,7 +202,7 @@ struct ItemPullClient: Sendable {
 
     private var pulls: [Pull] = []
     /// The pulls waiting for a stream slot, in the order asked.
-    private var waiting: [Waiting] = []
+    private var waiting: Deque<Waiting> = []
 
     /// Whether a pull's sink still owes its answer to a `.commit` or an `.abort`.
     var hasLandingsInFlight: Bool { pulls.contains(where: \.awaitsSink) }

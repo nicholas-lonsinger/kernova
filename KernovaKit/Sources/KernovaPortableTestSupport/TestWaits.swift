@@ -1,3 +1,4 @@
+import DequeModule
 import Foundation
 import KernovaSynchronization
 
@@ -200,7 +201,7 @@ public func drainMainQueue(fileID: String = #fileID, line: Int = #line) async th
 /// waiting for each: a test body awaits them, and a thread of its own — a
 /// handler holding the code under test — blocks for them.
 public final class BlockingInbox<Value: Sendable>: Sendable {
-    private let values = Locked<[Value]>([])
+    private let values = Locked<Deque<Value>>([])
     private let arrived = AsyncGate()
 
     /// An inbox holding nothing.
@@ -246,7 +247,7 @@ public final class BlockingInbox<Value: Sendable>: Sendable {
 
     /// Removes and answers the oldest value, if any.
     private func take() -> Value? {
-        values.withLock { $0.isEmpty ? nil : $0.removeFirst() }
+        values.withLock { $0.popFirst() }
     }
 
     /// What a gate wait's predicate took: the gate returns only once the

@@ -46,7 +46,8 @@ var products: [Product] = [
 ]
 
 var dependencies: [Package.Dependency] = [
-    .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.41.0")
+    .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.41.0"),
+    .package(url: "https://github.com/apple/swift-collections.git", from: "1.7.7"),
 ]
 
 var targets: [Target] = [
@@ -63,9 +64,10 @@ var targets: [Target] = [
         name: "KernovaConsole",
         swiftSettings: sharedSwiftSettings
     ),
-    // A leaf, so `KernovaLogging` can hold its process sink in a `Locked`.
+    // A leaf of this package, so `KernovaLogging` can hold its process sink in a `Locked`.
     .target(
         name: "KernovaSynchronization",
+        dependencies: [.product(name: "DequeModule", package: "swift-collections")],
         swiftSettings: sharedSwiftSettings
     ),
     // The guest-agent protocol's wire layer.
@@ -74,6 +76,7 @@ var targets: [Target] = [
         dependencies: [
             "CKernovaShims",
             .product(name: "SwiftProtobuf", package: "swift-protobuf"),
+            .product(name: "DequeModule", package: "swift-collections"),
         ],
         // The generated Swift beside it is checked in (Tools/regen-protos.sh).
         exclude: ["Proto/kernova_v2.proto"],
@@ -122,7 +125,7 @@ var targets: [Target] = [
         dependencies: [
             "KernovaFileTree", "KernovaSynchronization", "KernovaTransferProgress", "KernovaClipboardItems",
             "KernovaAgentCore", "KernovaAgentRuntime", "KernovaWire", "KernovaStaging", "KernovaLogging",
-            "CKernovaShims",
+            "CKernovaShims", .product(name: "DequeModule", package: "swift-collections"),
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -174,6 +177,7 @@ var targets: [Target] = [
         name: "KernovaAgentCore",
         dependencies: [
             "KernovaWire", "KernovaSynchronization", .product(name: "SwiftProtobuf", package: "swift-protobuf"),
+            .product(name: "DequeModule", package: "swift-collections"),
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -181,7 +185,10 @@ var targets: [Target] = [
     // entries and decoded incrementally into `TreeEvent`s.
     .target(
         name: "KernovaContainer",
-        dependencies: ["KernovaWire", .product(name: "SwiftProtobuf", package: "swift-protobuf")],
+        dependencies: [
+            "KernovaWire", .product(name: "SwiftProtobuf", package: "swift-protobuf"),
+            .product(name: "DequeModule", package: "swift-collections"),
+        ],
         swiftSettings: sharedSwiftSettings
     ),
     // The container codec around the sans-I/O encoder and decoder: LZ4 tried and decompressed on worker lanes,
@@ -248,6 +255,7 @@ var targets: [Target] = [
         dependencies: [
             "KernovaClipboardItems", "KernovaPlatformPOSIX", "KernovaAgentRuntime", "KernovaAgentCore", "KernovaWire",
             "KernovaLogging", "KernovaStaging", "KernovaSynchronization", "KernovaFileTree", "CKernovaShims",
+            .product(name: "DequeModule", package: "swift-collections"),
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -269,6 +277,7 @@ var targets: [Target] = [
         dependencies: [
             "KernovaAgentCore", "KernovaContainer", "KernovaWire", "KernovaPortableTestSupport",
             .product(name: "SwiftProtobuf", package: "swift-protobuf"),
+            .product(name: "DequeModule", package: "swift-collections"),
         ],
         swiftSettings: sharedSwiftSettings
     ),
@@ -566,6 +575,7 @@ if declaresAppleTargets {
             dependencies: [
                 "KernovaKit", "KernovaPasteboard", "KernovaClipboardItems", "KernovaLogging", "KernovaSynchronization",
                 "KernovaPortableTestSupport", "KernovaStaging",
+                .product(name: "DequeModule", package: "swift-collections"),
             ],
             swiftSettings: sharedSwiftSettings
         ),

@@ -4,6 +4,7 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import DequeModule
 import KernovaWire
 
 /// One connection's frames, streams, credit, Hello, liveness and close, with no
@@ -38,7 +39,7 @@ package struct Connection: Sendable {
 
     var decoder = FrameDecoder()
     var preambleSent = false
-    var sessionQueue: [SessionSlot] = []
+    var sessionQueue: Deque<SessionSlot> = []
     var sessionPayloads: [Data?] = Array(repeating: nil, count: SessionSlot.allCases.count)
     var pendingConnectionWindow = 0
     var pingPending = false
@@ -94,8 +95,7 @@ package struct Connection: Sendable {
 
     // MARK: Outputs
 
-    var events: [RoutedEvent] = []
-    var eventHead = 0
+    var events: Deque<RoutedEvent> = []
     var diagnosticWindowStart: CoreInstant?
     var diagnosticCount = 0
     var diagnosticsSuppressed = 0
@@ -311,14 +311,7 @@ package struct Connection: Sendable {
 
     /// The next event, in the order they happened, with the machine that owns its stream.
     package mutating func pollRoutedEvent() -> RoutedEvent? {
-        guard eventHead < events.count else { return nil }
-        let event = events[eventHead]
-        eventHead += 1
-        if eventHead == events.count {
-            events.removeAll(keepingCapacity: true)
-            eventHead = 0
-        }
-        return event
+        events.popFirst()
     }
 
     // MARK: - Internals shared by the extensions

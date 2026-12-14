@@ -4,6 +4,7 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import DequeModule
 import KernovaWire
 
 /// The hub's handle on one connected peer.
@@ -265,7 +266,7 @@ public struct PowerRouting: Sendable {
     }
 
     private var active: Active?
-    private var outputs: [RoutingOutput] = []
+    private var outputs: Deque<RoutingOutput> = []
 
     /// No routing running.
     public init() {}
@@ -311,7 +312,7 @@ public struct PowerRouting: Sendable {
 
     /// The next output for the hub.
     public mutating func pollOutput() -> RoutingOutput? {
-        outputs.isEmpty ? nil : outputs.removeFirst()
+        outputs.popFirst()
     }
 
     /// The candidates for `action`, performed without waiting for apps when `ignoringApps`, in order, excluding

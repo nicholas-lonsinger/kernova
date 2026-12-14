@@ -1,4 +1,5 @@
 #if canImport(Darwin) || os(Linux)
+import DequeModule
 import Foundation
 import KernovaAgentCore
 import KernovaClipboardItems
@@ -216,7 +217,7 @@ private final class HeldReadClipboard: PlatformClipboard {
     var readsChanged: (@MainActor () -> Void)?
     /// How many reads reached their landing, held or not.
     private(set) var readsReachedLanding = 0
-    private var heldReads: [CheckedContinuation<Void, Never>] = []
+    private var heldReads: Deque<CheckedContinuation<Void, Never>> = []
     private var landing = 0
 
     /// `clipboard`, its reads held when `holdsReads`.

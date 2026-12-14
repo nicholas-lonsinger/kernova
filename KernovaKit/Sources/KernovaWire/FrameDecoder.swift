@@ -4,6 +4,8 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import DequeModule
+
 /// Reads one direction of a connection: the preamble, then frames, from bytes
 /// appended at any split.
 ///
@@ -37,16 +39,15 @@ public struct FrameDecoder: Sendable {
     /// The validated header whose payload is still arriving, and the payload so far.
     private var header: Header?
     private var payload = Data()
-    /// Decoded frames; those before `readyHead` were returned and are released.
-    private var ready: [Frame] = []
-    private var readyHead = 0
+    /// Decoded frames not yet returned.
+    private var ready: Deque<Frame> = []
     private var failure: FrameError?
 
     #if DEBUG
     /// The bytes the decoder holds: a partial header, a partial payload, and the
     /// payloads of frames not yet returned.
     package var bufferedByteCountForTesting: Int {
-        partial.count + payload.count + ready[readyHead...].reduce(0) { $0 + $1.payload.count }
+        partial.count + payload.count + ready.reduce(0) { $0 + $1.payload.count }
     }
     #endif
 
@@ -70,17 +71,9 @@ public struct FrameDecoder: Sendable {
     /// - Throws: The `FrameError` the preamble or a header showed, once every frame
     ///   decoded before it has been returned, and on every call after that.
     public mutating func nextFrame() throws(FrameError) -> Frame? {
-        guard readyHead < ready.count else {
+        guard let frame = ready.popFirst() else {
             if let failure { throw failure }
             return nil
-        }
-        let frame = ready[readyHead]
-        // Released at once, so a returned payload is never pinned here.
-        ready[readyHead] = Frame(streamID: .session, type: .data)
-        readyHead += 1
-        if readyHead == ready.count {
-            ready.removeAll(keepingCapacity: true)
-            readyHead = 0
         }
         return frame
     }

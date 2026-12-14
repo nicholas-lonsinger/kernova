@@ -1,3 +1,5 @@
+import DequeModule
+
 /// Why a dial failed.
 public enum DialFailure: Error, Sendable, Equatable {
     /// Try again later.
@@ -67,7 +69,7 @@ public struct PeerAgent: Sendable {
     private var nextBackoff = 0
     private var generation = ConnectionGeneration(rawValue: 0)
     private var phase: Phase
-    private var effects: [AgentEffect] = []
+    private var effects: Deque<AgentEffect> = []
 
     /// A schedule that dials at once, or, `parked`, once `unpark` is called.
     public init(now: CoreInstant, parked: Bool = false) {
@@ -205,7 +207,7 @@ public struct PeerAgent: Sendable {
 
     /// The next effect.
     public mutating func pollEffect() -> AgentEffect? {
-        effects.isEmpty ? nil : effects.removeFirst()
+        effects.popFirst()
     }
 
     private mutating func dialNow() {

@@ -1,4 +1,5 @@
 #if canImport(Darwin) || os(Linux)
+import DequeModule
 import Foundation
 import KernovaAgentCore
 import KernovaAgentRuntime
@@ -92,14 +93,14 @@ public final class ClipboardWire: Sendable {
         var localRequests: [Data: HostRequest] = [:]
         var remoteRequests: Set<Data> = []
         /// The messages toward each side, oldest first.
-        var queues: [Side: [Message]] = [.host: [], .guest: []]
+        var queues: [Side: Deque<Message>] = [.host: [], .guest: []]
         /// Every offer each side opened, in order.
         var opened: [Side: [ItemOffer]] = [.host: [], .guest: []]
         /// Every request the host opened, in order.
         var requests: [Data] = []
         /// Each side's opens still to be answered, oldest first: the offer's token, the answer, and the events
         /// the open caused.
-        var unanswered: [Side: [(token: Data, answer: @Sendable () -> Void, events: [ItemTransferEvent])]] = [
+        var unanswered: [Side: Deque<(token: Data, answer: @Sendable () -> Void, events: [ItemTransferEvent])>] = [
             .host: [], .guest: [],
         ]
         var nextStream: UInt32 = 1
@@ -139,7 +140,7 @@ public final class ClipboardWire: Sendable {
     // MARK: What the test sees
 
     /// The messages toward `side` not yet delivered, oldest first.
-    func queue(toward side: Side) -> [Message] { state.withLock { $0.queues[side] ?? [] } }
+    func queue(toward side: Side) -> Deque<Message> { state.withLock { $0.queues[side] ?? [] } }
 
     /// `side`'s open offers, by token.
     func open(_ side: Side) -> [Data: Open] { state.withLock { $0.local[side] ?? [:] } }
