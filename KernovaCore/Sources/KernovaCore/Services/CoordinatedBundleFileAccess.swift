@@ -25,7 +25,7 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
     func watchBundleLockReleases(
         at bundleURL: URL, _ released: @escaping @Sendable () -> Void
     ) throws -> any VMBundleLockReleaseWatch {
-        try FileLockReleaseWatch(at: bundleURL, released: released)
+        try FileSystemObjectWatch(at: bundleURL, events: .funlock, handler: released)
     }
 
     func dateAdded(ofBundleAt bundleURL: URL) -> Date? {

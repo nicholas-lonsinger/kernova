@@ -5,9 +5,9 @@ import Testing
 
 @testable import KernovaKit
 
-@Suite("FileLockReleaseWatch", .caseScoped)
-struct FileLockReleaseWatchTests {
-    private let scratch = TestScratchDirectory(prefix: "FileLockReleaseWatchTests")
+@Suite("FileSystemObjectWatch", .caseScoped)
+struct FileSystemObjectWatchTests {
+    private let scratch = TestScratchDirectory(prefix: "FileSystemObjectWatchTests")
 
     @Test("Letting go of a lock on a directory raises the watch armed on it")
     func directoryLockReleaseRaisesTheWatch() async throws {
@@ -16,7 +16,7 @@ struct FileLockReleaseWatchTests {
         var lock = try ExclusiveFileLock.tryAcquire(at: directory)
         try #require(lock != nil)
         let (releases, continuation) = AsyncStream.makeStream(of: Void.self)
-        let watch = try FileLockReleaseWatch(at: directory) { continuation.yield() }
+        let watch = try FileSystemObjectWatch(at: directory, events: .funlock) { continuation.yield() }
 
         lock = nil
 
