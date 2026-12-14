@@ -5,6 +5,8 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import DequeModule
+
 /// CLIPBOARD as one X11 client holds it: a value only ``handle(_:)`` moves, fed the server's packets in the order the
 /// server sent them and this client's calls, giving back the requests to send in the order given and what the calls
 /// and packets came to.
@@ -305,7 +307,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         /// Its writes whose `PropertyNotify` has not come, oldest first. The server numbers each event with the latest
         /// request of this client's it took, so an own write's event bears that write's number and precedes any other
         /// client's that does: any other change is another client's write.
-        var writes: [UInt64]
+        var writes: Deque<UInt64>
         /// Ticks since the requestor last deleted the property.
         var quiet = 0
     }
@@ -359,7 +361,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
     private var sent: UInt64
     private var allocated: UInt32 = 0
     private var control = X11Window.none
-    private var awaiting: [Awaited] = []
+    private var awaiting: Deque<Awaited> = []
     private var broken = false
 
     private var count = 0

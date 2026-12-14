@@ -4,6 +4,7 @@ import FoundationEssentials
 import Foundation
 #endif
 
+import DequeModule
 import KernovaWire
 import SwiftProtobuf
 
@@ -57,7 +58,7 @@ public struct ContainerDecoder {
     private var leavesDue = 0
     /// Events of the last record, after `leavesDue`: at most an entry or its bytes, then `resourceFork` or
     /// `finishFile`.
-    private var due: [DecodedItem] = []
+    private var due: Deque<DecodedItem> = []
     private var failure: ContainerError?
 
     /// A decoder of a container `acceptance` admits.
@@ -148,7 +149,7 @@ public struct ContainerDecoder {
             leavesDue -= 1
             return .event(.leaveDirectory)
         }
-        return due.isEmpty ? nil : due.removeFirst()
+        return due.popFirst()
     }
 
     /// Decodes the record at the front of the buffer into due events, or returns false until it is whole.

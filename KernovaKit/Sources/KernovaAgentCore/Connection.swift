@@ -39,7 +39,7 @@ package struct Connection: Sendable {
 
     var decoder = FrameDecoder()
     var preambleSent = false
-    var sessionQueue: [SessionSlot] = []
+    var sessionQueue: Deque<SessionSlot> = []
     var sessionPayloads: [Data?] = Array(repeating: nil, count: SessionSlot.allCases.count)
     var pendingConnectionWindow = 0
     var pingPending = false

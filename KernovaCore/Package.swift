@@ -34,6 +34,8 @@ let package = Package(
         // resolves one version for the graph, and KernovaKit's requirement is
         // the one that sets its floor.
         .package(url: "https://github.com/apple/swift-protobuf.git", "1.0.0"..<"2.0.0"),
+        // Any 1.x, for the same reason.
+        .package(url: "https://github.com/apple/swift-collections.git", "1.0.0"..<"2.0.0"),
     ],
     targets: [
         .target(
@@ -44,6 +46,7 @@ let package = Package(
                 .product(name: "KernovaCommandModel", package: "KernovaKit"),
                 .product(name: "KernovaLogging", package: "KernovaKit"),
                 .product(name: "KernovaISO9660", package: "KernovaKit"),
+                .product(name: "DequeModule", package: "swift-collections"),
             ],
             resources: [
                 .copy("Resources/LinuxAgentDisk"),

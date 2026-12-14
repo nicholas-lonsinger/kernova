@@ -1,3 +1,4 @@
+import DequeModule
 import Foundation
 import KernovaLogging
 import KernovaSynchronization
@@ -20,7 +21,7 @@ import KernovaSynchronization
 final class TestAdmissionGate: Sendable {
     private struct State: Sendable {
         var available: Int
-        var waiters: [CheckedContinuation<Void, Never>] = []
+        var waiters: Deque<CheckedContinuation<Void, Never>> = []
     }
 
     private let state: Locked<State>

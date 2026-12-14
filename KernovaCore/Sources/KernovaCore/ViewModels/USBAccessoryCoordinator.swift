@@ -1,3 +1,4 @@
+import DequeModule
 import Foundation
 import KernovaCommandModel
 import KernovaLogging
@@ -79,7 +80,7 @@ final class USBAccessoryCoordinator {
     /// once, and by the time one reaches the front the guests that could take
     /// it — and whether the accessory is even still assigned — have had time to
     /// change. Everything the prompt says is derived when it is raised.
-    private var pendingPrompts: [UInt64] = []
+    private var pendingPrompts: Deque<UInt64> = []
     private var outstandingPromptID: UUID?
 
     /// Asks the user which guest an unpaired accessory should go to.
