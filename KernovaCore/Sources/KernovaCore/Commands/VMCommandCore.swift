@@ -451,21 +451,25 @@ package final class VMCommandCore {
     ///
     /// The one write convention every verb in the core shares: a change that
     /// was refused changes nothing, and one whose save failed says whether
-    /// part of it landed.
-    func requireSaved(_ write: VMLibrary.SettingsWrite, of instance: VMInstance, verb: VMVerb)
-        throws
-    {
+    /// part of it landed — as `message` when the verb has its own words for
+    /// it, and as ``CommandError/settingsNotSaved(verb:message:)`` either way,
+    /// since the library has already presented the failure.
+    func requireSaved(
+        _ write: VMLibrary.SettingsWrite, of instance: VMInstance, verb: VMVerb,
+        notSavedSaying message: String? = nil
+    ) throws {
         switch write {
         case .saved:
             return
         case .refused(let refusal):
             throw refusalError(refusal, on: instance, verb: verb)
         case .notSaved(let failure):
-            throw CommandError.operationFailed(
+            throw CommandError.settingsNotSaved(
                 verb: verb,
-                message: failure.landed.isEmpty
-                    ? "The change to \u{201C}\(instance.name)\u{201D} was not saved."
-                    : "The change to \u{201C}\(instance.name)\u{201D} was saved only in part: its configuration changed, but Kernova\u{2019}s own settings for it did not."
+                message: message
+                    ?? (failure.landed.isEmpty
+                        ? "The change to \u{201C}\(instance.name)\u{201D} was not saved."
+                        : "The change to \u{201C}\(instance.name)\u{201D} was saved only in part: its configuration changed, but Kernova\u{2019}s own settings for it did not.")
             )
         }
     }
@@ -570,6 +574,9 @@ package final class VMCommandCore {
     func failure(_ error: Error, verb: VMVerb, on instance: VMInstance) -> CommandError {
         if let commandError = error as? CommandError { return commandError }
         if let shutdown = error as? GuestShutdownNotCarriedOut { return .shutdownNotCarriedOut(shutdown) }
+        if let unsaved = error as? VMLibrary.SettingsWriteFailure {
+            return .settingsNotSaved(verb: verb, message: unsaved.localizedDescription)
+        }
         if let refused = error as? VMAdmissionRefusal {
             return admissionRefusal(refused.refusal, on: instance, verb: verb)
         }

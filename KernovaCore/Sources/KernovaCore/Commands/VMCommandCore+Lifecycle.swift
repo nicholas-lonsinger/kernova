@@ -202,12 +202,15 @@ extension VMCommandCore {
     ) throws {
         let instance = permit.instance
         guard route == .coldBoot, instance.configuration.pendingGuestAccount != nil else { return }
-        guard case .saved = library.retractGuestAccount(permit) else {
-            throw CommandError.operationFailed(
-                verb: .start,
-                message:
-                    "\u{201C}\(instance.name)\u{201D} started, but Kernova could not record that the boot that delivers its macOS account has run."
-            )
+        let message =
+            "\u{201C}\(instance.name)\u{201D} started, but Kernova could not record that the boot that delivers its macOS account has run."
+        switch library.retractGuestAccount(permit) {
+        case .saved:
+            return
+        case .refused:
+            throw CommandError.operationFailed(verb: .start, message: message)
+        case .notSaved:
+            throw CommandError.settingsNotSaved(verb: .start, message: message)
         }
     }
 
@@ -368,18 +371,11 @@ extension VMCommandCore {
         let write = try edit(.liveKeys, on: instance, verb: .start) { permit in
             library.retractGuestAccount(permit)
         }
-        switch write {
-        case .saved:
-            return
-        case .refused(let refusal):
-            throw refusalError(refusal, on: instance, verb: .start)
-        case .notSaved:
-            throw CommandError.operationFailed(
-                verb: .start,
-                message:
-                    "The account \u{201C}\(account.username)\u{201D} could not be skipped: the change to \u{201C}\(instance.name)\u{201D} was not saved."
-            )
-        }
+        try requireSaved(
+            write, of: instance, verb: .start,
+            notSavedSaying:
+                "The account \u{201C}\(account.username)\u{201D} could not be skipped: the change to \u{201C}\(instance.name)\u{201D} was not saved."
+        )
     }
 
     /// What every surface is told about an account nobody has answered for.

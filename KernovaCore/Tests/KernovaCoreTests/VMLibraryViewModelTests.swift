@@ -29,7 +29,8 @@ struct VMLibraryViewModelTests {
         removableMediaDeviceService: any RemovableMediaAttaching = MockRemovableMediaDeviceService(),
         linuxImageResolveService: MockLinuxImageResolveService = MockLinuxImageResolveService(),
         downloadService: MockDownloadService = MockDownloadService(),
-        downloadsDirectory: URL = makeTestDownloadsDirectory()
+        downloadsDirectory: URL = makeTestDownloadsDirectory(),
+        bundleProducts: AppBundleProducts = .testing
     ) -> (
         VMLibraryViewModel, MockVMStorageService, MockDiskImageService, MockVirtualizationService,
         any RemovableMediaAttaching
@@ -55,7 +56,7 @@ struct VMLibraryViewModelTests {
             entitlements: .entitled,
             hostNotifications: .isolated(),
             hostPasteboard: FakePasteboard(),
-            bundleProducts: .testing
+            bundleProducts: bundleProducts
         )
         vm.presenter = presenter
         vm.libraryWindowPresenter = presenter
@@ -449,6 +450,25 @@ struct VMLibraryViewModelTests {
 
         #expect(presenter.startFailedAttachments.isEmpty)
         #expect(presenter.showError == true)
+    }
+
+    /// The Linux agent's disk is made under `/var/empty`, which no write
+    /// reaches.
+    @Test("Install Guest Agent tells the user when the disk can't be made")
+    func installingTheLinuxAgentReportsADiskThatCannotBeMade() async {
+        let products = AppBundleProducts(
+            bundleURL: AppBundleProducts.testing.bundleURL, hostVersion: "1.0", buildNumber: "1",
+            guestAgents: .linux(
+                agent: URL(filePath: "/System/Library/CoreServices/SystemVersion.plist"), disk: .testing))
+        let (viewModel, _, _, _, _) = makeViewModel(bundleProducts: products)
+        let instance = viewModel.library.admitFixture(lifecycle: .running(sessionID: UUID()))
+        instance.beginSessionContextForTesting().hasAgentTransport = true
+
+        await viewModel.installLinuxGuestAgent(on: instance, choice: .sessionAgent)
+
+        #expect(presenter.errors.count == 1)
+        #expect(presenter.errors.first?.contains("make the Guest Agent disk") == true)
+        #expect(instance.configuration.removableMedia == nil)
     }
 
     // MARK: - saveForTermination / tryForceStop

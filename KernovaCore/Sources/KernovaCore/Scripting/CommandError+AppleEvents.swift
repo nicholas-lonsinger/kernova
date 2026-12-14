@@ -24,7 +24,7 @@ extension CommandError {
             .confirmationRequired, .guestAccountPasswordRequired, .busy,
             .heldByAnotherCopy,
             .terminating, .waitEnded(_, _, .noAddressToWaitFor), .waitEnded(_, _, .notRunning),
-            .operationFailed, .filesKept,
+            .operationFailed, .settingsNotSaved, .filesKept,
             .shutdownNotCarriedOut, .restartWithdrawn, .revertNotResumed:
             Int(errAEEventFailed)
         }

@@ -165,7 +165,8 @@ struct VMCapabilityAgreementTests {
         case .itemNotFound, .itemNotFoundOnHost, .confirmationRequired,
             .guestAccountPasswordRequired, .invalidArgument, .stepRequired,
             .unsupported, .timedOut, .waitEnded,
-            .operationFailed, .filesKept, .shutdownNotCarriedOut, .restartWithdrawn, .revertNotResumed:
+            .operationFailed, .settingsNotSaved, .filesKept, .shutdownNotCarriedOut, .restartWithdrawn,
+            .revertNotResumed:
             false
         }
     }

@@ -94,6 +94,11 @@ package enum CommandError: Error, Sendable, Equatable {
     /// take.
     case operationFailed(
         verb: VMVerb, message: String, recovery: CommandRecovery? = nil, offering: [ErrorAlertStep] = [])
+    /// The verb's settings write did not land, and the library has already
+    /// told the user (``VMLibrary/SettingsWrite/notSaved(_:)``), so the app
+    /// shows nothing more. It crosses a wire as the verb that ran and did not
+    /// complete, whose caller has had no word of it.
+    case settingsNotSaved(verb: VMVerb, message: String)
     /// The verb removed what it was mainly asked to, and the files it names
     /// stayed.
     case filesKept(FilesKept)
@@ -137,15 +142,6 @@ extension CommandError {
     /// What a surface tells the user, in one sentence per fact, naming verbs
     /// in `vocabulary` — the surface's own.
     package func message(in vocabulary: VMVerbVocabulary) -> String { dto.message(in: vocabulary) }
-
-    /// Whether the verb ran and did not complete, as opposed to being refused
-    /// before it started.
-    var isOperationFailure: Bool {
-        switch self {
-        case .operationFailed, .shutdownNotCarriedOut, .restartWithdrawn, .revertNotResumed: true
-        default: false
-        }
-    }
 
     /// What a verb that ran and did not complete says about it, in the words
     /// the failure carries, which name no verb; `nil` for a refusal.
@@ -225,6 +221,8 @@ extension CommandError {
             .waitEnded(vm: vm, condition: condition, ending: ending)
         case .operationFailed(let verb, let message, let recovery, _):
             .operationFailed(verb: verb, message: message, recovery: recovery?.dto)
+        case .settingsNotSaved(let verb, let message):
+            .operationFailed(verb: verb, message: message, recovery: nil)
         case .filesKept(let kept):
             .filesKept(kept)
         case .shutdownNotCarriedOut(let failure):

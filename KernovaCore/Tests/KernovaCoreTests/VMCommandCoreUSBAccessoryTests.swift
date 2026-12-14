@@ -75,8 +75,8 @@ struct VMCommandCoreUSBAccessoryTests {
             // refusal names the VM, where a process without passthrough names
             // the host.
             (.noUSBController, { $0 == .unsupported(capability: "USB accessory passthrough") }),
-            (.accessoryNotFound, \.isOperationFailure),
-            (.deviceNotFound, \.isOperationFailure),
+            (.accessoryNotFound, \.isOperationFailed),
+            (.deviceNotFound, \.isOperationFailed),
         ]
 
         for (thrown, matches) in cases {
@@ -187,6 +187,11 @@ struct VMCommandCoreUSBAccessoryTests {
 extension CommandError {
     fileprivate var isItemNotFound: Bool {
         if case .itemNotFound = self { return true }
+        return false
+    }
+
+    fileprivate var isOperationFailed: Bool {
+        if case .operationFailed = self { return true }
         return false
     }
 
