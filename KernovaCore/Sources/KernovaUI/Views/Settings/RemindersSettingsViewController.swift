@@ -10,16 +10,12 @@ import KernovaLogging
 /// **ON = the reminder is shown** (its dismissed flag is `false`), matching the
 /// VM Settings pane's "Show install reminder" toggle.
 ///
-/// The app-wide *Menu Bar Quit Reminder* is backed by
-/// `VMLibraryViewModel.menuBarQuitReminderDismissed`; the
-/// *Duplicate machine ID question* by
-/// `VMLibraryViewModel.duplicateMachineIDQuestionDismissed`, which Don't ask
-/// again on the question itself also turns off; the *Ephemeral Mode settings
-/// banner* by `VMLibraryViewModel.ephemeralSettingsBannerDismissed`, which
-/// Don't show again on the banner also turns off; the app-wide *Guest Agent
-/// Install Reminder* by `VMLibraryViewModel.agentInstallPromptDisabled`, which
-/// overrides every per-VM row below it; the per-VM *guest-agent install nudge* rows, one per
-/// VM, are backed by each VM's host state and written through
+/// The app-wide switches are `AppPreferences`' *menuBarQuitReminderDismissed*,
+/// *duplicateMachineIDQuestionDismissed* (which Don't ask again on the question
+/// itself also turns off), *ephemeralSettingsBannerDismissed* (which Don't show
+/// again on the banner also turns off) and *agentInstallPromptDisabled* (which
+/// overrides every per-VM row below it); the per-VM *guest-agent install nudge*
+/// rows, one per VM, are backed by each VM's host state and written through
 /// `VMLibraryViewModel.setAgentInstallNudgeDismissed(_:for:)`.
 ///
 /// `refreshContent()` rebuilds the per-VM rows from `viewModel.instances` and
@@ -63,7 +59,7 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
     /// Explains the disabled per-VM rows while the app-wide switch is off.
     private lazy var vmOverrideCaption = GroupedFormStateNote(
         "No effect while the reminder above is off.",
-        shownWhen: { [unowned self] in viewModel.agentInstallPromptDisabled })
+        shownWhen: { [unowned self] in preferences.agentInstallPromptDisabled })
     /// Flashes the pane's scroller when its content overflows the viewport,
     /// signaling there's more below.
     private var scrollMoreIndicator: ScrollMoreIndicator?
@@ -220,10 +216,11 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
         vmObservation = observeRecurring(
             track: { [weak self] in
                 guard let self else { return }
-                _ = viewModel.agentInstallPromptDisabled
-                _ = viewModel.menuBarQuitReminderDismissed
-                _ = viewModel.duplicateMachineIDQuestionDismissed
-                _ = viewModel.ephemeralSettingsBannerDismissed
+                _ = preferences.agentInstallPromptDisabled
+                _ = preferences.menuBarQuitReminderDismissed
+                _ = preferences.duplicateMachineIDQuestionDismissed
+                _ = preferences.allowsDuplicateMachineIDOverride
+                _ = preferences.ephemeralSettingsBannerDismissed
                 for instance in viewModel.instances {
                     _ = instance.id
                     _ = instance.name
@@ -330,13 +327,13 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
     ///
     /// Returns whether the override caption changed the pane's content height.
     private func mirrorSwitches() -> Bool {
-        menuBarQuitSwitch.state = viewModel.menuBarQuitReminderDismissed ? .off : .on
-        duplicateIDQuestionSwitch.state = viewModel.duplicateMachineIDQuestionDismissed ? .off : .on
+        menuBarQuitSwitch.state = preferences.menuBarQuitReminderDismissed ? .off : .on
+        duplicateIDQuestionSwitch.state = preferences.duplicateMachineIDQuestionDismissed ? .off : .on
         applyGroupedFormRowEnabled(
             preferences.allowsDuplicateMachineIDOverride, control: duplicateIDQuestionSwitch)
         duplicateIDQuestionNote.refresh()
-        ephemeralSettingsBannerSwitch.state = viewModel.ephemeralSettingsBannerDismissed ? .off : .on
-        let overridden = viewModel.agentInstallPromptDisabled
+        ephemeralSettingsBannerSwitch.state = preferences.ephemeralSettingsBannerDismissed ? .off : .on
+        let overridden = preferences.agentInstallPromptDisabled
         agentInstallSwitch.state = overridden ? .off : .on
 
         let hasVMs = !vmSwitches.isEmpty
@@ -385,19 +382,19 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
     }
 
     @objc private func menuBarQuitToggled() {
-        viewModel.menuBarQuitReminderDismissed = (menuBarQuitSwitch.state == .off)
+        preferences.menuBarQuitReminderDismissed = (menuBarQuitSwitch.state == .off)
     }
 
     @objc private func duplicateIDQuestionToggled() {
-        viewModel.duplicateMachineIDQuestionDismissed = (duplicateIDQuestionSwitch.state == .off)
+        preferences.duplicateMachineIDQuestionDismissed = (duplicateIDQuestionSwitch.state == .off)
     }
 
     @objc private func ephemeralSettingsBannerToggled() {
-        viewModel.ephemeralSettingsBannerDismissed = (ephemeralSettingsBannerSwitch.state == .off)
+        preferences.ephemeralSettingsBannerDismissed = (ephemeralSettingsBannerSwitch.state == .off)
     }
 
     @objc private func agentInstallToggled() {
-        viewModel.agentInstallPromptDisabled = (agentInstallSwitch.state == .off)
+        preferences.agentInstallPromptDisabled = (agentInstallSwitch.state == .off)
         refreshSwitches()
     }
 

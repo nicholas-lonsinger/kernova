@@ -610,7 +610,7 @@ final class SidebarViewController: NSViewController {
             return SidebarVMRowCellView.contentWidth(
                 forName: instance.name, detail: detail,
                 showsAgentAccessory: SidebarVMRowCellView.visibleAgentPresentation(
-                    for: instance, installPromptDisabled: viewModel.agentInstallPromptDisabled) != nil,
+                    for: instance, installPromptDisabled: viewModel.preferences.agentInstallPromptDisabled) != nil,
                 showsEphemeralAccessory: instance.hostState.ephemeralModeEnabled,
                 showsUnreadableWarning: !instance.unreadableFiles.isEmpty,
                 tagCount: viewModel.library.tags(of: instance).count
@@ -773,7 +773,7 @@ extension SidebarViewController: NSOutlineViewDelegate {
             instance: instance,
             isRenaming: editingNode === row,
             installPromptDisabled: { [weak self] in
-                self?.viewModel.agentInstallPromptDisabled ?? false
+                self?.viewModel.preferences.agentInstallPromptDisabled ?? false
             },
             // Capture `instance` weakly: the cell stores these closures, so a
             // strong capture would keep a deleted VM alive until the cell is

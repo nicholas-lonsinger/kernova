@@ -252,11 +252,11 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
     /// An error notice still up outranks it, so it is skipped and nothing
     /// records it shown: the next soft quit shows it again.
     func showSoftQuitReminder() {
-        guard !viewModel.menuBarQuitReminderDismissed else { return }
+        guard !viewModel.preferences.menuBarQuitReminderDismissed else { return }
 
         let content = MenuBarQuitReminderViewController(onStopReminding: { [weak self] in
             guard let self else { return }
-            self.viewModel.menuBarQuitReminderDismissed = true
+            self.viewModel.preferences.menuBarQuitReminderDismissed = true
             Self.logger.log(.info, "Soft-quit menu-bar reminder silenced by the user")
             self.transientPopover.dismiss()
         })

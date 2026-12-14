@@ -24,7 +24,7 @@ struct MainMenuRebuildTests {
 
     private func makeFixture() -> Fixture {
         let viewModel = makeLibraryViewModel(preferences: preferences)
-        viewModel.keepInMenuBarOnQuit = false
+        viewModel.preferences.keepInMenuBarOnQuit = false
         let controller = MainMenuController(
             viewModel: viewModel, windows: makeWindowRegistry(viewModel))
         return Fixture(

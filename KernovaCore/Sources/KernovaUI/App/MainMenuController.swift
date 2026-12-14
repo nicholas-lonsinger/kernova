@@ -271,7 +271,7 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         // The preference is read live here, not captured, so a Settings flip is
         // reflected on the next open.
         let model = AppMenuQuitItem.items(
-            downgradesQuitToGUIClose: viewModel.keepInMenuBarOnQuit)
+            downgradesQuitToGUIClose: preferences.keepInMenuBarOnQuit)
 
         let sectionStartIndex = appMenu.index(of: sectionStart)
         guard sectionStartIndex >= 0 else {
@@ -325,13 +325,13 @@ final class MainMenuController: NSObject, NSMenuDelegate {
     private func observeReservedShortcuts() {
         applyReservedShortcuts()
         reservedShortcutsObservation = observeRecurring(
-            track: { [weak self] in _ = self?.viewModel.disabledReservedShortcuts },
+            track: { [weak self] in _ = self?.preferences.disabledReservedShortcuts },
             apply: { [weak self] in self?.applyReservedShortcuts() })
     }
 
     private func applyReservedShortcuts() {
         guard let editMenu else { return }
-        ReservedShortcut.apply(in: editMenu, disabled: viewModel.disabledReservedShortcuts)
+        ReservedShortcut.apply(in: editMenu, disabled: preferences.disabledReservedShortcuts)
     }
 
     // MARK: - Menu Validation

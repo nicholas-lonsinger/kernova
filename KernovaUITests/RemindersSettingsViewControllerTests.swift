@@ -44,11 +44,8 @@ struct RemindersSettingsViewControllerTests {
         )
     }
 
-    /// As ``makeLaidOutController(vmCount:)``, also handing back the view model
-    /// so a test can drive the app-wide install-prompt preference.
-    private func makeLaidOutPane(vmCount: Int) -> (
-        controller: RemindersSettingsViewController, viewModel: VMLibraryViewModel
-    ) {
+    /// The pane over `vmCount` VMs, laid out and on screen.
+    private func makeLaidOutPane(vmCount: Int) -> RemindersSettingsViewController {
         let viewModel = makeViewModel()
         for index in 1...vmCount {
             viewModel.library.admitFixture(name: "VM \(index)", guestOS: .macOS)
@@ -59,7 +56,7 @@ struct RemindersSettingsViewControllerTests {
         controller.viewWillAppear()
         controller.view.setFrameSize(controller.preferredContentSize)
         controller.view.layoutSubtreeIfNeeded()
-        return (controller, viewModel)
+        return controller
     }
 
     /// Every switch in the pane wired to `action`, in row order.
@@ -88,7 +85,7 @@ struct RemindersSettingsViewControllerTests {
     @Test("Turning the question's switch off saves the choice not to be asked, and on clears it")
     func theQuestionsSwitchWorksBothWays() throws {
         preferences.allowsDuplicateMachineIDOverride = true
-        let (controller, viewModel) = makeLaidOutPane(vmCount: 1)
+        let controller = makeLaidOutPane(vmCount: 1)
         defer { controller.viewDidDisappear() }
         let toggle = try questionSwitch(in: controller)
         #expect(toggle.state == .on)
@@ -96,33 +93,30 @@ struct RemindersSettingsViewControllerTests {
 
         try setQuestion(on: false, in: controller)
 
-        #expect(viewModel.duplicateMachineIDQuestionDismissed)
         #expect(preferences.duplicateMachineIDQuestionDismissed)
         #expect(toggle.isEnabled)
 
         try setQuestion(on: true, in: controller)
 
-        #expect(viewModel.duplicateMachineIDQuestionDismissed == false)
         #expect(preferences.duplicateMachineIDQuestionDismissed == false)
         #expect(toggle.isEnabled)
     }
 
-    @Test("The Ephemeral banner's switch follows the view model both ways, and reset turns it back on")
+    @Test("The Ephemeral banner's switch follows the preference both ways, and reset turns it back on")
     func ephemeralBannerSwitchWorksBothWays() throws {
-        let (controller, viewModel) = makeLaidOutPane(vmCount: 1)
+        let controller = makeLaidOutPane(vmCount: 1)
         defer { controller.viewDidDisappear() }
         let toggle = try #require(switches(action: "ephemeralSettingsBannerToggled", in: controller).first)
         #expect(toggle.state == .on)
 
         toggle.state = .off
         #expect(NSApp.sendAction(try #require(toggle.action), to: toggle.target, from: toggle))
-        #expect(viewModel.ephemeralSettingsBannerDismissed)
         #expect(preferences.ephemeralSettingsBannerDismissed)
 
         let reset = try #require(
             allSubviews(NSButton.self, in: controller.view) { $0.title == "Reset All Reminders" }.first)
         #expect(NSApp.sendAction(try #require(reset.action), to: reset.target, from: reset))
-        #expect(viewModel.ephemeralSettingsBannerDismissed == false)
+        #expect(preferences.ephemeralSettingsBannerDismissed == false)
         #expect(toggle.state == .on)
     }
 }

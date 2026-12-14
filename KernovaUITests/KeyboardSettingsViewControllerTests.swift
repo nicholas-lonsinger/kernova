@@ -28,7 +28,7 @@ struct KeyboardSettingsViewControllerTests {
     }
 
     @Test(
-        "A switch turns its shortcut off and on, and the choice outlives the library",
+        "A switch turns its shortcut off and on in the preferences",
         arguments: ReservedShortcut.allCases)
     func switchPersists(_ shortcut: ReservedShortcut) throws {
         let viewModel = makeLibraryViewModel(preferences: preferences)
@@ -36,12 +36,9 @@ struct KeyboardSettingsViewControllerTests {
         let control = try #require(controller.switches.first { $0.shortcut == shortcut }?.control)
 
         try toggle(control, on: false)
-        #expect(viewModel.disabledReservedShortcuts == [shortcut])
-        // A library over the same store is the next launch.
-        #expect(makeLibraryViewModel(preferences: preferences).disabledReservedShortcuts == [shortcut])
+        #expect(preferences.disabledReservedShortcuts == [shortcut])
 
         try toggle(control, on: true)
-        #expect(viewModel.disabledReservedShortcuts.isEmpty)
-        #expect(makeLibraryViewModel(preferences: preferences).disabledReservedShortcuts.isEmpty)
+        #expect(preferences.disabledReservedShortcuts.isEmpty)
     }
 }

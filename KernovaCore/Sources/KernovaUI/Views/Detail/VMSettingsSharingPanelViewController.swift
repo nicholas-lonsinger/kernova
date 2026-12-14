@@ -364,7 +364,7 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         installReminderSwitch = makeGroupedFormSwitch(target: self, action: #selector(installReminderToggled))
         let overrideCaption = GroupedFormStateNote(
             Self.installPromptDisabledCaption,
-            shownWhen: { [weak self] in self?.viewModel.agentInstallPromptDisabled ?? false })
+            shownWhen: { [weak self] in self?.viewModel.preferences.agentInstallPromptDisabled ?? false })
         installReminderOverrideCaption = overrideCaption
         let filesNote = GroupedFormStateNote(content: { [weak self] in self?.instance.clipboardFilesAbsence?.reason })
         clipboardFilesNote = filesNote

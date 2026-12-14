@@ -12,9 +12,8 @@ import KernovaLogging
 /// machine IDs from booting, and what Clone makes: a New Machine or an Exact
 /// Copy), and
 /// the command-line tool's two installs — the symlink, and a shell's completion
-/// file. The toggles are backed by `AppPreferences`;
-/// the menus re-read the preferences each time they open, so no change
-/// notification is needed here.
+/// file. The toggles are backed by `AppPreferences`,
+/// which the menus read each time they open.
 ///
 /// The tool section is absent, not disabled, in a build that resolves no
 /// app-group container: the tool there could reach no app, so there is nothing
