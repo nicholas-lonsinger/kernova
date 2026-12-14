@@ -62,16 +62,21 @@ enum VMBackingFileRelease {
         (try? ExclusiveFileLock.isHeld(at: file)) == true
     }
 
-    /// Returns when a lock on `file` is next released
-    /// (``FileLockReleaseWatch``), at once when none is held, or after
-    /// `limit`. Whether the file is free then is the caller's to look at:
-    /// another lock may remain.
+    /// Returns when a lock on `file` is next released, at once when none is
+    /// held, or after `limit`. Whether the file is free then is the caller's to
+    /// look at: another lock may remain.
+    ///
+    /// `.funlock` is the kernel's `NOTE_FUNLOCK`, which `man 2 kqueue`
+    /// documents as "the file was unlocked by calling flock(2) or close(2)", so
+    /// taking a lock raises nothing. On a file, another process's `LOCK_UN`,
+    /// exit and `SIGKILL` were each seen to raise it
+    /// (docs/research/2026-12-03-vz-backing-file-locks.md).
     ///
     /// - Throws: `CancellationError` when the task is cancelled first; the
     ///   `errno` of a file that cannot be opened to be watched.
     private static func unlock(of file: URL, within limit: Duration) async throws {
         let (unlocks, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-        let watch = try FileLockReleaseWatch(at: file) { continuation.yield() }
+        let watch = try FileSystemObjectWatch(at: file, events: .funlock) { continuation.yield() }
         defer { withExtendedLifetime(watch) {} }
         // Looked at only now the watch is armed: a release since the caller's
         // look raised no event here.

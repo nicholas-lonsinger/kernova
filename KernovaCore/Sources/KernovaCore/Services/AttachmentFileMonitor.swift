@@ -1,11 +1,12 @@
 import Foundation
+import KernovaKit
 import KernovaLogging
 
 /// Reactive existence tracker for the user-supplied file paths a VM points at
 /// (external storage disks, removable media, shared directories).
 ///
-/// Each tracked path that exists holds one ``FileWatch`` on the item itself,
-/// opened inside its bookmark's scope. Any event on it re-probes the path, and
+/// Each tracked path that exists holds one ``FileSystemObjectWatch`` on the
+/// item itself, opened inside its bookmark's scope. Any event on it re-probes the path, and
 /// the re-probe opens the watch afresh on whatever the path now holds: the
 /// file moved, replaced or gone. A path whose item is gone holds no watch, so
 /// a file's return to its path, like a path missing when tracking starts, is
@@ -27,7 +28,7 @@ package final class AttachmentFileMonitor {
     /// One entry per path, so a re-probe's watch replaces the one it came from,
     /// and a path dropped from tracking drops its watch with it.
     @ObservationIgnored
-    private var watchByPath: [String: FileWatch] = [:]
+    private var watchByPath: [String: FileSystemObjectWatch] = [:]
 
     /// The re-probe triggers' registrations, removed when the monitor goes.
     @ObservationIgnored
@@ -166,7 +167,7 @@ package final class AttachmentFileMonitor {
     /// opened on it, if one could be.
     private struct Probed: Sendable {
         let exists: Bool
-        let watch: FileWatch?
+        let watch: FileSystemObjectWatch?
     }
 
     /// Probes each of `paths` on a detached utility-priority task, so a stale
@@ -181,7 +182,7 @@ package final class AttachmentFileMonitor {
         await Task.detached(priority: .utility) {
             Dictionary(
                 uniqueKeysWithValues: paths.map { path in
-                    let watch = FileWatch(path: path, bookmark: bookmarks[path]) { changed(path) }
+                    let watch = watchItem(at: path, bookmark: bookmarks[path]) { changed(path) }
                     let exists = SecurityScopedBookmark.fileExists(atPath: path, bookmark: bookmarks[path])
                     return (path, Probed(exists: exists, watch: watch))
                 })
@@ -189,47 +190,27 @@ package final class AttachmentFileMonitor {
     }
 }
 
-/// A watch on one file or directory that calls its handler when the item is
-/// deleted, renamed or revoked — never on a write, which a running VM makes
-/// to its disk image continuously, or on an entry change in a directory.
-///
-/// Owns the `O_EVTONLY` descriptor it opens: the source's cancel handler,
-/// which runs exactly once, closes it, and the watch cancels the source when
-/// its last reference goes. The bookmark's scope is held only across the open;
-/// the descriptor keeps delivering after it ends.
-private final class FileWatch: Sendable {
-    private let source: any DispatchSourceFileSystemObject
-
-    /// Watches what `bookmark` resolves to, or `path` without one; `nil`
-    /// (logged) when the item cannot be opened — absent, or refused by the
-    /// sandbox.
-    init?(path: String, bookmark: Data?, changed: @escaping @Sendable () -> Void) {
-        var openErrno: Int32 = 0
-        let descriptor = SecurityScopedBookmark.withResolvedURL(
-            bookmark: bookmark, fallback: URL(fileURLWithPath: path),
-            options: SecurityScopedBookmark.advisoryResolution
-        ) { url in
-            let descriptor = open(url.path(percentEncoded: false), O_EVTONLY | O_CLOEXEC)
-            openErrno = errno
-            return descriptor
-        }
-        guard descriptor >= 0 else {
-            AttachmentFileMonitor.logger.log(
-                .debug,
-                "Could not open for monitoring (errno=\(openErrno, privacy: .public)): \(path, privacy: .public)"
-            )
+extension AttachmentFileMonitor {
+    /// A watch on what `bookmark` resolves to, or on `path` without one, that
+    /// calls `changed` when the item is deleted, renamed or revoked — never on a
+    /// write, which a running VM makes to its disk image continuously, or on an
+    /// entry change in a directory. The bookmark's scope is held only across the
+    /// open. `nil` (logged) when the item cannot be opened: absent, or refused by
+    /// the sandbox.
+    nonisolated fileprivate static func watchItem(
+        at path: String, bookmark: Data?, changed: @escaping @Sendable () -> Void
+    ) -> FileSystemObjectWatch? {
+        do {
+            return try SecurityScopedBookmark.withResolvedURL(
+                bookmark: bookmark, fallback: URL(fileURLWithPath: path),
+                options: SecurityScopedBookmark.advisoryResolution
+            ) { url in
+                try FileSystemObjectWatch(at: url, events: [.delete, .rename, .revoke], handler: changed)
+            }
+        } catch {
+            logger.log(
+                .debug, "Could not open for monitoring (\(error, privacy: .public)): \(path, privacy: .public)")
             return nil
         }
-        let source = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: descriptor, eventMask: [.delete, .rename, .revoke],
-            queue: .global(qos: .utility))
-        source.setEventHandler(handler: changed)
-        source.setCancelHandler { close(descriptor) }
-        source.resume()
-        self.source = source
-    }
-
-    deinit {
-        source.cancel()
     }
 }
