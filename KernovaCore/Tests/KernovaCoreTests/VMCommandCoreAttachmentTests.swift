@@ -172,7 +172,11 @@ struct VMCommandCoreAttachmentTests {
                 .id(instance.id), disk: disk.id, trashFile: true, consent: .all)
         }
 
-        #expect(refusal.isOperationFailure)
+        guard case .itemNotFound(_, let item) = refusal else {
+            Issue.record("Expected a stale attachment to read as a miss, got \(refusal)")
+            return
+        }
+        #expect(item.hasPrefix("attachment"))
         #expect(harness.fileSystem.trashedURLs.isEmpty)
     }
 
@@ -285,7 +289,10 @@ struct VMCommandCoreAttachmentTests {
                     .id(instance.id), sizeInGB: 16, destinationURL: destination)
             }
 
-            #expect(refusal.isOperationFailure)
+            guard case .operationFailed = refusal else {
+                Issue.record("Expected a failure, got \(refusal)")
+                return
+            }
             #expect(instance.configuration.removableMedia == nil)
             #expect(harness.fileSystem.trashedURLs.isEmpty != expectsCleanup, "\(error)")
         }
@@ -571,7 +578,11 @@ struct VMCommandCoreAttachmentTests {
                 .id(instance.id), item: item.id, trashFile: true, consent: .all)
         }
 
-        #expect(refusal.isOperationFailure)
+        guard case .itemNotFound(_, let item) = refusal else {
+            Issue.record("Expected a stale attachment to read as a miss, got \(refusal)")
+            return
+        }
+        #expect(item.hasPrefix("attachment"))
         #expect(harness.fileSystem.trashedURLs.isEmpty)
     }
 

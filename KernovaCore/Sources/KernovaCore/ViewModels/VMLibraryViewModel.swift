@@ -160,7 +160,8 @@ package final class VMLibraryViewModel {
     package enum EditOutcome: Equatable {
         case applied
         /// Refused or unsaved; nothing changed, and the user has been told
-        /// why.
+        /// why — unless the edit named an attachment the list no longer
+        /// carries, which says nothing the surface that raced itself needs.
         case refused
         /// The edit needs the user's consent first, which the caller gathers and
         /// then repeats the edit with the prompt's kind in its consent. Nothing
@@ -968,17 +969,9 @@ package final class VMLibraryViewModel {
 
     /// Drops one remembered accessory from `instance`, so it stays with the Mac
     /// next time it is plugged in.
-    ///
-    /// Not through ``runEdit(_:on:_:)``: that logs an operation failure and says
-    /// nothing, which is right for an attachment edit a live guest refused and
-    /// wrong here. A write that did not reach the bundle takes the row off the
-    /// list while the rule stays on disk, so the accessory goes back to this VM
-    /// at the next launch — the user has to be told, or the list is lying.
     package func forgetUSBAccessory(key: String, on instance: VMInstance) {
-        do {
-            try verbs().forgetUSBPairing(.id(instance.id), key: key)
-        } catch {
-            present(error, failing: .changeSettings(of: instance), about: .vm(instance))
+        runEdit(.changeSettings(of: instance), on: instance) {
+            try self.verbs().forgetUSBPairing(.id(instance.id), key: key)
         }
     }
 
@@ -1737,19 +1730,24 @@ package final class VMLibraryViewModel {
     }
 
     /// Runs `rename`, a rename on `instance`'s configuration typed in place,
-    /// throwing what it was refused with — but logging an operation failure:
-    /// a settings write the configuration funnel has already told the user
-    /// failed, or a rename naming an item no longer listed, its field
-    /// committed after its row went. The verb throws so a wire client hears
-    /// about it, and a second alert is not what the user needs.
+    /// throwing what it was refused with — but logging a rename naming an item
+    /// no longer listed, its field committed after its row went, and one whose
+    /// settings write the configuration funnel has already told the user
+    /// failed. The verb throws so a wire client hears about it, and the field
+    /// has nothing to add.
     private func renaming(on instance: VMInstance, _ rename: () throws -> Void) throws {
         do {
             try rename()
-        } catch let error as CommandError where error.isOperationFailure {
-            Self.logger.log(
-                .notice,
-                "A rename on '\(instance.name, privacy: .public)' did not apply: \(error.message(in: .log), privacy: .public)"
-            )
+        } catch let error as CommandError {
+            switch error {
+            case .itemNotFound, .settingsNotSaved:
+                Self.logger.log(
+                    .notice,
+                    "A rename on '\(instance.name, privacy: .public)' did not apply: \(error.message(in: .log), privacy: .public)"
+                )
+            default:
+                throw error
+            }
         }
     }
 
@@ -1920,16 +1918,13 @@ package final class VMLibraryViewModel {
     }
 
     /// Runs one edit, routing refusals as ``runSync(_:on:_:)`` does but
-    /// logging the failure a race raises instead of alerting on it, and
-    /// handing a consent refusal back to the caller that gathers it.
+    /// logging what answers nothing on screen, and handing a consent refusal
+    /// back to the caller that gathers it.
     ///
-    /// Two things reach here as
-    /// ``CommandError/operationFailed(verb:message:recovery:offering:)``: an edit
-    /// naming an attachment the list no longer carries — a note field
-    /// committing after its row went, a second alert for a disk the first
-    /// already removed — and a settings write the library has already told the
-    /// user about. Both were silent before there was a verb to refuse them,
-    /// and the verb throws so a wire client hears about it.
+    /// What answers nothing is an edit naming an attachment the list no longer
+    /// carries — a note field committing after its row went, a second alert
+    /// for a disk the first already removed — which the verb refuses so a wire
+    /// client hears about it.
     @discardableResult
     private func runEdit(
         _ action: FailedAction, on instance: VMInstance, _ verb: () throws -> Void
@@ -1961,9 +1956,9 @@ package final class VMLibraryViewModel {
     ) -> EditOutcome {
         if let command = error as? CommandError {
             if let prompt = command.confirmationPrompt { return .consentRequired(prompt) }
-            if command.isOperationFailure {
+            if case .itemNotFound = command {
                 Self.logger.log(
-                    .debug,
+                    .notice,
                     "Edit on '\(instance.name, privacy: .public)' did not apply: \(command.message(in: .log), privacy: .public)"
                 )
                 return .refused
@@ -1985,7 +1980,8 @@ package final class VMLibraryViewModel {
     /// The single place an error about `subject`, which `action` ended with,
     /// becomes something on screen.
     ///
-    /// A consent refusal opens the sheet that gathers it; a failure carrying a
+    /// A settings write the library already presented is not presented again; a
+    /// consent refusal opens the sheet that gathers it; a failure carrying a
     /// recovery opens the alert that offers it; a shutdown the guest didn't
     /// carry out is about the session it was asked of, and offers the force
     /// stop its message names; everything else is an error alert reporting
@@ -1995,6 +1991,9 @@ package final class VMLibraryViewModel {
     func present(_ error: any Error, failing action: FailedAction, about subject: AlertSubject) {
         let title = action.heading(reporting: error)
         switch (error as? CommandError, subject) {
+        case (.settingsNotSaved?, _):
+            // The library presented the failed write where it failed.
+            return
         case (.confirmationRequired(let prompt)?, .vm(let instance)):
             presentConfirmation(prompt, failing: action, for: instance)
         case (.confirmationRequired(let prompt)?, .library):

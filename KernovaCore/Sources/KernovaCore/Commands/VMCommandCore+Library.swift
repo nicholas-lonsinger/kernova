@@ -52,18 +52,9 @@ extension VMCommandCore {
         let write = try edit(VMCapability.rename, on: instance, verb: .rename) { permit in
             library.updateConfiguration(permit) { $0.name = name }
         }
-        switch write {
-        case .saved:
-            return
-        case .refused(let refusal):
-            throw refusalError(refusal, on: instance, verb: .rename)
-        case .notSaved:
-            throw CommandError.operationFailed(
-                verb: .rename,
-                message:
-                    "\u{201C}\(instance.name)\u{201D} could not be renamed — the change was not saved."
-            )
-        }
+        try requireSaved(
+            write, of: instance, verb: .rename,
+            notSavedSaying: "\u{201C}\(instance.name)\u{201D} could not be renamed — the change was not saved.")
     }
 
     // MARK: - Arrival Outcomes

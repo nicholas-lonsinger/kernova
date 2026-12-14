@@ -182,7 +182,7 @@ extension VMCommandCore {
             context -> FilesKept.File? in
             let current = try removableStorageDisk(id, on: instance)
             guard current.path == disk.path, current.bookmark == disk.bookmark else {
-                throw staleAttachment(id, on: instance, verb: .editStorageDisk)
+                throw staleAttachment(id, on: instance)
             }
             let layout = VMBundleLayout(bundleURL: context.bundle.url)
             try await writeConfiguration(
@@ -215,7 +215,7 @@ extension VMCommandCore {
     /// or when it is the VM's only disk.
     private func removableStorageDisk(_ id: UUID, on instance: VMInstance) throws -> StorageDisk {
         guard let disk = storageDisk(id: id, on: instance) else {
-            throw staleAttachment(id, on: instance, verb: .editStorageDisk)
+            throw staleAttachment(id, on: instance)
         }
         try refuseSoleStorageDiskRemoval(of: disk, on: instance)
         return disk
@@ -244,7 +244,7 @@ extension VMCommandCore {
         let instance = try resolve(selector)
         try require(.editStorageDisks, on: instance)
         guard let current = storageDisk(id: id, on: instance) else {
-            throw staleAttachment(id, on: instance, verb: .editStorageDisk)
+            throw staleAttachment(id, on: instance)
         }
         let label = try Self.refusingDiskLabels { () throws(NameRule.Refusal) in
             try instance.effectiveStorageDisks.validatedName(newLabel, for: id)
@@ -399,7 +399,7 @@ extension VMCommandCore {
                     .notice,
                     "Removable disk written at '\(destinationURL.path, privacy: .public)' but not attached to '\(instance.name, privacy: .public)': the configuration was not saved"
                 )
-                throw CommandError.operationFailed(
+                throw CommandError.settingsNotSaved(
                     verb: .editRemovableMedia,
                     message:
                         "The disk image was created at \(created), but the change to \u{201C}\(instance.name)\u{201D} was not saved, so it is not attached."
@@ -425,7 +425,7 @@ extension VMCommandCore {
         let instance = try resolve(selector)
         try require(.editRemovableMedia, on: instance)
         guard let item = removableMediaItem(id: id, on: instance) else {
-            throw staleAttachment(id, on: instance, verb: .editRemovableMedia)
+            throw staleAttachment(id, on: instance)
         }
         let isAgentInstaller = instance.isGuestAgentInstaller(item)
         var shared: [String] = []
@@ -443,7 +443,7 @@ extension VMCommandCore {
             guard let current = removableMediaItem(id: id, on: instance),
                 current.path == item.path, current.bookmark == item.bookmark
             else {
-                throw staleAttachment(id, on: instance, verb: .editRemovableMedia)
+                throw staleAttachment(id, on: instance)
             }
         }
         if trashFile, !consent.covers(.removeAttachment) {
@@ -487,7 +487,7 @@ extension VMCommandCore {
         let instance = try resolve(selector)
         try require(.editRemovableMedia, on: instance)
         guard let item = removableMediaItem(id: id, on: instance) else {
-            throw staleAttachment(id, on: instance, verb: .editRemovableMedia)
+            throw staleAttachment(id, on: instance)
         }
         logger.log(
             .notice,
@@ -590,7 +590,7 @@ extension VMCommandCore {
         let instance = try resolve(selector)
         let capability = try requireSharedDirectories(.remove, on: instance)
         guard sharedDirectory(id: id, on: instance) != nil else {
-            throw staleAttachment(id, on: instance, verb: .editSharedDirectory)
+            throw staleAttachment(id, on: instance)
         }
         try writeSharedDirectories(of: instance, as: capability) { $0.removeAll { $0.id == id } }
     }
@@ -604,7 +604,7 @@ extension VMCommandCore {
         let instance = try resolve(selector)
         let capability = try requireSharedDirectories(.change, on: instance)
         guard let directory = sharedDirectory(id: id, on: instance) else {
-            throw staleAttachment(id, on: instance, verb: .editSharedDirectory)
+            throw staleAttachment(id, on: instance)
         }
         if !readOnly, let notice = directory.readAccessOnly {
             throw readAccessOnlyRefusal(notice, verb: .editSharedDirectory, on: instance)
@@ -1219,20 +1219,10 @@ extension VMCommandCore {
     }
 
     /// The refusal an edit naming an attachment that is no longer attached
-    /// raises.
-    ///
-    /// A rename field committing after the row went, or a second alert for a
-    /// disk the first already removed: silent on the surface that raced itself,
-    /// and answered on the wire.
-    private func staleAttachment(_ id: UUID, on instance: VMInstance, verb: VMVerb) -> CommandError {
-        logger.log(
-            .debug,
-            "\(verb.rawValue, privacy: .public) named \(id.uuidString, privacy: .public), which is no longer attached to '\(instance.name, privacy: .public)'"
-        )
-        return .operationFailed(
-            verb: verb,
-            message:
-                "That attachment is no longer attached to \u{201C}\(instance.name)\u{201D}.")
+    /// raises: a rename field committing after the row went, or a second alert
+    /// for a disk the first already removed.
+    private func staleAttachment(_ id: UUID, on instance: VMInstance) -> CommandError {
+        itemNotFound(instance, item: "attachment with the identifier \(id.uuidString)")
     }
 
     /// The refusal turning Read Only off raises for an entry whose bookmark
@@ -1256,7 +1246,7 @@ extension VMCommandCore {
         _ id: UUID, on instance: VMInstance, _ edit: (inout StorageDisk) -> Void
     ) throws {
         guard let current = storageDisk(id: id, on: instance) else {
-            throw staleAttachment(id, on: instance, verb: .editStorageDisk)
+            throw staleAttachment(id, on: instance)
         }
         var edited = current
         edit(&edited)
@@ -1275,7 +1265,7 @@ extension VMCommandCore {
         _ id: UUID, on instance: VMInstance, _ edit: (inout RemovableMediaItem) -> Void
     ) throws {
         guard let current = removableMediaItem(id: id, on: instance) else {
-            throw staleAttachment(id, on: instance, verb: .editRemovableMedia)
+            throw staleAttachment(id, on: instance)
         }
         var edited = current
         edit(&edited)
