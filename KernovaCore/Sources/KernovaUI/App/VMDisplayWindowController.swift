@@ -34,6 +34,7 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
     private var isClosing = false
     private let toolbarManager: VMToolbarManager
     private let backingView: VMDisplayBackingView
+    private let transferBanner: VMDisplayTransferBanner
     private var instanceObservation: ObservationLoop?
 
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "VMDisplayWindowController")
@@ -78,6 +79,7 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
             settings: instance.displayViewSettings
         )
         self.backingView = backing
+        self.transferBanner = VMDisplayTransferBanner(instance: instance, over: backing)
 
         let window = stage.makeWindow(
             NSRect(x: 0, y: 0, width: 1280, height: 800), [.titled, .closable, .miniaturizable, .resizable])
@@ -145,6 +147,7 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
         }
         instanceObservation?.cancel()
         instanceObservation = nil
+        transferBanner.stop()
         onWillClose?(CloseContext(lastDisplayID: lastDisplayID))
     }
 
@@ -161,8 +164,13 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
+        transferBanner.setFullScreen(true)
         guard !isClosing else { return }
         onEnteredFullscreen?()
+    }
+
+    func windowWillExitFullScreen(_ notification: Notification) {
+        transferBanner.setFullScreen(false)
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {

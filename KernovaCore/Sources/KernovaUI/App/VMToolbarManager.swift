@@ -132,9 +132,7 @@ final class VMToolbarManager: NSObject {
     /// The look the Transfers item was last given, `nil` while what it shows is unknown; a look equal to it
     /// redraws nothing, any other is applied whole.
     private var transfersLook: TransfersLook?
-    private let transfersPopover = PopoverPresenter()
-    /// The popover's content while it is up; let go when it closes.
-    private var transfersContent: VMTransfersViewController?
+    private let transfersPopover = VMTransfersPopover()
 
     private static let transfersLabel = "Transfers"
     private static let transfersSymbol = "arrow.up.arrow.down"
@@ -190,10 +188,6 @@ final class VMToolbarManager: NSObject {
             CommandTarget(command: $0, instanceProvider: instanceProvider)
         }
         super.init()
-        transfersPopover.onClose = { [weak self] in
-            guard let self, !self.transfersPopover.isShown else { return }
-            self.transfersContent = nil
-        }
     }
 
     // MARK: - Presentations
@@ -394,13 +388,7 @@ final class VMToolbarManager: NSObject {
     private func refreshTransfers() {
         let instance = transfersInstance
         let report = instance?.clipboardTransferReport ?? .idle
-        if transfersPopover.isShown {
-            if let instance, report != .idle {
-                transfersContent?.show(report, vmName: instance.name)
-            } else {
-                transfersPopover.close()
-            }
-        }
+        transfersPopover.refresh(for: instance)
 
         guard let item = transfersItem else { return }
         let look = TransfersLook(
@@ -438,24 +426,14 @@ final class VMToolbarManager: NSObject {
     /// Opens the popover listing the VM's transfers from the Transfers item, whatever sent the action, or closes it
     /// when it is up.
     @objc private func transfersTapped(_ sender: Any?) {
-        if transfersPopover.isShown {
-            transfersPopover.close()
-            return
-        }
         // The item disables once the report empties, but a click can land before it does.
-        guard let instance = transfersInstance, instance.clipboardTransferReport != .idle,
-            let window = transfersWindow, let item = transfersItem
+        guard let instance = transfersInstance, let window = transfersWindow, let item = transfersItem
         else { return }
-        let content = VMTransfersViewController(
-            onCancel: { [weak instance] id in
-                guard let instance, !AppClipboardReadout.cancel(id, in: [instance]) else { return }
-                Self.logger.log(.notice, "Cancel found no live transfer for the row it was shown on")
-            },
-            onClear: { [weak instance] refusal in instance?.dismissClipboardRefusal(refusal) })
-        content.show(instance.clipboardTransferReport, vmName: instance.name)
-        transfersContent = content
-        transfersPopover.show(content: content, from: item, in: window)
+        transfersPopover.toggle(for: instance) { presenter, content in
+            presenter.show(content: content, from: item, in: window)
+        }
     }
+
     // MARK: - Actions
 
     @objc private func lifecycleAction(_ group: NSToolbarItemGroup) {

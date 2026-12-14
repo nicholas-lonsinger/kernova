@@ -317,6 +317,14 @@ public struct ClipboardTransferReport: Equatable, Sendable {
             .sorted { Self.readsBefore($0.snapshot, $1.snapshot) }
     }
 
+    /// The progress of every ``readouts`` entry as one value, for a surface that sums them up: the mean of
+    /// their fractions, `0` with none.
+    public var combinedFraction: Double {
+        let all = readouts
+        guard !all.isEmpty else { return 0 }
+        return all.reduce(0) { $0 + $1.snapshot.fractionComplete } / Double(all.count)
+    }
+
     /// How many running operations a surface showing only ``shown`` leaves out.
     public var pendingBehind: Int { max(0, running.count - 1) }
 
