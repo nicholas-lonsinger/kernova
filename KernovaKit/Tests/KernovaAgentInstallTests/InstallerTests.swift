@@ -22,9 +22,9 @@ struct TestDefinitions: ServiceDefinitions {
     var writes: [InstallPlan.Write] {
         [.directory(path: directory, mode: 0o755), .file(path: definition, mode: 0o644, text: text)]
     }
-    var beforeInstall: [InstallPlan.Command] { [InstallPlan.Command(["stop-check"], onlyIfPresent: definition)] }
+    var beforeInstall: [InstallPlan.Command] { [InstallPlan.Command(["stop-check"], onlyIf: .present(definition))] }
     var afterInstall: [InstallPlan.Command] { [InstallPlan.Command(["start"])] }
-    var beforeUninstall: [InstallPlan.Command] { [InstallPlan.Command(["stop"], onlyIfPresent: definition)] }
+    var beforeUninstall: [InstallPlan.Command] { [InstallPlan.Command(["stop"], onlyIf: .present(definition))] }
     var afterUninstall: [InstallPlan.Command] { [InstallPlan.Command(["reload"])] }
     var afterRefresh: [InstallPlan.Command] { [InstallPlan.Command(["reload"])] }
 }

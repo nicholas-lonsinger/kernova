@@ -8,7 +8,7 @@ import KernovaAgentInstall
 /// systemd restarts a peer that fails, and one that relaunches by exiting 75 (`RestartForceExitStatus=`),
 /// never one that exits 0, which stays stopped until the next login or boot; `StartLimitIntervalSec=0`
 /// keeps restarts from ever running out. `Type=exec` makes a start fail when the binary cannot be executed,
-/// so the installer's `restart` reports it rather than the restart loop hiding it. The rollback check is
+/// so the installer's start or restart reports it rather than the restart loop hiding it. The rollback check is
 /// `Type=oneshot`, whose start already waits for it to exit. The rollback timer fires every
 /// `UpdateRollbackPolicy.checkIntervalSeconds`, `AccuracySec=1s` because
 /// systemd's default of one minute coarsens it; its service runs only while the core's

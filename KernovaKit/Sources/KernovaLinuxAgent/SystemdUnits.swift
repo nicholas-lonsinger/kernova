@@ -36,7 +36,7 @@ struct SystemdUnits: ServiceDefinitions {
         var commands = [
             InstallPlan.Command(
                 systemctl + ["stop", InstallLayout.rollbackTimerName, InstallLayout.rollbackServiceName],
-                onlyIfPresent: unit(InstallLayout.rollbackTimerName))
+                onlyIf: .present(unit(InstallLayout.rollbackTimerName)))
         ]
         if layout.scope == .system {
             // The account exists before anything is written, so the tree is handed to it as it is made.
@@ -45,15 +45,28 @@ struct SystemdUnits: ServiceDefinitions {
         return commands
     }
 
+    /// The service is restarted, so a reinstall runs the binary it just wrote, and started, so the agent connects
+    /// without a fresh login (or boot). The session service reads the graphical session's environment as it starts,
+    /// from the user manager, which holds it only once the session has reached `graphical-session.target`: before
+    /// that, the install leaves it to the autostart entry, which starts it inside the session.
     var afterInstall: [InstallPlan.Command] {
-        // Started now, so the agent connects without a fresh login (or boot); restarted, so a reinstall runs the
-        // binary it just wrote.
         var commands = [
             InstallPlan.Command(systemctl + ["daemon-reload"]),
             InstallPlan.Command(systemctl + ["enable", "--now", InstallLayout.rollbackTimerName]),
         ]
-        if layout.scope == .system { commands.append(InstallPlan.Command(systemctl + ["enable", layout.serviceName])) }
-        commands.append(InstallPlan.Command(systemctl + ["restart", layout.serviceName]))
+        if layout.scope == .system {
+            commands += [
+                InstallPlan.Command(systemctl + ["enable", layout.serviceName]),
+                InstallPlan.Command(systemctl + ["restart", layout.serviceName]),
+            ]
+        } else {
+            commands += [
+                InstallPlan.Command(systemctl + ["try-restart", layout.serviceName]),
+                InstallPlan.Command(
+                    systemctl + ["start", layout.serviceName],
+                    onlyIf: .succeeds(systemctl + ["is-active", "--quiet", "graphical-session.target"])),
+            ]
+        }
         return commands
     }
 
@@ -63,10 +76,10 @@ struct SystemdUnits: ServiceDefinitions {
         [
             InstallPlan.Command(
                 systemctl + ["disable", "--now", InstallLayout.rollbackTimerName],
-                onlyIfPresent: unit(InstallLayout.rollbackTimerName)),
+                onlyIf: .present(unit(InstallLayout.rollbackTimerName))),
             InstallPlan.Command(
                 systemctl + (layout.scope == .system ? ["disable", "--now"] : ["stop"]) + [layout.serviceName],
-                onlyIfPresent: unit(layout.serviceName)),
+                onlyIf: .present(unit(layout.serviceName))),
         ]
     }
 
