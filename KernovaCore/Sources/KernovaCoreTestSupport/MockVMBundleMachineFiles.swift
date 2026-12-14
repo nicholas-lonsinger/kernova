@@ -28,7 +28,6 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
         var diskSizes: [UUID: VMBundleLayout.DiskSizes] = [:]
         var diskSizeReads = 0
         var snapshotSizes: [UUID: SnapshotSize] = [:]
-        var platformMachineIdentifier: Data?
     }
 
     private let state = Mutex(State())
@@ -64,15 +63,6 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
     var discardedIDs: [UUID] { state.withLock { $0.discardedIDs } }
     var removedDirectoryIDs: [UUID] { state.withLock { $0.removedDirectoryIDs } }
     var sweptStagingBundleURLs: [URL] { state.withLock { $0.sweptStagingBundleURLs } }
-
-    // MARK: - Platform files
-
-    /// Once set, `createMacPlatformFiles` writes `identifier` as the bundle's
-    /// `MachineIdentifier` and answers it, decoding no hardware model — which
-    /// only a restore image can supply.
-    func setPlatformMachineIdentifier(_ identifier: Data?) {
-        state.withLock { $0.platformMachineIdentifier = identifier }
-    }
 
     // MARK: - VMBundleMachineFileWorking
 
@@ -159,12 +149,8 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
         try real.ensureEFIVariableStore(bundleURL: bundleURL)
     }
 
-    func createMacPlatformFiles(bundleURL: URL, hardwareModel: Data) throws -> Data {
-        guard let machineIdentifier = state.withLock({ $0.platformMachineIdentifier }) else {
-            return try real.createMacPlatformFiles(bundleURL: bundleURL, hardwareModel: hardwareModel)
-        }
-        try machineIdentifier.write(to: VMBundleLayout(bundleURL: bundleURL).machineIdentifierURL)
-        return machineIdentifier
+    func createMacAuxiliaryStorage(bundleURL: URL, hardwareModel: Data) throws {
+        try real.createMacAuxiliaryStorage(bundleURL: bundleURL, hardwareModel: hardwareModel)
     }
 
     func createInternalDisk(

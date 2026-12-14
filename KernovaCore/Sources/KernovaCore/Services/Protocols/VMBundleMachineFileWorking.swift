@@ -188,12 +188,8 @@ package protocol VMPlatformFileWriting: Sendable {
     /// Creates the bundle's EFI variable store unless it already holds one.
     func ensureEFIVariableStore(bundleURL: URL) throws
 
-    /// Writes the macOS platform files an install boots from, answering the
-    /// machine identifier the bundle now holds.
-    ///
-    /// `HardwareModel` and `MachineIdentifier` are written only when absent, so
-    /// the guest keeps one identity across install retries; `AuxiliaryStorage`
-    /// is always created afresh for `hardwareModel`, since it carries the
-    /// firmware state a fresh install run must match.
-    func createMacPlatformFiles(bundleURL: URL, hardwareModel: Data) throws -> Data
+    /// Creates the macOS auxiliary storage an install boots from, over any an
+    /// earlier attempt left: it carries the firmware state, which a fresh
+    /// install run must match to `hardwareModel`.
+    func createMacAuxiliaryStorage(bundleURL: URL, hardwareModel: Data) throws
 }

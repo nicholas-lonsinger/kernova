@@ -27,9 +27,6 @@ struct VMBundleMachineFilesTests {
         let layout = VMBundleLayout(bundleURL: bundleURL)
 
         try Data("main-disk".utf8).write(to: layout.diskImageURL)
-        // Identity files a revert must never write back.
-        try Data("hardware".utf8).write(to: layout.hardwareModelURL)
-        try Data("machine".utf8).write(to: layout.machineIdentifierURL)
         if includeAuxiliaryStorage {
             try Data("aux".utf8).write(to: layout.auxiliaryStorageURL)
         }

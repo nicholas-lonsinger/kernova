@@ -19,26 +19,17 @@ package struct VirtualizationPlatformFiles: VMPlatformFileWriting {
             "Created the EFI variable store in '\(bundleURL.lastPathComponent, privacy: .public)'")
     }
 
-    package func createMacPlatformFiles(bundleURL: URL, hardwareModel: Data) throws -> Data {
+    package func createMacAuxiliaryStorage(bundleURL: URL, hardwareModel: Data) throws {
         guard let model = VZMacHardwareModel(dataRepresentation: hardwareModel) else {
             throw ConfigurationBuilderError.invalidHardwareModel
-        }
-        let layout = VMBundleLayout(bundleURL: bundleURL)
-        let manager = FileManager.default
-        if !manager.fileExists(atPath: layout.hardwareModelURL.path(percentEncoded: false)) {
-            try hardwareModel.write(to: layout.hardwareModelURL)
-        }
-        if !manager.fileExists(atPath: layout.machineIdentifierURL.path(percentEncoded: false)) {
-            try VZMacMachineIdentifier().dataRepresentation.write(to: layout.machineIdentifierURL)
         }
         // Without `.allowOverwrite`, a second Start after an install that got past
         // setup but didn't finish throws "File exists" before the installer runs.
         _ = try VZMacAuxiliaryStorage(
-            creatingStorageAt: layout.auxiliaryStorageURL, hardwareModel: model,
+            creatingStorageAt: VMBundleLayout(bundleURL: bundleURL).auxiliaryStorageURL, hardwareModel: model,
             options: [.allowOverwrite])
         Self.logger.log(
             .info,
-            "Created platform files in '\(bundleURL.lastPathComponent, privacy: .public)'")
-        return try Data(contentsOf: layout.machineIdentifierURL)
+            "Created the auxiliary storage in '\(bundleURL.lastPathComponent, privacy: .public)'")
     }
 }

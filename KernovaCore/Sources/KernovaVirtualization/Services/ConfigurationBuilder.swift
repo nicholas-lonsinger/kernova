@@ -141,29 +141,21 @@ struct ConfigurationBuilder: Sendable {
 
         platform.auxiliaryStorage = VZMacAuxiliaryStorage(url: layout.auxiliaryStorageURL)
 
-        if let modelData = config.hardwareModelData,
-            let hardwareModel = VZMacHardwareModel(dataRepresentation: modelData)
-        {
-            platform.hardwareModel = hardwareModel
-        } else {
-            let modelData = try Data(contentsOf: layout.hardwareModelURL)
-            guard let hardwareModel = VZMacHardwareModel(dataRepresentation: modelData) else {
-                throw ConfigurationBuilderError.invalidHardwareModel
-            }
-            platform.hardwareModel = hardwareModel
+        guard let modelData = config.hardwareModelData else {
+            throw ConfigurationBuilderError.missingHardwareModel
         }
+        guard let hardwareModel = VZMacHardwareModel(dataRepresentation: modelData) else {
+            throw ConfigurationBuilderError.invalidHardwareModel
+        }
+        platform.hardwareModel = hardwareModel
 
-        if let idData = config.machineIdentifierData,
-            let machineID = VZMacMachineIdentifier(dataRepresentation: idData)
-        {
-            platform.machineIdentifier = machineID
-        } else {
-            let idData = try Data(contentsOf: layout.machineIdentifierURL)
-            guard let machineID = VZMacMachineIdentifier(dataRepresentation: idData) else {
-                throw ConfigurationBuilderError.invalidMachineIdentifier
-            }
-            platform.machineIdentifier = machineID
+        guard let idData = config.machineIdentifierData else {
+            throw ConfigurationBuilderError.missingMachineIdentifier
         }
+        guard let machineID = VZMacMachineIdentifier(dataRepresentation: idData) else {
+            throw ConfigurationBuilderError.invalidMachineIdentifier
+        }
+        platform.machineIdentifier = machineID
 
         vzConfig.platform = platform
         vzConfig.bootLoader = VZMacOSBootLoader()

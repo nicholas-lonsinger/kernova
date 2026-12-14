@@ -10,8 +10,8 @@ package protocol VirtualizationHostProviding: Sendable {
     /// The CPU and memory bounds every guest on this Mac is held to.
     var resourceLimits: VMResourceLimits { get }
 
-    /// A fresh macOS guest machine identifier, as the bundle and
-    /// ``VMConfiguration/machineIdentifierData`` store it.
+    /// A fresh macOS guest machine identifier, as
+    /// ``VMConfiguration/machineIdentifierData`` stores it.
     func makeMacMachineIdentifier() -> Data
 
     /// A fresh EFI and Linux-kernel guest machine identifier, as

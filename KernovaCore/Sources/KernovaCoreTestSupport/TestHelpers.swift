@@ -708,17 +708,6 @@ func waitForChange(
     }
 }
 
-/// Records that a `withObservationTracking` `onChange` fired, from the
-/// `@Sendable` closure the API hands it — which no actor-isolated state can be
-/// written from.
-final class ObservationFireRecorder: Sendable {
-    private let fired = Mutex(false)
-
-    var didFire: Bool { fired.withLock { $0 } }
-
-    func record() { fired.withLock { $0 = true } }
-}
-
 extension VMMemorySize {
     /// This size grown by `gibibytes`.
     func adding(gibibytes: UInt32) -> VMMemorySize {

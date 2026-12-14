@@ -585,20 +585,10 @@ package final class VMInstance {
 
     // MARK: - Machine Identity
 
-    /// The macOS machine identifier this VM boots with — the configuration field
-    /// when set, otherwise the bundle's identifier file.
-    ///
-    /// The fallback mirrors `ConfigurationBuilder`, which reads the file when
-    /// the configuration carries no identifier, so a bundle holding its identity
-    /// only on disk compares equal to one holding it in the configuration.
-    var effectiveMachineIdentifierData: Data? {
-        configuration.machineIdentifierData ?? bundle.machineIdentifierFile
-    }
-
     /// The machine identifier this VM boots with, `nil` while it has none.
     package var machineIdentity: MachineIdentity? {
         switch configuration.guestOS {
-        case .macOS: effectiveMachineIdentifierData.map(MachineIdentity.mac)
+        case .macOS: configuration.machineIdentifierData.map(MachineIdentity.mac)
         case .linux: configuration.genericMachineIdentifierData.map(MachineIdentity.generic)
         }
     }

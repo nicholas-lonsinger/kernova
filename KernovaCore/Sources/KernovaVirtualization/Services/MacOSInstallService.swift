@@ -53,16 +53,18 @@ package final class MacOSInstallService {
         }
 
         let hardwareModelData = supportedConfig.hardwareModel.dataRepresentation
-        let machineIDData = try await context.operation.bundle.createMacPlatformFiles(
-            hardwareModel: hardwareModelData)
-        // The install stops unless the identity lands: the build below prefers
-        // the configuration's hardware model over the bundle's file, which
-        // `createMacPlatformFiles` writes only when absent, so a model an
-        // earlier attempt recorded would stand in for this image's.
+        let freshMachineIdentifier = VZMacMachineIdentifier().dataRepresentation
+        // The configuration is the one store of the guest's identity, and the
+        // write applies to what `config.json` holds: an identifier an earlier
+        // attempt persisted is kept, so a retry boots as the same machine,
+        // while the model is always this image's. The install stops unless the
+        // write lands, so nothing below — the installer's first boot included —
+        // runs as an identity that is not on disk.
         try context.operation.permit.updateConfiguration {
             $0.hardwareModelData = hardwareModelData
-            $0.machineIdentifierData = machineIDData
+            $0.machineIdentifierData = $0.machineIdentifierData ?? freshMachineIdentifier
         }.get()
+        try await context.operation.bundle.createMacAuxiliaryStorage(hardwareModel: hardwareModelData)
 
         let attempt = instance.beginSessionContext(context, bootedWithoutAgents: true)
         let result = try await configBuilder.build(

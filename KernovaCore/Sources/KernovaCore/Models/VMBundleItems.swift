@@ -11,10 +11,7 @@ package enum VMBundleItems {
     /// Every bundle file the saved state restores onto: the disks the guest
     /// boots and stores data on, the firmware state VZ mutates
     /// (`AuxiliaryStorage` on macOS, `EFIVariableStore` on EFI Linux), and the
-    /// VM's copies of the guest-agent installer disks (`GuestAgentDisk`). The
-    /// bundle's identity files (`HardwareModel`, `MachineIdentifier`) are
-    /// absent — they never change, and a revert must not hand the VM a
-    /// different identity.
+    /// VM's copies of the guest-agent installer disks (`GuestAgentDisk`).
     ///
     /// External disks are not captured: they are user-owned files outside the
     /// bundle, and copying them would double storage the user placed elsewhere
