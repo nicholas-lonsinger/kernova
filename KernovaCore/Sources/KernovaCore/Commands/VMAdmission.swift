@@ -221,7 +221,8 @@ package enum VMAdmission {
         case .affordance(let affordance):
             switch affordance {
             case .guestAgentDisk: return true
-            case .inspect, .display, .externalDisplay, .clipboard, .guestAgentStatus: return false
+            case .inspect, .display, .externalDisplay, .detachedDisplay, .clipboard, .guestAgentStatus:
+                return false
             }
         case .resume:
             return lifecycle.sessionID == nil
@@ -681,12 +682,13 @@ package enum VMAdmission {
 
     /// Affordances read what holds for the VM now rather than taking
     /// admission — whatever operation holds it, so none is ever busy: the
-    /// display while one is shown; popping it out while a session's display
-    /// is; the clipboard while the guest runs; the agents' status while the
-    /// session reaches them; and the installer disk as the hot-plug edit it
-    /// is, on such a session.
+    /// display while one is shown; opening a display window while a session's
+    /// display is; acting on a display that is already out of the main window
+    /// while the VM is in the library; the clipboard while the guest runs; the
+    /// agents' status while the session reaches them; and the installer disk
+    /// as the hot-plug edit it is, on such a session.
     ///
-    /// The display and popping it out read whether a display is shown
+    /// The display and opening a window for it read whether a display is shown
     /// (``VMLifecycle/hasActiveDisplay``): what they act on is that display.
     private static func decideAffordance(
         _ affordance: VMAffordance, lifecycle: VMLifecycle, facts: Facts, posture: Posture
@@ -701,6 +703,10 @@ package enum VMAdmission {
             admitted = lifecycle.hasActiveDisplay
         case .externalDisplay:
             admitted = hasSession && lifecycle.hasActiveDisplay
+        case .detachedDisplay:
+            // The display is already out of the main window: acting on it asks
+            // nothing of a VM that cannot host one.
+            admitted = true
         case .clipboard:
             // A paused guest answers nothing until it resumes.
             admitted = lifecycle.guestRuns
@@ -759,8 +765,12 @@ package enum VMAffordance: Sendable, Equatable {
     case inspect
     /// Open the display, or toggle the settings pane over it.
     case display
-    /// Pop out, or go fullscreen.
+    /// Open a display window: pop out, or go fullscreen from a display with
+    /// no window.
     case externalDisplay
+    /// Act on a display that is not inline: pop it back in, or take its window
+    /// in or out of fullscreen.
+    case detachedDisplay
     /// Copy one clipboard to the other: a guest whose agent carries the
     /// clipboard, running.
     case clipboard

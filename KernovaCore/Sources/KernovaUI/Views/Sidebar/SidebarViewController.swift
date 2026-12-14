@@ -1025,10 +1025,12 @@ extension SidebarViewController {
         }
 
         // Display
-        if viewModel.menuPresentation(of: .togglePopOut, on: instance).isApplicable {
+        let displayCommands = [VMCommand.togglePopOut, .toggleFullscreen].filter {
+            viewModel.menuPresentation(of: $0, on: instance).isApplicable
+        }
+        if !displayCommands.isEmpty {
             menu.addItem(.separator())
-            menu.addItem(item(.togglePopOut, for: instance))
-            menu.addItem(item(.toggleFullscreen, for: instance))
+            for command in displayCommands { menu.addItem(item(command, for: instance)) }
         }
 
         // Folders

@@ -53,6 +53,14 @@ package enum VMDisplayPlacement {
         case popOut
     }
 
+    /// What "Fullscreen Display" does, given the VM's current placement.
+    package enum FullscreenAction: Equatable {
+        /// A window is open: enter or leave fullscreen in it.
+        case toggleInWindow
+        /// There is no window: open one in fullscreen.
+        case openWindow
+    }
+
     /// How a display window goes on screen.
     package enum WindowShow: Equatable {
         /// Key and frontmost, in fullscreen when asked for it.
@@ -77,6 +85,11 @@ package enum VMDisplayPlacement {
     package static func popOutAction(hasWindow: Bool, mode: VMDisplayMode) -> PopOutAction {
         if hasWindow { return .closeWindowForPopIn }
         return mode == .hidden ? .popInFromHeadless : .popOut
+    }
+
+    /// Decides what "Fullscreen Display" does for a VM.
+    package static func fullscreenAction(hasWindow: Bool) -> FullscreenAction {
+        hasWindow ? .toggleInWindow : .openWindow
     }
 
     /// Decides where a transition leaves the display, and what the app owes

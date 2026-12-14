@@ -162,19 +162,6 @@ private struct Reading {
             title: title, toolTip: toolTip, symbol: symbol, paletteLabel: paletteLabel,
             isEnabled: isAvailable(capability), isApplicable: isApplicable(capability))
     }
-
-    /// Whether a display command can be invoked from `surface`: a display
-    /// window and the placeholder standing in for one are the display itself,
-    /// so their commands stay live through the transitional states that make an
-    /// external display unusable from the library window, which every other
-    /// surface reads the capability for.
-    func displayCommandIsAvailable(_ capability: VMCapability, on surface: VMCommandSurface) -> Bool {
-        guard hasVM else { return false }
-        switch surface {
-        case .displayWindowToolbar, .displayPlaceholder: return true
-        case .libraryToolbar, .menu: return isAvailable(capability)
-        }
-    }
 }
 
 // MARK: - Menu
@@ -225,13 +212,11 @@ extension VMCommand {
             // display has no window but still pops back *in*.
             return VMCommandPresentation(
                 title: r.instance?.isDisplayDetached == true ? "Pop In Display" : "Pop Out Display",
-                isEnabled: r.displayCommandIsAvailable(.togglePopOut, on: .menu),
-                isApplicable: r.isApplicable(.togglePopOut))
+                isEnabled: r.isAvailable(.togglePopOut), isApplicable: r.isApplicable(.togglePopOut))
         case .toggleFullscreen:
             return VMCommandPresentation(
                 title: r.instance?.isInFullscreen == true ? "Exit Fullscreen Display" : "Fullscreen Display",
-                isEnabled: r.displayCommandIsAvailable(.toggleFullscreen, on: .menu),
-                isApplicable: r.isApplicable(.togglePopOut))
+                isEnabled: r.isAvailable(.toggleFullscreen), isApplicable: r.isApplicable(.toggleFullscreen))
         case .rename:
             return VMCommandPresentation(
                 title: AppCommandTitle.rename, isEnabled: r.isAvailable(.rename), isApplicable: r.hasVM)
@@ -386,16 +371,15 @@ extension VMCommand {
             return VMCommandPresentation(
                 title: isDetached ? "Pop In" : "Pop Out", toolTip: isDetached ? ToolTip.popIn : ToolTip.popOut,
                 symbol: isDetached ? "pip.enter" : "pip.exit", paletteLabel: "Pop Out",
-                isEnabled: r.displayCommandIsAvailable(.togglePopOut, on: surface),
-                isApplicable: r.isApplicable(.togglePopOut))
+                isEnabled: r.isAvailable(.togglePopOut), isApplicable: r.isApplicable(.togglePopOut))
         case .toggleFullscreen:
             let isInFullscreen = r.instance?.isInFullscreen == true
             return VMCommandPresentation(
                 title: isInFullscreen ? "Exit Fullscreen" : "Fullscreen",
                 toolTip: isInFullscreen ? ToolTip.exitFullscreen : ToolTip.fullscreen,
                 symbol: isInFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                paletteLabel: "Fullscreen", isEnabled: r.displayCommandIsAvailable(.toggleFullscreen, on: surface),
-                isApplicable: r.isApplicable(.togglePopOut))
+                paletteLabel: "Fullscreen", isEnabled: r.isAvailable(.toggleFullscreen),
+                isApplicable: r.isApplicable(.toggleFullscreen))
         case .showDisplayWindow:
             return surface == .displayPlaceholder
                 ? VMCommandPresentation(title: "Show Display", isEnabled: r.hasVM, isApplicable: r.hasVM) : nil

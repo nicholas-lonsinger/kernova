@@ -24,6 +24,14 @@ package enum VMDisplayMode: Sendable {
     /// keeps running headless. `displayPreference` is retained so the next
     /// reopen uses the previous style.
     case hidden
+
+    /// Whether a display window hosts the display.
+    package var hasWindow: Bool {
+        switch self {
+        case .popOut, .fullscreen: true
+        case .inline, .hidden: false
+        }
+    }
 }
 
 /// Which inline detail pane the user has chosen to view for a running VM.

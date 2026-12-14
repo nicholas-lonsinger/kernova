@@ -113,12 +113,14 @@ final class VMDisplayPlacementController {
     }
 
     func toggleFullscreen(for instance: VMInstance) {
-        if let window = windows[instance.instanceID]?.window {
-            focus.toggleFullScreenMode(of: window)
-            return
+        let window = windows[instance.instanceID]?.window
+        switch VMDisplayPlacement.fullscreenAction(hasWindow: window != nil) {
+        case .toggleInWindow:
+            if let window { focus.toggleFullScreenMode(of: window) }
+        case .openWindow:
+            viewModel.recordDisplayPreference(.fullscreen, for: instance)
+            openDisplayWindow(for: instance, show: .front(fullscreen: true))
         }
-        viewModel.recordDisplayPreference(.fullscreen, for: instance)
-        openDisplayWindow(for: instance, show: .front(fullscreen: true))
     }
 
     /// Closes the VM's display window as an explicit Pop In.
