@@ -205,12 +205,12 @@ extension VMInstance {
     }
 
     /// What the stop slot — the toolbar segment and the menu item sharing it —
-    /// performs for a VM, and the words each surface renders it with.
+    /// performs for a VM.
     ///
     /// Resolved by ``VMCapabilityCatalog/stopAction(for:)`` from what the
-    /// catalog answers, so the title, the tooltip and the command the slot
-    /// invokes come from one derivation and a VM is never offered a word its
-    /// state won't honour.
+    /// catalog answers, and worded by ``VMCommand/stop``, so the title, the
+    /// tooltip and the command the slot invokes come from one derivation and a
+    /// VM is never offered a word its state won't honour.
     package enum StopAction {
         /// A live guest, which takes a graceful shutdown request.
         case stop
@@ -220,34 +220,6 @@ extension VMInstance {
         /// baseline — so the slot names the outcome the revert produces rather
         /// than a deletion the VM never performs.
         case revertToBaseline
-
-        /// Menu title; the two confirming variants take the ellipsis.
-        package var menuTitle: String {
-            switch self {
-            case .stop: AppCommandTitle.stop
-            case .discardSavedState: "Discard Saved State…"
-            case .revertToBaseline: "Revert to Baseline…"
-            }
-        }
-
-        /// Toolbar label — the menu title without the trailing ellipsis, which
-        /// is a menu-only convention.
-        package var toolbarLabel: String {
-            switch self {
-            case .stop: AppCommandTitle.stop
-            case .discardSavedState: "Discard Saved State"
-            case .revertToBaseline: "Revert to Baseline"
-            }
-        }
-
-        /// Toolbar tooltip for the slot while it can be invoked.
-        package var toolTip: String {
-            switch self {
-            case .stop: "Stop the virtual machine"
-            case .discardSavedState: "Discard the virtual machine's saved state"
-            case .revertToBaseline: "Return the virtual machine to its baseline snapshot"
-            }
-        }
     }
 
     /// How a menu offers Cancel Restart for a VM owing a restart

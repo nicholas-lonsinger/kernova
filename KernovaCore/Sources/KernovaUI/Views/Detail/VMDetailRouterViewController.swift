@@ -31,7 +31,7 @@ final class VMDetailRouterViewController: NSViewController {
         instance: instance, viewModel: viewModel, isReadOnly: false,
         bridgedInterfaces: viewModel.library.bridgedInterfaces)
     private lazy var placeholderVC = DetailStatusPlaceholderViewController()
-    private lazy var displayVC = VMDisplayPlaceholderContentViewController(instance: instance)
+    private lazy var displayVC = VMDisplayPlaceholderContentViewController(instance: instance, viewModel: viewModel)
 
     init(instance: VMInstance, viewModel: VMLibraryViewModel) {
         self.instance = instance

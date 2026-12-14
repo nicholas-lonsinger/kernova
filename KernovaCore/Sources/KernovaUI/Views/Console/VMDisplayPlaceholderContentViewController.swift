@@ -12,6 +12,7 @@ import KernovaLogging
 @MainActor
 final class VMDisplayPlaceholderContentViewController: NSViewController {
     private var instance: VMInstance
+    private let viewModel: VMLibraryViewModel
     private let emptyState = DisplayPlaceholderEmptyStateView()
     private var observation: ObservationLoop?
 
@@ -19,8 +20,9 @@ final class VMDisplayPlaceholderContentViewController: NSViewController {
         subsystem: "app.kernova", category: "VMDisplayPlaceholderVC"
     )
 
-    init(instance: VMInstance) {
+    init(instance: VMInstance, viewModel: VMLibraryViewModel) {
         self.instance = instance
+        self.viewModel = viewModel
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -38,6 +40,10 @@ final class VMDisplayPlaceholderContentViewController: NSViewController {
         container.wantsLayer = true
 
         emptyState.translatesAutoresizingMaskIntoConstraints = false
+        emptyState.onAction = { [weak self] command in
+            guard let self else { return }
+            VMCommandInvocation(command, .vm(self.instance)).send()
+        }
         container.addSubview(emptyState)
         NSLayoutConstraint.activate([
             emptyState.centerXAnchor.constraint(equalTo: container.centerXAnchor),
@@ -82,8 +88,11 @@ final class VMDisplayPlaceholderContentViewController: NSViewController {
 
     private func observeInstance() {
         observation = observeRecurring(
-            // The answer itself, so the read set is whatever it reads.
-            track: { [weak self] in _ = self?.consoleState() },
+            // The answers themselves, so the read set is whatever they read.
+            track: { [weak self] in
+                guard let self else { return }
+                _ = actions(for: consoleState())
+            },
             apply: { [weak self] in
                 self?.apply()
             }
@@ -115,6 +124,21 @@ final class VMDisplayPlaceholderContentViewController: NSViewController {
         }
     }
 
+    /// The buttons the placeholder shows in `state`, each named and enabled by its command's presentation.
+    private func actions(for state: ConsoleState) -> [DisplayPlaceholderEmptyStateView.Action] {
+        let commands: [VMCommand] =
+            switch state {
+            case .fullscreen: [.showDisplayWindow, .toggleFullscreen]
+            case .poppedOut, .displayClosed: [.showDisplayWindow, .togglePopOut]
+            case .suspended, .live, .noDisplay: []
+            }
+        return commands.compactMap { command in
+            viewModel.presentation(of: command, on: instance, surface: .displayPlaceholder).map {
+                DisplayPlaceholderEmptyStateView.Action(command: command, title: $0.title, isEnabled: $0.isEnabled)
+            }
+        }
+    }
+
     private func apply() {
         let state = consoleState()
         // Paint black only for `.live`, which sits underneath the VM display
@@ -130,16 +154,7 @@ final class VMDisplayPlaceholderContentViewController: NSViewController {
                 symbolName: "arrow.up.left.and.arrow.down.right",
                 title: "Fullscreen",
                 description: nil,
-                actions: [
-                    DisplayPlaceholderEmptyStateView.Action(
-                        title: "Show Display",
-                        selector: #selector(AppDelegate.showDisplayWindow(_:))
-                    ),
-                    DisplayPlaceholderEmptyStateView.Action(
-                        title: "Exit Fullscreen",
-                        selector: #selector(AppDelegate.toggleFullscreen(_:))
-                    ),
-                ]
+                actions: actions(for: state)
             )
         case .poppedOut:
             emptyState.isHidden = false
@@ -147,16 +162,7 @@ final class VMDisplayPlaceholderContentViewController: NSViewController {
                 symbolName: "pip.exit",
                 title: "Popped Out",
                 description: nil,
-                actions: [
-                    DisplayPlaceholderEmptyStateView.Action(
-                        title: "Show Display",
-                        selector: #selector(AppDelegate.showDisplayWindow(_:))
-                    ),
-                    DisplayPlaceholderEmptyStateView.Action(
-                        title: "Pop In",
-                        selector: #selector(AppDelegate.togglePopOut(_:))
-                    ),
-                ]
+                actions: actions(for: state)
             )
         case .displayClosed:
             emptyState.isHidden = false
@@ -164,16 +170,7 @@ final class VMDisplayPlaceholderContentViewController: NSViewController {
                 symbolName: "eye.slash",
                 title: "Display Closed",
                 description: "The virtual machine is still running.",
-                actions: [
-                    DisplayPlaceholderEmptyStateView.Action(
-                        title: "Show Display",
-                        selector: #selector(AppDelegate.showDisplayWindow(_:))
-                    ),
-                    DisplayPlaceholderEmptyStateView.Action(
-                        title: "Pop In",
-                        selector: #selector(AppDelegate.togglePopOut(_:))
-                    ),
-                ]
+                actions: actions(for: state)
             )
         case .suspended:
             emptyState.isHidden = false
@@ -202,14 +199,17 @@ final class VMDisplayPlaceholderContentViewController: NSViewController {
 /// AppKit empty-state placeholder: a centered SF Symbol, title, an optional
 /// description, and an optional row of action buttons.
 ///
-/// Action buttons use `target = nil` so `NSControl`'s built-in responder-chain
-/// dispatch routes through `NSApp` to the configured selector.
+/// Each action button reports its command through ``onAction``.
 @MainActor
 private final class DisplayPlaceholderEmptyStateView: NSView {
     struct Action: Equatable {
+        let command: VMCommand
         let title: String
-        let selector: Selector
+        let isEnabled: Bool
     }
+
+    /// Called with the command of the button pressed.
+    var onAction: ((VMCommand) -> Void)?
 
     private let imageView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
@@ -295,8 +295,10 @@ private final class DisplayPlaceholderEmptyStateView: NSView {
         guard renderedActions != actions else { return }
         renderedActions = actions
         buttonRow.setViews(
-            actions.map { action in
-                let button = NSButton(title: action.title, target: nil, action: action.selector)
+            actions.enumerated().map { index, action in
+                let button = NSButton(title: action.title, target: self, action: #selector(actionPressed(_:)))
+                button.tag = index
+                button.isEnabled = action.isEnabled
                 button.bezelStyle = .push
                 button.controlSize = .regular
                 return button
@@ -304,5 +306,10 @@ private final class DisplayPlaceholderEmptyStateView: NSView {
             in: .center
         )
         buttonRow.isHidden = actions.isEmpty
+    }
+
+    @objc private func actionPressed(_ sender: NSButton) {
+        guard let actions = renderedActions, actions.indices.contains(sender.tag) else { return }
+        onAction?(actions[sender.tag].command)
     }
 }

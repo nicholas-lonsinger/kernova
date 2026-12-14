@@ -170,6 +170,7 @@ final class VMDisplayPlacementController {
         let controller = VMDisplayWindowController(
             instance: instance,
             capabilities: viewModel.capabilities,
+            preferences: viewModel.preferences,
             stage: stage,
             onResume: { [weak self] in
                 guard let self else { return }

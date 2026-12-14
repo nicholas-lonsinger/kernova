@@ -17,6 +17,14 @@ package enum ReservedShortcut: String, CaseIterable, Sendable {
         }
     }
 
+    /// The command the shortcut runs.
+    package var command: VMCommand {
+        switch self {
+        case .copyGuestClipboardToMac: .copyGuestClipboardToMac
+        case .copyMacClipboardToGuest: .copyMacClipboardToGuest
+        }
+    }
+
     /// The menu item's key equivalent while the shortcut is on.
     package var keyEquivalent: String {
         switch self {

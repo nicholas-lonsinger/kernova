@@ -288,7 +288,7 @@ package enum SharedDirectoryListEdit: Hashable, Sendable, CaseIterable {
 /// to *enable*, ``accepts(_:on:)`` for what a verb takes when the user commits.
 ///
 /// Headless: it imports no AppKit and holds no titles. What a command is called
-/// belongs to `VMInstance+Display`, and a menu's structure to the menu.
+/// on each surface belongs to ``VMCommand``, and a menu's structure to the menu.
 @MainActor
 package struct VMCapabilityCatalog {
     let library: VMLibrary

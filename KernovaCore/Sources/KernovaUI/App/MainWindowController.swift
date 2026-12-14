@@ -32,13 +32,6 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     private static let toolbarNewVM = NSToolbarItem.Identifier("newVM")
     private static let toolbarSearch = NSToolbarItem.Identifier("search")
 
-    // Palette-only items (offered in the customize sheet, not in the default
-    // set). VM-scoped verbs only — app-global commands like "Open VMs Folder"
-    // stay menu-bar-only.
-    private static let toolbarClone = NSToolbarItem.Identifier("cloneVM")
-    private static let toolbarShowInFinder = NSToolbarItem.Identifier("showInFinder")
-    private static let toolbarMoveToTrash = NSToolbarItem.Identifier("moveToTrash")
-
     // MARK: - Init
 
     init(viewModel: VMLibraryViewModel, stage: WindowStage) {
@@ -56,9 +49,13 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
                 popOutID: NSToolbarItem.Identifier("popOut"),
                 fullscreenID: NSToolbarItem.Identifier("fullscreen"),
                 settingsToggleID: NSToolbarItem.Identifier("settingsToggle"),
-                gatesDisplayOnCapability: true
+                cloneID: NSToolbarItem.Identifier("cloneVM"),
+                showInFinderID: NSToolbarItem.Identifier("showInFinder"),
+                moveToTrashID: NSToolbarItem.Identifier("moveToTrash"),
+                surface: .libraryToolbar
             ),
             capabilities: viewModel.capabilities,
+            preferences: viewModel.preferences,
             instanceProvider: { [weak viewModel] in viewModel?.selectedInstance }
         )
 
@@ -330,11 +327,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
             .sidebarTrackingSeparator,
             .space,
             .flexibleSpace,
-        ] + toolbarManager.sharedItemIdentifiers + [
-            Self.toolbarClone,
-            Self.toolbarShowInFinder,
-            Self.toolbarMoveToTrash,
-        ]
+        ] + toolbarManager.itemIdentifiers
     }
 
     func toolbarImmovableItemIdentifiers(_ toolbar: NSToolbar) -> Set<NSToolbarItem.Identifier> {
@@ -407,33 +400,6 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
                 action: #selector(AppDelegate.newVM(_:)),
                 toolTip: "Create a new virtual machine"
             )
-        case Self.toolbarClone:
-            return makeToolbarItem(
-                identifier: itemIdentifier,
-                label: AppCommandTitle.clone,
-                symbol: "plus.square.on.square",
-                action: #selector(AppDelegate.cloneVM(_:)),
-                toolTip: "Clone the selected virtual machine"
-            )
-        case Self.toolbarShowInFinder:
-            return makeToolbarItem(
-                identifier: itemIdentifier,
-                label: AppCommandTitle.showInFinder,
-                // SF Symbols reserves `finder` for referring to the Finder;
-                // AppKit's own reveal image (`NSRevealFreestanding`) is a
-                // magnifying glass, which Search shows.
-                symbol: "finder",
-                action: #selector(AppDelegate.showVMInFinder(_:)),
-                toolTip: "Reveal the virtual machine bundle in Finder"
-            )
-        case Self.toolbarMoveToTrash:
-            return makeToolbarItem(
-                identifier: itemIdentifier,
-                label: AppCommandTitle.moveToTrash,
-                symbol: "trash",
-                action: #selector(AppDelegate.deleteVM(_:)),
-                toolTip: "Move the selected virtual machine to the Trash"
-            )
         default:
             return nil
         }
@@ -455,40 +421,6 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         item.toolTip = toolTip
         item.isBordered = true
         return item
-    }
-}
-
-// MARK: - NSToolbarItemValidation
-
-extension MainWindowController: NSToolbarItemValidation {
-    /// The palette-only items take their predicates from ``VMCapabilityCatalog``,
-    /// the one the menu bar and the sidebar read too.
-    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
-        let instance = viewModel.selectedInstance
-        let capabilities = viewModel.capabilities
-
-        switch item.itemIdentifier {
-        case Self.toolbarNewVM, Self.toolbarSearch:
-            return true
-        case Self.toolbarShowInFinder:
-            return instance.map { capabilities.isAvailable(.showInFinder, on: $0) } ?? false
-        case Self.toolbarClone:
-            return instance.map { capabilities.isAvailable(.clone, on: $0) } ?? false
-        case Self.toolbarMoveToTrash:
-            return instance.map { capabilities.isAvailable(.delete, on: $0) } ?? false
-        default:
-            guard instance != nil else { return false }
-
-            if toolbarManager.sharedItemIdentifiers.contains(item.itemIdentifier) {
-                // Group subitems are enabled/disabled directly in updateToolbarItems()
-                return true
-            }
-
-            Self.logger.log(
-                .debug,
-                "validateToolbarItem: unrecognized identifier '\(item.itemIdentifier.rawValue, privacy: .public)'")
-            return true
-        }
     }
 }
 

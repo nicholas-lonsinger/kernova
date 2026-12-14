@@ -39,8 +39,8 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "VMDisplayWindowController")
 
     init(
-        instance: VMInstance, capabilities: VMCapabilityCatalog, stage: WindowStage,
-        onResume: @escaping () -> Void
+        instance: VMInstance, capabilities: VMCapabilityCatalog, preferences: AppPreferences,
+        stage: WindowStage, onResume: @escaping () -> Void
     ) {
         self.instance = instance
         self.toolbarManager = VMToolbarManager(
@@ -50,17 +50,19 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
                 restartAnywayID: NSToolbarItem.Identifier("displayRestartAnyway"),
                 saveStateID: NSToolbarItem.Identifier("displaySaveState"),
                 takeSnapshotID: NSToolbarItem.Identifier("displayTakeSnapshot"),
-                // Target this window's VM: the nil-target actions resolve through
-                // `MainMenuController.activeInstance`, which answers the key display window's VM.
                 copyToMacID: NSToolbarItem.Identifier("displayCopyToMac"),
                 copyToGuestID: NSToolbarItem.Identifier("displayCopyToGuest"),
                 transfersID: NSToolbarItem.Identifier("displayTransfers"),
                 popOutID: NSToolbarItem.Identifier("displayPopOut"),
                 fullscreenID: NSToolbarItem.Identifier("displayFullscreen"),
                 settingsToggleID: nil,
-                gatesDisplayOnCapability: false
+                cloneID: nil,
+                showInFinderID: nil,
+                moveToTrashID: nil,
+                surface: .displayWindowToolbar
             ),
             capabilities: capabilities,
+            preferences: preferences,
             instanceProvider: { [weak instance] in instance }
         )
 
@@ -235,7 +237,7 @@ extension VMDisplayWindowController: NSToolbarDelegate {
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.space, .flexibleSpace] + toolbarManager.sharedItemIdentifiers
+        [.space, .flexibleSpace] + toolbarManager.itemIdentifiers
     }
 
     func toolbarWillAddItem(_ notification: Notification) {

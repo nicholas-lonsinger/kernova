@@ -5,14 +5,6 @@ extension ReservedShortcut {
     /// The modifiers every reserved shortcut is held with.
     static let modifierMask: NSEvent.ModifierFlags = [.control, .shift, .command]
 
-    /// The action of the menu item the shortcut belongs to.
-    @MainActor var action: Selector {
-        switch self {
-        case .copyGuestClipboardToMac: #selector(AppDelegate.copyGuestClipboardToMac(_:))
-        case .copyMacClipboardToGuest: #selector(AppDelegate.copyMacClipboardToGuest(_:))
-        }
-    }
-
     /// The shortcut as a menu shows it, such as "⌃⇧⌘C".
     var displayString: String {
         "⌃⇧⌘" + keyEquivalent.uppercased()
@@ -32,9 +24,14 @@ extension ReservedShortcut {
         self = shortcut
     }
 
+    /// Whether `item` carries this shortcut's command.
+    private func belongs(to item: NSMenuItem) -> Bool {
+        (item.representedObject as? VMCommandInvocation)?.command == command
+    }
+
     /// Whether `item` is this shortcut's menu item and shows it.
     @MainActor func isShown(on item: NSMenuItem) -> Bool {
-        item.action == action && item.keyEquivalent == keyEquivalent
+        belongs(to: item) && item.keyEquivalent == keyEquivalent
             && item.keyEquivalentModifierMask == Self.modifierMask
     }
 
@@ -42,7 +39,7 @@ extension ReservedShortcut {
     /// on the items of the shortcuts in `disabled`, which show none.
     @MainActor static func apply(in menu: NSMenu, disabled: Set<ReservedShortcut>) {
         for item in menu.items {
-            guard let shortcut = allCases.first(where: { $0.action == item.action }) else { continue }
+            guard let shortcut = allCases.first(where: { $0.belongs(to: item) }) else { continue }
             let isOn = !disabled.contains(shortcut)
             item.keyEquivalent = isOn ? shortcut.keyEquivalent : ""
             item.keyEquivalentModifierMask = isOn ? modifierMask : []

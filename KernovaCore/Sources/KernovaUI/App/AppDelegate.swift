@@ -16,6 +16,9 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
     /// menu-item validation. Strongly held: `NSMenu.delegate` is weak, and this
     /// is the delegate of every menu whose opening it answers for.
     private let mainMenu: MainMenuController
+    /// The one owner that validates and performs every VM command, whichever
+    /// surface offers it.
+    private let commands: VMCommandController
     /// The one owner of what the process is when no window is on screen, and of
     /// what a launch, a reopen and a summon do to it.
     private let lifecycle: AppResidencyController
@@ -48,14 +51,6 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
 
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "AppDelegate")
 
-    /// The VM a menu action acts on with no sender, as the menu bar's validation
-    /// resolves it (``MainMenuController/activeInstance``).
-    private var activeInstance: VMInstance? { mainMenu.activeInstance }
-
-    /// The VM a nil-target action acts on, as the menu bar's validation
-    /// resolves it (``MainMenuController/target(of:)``).
-    private func target(of sender: Any?) -> VMInstance? { mainMenu.target(of: sender) }
-
     /// Builds the app's owners over `viewModel`, the library the entry point
     /// (`KernovaApp`) built over the production services.
     package init(
@@ -79,6 +74,7 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
             viewModel: viewModel, windows: windows, heldAlerts: alerts.held, focus: focus)
         self.lifecycle = lifecycle
         self.mainMenu = MainMenuController(viewModel: viewModel, windows: windows)
+        self.commands = VMCommandController(viewModel: viewModel, windows: windows)
         self.termination = AppTerminationController(viewModel: viewModel, residency: lifecycle)
 
         super.init()
@@ -331,193 +327,25 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
         windows.showSettings()
     }
 
-    // MARK: - VM Actions
-
-    @objc func startVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        Task { await viewModel.start(instance) }
-    }
-
-    @objc func startVMInRecovery(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        viewModel.requestStartInRecovery(instance)
-    }
-
-    @objc func pauseVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        Task { await viewModel.pause(instance) }
-    }
-
-    @objc func resumeVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        Task { await viewModel.resume(instance) }
-    }
-
-    /// One call for every state the stop slot stands for: the consent a
-    /// suspended VM's discard needs arrives as the verb's own refusal, which
-    /// raises the sheet.
-    @objc func stopVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        Task { await viewModel.stop(instance) }
-    }
-
-    @objc func restartVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        Task { await viewModel.restart(instance) }
-    }
-
-    @objc func cancelRestartVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        Task { await viewModel.cancelRestart(instance) }
-    }
-
-    @objc func forceStopVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        viewModel.requestForceStop(instance)
-    }
-
-    @objc func stopAnywayVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        Task { await viewModel.stopAnyway(instance) }
-    }
-
-    @objc func restartAnywayVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        Task { await viewModel.restartAnyway(instance) }
-    }
-
-    @objc func forceRestartVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        Task { await viewModel.forceRestart(instance) }
-    }
-
-    @objc func saveVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        Task { await viewModel.save(instance) }
-    }
-
-    @objc func takeSnapshot(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        viewModel.requestTakeSnapshot(instance)
-    }
-
-    /// Reverts to the snapshot the sending "Revert to Snapshot" item names.
-    @objc func revertToSnapshot(_ sender: Any?) {
-        guard let ref = (sender as? NSMenuItem)?.representedObject as? SnapshotMenuRef else {
-            return
-        }
-        viewModel.requestRevert(ref.instance, to: ref.snapshot)
-    }
-
-    @objc func attachUSBAccessory(_ sender: Any?) {
-        guard let ref = (sender as? NSMenuItem)?.representedObject as? USBAccessoryMenuRef else {
-            return
-        }
-        viewModel.attachUSBAccessory(ref.registryID, to: ref.instance)
-    }
-
-    @objc func detachUSBAccessory(_ sender: Any?) {
-        guard let ref = (sender as? NSMenuItem)?.representedObject as? USBAccessoryMenuRef,
-            let deviceID = ref.deviceID
-        else { return }
-        viewModel.detachUSBAccessory(deviceID: deviceID, from: ref.instance)
-    }
-
-    @objc func toggleSettingsPane(_ sender: Any?) {
-        guard let instance = activeInstance,
-            viewModel.capabilities.isAvailable(.toggleSettingsPane, on: instance)
-        else { return }
-        instance.detailPaneMode = instance.detailPaneMode == .settings ? .display : .settings
-    }
-
-    @objc func renameVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        windows.showLibrary(bringToFront: true)
-        windows.revealLibrarySidebar()
-        viewModel.renameVMInSidebar(instance)
-    }
-
     @objc func findVM(_ sender: Any?) {
         windows.focusLibrarySearch()
     }
 
-    @objc func cloneVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        viewModel.cloneVM(instance)
-    }
+    // MARK: - VM Commands
 
-    @objc func cloneVMAlternate(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        viewModel.cloneVMAsAlternate(instance)
-    }
-
-    @objc func deleteVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        viewModel.requestDelete(instance)
-    }
-
-    @objc func deleteImmediatelyVM(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        viewModel.requestDelete(instance, permanently: true)
-    }
-
-    @objc func showVMInFinder(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        viewModel.showVMInFinder(instance)
-    }
-
-    @objc func copyGuestClipboardToMac(_ sender: Any?) {
-        target(of: sender)?.copyGuestClipboardToMac()
-    }
-
-    @objc func copyMacClipboardToGuest(_ sender: Any?) {
-        target(of: sender)?.copyMacClipboardToGuest()
-    }
-
-    /// Turning passthrough off is immediate; turning it on confirms first, on the working window.
-    @objc func toggleClipboardPassthrough(_ sender: Any?) {
-        guard let instance = target(of: sender) else { return }
-        ConsentedSettingWrite(instance: instance, viewModel: viewModel, refresh: {}).write(
-            VMConfigurationKeyRegistry.clipboardPassthrough.assigning(
-                !instance.configuration.clipboardPassthroughEnabled),
-            confirmingIn: windows.workingWindow)
-    }
-
-    @objc func showGuestAgentStatus(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        windows.showGuestAgentStatus(for: instance)
-    }
-
-    @objc func toggleGuestAgentDisk(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        Task { @MainActor [viewModel] in await viewModel.toggleGuestAgentDisk(on: instance) }
-    }
-
-    // MARK: - Display Window (Pop-Out / Fullscreen)
-
-    @objc func togglePopOut(_ sender: Any?) {
-        guard let instance = target(of: sender) else { return }
-        windows.displayPlacement.togglePopOut(for: instance)
-    }
-
-    /// Brings the VM's display window forward, reopening it (in its persisted
-    /// style) if the user previously closed it while the VM ran headless.
-    @objc func showDisplayWindow(_ sender: Any?) {
-        guard let instance = activeInstance else { return }
-        windows.displayPlacement.showDisplayWindow(for: instance)
-    }
-
-    @objc func toggleFullscreen(_ sender: Any?) {
-        guard let instance = target(of: sender) else { return }
-        windows.displayPlacement.toggleFullscreen(for: instance)
+    /// Performs the ``VMCommandInvocation`` `sender` is or carries: the one
+    /// action every surface's VM command dispatches, nil-target.
+    @objc func performVMCommand(_ sender: Any?) {
+        guard let invocation = VMCommandInvocation(sender: sender) else { return }
+        commands.perform(invocation)
     }
 
     // MARK: - Menu Validation
 
     /// AppKit asks a menu item's *target*, and a nil-target item resolves to
-    /// this delegate — so the answer is forwarded to the menu's own owner.
+    /// this delegate — so the answer is forwarded to the VM commands' owner.
     package func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        mainMenu.validate(menuItem)
+        commands.validate(menuItem)
     }
 }
 
