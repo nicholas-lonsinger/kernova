@@ -15,7 +15,7 @@ import KernovaLogging
 /// `VMLibraryViewModel.applyClipboardPasteLimitChange()`; the host's own checks
 /// read the preference at each paste and need no push.
 @MainActor
-final class ClipboardSettingsViewController: NSViewController, SettingsPaneContent {
+final class ClipboardSettingsViewController: SettingsPaneViewController {
     private static let logger = KernovaLogger(
         subsystem: "app.kernova", category: "ClipboardSettingsViewController")
 
@@ -101,7 +101,7 @@ final class ClipboardSettingsViewController: NSViewController, SettingsPaneConte
         view = SettingsPaneRootView(content: root)
     }
 
-    func refreshContent() {
+    override func refreshContent() {
         refresh()
         publishSettingsPaneSize()
     }

@@ -7,13 +7,14 @@ import KernovaLogging
 ///
 /// App-wide rather than per VM, because the shortcuts are the menu bar's.
 @MainActor
-final class KeyboardSettingsViewController: NSViewController, SettingsPaneContent {
+final class KeyboardSettingsViewController: SettingsPaneViewController {
     private static let logger = KernovaLogger(
         subsystem: "app.kernova", category: "KeyboardSettingsViewController")
 
     static let sectionTitle = "Reserved Shortcuts"
 
     private let viewModel: VMLibraryViewModel
+    private var preferences: AppPreferences { viewModel.preferences }
 
     /// Each shortcut's switch, in list order.
     private(set) var switches: [(shortcut: ReservedShortcut, control: NSSwitch)] = []
@@ -80,8 +81,8 @@ final class KeyboardSettingsViewController: NSViewController, SettingsPaneConten
         view = SettingsPaneRootView(content: root)
     }
 
-    func refreshContent() {
-        let disabled = viewModel.disabledReservedShortcuts
+    override func refreshContent() {
+        let disabled = preferences.disabledReservedShortcuts
         for (shortcut, toggle) in switches {
             toggle.state = disabled.contains(shortcut) ? .off : .on
         }
@@ -94,6 +95,6 @@ final class KeyboardSettingsViewController: NSViewController, SettingsPaneConten
             assertionFailure("Toggled shortcut switch is not one of the pane's")
             return
         }
-        viewModel.setReservedShortcut(shortcut, isOn: sender.state == .on)
+        preferences.setReservedShortcut(shortcut, isOn: sender.state == .on)
     }
 }

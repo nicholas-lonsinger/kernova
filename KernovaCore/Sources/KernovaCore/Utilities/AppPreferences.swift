@@ -2,15 +2,26 @@ import Foundation
 import KernovaClipboardItems
 import KernovaCommandModel
 import KernovaLogging
+import Observation
 
-/// App-wide user preferences backed by `UserDefaults`.
+/// App-wide user preferences backed by `UserDefaults`, and the one place
+/// anything reads or writes them.
 ///
 /// Distinct from per-VM `VMConfiguration`: this holds settings that apply to the
 /// whole app and live in the standard defaults domain.
 ///
-/// `@unchecked` because its one stored value, `UserDefaults`, is not marked `Sendable` though Apple documents it
-/// thread-safe ([UserDefaults](https://developer.apple.com/documentation/foundation/userdefaults), "Thread Safety").
-package struct AppPreferences: @unchecked Sendable {
+/// Each accessor reports its read and write to `Observation`, so reading a
+/// preference inside `withObservationTracking` — or an `@Observable`-driven
+/// view — wakes on the next write through this object. The store holds the
+/// value; nothing else keeps a copy.
+///
+/// `@unchecked Sendable` because it holds no mutable state of its own: its
+/// `UserDefaults` is not marked `Sendable` though Apple documents it thread-safe
+/// ([UserDefaults](https://developer.apple.com/documentation/foundation/userdefaults), "Thread Safety"),
+/// and its `ObservationRegistrar` is `Sendable`. A read from any thread — the
+/// clipboard's paste ceiling is read off the main actor — is therefore sound.
+@Observable
+package final class AppPreferences: @unchecked Sendable {
     /// Shared production instance over the standard defaults domain.
     @MainActor package static let shared = AppPreferences(defaults: .standard)
 
@@ -46,6 +57,33 @@ package struct AppPreferences: @unchecked Sendable {
         static let disabledReservedShortcuts = "disabledReservedShortcuts"
     }
 
+    // MARK: - Observed Access
+
+    /// Reads `keyPath`'s value, registering the read with any observation
+    /// tracking the caller.
+    private func observed<Value>(_ keyPath: KeyPath<AppPreferences, Value>, _ read: () -> Value) -> Value {
+        access(keyPath: keyPath)
+        return read()
+    }
+
+    /// Stores `newValue` through `write` and wakes the observers of `keyPath`,
+    /// unless it already is the value — an unchanged write neither touches the
+    /// store nor wakes anyone.
+    ///
+    /// A `label` marks a setting the user chose, and a change to it is logged;
+    /// the state the app keeps for itself (selection, order) has none.
+    private func assign<Value: Equatable>(
+        _ keyPath: KeyPath<AppPreferences, Value>, to newValue: Value, label: String? = nil,
+        write: (Value) -> Void
+    ) {
+        guard newValue != self[keyPath: keyPath] else { return }
+        if let label {
+            Self.logger.log(
+                .notice, "Setting \(label, privacy: .public)=\(String(describing: newValue), privacy: .public)")
+        }
+        withMutation(keyPath: keyPath) { write(newValue) }
+    }
+
     // MARK: - Inverted Storage
 
     /// Reads the inverse of the boolean stored under the given key, so an unset
@@ -69,15 +107,25 @@ package struct AppPreferences: @unchecked Sendable {
     /// When `false` (the default), they are revealed only while holding the
     /// Option (⌥) key, as Option-alternate menu items.
     package var alwaysShowAdvancedOptions: Bool {
-        get { defaults.bool(forKey: Keys.alwaysShowAdvancedOptions) }
-        nonmutating set { defaults.set(newValue, forKey: Keys.alwaysShowAdvancedOptions) }
+        get { observed(\.alwaysShowAdvancedOptions) { defaults.bool(forKey: Keys.alwaysShowAdvancedOptions) } }
+        set {
+            assign(\.alwaysShowAdvancedOptions, to: newValue, label: "always show advanced options") {
+                defaults.set($0, forKey: Keys.alwaysShowAdvancedOptions)
+            }
+        }
     }
 
     /// Identifiers of the sidebar sections the user has collapsed; every other
     /// section is expanded.
     package var collapsedSidebarSections: [String] {
-        get { defaults.array(forKey: Keys.collapsedSidebarSections) as? [String] ?? [] }
-        nonmutating set { defaults.set(newValue, forKey: Keys.collapsedSidebarSections) }
+        get {
+            observed(\.collapsedSidebarSections) {
+                defaults.array(forKey: Keys.collapsedSidebarSections) as? [String] ?? []
+            }
+        }
+        set {
+            assign(\.collapsedSidebarSections, to: newValue) { defaults.set($0, forKey: Keys.collapsedSidebarSections) }
+        }
     }
 
     /// How the sidebar narrows, orders and groups the library, defaulting to
@@ -86,14 +134,18 @@ package struct AppPreferences: @unchecked Sendable {
     /// A filter value the library no longer lists — a deleted tag or named
     /// network — is kept as stored: the filter menu offers to clear it.
     var sidebarViewOptions: SidebarViewOptions {
-        get { decoded(SidebarViewOptions.self, forKey: Keys.sidebarViewOptions) ?? SidebarViewOptions() }
-        nonmutating set { setEncoded(newValue, forKey: Keys.sidebarViewOptions) }
+        get {
+            observed(\.sidebarViewOptions) {
+                decoded(SidebarViewOptions.self, forKey: Keys.sidebarViewOptions) ?? SidebarViewOptions()
+            }
+        }
+        set { assign(\.sidebarViewOptions, to: newValue) { setEncoded($0, forKey: Keys.sidebarViewOptions) } }
     }
 
     /// The most recently selected sidebar row, or `nil` when none is.
     var sidebarSelection: SidebarRowKey? {
-        get { decoded(SidebarRowKey.self, forKey: Keys.sidebarSelection) }
-        nonmutating set { setEncoded(newValue, forKey: Keys.sidebarSelection) }
+        get { observed(\.sidebarSelection) { decoded(SidebarRowKey.self, forKey: Keys.sidebarSelection) } }
+        set { assign(\.sidebarSelection, to: newValue) { setEncoded($0, forKey: Keys.sidebarSelection) } }
     }
 
     /// The value stored as JSON under `key`, each config field that does not
@@ -133,8 +185,10 @@ package struct AppPreferences: @unchecked Sendable {
     ///
     /// Entries that no longer parse as a UUID are dropped on read.
     var vmOrder: [UUID]? {
-        get { defaults.stringArray(forKey: Keys.vmOrder)?.compactMap { UUID(uuidString: $0) } }
-        nonmutating set { defaults.set(newValue?.map(\.uuidString), forKey: Keys.vmOrder) }
+        get {
+            observed(\.vmOrder) { defaults.stringArray(forKey: Keys.vmOrder)?.compactMap { UUID(uuidString: $0) } }
+        }
+        set { assign(\.vmOrder, to: newValue) { defaults.set($0?.map(\.uuidString), forKey: Keys.vmOrder) } }
     }
 
     /// The bundle directory each VM was last built from, by identifier: the
@@ -144,36 +198,45 @@ package struct AppPreferences: @unchecked Sendable {
     /// Entries that no longer parse are dropped on read.
     var vmBundleFileNumbers: [UUID: UInt64] {
         get {
-            let stored = defaults.dictionary(forKey: Keys.vmBundleFileNumbers) as? [String: String] ?? [:]
-            let entries = stored.compactMap { key, value -> (UUID, UInt64)? in
-                guard let id = UUID(uuidString: key), let fileNumber = UInt64(value) else { return nil }
-                return (id, fileNumber)
+            observed(\.vmBundleFileNumbers) {
+                let stored = defaults.dictionary(forKey: Keys.vmBundleFileNumbers) as? [String: String] ?? [:]
+                let entries = stored.compactMap { key, value -> (UUID, UInt64)? in
+                    guard let id = UUID(uuidString: key), let fileNumber = UInt64(value) else { return nil }
+                    return (id, fileNumber)
+                }
+                return Dictionary(entries, uniquingKeysWith: { first, _ in first })
             }
-            return Dictionary(entries, uniquingKeysWith: { first, _ in first })
         }
-        nonmutating set {
-            defaults.set(
-                Dictionary(uniqueKeysWithValues: newValue.map { ($0.key.uuidString, String($0.value)) }),
-                forKey: Keys.vmBundleFileNumbers)
+        set {
+            assign(\.vmBundleFileNumbers, to: newValue) {
+                defaults.set(
+                    Dictionary(uniqueKeysWithValues: $0.map { ($0.key.uuidString, String($0.value)) }),
+                    forKey: Keys.vmBundleFileNumbers)
+            }
         }
     }
 
     /// Whether a GUI-origin quit (⌘Q, the app menu's soft-quit item, the Dock's
     /// Quit) keeps Kernova resident in the menu bar with its VMs running instead
     /// of terminating it, defaulting to `true`.
-    var keepInMenuBarOnQuit: Bool {
-        get { invertedBool(forKey: Keys.quitTerminatesApp) }
-        nonmutating set { setInvertedBool(newValue, forKey: Keys.quitTerminatesApp) }
+    package var keepInMenuBarOnQuit: Bool {
+        get { observed(\.keepInMenuBarOnQuit) { invertedBool(forKey: Keys.quitTerminatesApp) } }
+        set {
+            assign(\.keepInMenuBarOnQuit, to: newValue, label: "keep in menu bar") {
+                setInvertedBool($0, forKey: Keys.quitTerminatesApp)
+            }
+        }
     }
 
     /// Whether the user dismissed the "still running in the menu bar" reminder
     /// popover shown on a soft quit.
-    ///
-    /// Written through `VMLibraryViewModel.menuBarQuitReminderDismissed`, whose
-    /// `@Observable` mirror is what wakes the Reminders pane.
-    var menuBarQuitReminderDismissed: Bool {
-        get { defaults.bool(forKey: Keys.menuBarQuitReminderDismissed) }
-        nonmutating set { defaults.set(newValue, forKey: Keys.menuBarQuitReminderDismissed) }
+    package var menuBarQuitReminderDismissed: Bool {
+        get { observed(\.menuBarQuitReminderDismissed) { defaults.bool(forKey: Keys.menuBarQuitReminderDismissed) } }
+        set {
+            assign(\.menuBarQuitReminderDismissed, to: newValue, label: "menu bar quit reminder dismissed") {
+                defaults.set($0, forKey: Keys.menuBarQuitReminderDismissed)
+            }
+        }
     }
 
     /// Whether the sidebar's guest-agent install nudge is turned off for every
@@ -181,11 +244,13 @@ package struct AppPreferences: @unchecked Sendable {
     ///
     /// Suppresses only the gentle `.waiting` prompt, matching the scope of the
     /// per-VM `VMHostState.agentInstallNudgeDismissed` flag it overrides.
-    /// Read and written through `VMLibraryViewModel.agentInstallPromptDisabled`,
-    /// whose `@Observable` mirror is what wakes the panes that render it.
-    var agentInstallPromptDisabled: Bool {
-        get { defaults.bool(forKey: Keys.agentInstallPromptDisabled) }
-        nonmutating set { defaults.set(newValue, forKey: Keys.agentInstallPromptDisabled) }
+    package var agentInstallPromptDisabled: Bool {
+        get { observed(\.agentInstallPromptDisabled) { defaults.bool(forKey: Keys.agentInstallPromptDisabled) } }
+        set {
+            assign(\.agentInstallPromptDisabled, to: newValue, label: "app-wide agent install prompt disabled") {
+                defaults.set($0, forKey: Keys.agentInstallPromptDisabled)
+            }
+        }
     }
 
     /// The main toolbar index New VM was removed from while the sidebar is
@@ -195,46 +260,74 @@ package struct AppPreferences: @unchecked Sendable {
     /// a deliberate customization removal, and put the item back in the slot it
     /// came from.
     package var mainToolbarNewVMCollapseIndex: Int? {
-        get { defaults.object(forKey: Keys.mainToolbarNewVMCollapseIndex) as? Int }
-        nonmutating set { defaults.set(newValue, forKey: Keys.mainToolbarNewVMCollapseIndex) }
+        get {
+            observed(\.mainToolbarNewVMCollapseIndex) {
+                defaults.object(forKey: Keys.mainToolbarNewVMCollapseIndex) as? Int
+            }
+        }
+        set {
+            assign(\.mainToolbarNewVMCollapseIndex, to: newValue) {
+                defaults.set($0, forKey: Keys.mainToolbarNewVMCollapseIndex)
+            }
+        }
     }
 
     /// Whether a start refused because another active VM has the same machine
     /// identifier asks the user whether to start anyway, defaulting to `false`.
     package var allowsDuplicateMachineIDOverride: Bool {
-        get { defaults.bool(forKey: Keys.allowDuplicateMachineIDBoot) }
-        nonmutating set { defaults.set(newValue, forKey: Keys.allowDuplicateMachineIDBoot) }
+        get { observed(\.allowsDuplicateMachineIDOverride) { defaults.bool(forKey: Keys.allowDuplicateMachineIDBoot) } }
+        set {
+            assign(\.allowsDuplicateMachineIDOverride, to: newValue, label: "allow duplicate machine ID override") {
+                defaults.set($0, forKey: Keys.allowDuplicateMachineIDBoot)
+            }
+        }
     }
 
     /// Whether the user chose not to be asked the question
     /// ``allowsDuplicateMachineIDOverride`` asks, so that every bring-up beside
     /// a VM sharing its machine identity starts without asking while that
     /// setting is on.
-    ///
-    /// Read and written through
-    /// `VMLibraryViewModel.duplicateMachineIDQuestionDismissed`, whose
-    /// `@Observable` mirror is what wakes the Reminders pane.
-    var duplicateMachineIDQuestionDismissed: Bool {
-        get { defaults.bool(forKey: Keys.duplicateMachineIDQuestionDismissed) }
-        nonmutating set { defaults.set(newValue, forKey: Keys.duplicateMachineIDQuestionDismissed) }
+    package var duplicateMachineIDQuestionDismissed: Bool {
+        get {
+            observed(\.duplicateMachineIDQuestionDismissed) {
+                defaults.bool(forKey: Keys.duplicateMachineIDQuestionDismissed)
+            }
+        }
+        set {
+            assign(
+                \.duplicateMachineIDQuestionDismissed, to: newValue, label: "duplicate machine ID question dismissed"
+            ) {
+                defaults.set($0, forKey: Keys.duplicateMachineIDQuestionDismissed)
+            }
+        }
     }
 
     /// Whether the user turned off the Ephemeral Mode notice that the settings
     /// a revert restores go back at the next shutdown — the VM Settings banner
     /// and the `kernova` notice alike.
-    ///
-    /// Written through `VMLibraryViewModel.ephemeralSettingsBannerDismissed`,
-    /// whose `@Observable` mirror is what wakes the panes that render it.
-    var ephemeralSettingsBannerDismissed: Bool {
-        get { defaults.bool(forKey: Keys.ephemeralSettingsBannerDismissed) }
-        nonmutating set { defaults.set(newValue, forKey: Keys.ephemeralSettingsBannerDismissed) }
+    package var ephemeralSettingsBannerDismissed: Bool {
+        get {
+            observed(\.ephemeralSettingsBannerDismissed) {
+                defaults.bool(forKey: Keys.ephemeralSettingsBannerDismissed)
+            }
+        }
+        set {
+            assign(\.ephemeralSettingsBannerDismissed, to: newValue, label: "Ephemeral Mode settings banner dismissed")
+            {
+                defaults.set($0, forKey: Keys.ephemeralSettingsBannerDismissed)
+            }
+        }
     }
 
     /// What Clone makes of a VM that offers both outcomes, defaulting to New
     /// Machine.
     package var cloneOutcome: CloneOutcome {
-        get { defaults.bool(forKey: Keys.cloneKeepsMachineID) ? .exactCopy : .newMachine }
-        nonmutating set { defaults.set(newValue == .exactCopy, forKey: Keys.cloneKeepsMachineID) }
+        get { observed(\.cloneOutcome) { defaults.bool(forKey: Keys.cloneKeepsMachineID) ? .exactCopy : .newMachine } }
+        set {
+            assign(\.cloneOutcome, to: newValue, label: "clone outcome") {
+                defaults.set($0 == .exactCopy, forKey: Keys.cloneKeepsMachineID)
+            }
+        }
     }
 
     /// What Clone makes of the VM `configuration` describes: ``cloneOutcome``,
@@ -252,27 +345,45 @@ package struct AppPreferences: @unchecked Sendable {
     /// enforcement point ever sees a ceiling with no derivation behind it.
     package var clipboardMaxPasteBytes: Int {
         get {
-            ClipboardPasteLimit.resolve(
-                defaults.object(forKey: Keys.clipboardMaxPasteBytes) as? Int)
+            observed(\.clipboardMaxPasteBytes) {
+                ClipboardPasteLimit.resolve(defaults.object(forKey: Keys.clipboardMaxPasteBytes) as? Int)
+            }
         }
-        nonmutating set { defaults.set(newValue, forKey: Keys.clipboardMaxPasteBytes) }
+        set {
+            assign(\.clipboardMaxPasteBytes, to: newValue, label: "clipboard max paste bytes") {
+                defaults.set($0, forKey: Keys.clipboardMaxPasteBytes)
+            }
+        }
     }
 
     /// The reserved shortcuts the user turned off; every other one is on, so
     /// an unset key leaves them all on.
     ///
     /// A stored name no ``ReservedShortcut`` case carries is dropped on read.
-    /// Read and written through `VMLibraryViewModel.disabledReservedShortcuts`,
-    /// whose `@Observable` mirror is what wakes the menu bar.
-    var disabledReservedShortcuts: Set<ReservedShortcut> {
+    package var disabledReservedShortcuts: Set<ReservedShortcut> {
         get {
-            Set(
-                (defaults.stringArray(forKey: Keys.disabledReservedShortcuts) ?? [])
-                    .compactMap(ReservedShortcut.init(rawValue:)))
+            observed(\.disabledReservedShortcuts) {
+                Set(
+                    (defaults.stringArray(forKey: Keys.disabledReservedShortcuts) ?? [])
+                        .compactMap(ReservedShortcut.init(rawValue:)))
+            }
         }
-        nonmutating set {
-            defaults.set(newValue.map(\.rawValue).sorted(), forKey: Keys.disabledReservedShortcuts)
+        set {
+            assign(\.disabledReservedShortcuts, to: newValue, label: "reserved shortcuts off") {
+                defaults.set($0.map(\.rawValue).sorted(), forKey: Keys.disabledReservedShortcuts)
+            }
         }
+    }
+
+    /// Turns `shortcut` on or off.
+    package func setReservedShortcut(_ shortcut: ReservedShortcut, isOn: Bool) {
+        var disabled = disabledReservedShortcuts
+        if isOn {
+            disabled.remove(shortcut)
+        } else {
+            disabled.insert(shortcut)
+        }
+        disabledReservedShortcuts = disabled
     }
 
     /// The Clone menu items for the VM `configuration` describes: `primary`

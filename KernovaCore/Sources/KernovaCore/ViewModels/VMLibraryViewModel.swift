@@ -65,7 +65,7 @@ package final class VMLibraryViewModel {
     /// Held rather than read, for the reason ``sleepWake`` is.
     private let usbAccessories: USBAccessoryCoordinator?
 
-    /// The preferences store this library session reads and writes.
+    /// The app-wide preferences this library session reads and writes.
     package let preferences: AppPreferences
 
     /// What this build's signature authorizes, as every surface that degrades
@@ -499,123 +499,6 @@ package final class VMLibraryViewModel {
 
     // MARK: - State
 
-    /// Whether the sidebar's guest-agent install nudge is turned off for every
-    /// VM, overriding each VM's own `agentInstallNudgeDismissed` flag without
-    /// touching it.
-    ///
-    /// The single write path for `AppPreferences.agentInstallPromptDisabled`,
-    /// mirrored here because the sidebar and the VM Settings pane refresh from
-    /// `withObservationTracking`, which a bare `UserDefaults` read never wakes.
-    package var agentInstallPromptDisabled: Bool {
-        didSet {
-            guard agentInstallPromptDisabled != oldValue else { return }
-            Self.logger.log(
-                .notice,
-                "Setting app-wide agent install prompt disabled=\(self.agentInstallPromptDisabled, privacy: .public)"
-            )
-            preferences.agentInstallPromptDisabled = agentInstallPromptDisabled
-        }
-    }
-
-    /// Whether closing the last window (or a GUI-origin quit) leaves Kernova
-    /// resident in the menu bar instead of quitting it.
-    ///
-    /// The single write path for `AppPreferences.keepInMenuBarOnQuit`, mirrored
-    /// here because `AppDelegate` reconciles the status item and the activation
-    /// policy from `withObservationTracking`, which a bare `UserDefaults` read
-    /// never wakes.
-    package var keepInMenuBarOnQuit: Bool {
-        didSet {
-            guard keepInMenuBarOnQuit != oldValue else { return }
-            Self.logger.log(
-                .notice,
-                "Setting keep in menu bar=\(self.keepInMenuBarOnQuit, privacy: .public)"
-            )
-            preferences.keepInMenuBarOnQuit = keepInMenuBarOnQuit
-        }
-    }
-
-    /// The reserved shortcuts the user turned off; every other one is on.
-    ///
-    /// The single write path for `AppPreferences.disabledReservedShortcuts`,
-    /// mirrored here because the menu bar applies the shortcuts from
-    /// `withObservationTracking`, which a bare `UserDefaults` read never wakes.
-    package var disabledReservedShortcuts: Set<ReservedShortcut> {
-        didSet {
-            guard disabledReservedShortcuts != oldValue else { return }
-            Self.logger.log(
-                .notice,
-                "Setting reserved shortcuts off=\(self.disabledReservedShortcuts.map(\.rawValue).sorted(), privacy: .public)"
-            )
-            preferences.disabledReservedShortcuts = disabledReservedShortcuts
-        }
-    }
-
-    /// Turns `shortcut` on or off.
-    package func setReservedShortcut(_ shortcut: ReservedShortcut, isOn: Bool) {
-        if isOn {
-            disabledReservedShortcuts.remove(shortcut)
-        } else {
-            disabledReservedShortcuts.insert(shortcut)
-        }
-    }
-
-    /// Whether the user chose not to be asked the duplicate machine ID
-    /// question — with Don't ask again on it, or its Reminders switch — so a
-    /// bring-up beside a VM sharing its machine identity starts
-    /// without asking while ``AppPreferences/allowsDuplicateMachineIDOverride``
-    /// is on.
-    ///
-    /// The single write path for
-    /// `AppPreferences.duplicateMachineIDQuestionDismissed`, mirrored here
-    /// because the Reminders pane refreshes from `withObservationTracking`,
-    /// which a bare `UserDefaults` read never wakes.
-    package var duplicateMachineIDQuestionDismissed: Bool {
-        didSet {
-            guard duplicateMachineIDQuestionDismissed != oldValue else { return }
-            Self.logger.log(
-                .notice,
-                "Setting duplicate machine ID question dismissed=\(self.duplicateMachineIDQuestionDismissed, privacy: .public)"
-            )
-            preferences.duplicateMachineIDQuestionDismissed = duplicateMachineIDQuestionDismissed
-        }
-    }
-
-    /// Whether the user silenced the "still running in the menu bar" reminder
-    /// a soft quit shows — with its own button, or its Reminders switch.
-    ///
-    /// The single write path for `AppPreferences.menuBarQuitReminderDismissed`,
-    /// mirrored here because the Reminders pane refreshes from
-    /// `withObservationTracking`, which a bare `UserDefaults` read never wakes.
-    package var menuBarQuitReminderDismissed: Bool {
-        didSet {
-            guard menuBarQuitReminderDismissed != oldValue else { return }
-            Self.logger.log(
-                .notice,
-                "Setting menu bar quit reminder dismissed=\(self.menuBarQuitReminderDismissed, privacy: .public)"
-            )
-            preferences.menuBarQuitReminderDismissed = menuBarQuitReminderDismissed
-        }
-    }
-
-    /// Whether the user turned off the Ephemeral Mode settings notice — with
-    /// Don't show again on the banner, or its Reminders switch.
-    ///
-    /// The single write path for
-    /// `AppPreferences.ephemeralSettingsBannerDismissed`, mirrored here because
-    /// the VM Settings pane and the Reminders pane refresh from
-    /// `withObservationTracking`, which a bare `UserDefaults` read never wakes.
-    package var ephemeralSettingsBannerDismissed: Bool {
-        didSet {
-            guard ephemeralSettingsBannerDismissed != oldValue else { return }
-            Self.logger.log(
-                .notice,
-                "Setting Ephemeral Mode settings banner dismissed=\(self.ephemeralSettingsBannerDismissed, privacy: .public)"
-            )
-            preferences.ephemeralSettingsBannerDismissed = ephemeralSettingsBannerDismissed
-        }
-    }
-
     /// Where the alerts and sheets this view model raises are shown.
     ///
     /// Set by the composition root before the library's first read starts, so
@@ -837,12 +720,6 @@ package final class VMLibraryViewModel {
         self.localImageInspector = localImageInspector
         self.hostNotifications = hostNotifications
         self.preferences = preferences
-        self.agentInstallPromptDisabled = preferences.agentInstallPromptDisabled
-        self.keepInMenuBarOnQuit = preferences.keepInMenuBarOnQuit
-        self.disabledReservedShortcuts = preferences.disabledReservedShortcuts
-        self.duplicateMachineIDQuestionDismissed = preferences.duplicateMachineIDQuestionDismissed
-        self.menuBarQuitReminderDismissed = preferences.menuBarQuitReminderDismissed
-        self.ephemeralSettingsBannerDismissed = preferences.ephemeralSettingsBannerDismissed
         let lifecycle = VMLifecycleCoordinator(
             virtualizationService: virtualizationService,
             installService: installService,
@@ -1174,7 +1051,7 @@ package final class VMLibraryViewModel {
         switch answer {
         case .answered(.confirm(let dontAskAgain)):
             if dontAskAgain, offersDontAskAgain {
-                duplicateMachineIDQuestionDismissed = true
+                preferences.duplicateMachineIDQuestionDismissed = true
             }
         case .answered(.decline): throw ConfirmationDeclined()
         case .unasked: throw CommandError.confirmationRequired(prompt)
@@ -1852,10 +1729,10 @@ package final class VMLibraryViewModel {
     /// Each VM's flag lives in its own bundle and is persisted individually;
     /// VMs already armed make no edit.
     package func resetAllReminders() {
-        menuBarQuitReminderDismissed = false
-        duplicateMachineIDQuestionDismissed = false
-        ephemeralSettingsBannerDismissed = false
-        agentInstallPromptDisabled = false
+        preferences.menuBarQuitReminderDismissed = false
+        preferences.duplicateMachineIDQuestionDismissed = false
+        preferences.ephemeralSettingsBannerDismissed = false
+        preferences.agentInstallPromptDisabled = false
         for instance in instances {
             setAgentInstallNudgeDismissed(false, for: instance)
         }

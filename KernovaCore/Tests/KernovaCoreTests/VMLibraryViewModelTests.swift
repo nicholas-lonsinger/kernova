@@ -318,11 +318,10 @@ struct VMLibraryViewModelTests {
 
         presenter.confirmationAnswer = .answered(.decline)
         await viewModel.start(starting)
-        #expect(viewModel.duplicateMachineIDQuestionDismissed == false)
+        #expect(preferences.duplicateMachineIDQuestionDismissed == false)
 
         presenter.confirmationAnswer = .answered(.confirm(dontAskAgain: false))
         await viewModel.start(starting)
-        #expect(viewModel.duplicateMachineIDQuestionDismissed == false)
         #expect(preferences.duplicateMachineIDQuestionDismissed == false)
         #expect(presenter.confirmationRequests.count == 2)
     }
@@ -624,23 +623,19 @@ struct VMLibraryViewModelTests {
             hostState: VMHostState(agentInstallNudgeDismissed: true))
         let third = viewModel.library.admitFixture(name: "Third", guestOS: .macOS)
         // `third` stays armed to confirm the reset no-ops on already-armed VMs.
-        viewModel.agentInstallPromptDisabled = true
-        viewModel.duplicateMachineIDQuestionDismissed = true
-        viewModel.menuBarQuitReminderDismissed = true
-        viewModel.ephemeralSettingsBannerDismissed = true
+        preferences.agentInstallPromptDisabled = true
+        preferences.duplicateMachineIDQuestionDismissed = true
+        preferences.menuBarQuitReminderDismissed = true
+        preferences.ephemeralSettingsBannerDismissed = true
 
         viewModel.resetAllReminders()
 
         #expect(first.hostState.agentInstallNudgeDismissed == false)
         #expect(second.hostState.agentInstallNudgeDismissed == false)
         #expect(third.hostState.agentInstallNudgeDismissed == false)
-        #expect(viewModel.agentInstallPromptDisabled == false)
         #expect(preferences.agentInstallPromptDisabled == false)
-        #expect(viewModel.duplicateMachineIDQuestionDismissed == false)
         #expect(preferences.duplicateMachineIDQuestionDismissed == false)
-        #expect(viewModel.menuBarQuitReminderDismissed == false)
         #expect(preferences.menuBarQuitReminderDismissed == false)
-        #expect(viewModel.ephemeralSettingsBannerDismissed == false)
         #expect(preferences.ephemeralSettingsBannerDismissed == false)
     }
 

@@ -25,6 +25,37 @@ protocol SettingsPaneContent: NSViewController {
     func refreshContent()
 }
 
+/// A Settings pane that renders what it shows from observable state: while the
+/// pane is on screen it runs ``renderObserved()`` under observation, so
+/// whatever the render reads is what re-renders it — nothing lists the reads
+/// by hand, and a write from any surface reaches the pane.
+@MainActor
+class SettingsPaneViewController: NSViewController, SettingsPaneContent {
+    private var rendering: ObservationLoop?
+
+    /// Sets every control from current state and publishes the pane's size.
+    func refreshContent() {}
+
+    /// What runs under observation while the pane is on screen: the whole
+    /// render, which is ``refreshContent()`` unless the pane re-renders more
+    /// than it first shows.
+    func renderObserved() {
+        refreshContent()
+    }
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        rendering?.cancel()
+        rendering = observeRendering { [weak self] in self?.renderObserved() }
+    }
+
+    override func viewDidDisappear() {
+        super.viewDidDisappear()
+        rendering?.cancel()
+        rendering = nil
+    }
+}
+
 /// A Settings pane's root view: `content`, pinned to every edge.
 ///
 /// The pane is measured through `content`, never the root: AppKit holds a

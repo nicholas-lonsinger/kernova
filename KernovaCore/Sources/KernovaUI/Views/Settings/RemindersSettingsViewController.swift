@@ -10,26 +10,22 @@ import KernovaLogging
 /// **ON = the reminder is shown** (its dismissed flag is `false`), matching the
 /// VM Settings pane's "Show install reminder" toggle.
 ///
-/// The app-wide *Menu Bar Quit Reminder* is backed by
-/// `VMLibraryViewModel.menuBarQuitReminderDismissed`; the
-/// *Duplicate machine ID question* by
-/// `VMLibraryViewModel.duplicateMachineIDQuestionDismissed`, which Don't ask
-/// again on the question itself also turns off; the *Ephemeral Mode settings
-/// banner* by `VMLibraryViewModel.ephemeralSettingsBannerDismissed`, which
-/// Don't show again on the banner also turns off; the app-wide *Guest Agent
-/// Install Reminder* by `VMLibraryViewModel.agentInstallPromptDisabled`, which
-/// overrides every per-VM row below it; the per-VM *guest-agent install nudge* rows, one per
-/// VM, are backed by each VM's host state and written through
+/// The app-wide switches are `AppPreferences`' *menuBarQuitReminderDismissed*,
+/// *duplicateMachineIDQuestionDismissed* (which Don't ask again on the question
+/// itself also turns off), *ephemeralSettingsBannerDismissed* (which Don't show
+/// again on the banner also turns off) and *agentInstallPromptDisabled* (which
+/// overrides every per-VM row below it); the per-VM *guest-agent install nudge*
+/// rows, one per VM, are backed by each VM's host state and written through
 /// `VMLibraryViewModel.setAgentInstallNudgeDismissed(_:for:)`.
 ///
 /// `refreshContent()` rebuilds the per-VM rows from `viewModel.instances` and
-/// refreshes every switch from current state; an `observeRecurring` loop, live
-/// for as long as the pane is on screen, redoes both whenever the VM list or a
-/// VM's nudge flag changes. Settings is a separate window from the main one, so
+/// refreshes every switch from current state; while the pane is on screen the
+/// same render runs under observation, so it redoes both whenever anything it
+/// shows changes. Settings is a separate window from the main one, so
 /// VMs can be created or deleted — and the same nudge dismissed from the sidebar
 /// popover or VM Settings — while this pane is visible.
 @MainActor
-final class RemindersSettingsViewController: NSViewController, SettingsPaneScrollCueing, SettingsPaneContent {
+final class RemindersSettingsViewController: SettingsPaneViewController, SettingsPaneScrollCueing {
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "RemindersSettingsViewController")
 
     private let viewModel: VMLibraryViewModel
@@ -63,13 +59,10 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
     /// Explains the disabled per-VM rows while the app-wide switch is off.
     private lazy var vmOverrideCaption = GroupedFormStateNote(
         "No effect while the reminder above is off.",
-        shownWhen: { [unowned self] in viewModel.agentInstallPromptDisabled })
+        shownWhen: { [unowned self] in preferences.agentInstallPromptDisabled })
     /// Flashes the pane's scroller when its content overflows the viewport,
     /// signaling there's more below.
     private var scrollMoreIndicator: ScrollMoreIndicator?
-
-    /// Keeps the per-VM rows in sync with the library while the pane is visible.
-    private var vmObservation: ObservationLoop?
 
     init(viewModel: VMLibraryViewModel, visibleFrame: @escaping @MainActor (_ window: NSWindow?) -> NSRect?) {
         self.viewModel = viewModel
@@ -192,51 +185,16 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
 
     /// Rebuilds the rows and switches without re-arming the flash: the tab
     /// container cues each arrival once the window has the pane's height.
-    func refreshContent() {
+    override func refreshContent() {
         rebuildVMRows()
         _ = mirrorSwitches()
     }
 
-    override func viewWillAppear() {
-        super.viewWillAppear()
-        startVMObservation()
-    }
-
-    override func viewDidDisappear() {
-        super.viewDidDisappear()
-        vmObservation?.cancel()
-        vmObservation = nil
-    }
-
-    /// Re-arms the observation that keeps the per-VM rows current while the pane
-    /// is on screen.
-    ///
-    /// Tracks the VM list's identity, each VM's nudge flag, *and* the app-wide
-    /// suppression, so a VM created or deleted in the main window, or a nudge
-    /// dismissed from the sidebar popover or VM Settings, is reflected here
-    /// without a tab round-trip.
-    private func startVMObservation() {
-        vmObservation?.cancel()
-        vmObservation = observeRecurring(
-            track: { [weak self] in
-                guard let self else { return }
-                _ = viewModel.agentInstallPromptDisabled
-                _ = viewModel.menuBarQuitReminderDismissed
-                _ = viewModel.duplicateMachineIDQuestionDismissed
-                _ = viewModel.ephemeralSettingsBannerDismissed
-                for instance in viewModel.instances {
-                    _ = instance.id
-                    _ = instance.name
-                    _ = instance.hostState.agentInstallNudgeDismissed
-                    // Registers the VM state the key's gate reads, so a row
-                    // follows a bring-up, suspend or capture.
-                    _ = takesReminderChange(instance)
-                }
-            },
-            apply: { [weak self] in
-                self?.refreshVMRows()
-            }
-        )
+    /// While on screen the pane re-renders whole, so the VM list, each VM's
+    /// nudge flag, the VM state each row's gate reads, and every preference
+    /// shown are tracked because they are rendered.
+    override func renderObserved() {
+        refreshVMRows()
     }
 
     /// Whether `instance`'s row takes a flip: the key's own refusal and the
@@ -330,13 +288,13 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
     ///
     /// Returns whether the override caption changed the pane's content height.
     private func mirrorSwitches() -> Bool {
-        menuBarQuitSwitch.state = viewModel.menuBarQuitReminderDismissed ? .off : .on
-        duplicateIDQuestionSwitch.state = viewModel.duplicateMachineIDQuestionDismissed ? .off : .on
+        menuBarQuitSwitch.state = preferences.menuBarQuitReminderDismissed ? .off : .on
+        duplicateIDQuestionSwitch.state = preferences.duplicateMachineIDQuestionDismissed ? .off : .on
         applyGroupedFormRowEnabled(
             preferences.allowsDuplicateMachineIDOverride, control: duplicateIDQuestionSwitch)
         duplicateIDQuestionNote.refresh()
-        ephemeralSettingsBannerSwitch.state = viewModel.ephemeralSettingsBannerDismissed ? .off : .on
-        let overridden = viewModel.agentInstallPromptDisabled
+        ephemeralSettingsBannerSwitch.state = preferences.ephemeralSettingsBannerDismissed ? .off : .on
+        let overridden = preferences.agentInstallPromptDisabled
         agentInstallSwitch.state = overridden ? .off : .on
 
         let hasVMs = !vmSwitches.isEmpty
@@ -385,19 +343,19 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
     }
 
     @objc private func menuBarQuitToggled() {
-        viewModel.menuBarQuitReminderDismissed = (menuBarQuitSwitch.state == .off)
+        preferences.menuBarQuitReminderDismissed = (menuBarQuitSwitch.state == .off)
     }
 
     @objc private func duplicateIDQuestionToggled() {
-        viewModel.duplicateMachineIDQuestionDismissed = (duplicateIDQuestionSwitch.state == .off)
+        preferences.duplicateMachineIDQuestionDismissed = (duplicateIDQuestionSwitch.state == .off)
     }
 
     @objc private func ephemeralSettingsBannerToggled() {
-        viewModel.ephemeralSettingsBannerDismissed = (ephemeralSettingsBannerSwitch.state == .off)
+        preferences.ephemeralSettingsBannerDismissed = (ephemeralSettingsBannerSwitch.state == .off)
     }
 
     @objc private func agentInstallToggled() {
-        viewModel.agentInstallPromptDisabled = (agentInstallSwitch.state == .off)
+        preferences.agentInstallPromptDisabled = (agentInstallSwitch.state == .off)
         refreshSwitches()
     }
 

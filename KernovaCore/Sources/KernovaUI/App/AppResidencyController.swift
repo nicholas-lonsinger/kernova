@@ -200,7 +200,7 @@ final class AppResidencyController: WindowResidencyHosting {
         }
 
         switch AppResidencyPolicy.launchPosture(
-            for: provenance, keepInMenuBar: viewModel.keepInMenuBarOnQuit)
+            for: provenance, keepInMenuBar: viewModel.preferences.keepInMenuBarOnQuit)
         {
         case .present:
             // Presentation only, not `summonUserInterface`: whoever launched the
@@ -240,7 +240,7 @@ final class AppResidencyController: WindowResidencyHosting {
     ///
     /// Idempotent, so the observation loop can call it on every wake.
     private func syncStatusItem() {
-        if viewModel.keepInMenuBarOnQuit {
+        if viewModel.preferences.keepInMenuBarOnQuit {
             guard statusItemController == nil else { return }
             statusItemController = makeStatusItemController()
         } else {
@@ -256,7 +256,7 @@ final class AppResidencyController: WindowResidencyHosting {
         residencyObservation = observeRecurring(
             track: { [weak self] in
                 guard let self else { return }
-                _ = self.viewModel.keepInMenuBarOnQuit
+                _ = self.viewModel.preferences.keepInMenuBarOnQuit
                 // Work settling lifts the hold in `residencyOutcome`, so the
                 // reconcile has to re-run when the last of it clears.
                 _ = self.viewModel.hasUninterruptibleWork
@@ -569,7 +569,7 @@ final class AppResidencyController: WindowResidencyHosting {
         switch AppResidencyPolicy.residencyOutcome(
             hasVisibleUserWindow: hasVisibleUserWindow,
             isHidden: focus.isHidden,
-            keepInMenuBar: viewModel.keepInMenuBarOnQuit,
+            keepInMenuBar: viewModel.preferences.keepInMenuBarOnQuit,
             hasUninterruptibleWork: viewModel.hasUninterruptibleWork
         ) {
         case .showDockIcon:
@@ -603,7 +603,7 @@ final class AppResidencyController: WindowResidencyHosting {
     private func reconcileUnhide() {
         let outcome = AppResidencyPolicy.unhideOutcome(
             hasVisibleUserWindow: hasVisibleUserWindow,
-            keepInMenuBar: viewModel.keepInMenuBarOnQuit)
+            keepInMenuBar: viewModel.preferences.keepInMenuBarOnQuit)
         switch outcome {
         case .showDockIcon:
             setActivationPolicy(.regular)

@@ -73,7 +73,7 @@ struct AppTerminationGateTests {
     func secondFullQuitJoinsTheFirst() async throws {
         let spy = EndingSpy()
         let (controller, viewModel) = makeController(endings: spy)
-        viewModel.keepInMenuBarOnQuit = true
+        viewModel.preferences.keepInMenuBarOnQuit = true
 
         controller.requestFullQuit()
         controller.requestFullQuit()
@@ -89,7 +89,7 @@ struct AppTerminationGateTests {
     func deferredQuitIsAnsweredByThePass() async throws {
         let spy = EndingSpy()
         let (controller, viewModel) = makeController(endings: spy)
-        viewModel.keepInMenuBarOnQuit = true
+        viewModel.preferences.keepInMenuBarOnQuit = true
 
         controller.requestFullQuit()
         // A quit Apple Event, a logout, or a TCC revocation landing while the
@@ -111,7 +111,7 @@ struct AppTerminationGateTests {
     ) -> (AppTerminationController, VMLibraryViewModel, EndingSpy) {
         let spy = EndingSpy()
         let (controller, viewModel) = makeController(diskImages: diskImages, endings: spy)
-        viewModel.keepInMenuBarOnQuit = true
+        viewModel.preferences.keepInMenuBarOnQuit = true
         return (controller, viewModel, spy)
     }
 
@@ -184,7 +184,7 @@ struct AppTerminationGateTests {
         let spy = SoftQuitSpy()
         let (controller, viewModel) = makeController(
             residency: spy, quitEvent: .init(senderPID: 1))
-        viewModel.keepInMenuBarOnQuit = true
+        viewModel.preferences.keepInMenuBarOnQuit = true
 
         #expect(controller.handleTerminationRequest() == .now)
         #expect(spy.closeCount == 0)

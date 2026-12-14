@@ -1,7 +1,9 @@
 import Foundation
 import KernovaClipboardItems
 import KernovaCommandModel
+import KernovaSynchronization
 import KernovaTestSupport
+import Observation
 import Testing
 
 @testable import KernovaCore
@@ -154,5 +156,89 @@ struct AppPreferencesTests {
         let (prefs, defaults) = makePreferences()
         defaults.set(["copyGuestClipboardToMac", "noSuchShortcut"], forKey: "disabledReservedShortcuts")
         #expect(prefs.disabledReservedShortcuts == [.copyGuestClipboardToMac])
+    }
+
+    /// Whether writing `value` through `keyPath` wakes an observer that read it.
+    private func wakesObserver<Value>(
+        of preferences: AppPreferences, writing value: Value,
+        to keyPath: ReferenceWritableKeyPath<AppPreferences, Value>
+    ) -> Bool {
+        let woken = Locked(false)
+        withObservationTracking {
+            _ = preferences[keyPath: keyPath]
+        } onChange: {
+            woken.withLock { $0 = true }
+        }
+        preferences[keyPath: keyPath] = value
+        return woken.withLock { $0 }
+    }
+
+    @Test("A write to any preference wakes an observer that read it")
+    func everyPreferenceIsObservable() throws {
+        let prefs = AppPreferences(defaults: makeTestDefaults())
+        let writes: [(name: String, wakes: (AppPreferences) -> Bool)] = [
+            (
+                "alwaysShowAdvancedOptions",
+                { self.wakesObserver(of: $0, writing: true, to: \.alwaysShowAdvancedOptions) }
+            ),
+            (
+                "collapsedSidebarSections",
+                { self.wakesObserver(of: $0, writing: ["x"], to: \.collapsedSidebarSections) }
+            ),
+            (
+                "sidebarViewOptions",
+                {
+                    self.wakesObserver(
+                        of: $0, writing: SidebarViewOptions(showsDetails: true), to: \.sidebarViewOptions)
+                }
+            ),
+            (
+                "sidebarSelection",
+                { self.wakesObserver(of: $0, writing: .library(UUID()), to: \.sidebarSelection) }
+            ),
+            ("vmOrder", { self.wakesObserver(of: $0, writing: [UUID()], to: \.vmOrder) }),
+            ("vmBundleFileNumbers", { self.wakesObserver(of: $0, writing: [UUID(): 7], to: \.vmBundleFileNumbers) }),
+            ("keepInMenuBarOnQuit", { self.wakesObserver(of: $0, writing: false, to: \.keepInMenuBarOnQuit) }),
+            (
+                "menuBarQuitReminderDismissed",
+                { self.wakesObserver(of: $0, writing: true, to: \.menuBarQuitReminderDismissed) }
+            ),
+            (
+                "agentInstallPromptDisabled",
+                { self.wakesObserver(of: $0, writing: true, to: \.agentInstallPromptDisabled) }
+            ),
+            (
+                "mainToolbarNewVMCollapseIndex",
+                { self.wakesObserver(of: $0, writing: 3, to: \.mainToolbarNewVMCollapseIndex) }
+            ),
+            (
+                "allowsDuplicateMachineIDOverride",
+                { self.wakesObserver(of: $0, writing: true, to: \.allowsDuplicateMachineIDOverride) }
+            ),
+            (
+                "duplicateMachineIDQuestionDismissed",
+                { self.wakesObserver(of: $0, writing: true, to: \.duplicateMachineIDQuestionDismissed) }
+            ),
+            (
+                "ephemeralSettingsBannerDismissed",
+                { self.wakesObserver(of: $0, writing: true, to: \.ephemeralSettingsBannerDismissed) }
+            ),
+            ("cloneOutcome", { self.wakesObserver(of: $0, writing: .exactCopy, to: \.cloneOutcome) }),
+            (
+                "clipboardMaxPasteBytes",
+                {
+                    self.wakesObserver(
+                        of: $0, writing: ClipboardPasteLimit.choices.first { $0 != ClipboardPasteLimit.defaultBytes }!,
+                        to: \.clipboardMaxPasteBytes)
+                }
+            ),
+            (
+                "disabledReservedShortcuts",
+                { self.wakesObserver(of: $0, writing: [.copyMacClipboardToGuest], to: \.disabledReservedShortcuts) }
+            ),
+        ]
+        for (name, wakes) in writes {
+            #expect(wakes(prefs), "\(name)")
+        }
     }
 }

@@ -119,7 +119,7 @@ struct VMSettingsSharingPanelTests {
         let (vc, instance, viewModel) = makeController(
             guestOS: .macOS, isReadOnly: false, category: .sharing)
 
-        viewModel.agentInstallPromptDisabled = true
+        viewModel.preferences.agentInstallPromptDisabled = true
         // Stands in for the observation pass a Settings-window toggle triggers.
         vc.viewDidAppear()
 
@@ -130,7 +130,7 @@ struct VMSettingsSharingPanelTests {
         #expect(instance.hostState.agentInstallNudgeDismissed == false)
         #expect(toggle.state == .on)
 
-        viewModel.agentInstallPromptDisabled = false
+        viewModel.preferences.agentInstallPromptDisabled = false
         vc.viewDidAppear()
 
         #expect(toggle.isEnabled)

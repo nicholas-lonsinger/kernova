@@ -127,7 +127,7 @@ package final class AppTerminationController {
     /// which outranks it.
     private func pendingQuitDemand() -> QuitClassification {
         let classification = classificationOfQuitEvent() ?? .stayResident
-        if classification == .stayResident, !viewModel.keepInMenuBarOnQuit { return .terminateAndSave }
+        if classification == .stayResident, !viewModel.preferences.keepInMenuBarOnQuit { return .terminateAndSave }
         return classification
     }
 

@@ -10,14 +10,14 @@ import ServiceManagement
 ///   switch and its approval note are synced from it on appear and whenever the
 ///   app regains focus, so a change made in System Settings → Login Items is
 ///   reflected without a restart.
-/// - *Continue running in the menu bar*, backed by `AppPreferences` through the
-///   view model's observable mirror. Governs whether a GUI-origin quit (⌘Q) or a
-///   last-window close leaves Kernova resident in the menu bar, or quits the
-///   app outright.
+/// - *Continue running in the menu bar*, backed by `AppPreferences`. Governs
+///   whether a GUI-origin quit (⌘Q) or a last-window close leaves Kernova
+///   resident in the menu bar, or quits the app outright.
 @MainActor
-final class GeneralSettingsViewController: NSViewController, SettingsPaneContent {
+final class GeneralSettingsViewController: SettingsPaneViewController {
     private let loginItem: LoginItemService
     private let viewModel: VMLibraryViewModel
+    private var preferences: AppPreferences { viewModel.preferences }
     private let openAtLoginSwitch = NSSwitch()
     private let keepInMenuBarSwitch = NSSwitch()
     private var activationObservation: HostNotification.Observation?
@@ -101,8 +101,8 @@ final class GeneralSettingsViewController: NSViewController, SettingsPaneContent
         view = SettingsPaneRootView(content: root)
     }
 
-    func refreshContent() {
-        keepInMenuBarSwitch.state = viewModel.keepInMenuBarOnQuit ? .on : .off
+    override func refreshContent() {
+        keepInMenuBarSwitch.state = preferences.keepInMenuBarOnQuit ? .on : .off
         refreshFromStatus()
     }
 
@@ -147,10 +147,6 @@ final class GeneralSettingsViewController: NSViewController, SettingsPaneContent
     }
 
     @objc private func keepInMenuBarToggled() {
-        // Through the view model's observable mirror, not `AppPreferences`
-        // directly: `AppDelegate` creates and tears down the status item from an
-        // observation of this property, which a bare `UserDefaults` write would
-        // never wake.
-        viewModel.keepInMenuBarOnQuit = (keepInMenuBarSwitch.state == .on)
+        preferences.keepInMenuBarOnQuit = (keepInMenuBarSwitch.state == .on)
     }
 }

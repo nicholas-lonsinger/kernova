@@ -252,10 +252,10 @@ final class VMSettingsViewController: NSViewController {
                 // overview measures again when a file comes or goes.
                 _ = self.panelContext.fileMonitor.existsByPath
                 _ = self.viewModel.activeRename
-                _ = self.viewModel.agentInstallPromptDisabled
+                _ = self.viewModel.preferences.agentInstallPromptDisabled
                 // The Ephemeral Mode banner, and the Sharing rows its info
                 // names as kept.
-                _ = self.viewModel.ephemeralSettingsBannerDismissed
+                _ = self.viewModel.preferences.ephemeralSettingsBannerDismissed
                 _ = self.instance.usbPairings.isEmpty
                 // Registers every instance's configuration, so the
                 // duplicate-MAC banner follows a change made on the *other*
@@ -471,7 +471,7 @@ extension VMSettingsViewController {
     private func refreshEphemeralBanner() {
         let rendered = EphemeralSettingsBanner(
             category: selectedCategory, baseline: instance.ephemeralBaselineSnapshot,
-            dismissed: viewModel.ephemeralSettingsBannerDismissed
+            dismissed: viewModel.preferences.ephemeralSettingsBannerDismissed
         ).map { banner in
             RenderedEphemeralBanner(
                 banner: banner,
@@ -500,7 +500,7 @@ extension VMSettingsViewController {
     }
 
     @objc private func dismissEphemeralBanner() {
-        viewModel.ephemeralSettingsBannerDismissed = true
+        viewModel.preferences.ephemeralSettingsBannerDismissed = true
     }
 
     private func refreshOverview() {

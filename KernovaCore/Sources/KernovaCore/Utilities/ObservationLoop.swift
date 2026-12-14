@@ -62,6 +62,18 @@ package func observeRecurring(
     ObservationLoop(track: track, apply: apply)
 }
 
+/// Runs `render` now and again after every change to an `@Observable`
+/// property it read, so what `render` shows is exactly what wakes it.
+///
+/// `render` must only set what it displays: a write to a value it also read
+/// would wake it again. It runs on the main actor, as the closures of
+/// ``observeRecurring(track:apply:)`` do, and the returned ``ObservationLoop``
+/// is held the same way.
+@MainActor
+package func observeRendering(_ render: @escaping () -> Void) -> ObservationLoop {
+    ObservationLoop(track: render, apply: {})
+}
+
 /// How long an observed-change wait may last, and the clock that measures it.
 package struct ObservedChangeDeadline: Sendable {
     /// Seconds from the start of the wait.
