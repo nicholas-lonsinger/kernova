@@ -95,9 +95,12 @@ struct ItemAdapterTests {
                 if case .aborted = input {
                     landedAtAnswer.withLock { $0 = FileManager.default.fileExists(atPath: landing) }
                 }
+                // Read before delivering: the test arms the hold only once it has taken the previous report, so a
+                // lane descheduled after delivering that report cannot see the hold meant for the next one.
+                let held = holds.withLock { $0 }
                 deliver(input)
                 // Holds the pull's lane where it reports bytes consumed, until the gate opens.
-                if case .consumed = input, holds.withLock({ $0 }) { gate.wait() }
+                if case .consumed = input, held { gate.wait() }
             }
         }
         let (sink, more) = try await bench.pullMidCopy(reporter: sinkReporter, reports: sinks, more: 1)
