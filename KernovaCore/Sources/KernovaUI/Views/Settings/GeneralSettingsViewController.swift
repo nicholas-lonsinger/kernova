@@ -14,7 +14,7 @@ import ServiceManagement
 ///   whether a GUI-origin quit (⌘Q) or a last-window close leaves Kernova
 ///   resident in the menu bar, or quits the app outright.
 @MainActor
-final class GeneralSettingsViewController: NSViewController, SettingsPaneContent {
+final class GeneralSettingsViewController: SettingsPaneViewController {
     private let loginItem: LoginItemService
     private let viewModel: VMLibraryViewModel
     private var preferences: AppPreferences { viewModel.preferences }
@@ -101,7 +101,7 @@ final class GeneralSettingsViewController: NSViewController, SettingsPaneContent
         view = SettingsPaneRootView(content: root)
     }
 
-    func refreshContent() {
+    override func refreshContent() {
         keepInMenuBarSwitch.state = preferences.keepInMenuBarOnQuit ? .on : .off
         refreshFromStatus()
     }

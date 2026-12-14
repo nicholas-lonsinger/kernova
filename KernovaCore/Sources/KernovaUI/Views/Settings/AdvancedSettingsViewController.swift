@@ -19,7 +19,7 @@ import KernovaLogging
 /// app-group container: the tool there could reach no app, so there is nothing
 /// to offer.
 @MainActor
-final class AdvancedSettingsViewController: NSViewController, SettingsPaneContent {
+final class AdvancedSettingsViewController: SettingsPaneViewController {
     private let preferences: AppPreferences
     private let commandLineTool: CommandLineToolInstaller
     private let alwaysShowSwitch = NSSwitch()
@@ -169,7 +169,7 @@ final class AdvancedSettingsViewController: NSViewController, SettingsPaneConten
         view = SettingsPaneRootView(content: root)
     }
 
-    func refreshContent() {
+    override func refreshContent() {
         alwaysShowSwitch.state = preferences.alwaysShowAdvancedOptions ? .on : .off
         duplicateIDOverrideSwitch.state = preferences.allowsDuplicateMachineIDOverride ? .on : .off
         cloneOutcomePopUp.selectItem(at: CloneOutcome.allCases.firstIndex(of: preferences.cloneOutcome) ?? 0)

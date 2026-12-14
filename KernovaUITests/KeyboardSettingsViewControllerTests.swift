@@ -41,4 +41,22 @@ struct KeyboardSettingsViewControllerTests {
         try toggle(control, on: true)
         #expect(preferences.disabledReservedShortcuts.isEmpty)
     }
+
+    @Test("A switch follows a write made elsewhere while the pane is on screen, and stops once it is not")
+    func switchFollowsAnExternalWrite() async throws {
+        let controller = makeLaidOutController(makeLibraryViewModel(preferences: preferences))
+        let shortcut = try #require(ReservedShortcut.allCases.first)
+        let control = try #require(controller.switches.first { $0.shortcut == shortcut }?.control)
+        controller.viewWillAppear()
+
+        preferences.disabledReservedShortcuts = [shortcut]
+        // The wake enqueues the re-render, so work enqueued after the write runs after it.
+        await Task.yield()
+        #expect(control.state == .off)
+
+        controller.viewDidDisappear()
+        preferences.disabledReservedShortcuts = []
+        await Task.yield()
+        #expect(control.state == .off)
+    }
 }

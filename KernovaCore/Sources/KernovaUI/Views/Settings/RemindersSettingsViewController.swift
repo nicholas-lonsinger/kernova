@@ -19,13 +19,13 @@ import KernovaLogging
 /// `VMLibraryViewModel.setAgentInstallNudgeDismissed(_:for:)`.
 ///
 /// `refreshContent()` rebuilds the per-VM rows from `viewModel.instances` and
-/// refreshes every switch from current state; an `observeRecurring` loop, live
-/// for as long as the pane is on screen, redoes both whenever the VM list or a
-/// VM's nudge flag changes. Settings is a separate window from the main one, so
+/// refreshes every switch from current state; while the pane is on screen the
+/// same render runs under observation, so it redoes both whenever anything it
+/// shows changes. Settings is a separate window from the main one, so
 /// VMs can be created or deleted — and the same nudge dismissed from the sidebar
 /// popover or VM Settings — while this pane is visible.
 @MainActor
-final class RemindersSettingsViewController: NSViewController, SettingsPaneScrollCueing, SettingsPaneContent {
+final class RemindersSettingsViewController: SettingsPaneViewController, SettingsPaneScrollCueing {
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "RemindersSettingsViewController")
 
     private let viewModel: VMLibraryViewModel
@@ -63,9 +63,6 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
     /// Flashes the pane's scroller when its content overflows the viewport,
     /// signaling there's more below.
     private var scrollMoreIndicator: ScrollMoreIndicator?
-
-    /// Keeps the per-VM rows in sync with the library while the pane is visible.
-    private var vmObservation: ObservationLoop?
 
     init(viewModel: VMLibraryViewModel, visibleFrame: @escaping @MainActor (_ window: NSWindow?) -> NSRect?) {
         self.viewModel = viewModel
@@ -188,52 +185,16 @@ final class RemindersSettingsViewController: NSViewController, SettingsPaneScrol
 
     /// Rebuilds the rows and switches without re-arming the flash: the tab
     /// container cues each arrival once the window has the pane's height.
-    func refreshContent() {
+    override func refreshContent() {
         rebuildVMRows()
         _ = mirrorSwitches()
     }
 
-    override func viewWillAppear() {
-        super.viewWillAppear()
-        startVMObservation()
-    }
-
-    override func viewDidDisappear() {
-        super.viewDidDisappear()
-        vmObservation?.cancel()
-        vmObservation = nil
-    }
-
-    /// Re-arms the observation that keeps the per-VM rows current while the pane
-    /// is on screen.
-    ///
-    /// Tracks the VM list's identity, each VM's nudge flag, *and* the app-wide
-    /// suppression, so a VM created or deleted in the main window, or a nudge
-    /// dismissed from the sidebar popover or VM Settings, is reflected here
-    /// without a tab round-trip.
-    private func startVMObservation() {
-        vmObservation?.cancel()
-        vmObservation = observeRecurring(
-            track: { [weak self] in
-                guard let self else { return }
-                _ = preferences.agentInstallPromptDisabled
-                _ = preferences.menuBarQuitReminderDismissed
-                _ = preferences.duplicateMachineIDQuestionDismissed
-                _ = preferences.allowsDuplicateMachineIDOverride
-                _ = preferences.ephemeralSettingsBannerDismissed
-                for instance in viewModel.instances {
-                    _ = instance.id
-                    _ = instance.name
-                    _ = instance.hostState.agentInstallNudgeDismissed
-                    // Registers the VM state the key's gate reads, so a row
-                    // follows a bring-up, suspend or capture.
-                    _ = takesReminderChange(instance)
-                }
-            },
-            apply: { [weak self] in
-                self?.refreshVMRows()
-            }
-        )
+    /// While on screen the pane re-renders whole, so the VM list, each VM's
+    /// nudge flag, the VM state each row's gate reads, and every preference
+    /// shown are tracked because they are rendered.
+    override func renderObserved() {
+        refreshVMRows()
     }
 
     /// Whether `instance`'s row takes a flip: the key's own refusal and the

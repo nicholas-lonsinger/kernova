@@ -7,7 +7,7 @@ import KernovaLogging
 ///
 /// App-wide rather than per VM, because the shortcuts are the menu bar's.
 @MainActor
-final class KeyboardSettingsViewController: NSViewController, SettingsPaneContent {
+final class KeyboardSettingsViewController: SettingsPaneViewController {
     private static let logger = KernovaLogger(
         subsystem: "app.kernova", category: "KeyboardSettingsViewController")
 
@@ -81,7 +81,7 @@ final class KeyboardSettingsViewController: NSViewController, SettingsPaneConten
         view = SettingsPaneRootView(content: root)
     }
 
-    func refreshContent() {
+    override func refreshContent() {
         let disabled = preferences.disabledReservedShortcuts
         for (shortcut, toggle) in switches {
             toggle.state = disabled.contains(shortcut) ? .off : .on
