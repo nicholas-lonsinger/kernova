@@ -540,14 +540,10 @@ final class SidebarViewController: NSViewController {
 
     @objc private func rowDoubleClicked(_: Any?) {
         let row = outlineView.clickedRow
-        guard row >= 0, let instance = (outlineView.item(atRow: row) as? SidebarRow)?.entry.vm
+        guard row >= 0, let instance = (outlineView.item(atRow: row) as? SidebarRow)?.entry.vm,
+            viewModel.presentation(of: .startOrResume, on: instance, surface: .libraryToolbar)?.isEnabled == true
         else { return }
-        let capabilities = viewModel.capabilities
-        if capabilities.isAvailable(.start, on: instance) {
-            Task { await viewModel.start(instance) }
-        } else if capabilities.isAvailable(.resume, on: instance) {
-            Task { await viewModel.resume(instance) }
-        }
+        VMCommandInvocation(.startOrResume, .vm(instance)).send()
     }
 
     // MARK: - Expansion persistence
@@ -952,10 +948,10 @@ extension SidebarViewController {
 
         // Lifecycle
         var startItem: NSMenuItem?
-        if capabilities.isApplicable(.start, to: instance) {
-            if capabilities.isApplicable(.startInRecovery, to: instance)
-                && !preferences.alwaysShowAdvancedOptions
-            {
+        let startPresentation = viewModel.menuPresentation(of: .start, on: instance)
+        let recoveryPresentation = viewModel.menuPresentation(of: .startInRecovery, on: instance)
+        if startPresentation.isApplicable {
+            if recoveryPresentation.isApplicable && !preferences.alwaysShowAdvancedOptions {
                 // With an isAlternate pair at the very top, hiding the primary on
                 // ⌥-hold collapses the visible top to index 1 while AppKit still
                 // anchors the menu window on index 0's original coordinates, so every
@@ -965,18 +961,16 @@ extension SidebarViewController {
                 dummy.view = NSView(frame: .zero)
                 menu.addItem(dummy)
             }
-            let start = item(instance.startAction.label, #selector(menuStart(_:)), instance)
-            start.isEnabled = capabilities.isAvailable(.start, on: instance)
+            let start = item(.start, for: instance)
             menu.addItem(start)
             startItem = start
         }
-        if capabilities.isApplicable(.startInRecovery, to: instance) {
+        if recoveryPresentation.isApplicable {
             // An Option-alternate of "Start", or a plain always-visible item when
             // "Always show advanced options" is on. Recovery implies `.stopped`,
             // so "Start" was just added and immediately precedes this one —
             // required for alternate pairing.
-            let recovery = item("Start in Recovery Mode…", #selector(menuStartRecovery(_:)), instance)
-            recovery.isEnabled = capabilities.isAvailable(.startInRecovery, on: instance)
+            let recovery = item(.startInRecovery, for: instance)
             if !preferences.alwaysShowAdvancedOptions {
                 // Keyless Option-reveal: both items have an empty key equivalent, so the
                 // primary's modifier mask must be cleared to [] (its default is [.command])
@@ -988,96 +982,55 @@ extension SidebarViewController {
             }
             menu.addItem(recovery)
         }
-        if capabilities.isApplicable(.pause, to: instance) {
-            let pause = item(AppCommandTitle.pause, #selector(menuPause(_:)), instance)
-            pause.isEnabled = capabilities.isAvailable(.pause, on: instance)
-            menu.addItem(pause)
-        }
-        if capabilities.isApplicable(.resume, to: instance) {
-            let resume = item(AppCommandTitle.resume, #selector(menuResume(_:)), instance)
-            resume.isEnabled = capabilities.isAvailable(.resume, on: instance)
-            menu.addItem(resume)
-        }
+        addItem(.pause, for: instance, to: menu)
+        addItem(.resume, for: instance, to: menu)
         let canStop = capabilities.isApplicable(.stop, to: instance)
         let discardsSavedState = capabilities.isApplicable(.discardSavedState, to: instance)
-        let stopAction = capabilities.stopAction(for: instance)
         if canStop {
-            let stop = item(stopAction.menuTitle, #selector(menuStop(_:)), instance)
-            stop.isEnabled = capabilities.isAvailable(.stop, on: instance)
             // No zero-height anchor is needed for the Force Stop… pair: when a
             // graceful stop is offered, a Pause or Resume item always precedes
             // "Stop", so the pair is never at index 0 and the menu can't shift
             // on ⌥-press.
-            addPowerRow(
-                stop, anyway: ("Stop Anyway…", #selector(menuStopAnyway(_:))),
-                force: ("Force Stop…", #selector(menuForceStop(_:))), for: instance, to: menu)
+            addPowerRow(.stop, anyway: .stopAnyway, force: .forceStop, for: instance, to: menu)
         }
-        if capabilities.isApplicable(.restart, to: instance) {
-            let restart = item(AppCommandTitle.restart, #selector(menuRestart(_:)), instance)
-            restart.isEnabled = capabilities.isAvailable(.restart, on: instance)
-            addPowerRow(
-                restart, anyway: ("Restart Anyway…", #selector(menuRestartAnyway(_:))),
-                force: ("Force Restart…", #selector(menuForceRestart(_:))), for: instance, to: menu)
+        if viewModel.menuPresentation(of: .restart, on: instance).isApplicable {
+            addPowerRow(.restart, anyway: .restartAnyway, force: .forceRestart, for: instance, to: menu)
         }
-        if let offer = capabilities.cancelRestartOffer(for: instance) {
-            let cancelRestart = item(offer.title, #selector(menuCancelRestart(_:)), instance)
-            cancelRestart.isEnabled = offer.isEnabled
-            cancelRestart.subtitle = offer.reason
-            menu.addItem(cancelRestart)
-        }
+        addItem(.cancelRestart, for: instance, to: menu)
         if discardsSavedState {
             // Listed whatever its state, disabled when there is nothing behind
             // it: an Ephemeral VM already resting on its baseline would revert
             // to what it is already holding, and the greying is what tells the
-            // user so. The stop slot's own selector, so the title and the
-            // command come from `stopAction` together.
-            let discard = item(stopAction.menuTitle, #selector(menuStop(_:)), instance)
-            discard.isEnabled = capabilities.isStopActionAvailable(on: instance)
-            menu.addItem(discard)
+            // user so. The stop slot's own command, so the title and the
+            // action come from the stop slot together.
+            menu.addItem(item(.stop, for: instance))
         }
 
         // State
-        let canSuspend = capabilities.isApplicable(.suspend, to: instance)
-        let canTakeSnapshot = capabilities.isApplicable(.takeSnapshot, to: instance)
+        let canSuspend = viewModel.menuPresentation(of: .suspend, on: instance).isApplicable
+        let canTakeSnapshot = viewModel.menuPresentation(of: .takeSnapshot, on: instance).isApplicable
         let canRevert = capabilities.isApplicable(.revertToSnapshot, to: instance)
         if canSuspend || canTakeSnapshot || canRevert {
             menu.addItem(.separator())
         }
-        if canSuspend {
-            let suspend = item(AppCommandTitle.suspend, #selector(menuSuspend(_:)), instance)
-            suspend.isEnabled = capabilities.isAvailable(.suspend, on: instance)
-            menu.addItem(suspend)
-        }
-        if canTakeSnapshot {
-            let takeSnapshot = item(
-                AppCommandTitle.takeSnapshot + "\u{2026}", #selector(menuTakeSnapshot(_:)), instance)
-            takeSnapshot.isEnabled = capabilities.isAvailable(.takeSnapshot, on: instance)
-            menu.addItem(takeSnapshot)
-        }
+        addItem(.suspend, for: instance, to: menu)
+        addItem(.takeSnapshot, for: instance, to: menu)
         if canRevert {
             let revert = NSMenuItem(title: SnapshotRevertMenu.title, action: nil, keyEquivalent: "")
             let submenu = NSMenu(title: SnapshotRevertMenu.title)
             SnapshotRevertMenu.rebuild(
-                submenu, for: instance,
-                isEnabled: capabilities.isAvailable(.revertToSnapshot, on: instance),
-                target: self, action: #selector(menuRevertToSnapshot(_:)))
+                submenu, for: instance, entries: SnapshotRevertMenu.entries(for: instance, viewModel: viewModel))
             revert.submenu = submenu
             menu.addItem(revert)
         }
 
         // Display
-        if capabilities.isApplicable(.togglePopOut, to: instance) {
+        let displayCommands = [VMCommand.togglePopOut, .toggleFullscreen].filter {
+            viewModel.menuPresentation(of: $0, on: instance).isApplicable
+        }
+        if !displayCommands.isEmpty {
             menu.addItem(.separator())
-            menu.addItem(
-                responderItem(
-                    instance.isDisplayDetached ? "Pop In Display" : "Pop Out Display",
-                    #selector(AppDelegate.togglePopOut(_:)), instance
-                ))
-            menu.addItem(
-                responderItem(
-                    instance.isInFullscreen ? "Exit Fullscreen Display" : "Fullscreen Display",
-                    #selector(AppDelegate.toggleFullscreen(_:)), instance
-                ))
+            for command in displayCommands { menu.addItem(item(command, for: instance)) }
         }
 
         // Folders
@@ -1096,19 +1049,14 @@ extension SidebarViewController {
         menu.addItem(.separator())
 
         // Management
-        let rename = item(AppCommandTitle.rename, #selector(menuRename(_:)), instance)
-        rename.isEnabled = capabilities.isAvailable(.rename, on: instance)
-        menu.addItem(rename)
+        menu.addItem(item(.rename, for: instance))
 
-        let cloneItems = preferences.cloneMenuItems(for: instance.configuration)
-        let clone = item(cloneItems.primary.title, #selector(menuClone(_:)), instance)
-        clone.isEnabled = capabilities.isAvailable(.clone, on: instance)
+        let clone = item(.clone, for: instance)
         menu.addItem(clone)
         // An ⌥-alternate of Clone making the other outcome, where the VM offers
         // one. Mid-menu (Rename precedes), so no anchor item is needed.
-        if let alternate = cloneItems.alternate {
-            let cloneAlternate = item(alternate.title, #selector(menuCloneAlternate(_:)), instance)
-            cloneAlternate.isEnabled = clone.isEnabled
+        let cloneAlternate = item(.cloneAlternate, for: instance)
+        if !cloneAlternate.isHidden {
             if !preferences.alwaysShowAdvancedOptions {
                 clone.keyEquivalentModifierMask = []
                 cloneAlternate.keyEquivalentModifierMask = [.option]
@@ -1117,7 +1065,7 @@ extension SidebarViewController {
             menu.addItem(cloneAlternate)
         }
 
-        menu.addItem(item(AppCommandTitle.showInFinder, #selector(menuShowInFinder(_:)), instance))
+        menu.addItem(item(.showInFinder, for: instance))
         if !instance.unreadableFiles.isEmpty {
             menu.addItem(item("Check Config Files\u{2026}", #selector(menuCheckConfigFiles(_:)), instance))
         }
@@ -1126,13 +1074,11 @@ extension SidebarViewController {
 
         // "Move to Trash…" gathers input (which externals to delete), so the
         // ellipsis is correct here.
-        let trash = item(AppCommandTitle.moveToTrash + "\u{2026}", #selector(menuMoveToTrash(_:)), instance)
-        trash.isEnabled = capabilities.isAvailable(.delete, on: instance)
+        let trash = item(.moveToTrash, for: instance)
         menu.addItem(trash)
         // An ⌥-alternate of "Move to Trash…". This pair sits at the menu's end, so
         // collapsing the primary can't shift the menu; no anchor item is needed.
-        let deleteImmediately = item("Delete Immediately…", #selector(menuDeleteImmediately(_:)), instance)
-        deleteImmediately.isEnabled = trash.isEnabled
+        let deleteImmediately = item(.deleteImmediately, for: instance)
         if !preferences.alwaysShowAdvancedOptions {
             trash.keyEquivalentModifierMask = []
             deleteImmediately.keyEquivalentModifierMask = [.option]
@@ -1143,6 +1089,20 @@ extension SidebarViewController {
         return menu
     }
 
+    /// The item performing `command` on `instance`, showing it as it presents on a menu now.
+    private func item(_ command: VMCommand, for instance: VMInstance) -> NSMenuItem {
+        NSMenuItem(
+            invocation: VMCommandInvocation(command, .vm(instance)),
+            presentation: viewModel.menuPresentation(of: command, on: instance))
+    }
+
+    /// Adds the item performing `command` on `instance`, when the VM's state offers it.
+    private func addItem(_ command: VMCommand, for instance: VMInstance, to menu: NSMenu) {
+        guard viewModel.menuPresentation(of: command, on: instance).isApplicable else { return }
+        menu.addItem(item(command, for: instance))
+    }
+
+    /// A menu item running `action` on this controller's own, for a row that is no VM command.
     private func item(_ title: String, _ action: Selector, _ instance: VMInstance) -> NSMenuItem {
         let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: "")
         menuItem.target = self
@@ -1160,147 +1120,25 @@ extension SidebarViewController {
     /// with "Always show advanced options" on, the three are plain items in
     /// the menu bar's order.
     private func addPowerRow(
-        _ primary: NSMenuItem, anyway: (title: String, action: Selector),
-        force: (title: String, action: Selector), for instance: VMInstance, to menu: NSMenu
+        _ primary: VMCommand, anyway: VMCommand, force: VMCommand, for instance: VMInstance, to menu: NSMenu
     ) {
-        let capabilities = viewModel.capabilities
-        menu.addItem(primary)
-        let forceItem = item(force.title, force.action, instance)
-        forceItem.isEnabled = capabilities.isAvailable(.forceStop, on: instance)
+        let primaryItem = item(primary, for: instance)
+        menu.addItem(primaryItem)
+        let forceItem = item(force, for: instance)
         let advanced = preferences.alwaysShowAdvancedOptions
         if !advanced {
             // Keyless Option-reveal: the primary's mask is cleared to [] (its
             // default is [.command]) so AppKit collapses the pair into one row.
-            primary.keyEquivalentModifierMask = []
+            primaryItem.keyEquivalentModifierMask = []
             forceItem.keyEquivalentModifierMask = [.option]
             forceItem.isAlternate = true
             menu.addItem(forceItem)
         }
-        if capabilities.isApplicable(.stopAnyway, to: instance) {
-            let anywayItem = item(anyway.title, anyway.action, instance)
-            anywayItem.isEnabled = capabilities.isAvailable(.stopAnyway, on: instance)
-            menu.addItem(anywayItem)
-        }
+        addItem(anyway, for: instance, to: menu)
         if advanced { menu.addItem(forceItem) }
     }
 
-    /// A menu item dispatched down the responder chain (target `nil`) so the
-    /// app delegate handles it — used for the display pop-out/fullscreen toggles.
-    ///
-    /// Carries the clicked row's VM so the delegate acts on it: its own
-    /// key-window rule would otherwise name whichever VM's display window is in
-    /// front.
-    private func responderItem(_ title: String, _ action: Selector, _ instance: VMInstance)
-        -> NSMenuItem
-    {
-        let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        menuItem.target = nil
-        menuItem.representedObject = instance
-        menuItem.isEnabled = true
-        return menuItem
-    }
-
     // MARK: Actions
-
-    @objc private func menuStart(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        Task { await viewModel.start(instance) }
-    }
-
-    @objc private func menuStartRecovery(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        viewModel.requestStartInRecovery(instance)
-    }
-
-    @objc private func menuPause(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        Task { await viewModel.pause(instance) }
-    }
-
-    @objc private func menuResume(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        Task { await viewModel.resume(instance) }
-    }
-
-    @objc private func menuStop(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        Task { await viewModel.stop(instance) }
-    }
-
-    @objc private func menuRestart(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        Task { await viewModel.restart(instance) }
-    }
-
-    @objc private func menuCancelRestart(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        Task { await viewModel.cancelRestart(instance) }
-    }
-
-    @objc private func menuForceStop(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        viewModel.requestForceStop(instance)
-    }
-
-    @objc private func menuStopAnyway(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        Task { await viewModel.stopAnyway(instance) }
-    }
-
-    @objc private func menuRestartAnyway(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        Task { await viewModel.restartAnyway(instance) }
-    }
-
-    @objc private func menuForceRestart(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        Task { await viewModel.forceRestart(instance) }
-    }
-
-    @objc private func menuSuspend(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        Task { await viewModel.save(instance) }
-    }
-
-    @objc private func menuTakeSnapshot(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        viewModel.requestTakeSnapshot(instance)
-    }
-
-    @objc private func menuRevertToSnapshot(_ sender: NSMenuItem) {
-        guard let ref = sender.representedObject as? SnapshotMenuRef else { return }
-        viewModel.requestRevert(ref.instance, to: ref.snapshot)
-    }
-
-    @objc private func menuRename(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        viewModel.renameVMInSidebar(instance)
-    }
-
-    @objc private func menuClone(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        viewModel.cloneVM(instance)
-    }
-
-    @objc private func menuCloneAlternate(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        viewModel.cloneVMAsAlternate(instance)
-    }
-
-    @objc private func menuShowInFinder(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([instance.bundleURL])
-    }
-
-    @objc private func menuMoveToTrash(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        viewModel.requestDelete(instance)
-    }
-
-    @objc private func menuDeleteImmediately(_ sender: NSMenuItem) {
-        guard let instance = sender.representedObject as? VMInstance else { return }
-        viewModel.requestDelete(instance, permanently: true)
-    }
 
     @objc private func menuCancelPreparing(_ sender: NSMenuItem) {
         guard let arrival = sender.representedObject as? VMArrival else { return }

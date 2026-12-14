@@ -19,9 +19,3 @@ func makeWindowRegistry(
         displayPlacement: VMDisplayPlacementController(viewModel: viewModel, stage: stage, focus: focus),
         stage: stage, focus: focus)
 }
-
-/// The submenu of the top-level menu titled `title`.
-@MainActor
-func submenu(titled title: String, in mainMenu: NSMenu) -> NSMenu? {
-    mainMenu.items.compactMap(\.submenu).first { $0.title == title }
-}

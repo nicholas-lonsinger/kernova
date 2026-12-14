@@ -7,15 +7,15 @@ import KernovaTransferProgress
 struct StatusMenuVMRow: Equatable {
     let instanceID: UUID
     let title: String
-    /// The Cancel Restart item to show indented under the row, or `nil` when
+    /// How the Cancel Restart item shows indented under the row, or `nil` when
     /// the VM owes no restart.
-    let cancelRestart: VMInstance.CancelRestartOffer?
+    let cancelRestart: VMCommandPresentation?
     /// The clipboard refusal line to show indented under the row, or `nil` when
     /// the VM has none outstanding.
     let noticeText: String?
 
     init(
-        instanceID: UUID, title: String, cancelRestart: VMInstance.CancelRestartOffer? = nil,
+        instanceID: UUID, title: String, cancelRestart: VMCommandPresentation? = nil,
         noticeText: String? = nil
     ) {
         self.instanceID = instanceID
@@ -63,14 +63,14 @@ final class StatusMenuVMSection {
 
     /// The rows the section should show for `entries`: every arrival and
     /// every import whose read has not landed, and each VM keeping the app
-    /// alive with how `capabilities` offers Cancel Restart for it and the
-    /// clipboard refusal its transfer report holds. A bundle that is no VM
+    /// alive with how Cancel Restart presents for it and the clipboard
+    /// refusal its transfer report holds. A bundle that is no VM
     /// keeps nothing alive.
     ///
     /// The `isKeepingAppAlive` filter is what keeps a stopped VM off the
     /// dropdown, and with it that VM's report — the row is the only thing a
     /// notice line can hang under.
-    static func rows(for entries: [LibraryEntry], capabilities: VMCapabilityCatalog) -> [StatusMenuVMRow] {
+    static func rows(for entries: [LibraryEntry], viewModel: VMLibraryViewModel) -> [StatusMenuVMRow] {
         entries.compactMap { entry in
             switch entry {
             case .arriving(let arrival):
@@ -81,10 +81,11 @@ final class StatusMenuVMSection {
                     instanceID: pending.id, title: "\(pending.name) — \(PendingImport.statusText)")
             case .vm(let instance):
                 guard instance.isKeepingAppAlive else { return nil }
+                let cancelRestart = viewModel.menuPresentation(of: .cancelRestart, on: instance)
                 return StatusMenuVMRow(
                     instanceID: instance.instanceID,
                     title: "\(instance.name) — \(instance.statePresentation.text)",
-                    cancelRestart: capabilities.cancelRestartOffer(for: instance),
+                    cancelRestart: cancelRestart.isApplicable ? cancelRestart : nil,
                     noticeText: Self.noticeText(for: instance))
             case .unreadable, .pending:
                 return nil
@@ -114,8 +115,8 @@ final class StatusMenuVMSection {
         }
         for (row, item) in zip(rows, rowItems) {
             menu.addItem(item)
-            if let offer = row.cancelRestart {
-                let cancelRestart = makeCancelRestartItem(offer, for: row.instanceID)
+            if let presentation = row.cancelRestart {
+                let cancelRestart = makeCancelRestartItem(presentation, for: row.instanceID)
                 menu.addItem(cancelRestart)
                 cancelRestartItems[row.instanceID] = cancelRestart
             }
@@ -165,10 +166,10 @@ final class StatusMenuVMSection {
             target += 1
             nextRowItems.append(item)
 
-            if let offer = row.cancelRestart {
+            if let presentation = row.cancelRestart {
                 let cancelRestart =
-                    cancelRestartItems[row.instanceID] ?? makeCancelRestartItem(offer, for: row.instanceID)
-                Self.apply(offer, to: cancelRestart)
+                    cancelRestartItems[row.instanceID] ?? makeCancelRestartItem(presentation, for: row.instanceID)
+                cancelRestart.apply(presentation)
                 cancelRestartItems[row.instanceID] = cancelRestart
                 place(cancelRestart, at: target)
                 target += 1
@@ -224,19 +225,13 @@ final class StatusMenuVMSection {
         return item
     }
 
-    private func makeCancelRestartItem(_ offer: VMInstance.CancelRestartOffer, for id: UUID) -> NSMenuItem {
-        let item = NSMenuItem(title: offer.title, action: cancelRestartAction, keyEquivalent: "")
+    private func makeCancelRestartItem(_ presentation: VMCommandPresentation, for id: UUID) -> NSMenuItem {
+        let item = NSMenuItem(title: presentation.title, action: cancelRestartAction, keyEquivalent: "")
         item.target = rowTarget
         item.representedObject = id
         item.indentationLevel = 1
-        Self.apply(offer, to: item)
+        item.apply(presentation)
         return item
-    }
-
-    private static func apply(_ offer: VMInstance.CancelRestartOffer, to item: NSMenuItem) {
-        if item.title != offer.title { item.title = offer.title }
-        item.isEnabled = offer.isEnabled
-        item.subtitle = offer.reason
     }
 
     private static func makePlaceholderItem() -> NSMenuItem {

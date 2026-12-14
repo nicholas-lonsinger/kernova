@@ -1,19 +1,6 @@
 import AppKit
 import KernovaCore
 
-/// Identifies which VM and snapshot a "Revert to Snapshot" item names, carried
-/// as the item's `representedObject`.
-@MainActor
-final class SnapshotMenuRef: NSObject {
-    let instance: VMInstance
-    let snapshot: VMSnapshot
-
-    init(instance: VMInstance, snapshot: VMSnapshot) {
-        self.instance = instance
-        self.snapshot = snapshot
-    }
-}
-
 /// The "Revert to Snapshot" submenu, shared by the Virtual Machine menu and the
 /// sidebar's context menu.
 @MainActor
@@ -24,36 +11,40 @@ enum SnapshotRevertMenu {
     /// is never empty and its parent reads as unavailable rather than broken.
     static let emptyTitle = "No Snapshots"
 
-    /// Fills `menu` with one item per snapshot, newest first.
+    /// The entries of `instance`'s submenu, newest snapshot first.
     ///
-    /// Each item's title carries the trailing ellipsis of a command that opens a
-    /// confirmation, over the capture date in secondary type. `isEnabled` is the
-    /// caller's revert gate — the same one the settings pane's Revert buttons
-    /// take, so a revert is never offered where it would only error. A `nil`
-    /// `target` leaves the items nil-target, dispatching `action` down the
-    /// responder chain.
-    static func rebuild(
-        _ menu: NSMenu, for instance: VMInstance?, isEnabled: Bool, target: AnyObject?,
-        action: Selector
-    ) {
+    /// Each is enabled by the revert gate the settings pane's Revert buttons
+    /// take too, so a revert is never offered where it would only error.
+    static func entries(for instance: VMInstance?, viewModel: VMLibraryViewModel) -> [VMCommandMenuEntry] {
+        (instance?.snapshotManifest.ordered ?? []).map {
+            let command = VMCommand.revertToSnapshot($0)
+            return VMCommandMenuEntry(
+                command: command, presentation: viewModel.menuPresentation(of: command, on: instance))
+        }
+    }
+
+    /// Fills `menu` with one item per entry, over the capture date in secondary
+    /// type, each reverting `instance`.
+    ///
+    /// Each title carries the trailing ellipsis of a command that opens a
+    /// confirmation.
+    static func rebuild(_ menu: NSMenu, for instance: VMInstance?, entries: [VMCommandMenuEntry]) {
         menu.removeAllItems()
         menu.autoenablesItems = false
 
-        let snapshots = instance?.snapshotManifest.ordered ?? []
-        guard let instance, !snapshots.isEmpty else {
+        guard let instance, !entries.isEmpty else {
             let empty = NSMenuItem(title: emptyTitle, action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
             return
         }
 
-        let enabled = isEnabled
-        for snapshot in snapshots {
-            let item = NSMenuItem(title: snapshot.name, action: action, keyEquivalent: "")
-            item.attributedTitle = itemTitle(for: snapshot)
-            item.target = target
-            item.representedObject = SnapshotMenuRef(instance: instance, snapshot: snapshot)
-            item.isEnabled = enabled
+        for entry in entries {
+            let item = NSMenuItem(
+                invocation: VMCommandInvocation(entry.command, .vm(instance)), presentation: entry.presentation)
+            if case .revertToSnapshot(let snapshot) = entry.command {
+                item.attributedTitle = itemTitle(for: snapshot)
+            }
             menu.addItem(item)
         }
     }

@@ -3,13 +3,13 @@ import KernovaCommandModel
 import KernovaCore
 import KernovaLogging
 
-/// The one owner of the menu bar: its construction, the rebuilds an opening menu
-/// asks for, and the validation that decides every VM command's title and
-/// enablement.
+/// The one owner of the menu bar: its construction and the rebuilds an opening
+/// menu asks for.
 ///
-/// The `@objc` actions the items name stay on `AppDelegate` — every call site
-/// dispatches them nil-target down the responder chain, which this controller is
-/// not part of. Those actions act on the VM ``target(of:)`` names.
+/// Every VM item is built from ``VMCommand`` and dispatches its command
+/// nil-target down the responder chain to `AppDelegate`, which hands it to
+/// ``VMCommandController`` — the owner of what each item shows, whether it is
+/// enabled, and what it does to the working window's VM.
 @MainActor
 final class MainMenuController: NSObject, NSMenuDelegate {
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "MainMenu")
@@ -46,7 +46,7 @@ final class MainMenuController: NSObject, NSMenuDelegate {
     private var revertSnapshotMenu: NSMenu?
     /// What that submenu currently lists, so an open that would produce
     /// identical items skips the rebuild.
-    private var revertSnapshotMenuModel: RevertSnapshotMenuModel?
+    private var revertSnapshotMenuModel: PickerMenuModel?
 
     /// The "USB Device" submenu, retained so it can be rebuilt from the live
     /// accessory list when it opens. `nil` in a process that cannot pass
@@ -54,7 +54,7 @@ final class MainMenuController: NSObject, NSMenuDelegate {
     private var usbAccessoryMenu: NSMenu?
     /// What that submenu currently lists, for the reason
     /// ``revertSnapshotMenuModel`` exists.
-    private var usbAccessoryMenuModel: USBAccessoryMenuModel?
+    private var usbAccessoryMenuModel: PickerMenuModel?
 
     /// The View menu, retained so its opening can rebuild its sidebar items.
     private var viewMenu: NSMenu?
@@ -83,19 +83,10 @@ final class MainMenuController: NSObject, NSMenuDelegate {
     /// The Help menu, retained for the `NSApp` handoff.
     private var helpMenu: NSMenu?
 
-    /// Value snapshot of the revert submenu's rendered contents.
-    private struct RevertSnapshotMenuModel: Equatable {
+    /// Value snapshot of a picker submenu's rendered contents.
+    private struct PickerMenuModel: Equatable {
         let instanceID: UUID?
-        let snapshots: [VMSnapshot]
-        let isEnabled: Bool
-    }
-
-    /// Value snapshot of the USB submenu's rendered contents.
-    private struct USBAccessoryMenuModel: Equatable {
-        let instanceID: UUID?
-        let attached: [USBAccessorySummary]
-        let available: [USBAccessorySummary]
-        let isEnabled: Bool
+        let entries: [VMCommandMenuEntry]
     }
 
     init(
@@ -106,32 +97,6 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         self.windows = windows
     }
 
-    // MARK: - Command Target
-
-    /// The VM a command no item names acts on: the one the working window
-    /// shows (``AppWindowRegistry/workingInstance``), `nil` — every VM
-    /// command disabled — when it shows none.
-    var activeInstance: VMInstance? { windows.workingInstance }
-
-    /// The VM a nil-target action acts on: the one the sending item names, else
-    /// ``activeInstance``.
-    ///
-    /// The sidebar's context menu dispatches its display toggles down the
-    /// responder chain, and its row is not always the key window's VM — naming
-    /// the VM on the item is what keeps the click acting on the row it came
-    /// from. Every other sender carries none and gets the working-window rule.
-    func target(of sender: Any?) -> VMInstance? {
-        target(of: sender, workingInstance: activeInstance)
-    }
-
-    /// ``target(of:)`` with the working window's VM given: the one the sending
-    /// item names, else `workingInstance`.
-    private func target(of sender: Any?, workingInstance: VMInstance?) -> VMInstance? {
-        (sender as? NSMenuItem)?.representedObject as? VMInstance ?? workingInstance
-    }
-
-    // MARK: - Quit Section
-
     // MARK: - Menu Updates
 
     /// AppKit also calls this while it matches a key equivalent against the
@@ -141,7 +106,7 @@ final class MainMenuController: NSObject, NSMenuDelegate {
     /// runs on keystrokes that open no menu: every rebuild here holds whether
     /// or not it runs then, and reads only what the app holds in memory.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        update(menu, workingInstance: activeInstance)
+        update(menu, workingInstance: windows.workingInstance)
     }
 
     /// ``menuNeedsUpdate(_:)`` for `menu`, with `workingInstance` as the VM the
@@ -200,7 +165,7 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         menu.delegate = self
         item.submenu = menu
         usbAccessoryMenu = menu
-        rebuildUSBAccessoryMenu(menu, for: activeInstance)
+        rebuildUSBAccessoryMenu(menu, for: windows.workingInstance)
         return item
     }
 
@@ -214,20 +179,12 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         let available = (try? viewModel.commandsLeavingEditsOpen.availableUSBAccessories()) ?? []
         let attached =
             instance.flatMap { try? viewModel.commandsLeavingEditsOpen.usbAccessories(of: .id($0.id)) } ?? []
-        let model = USBAccessoryMenuModel(
-            instanceID: instance?.id,
-            attached: attached,
-            available: available,
-            isEnabled: instance.map {
-                viewModel.capabilities.isAvailable(.editUSBAccessories, on: $0)
-            } ?? false)
+        let entries = USBAccessoryMenu.entries(
+            attached: attached, available: available, on: instance, viewModel: viewModel)
+        let model = PickerMenuModel(instanceID: instance?.id, entries: entries)
         guard model != usbAccessoryMenuModel else { return }
         usbAccessoryMenuModel = model
-        USBAccessoryMenu.rebuild(
-            menu, for: instance, attached: attached, available: available,
-            isEnabled: model.isEnabled, target: nil,
-            attachAction: #selector(AppDelegate.attachUSBAccessory(_:)),
-            detachAction: #selector(AppDelegate.detachUSBAccessory(_:)))
+        USBAccessoryMenu.rebuild(menu, for: instance, entries: entries)
     }
 
     /// Rebuilds the revert submenu from `instance`'s snapshots, unless they
@@ -237,19 +194,11 @@ final class MainMenuController: NSObject, NSMenuDelegate {
     /// this rebuild wrote — AppKit injects nothing into a submenu it does not
     /// own.
     private func rebuildRevertSnapshotMenu(_ menu: NSMenu, for instance: VMInstance?) {
-        let model = RevertSnapshotMenuModel(
-            instanceID: instance?.id,
-            snapshots: instance?.snapshotManifest.ordered ?? [],
-            isEnabled: instance.map {
-                viewModel.capabilities.isAvailable(.revertToSnapshot, on: $0)
-            } ?? false)
+        let entries = SnapshotRevertMenu.entries(for: instance, viewModel: viewModel)
+        let model = PickerMenuModel(instanceID: instance?.id, entries: entries)
         guard model != revertSnapshotMenuModel else { return }
         revertSnapshotMenuModel = model
-        // nil target: the responder chain resolves the action to the app
-        // delegate, like every other command in this menu bar.
-        SnapshotRevertMenu.rebuild(
-            menu, for: instance, isEnabled: model.isEnabled, target: nil,
-            action: #selector(AppDelegate.revertToSnapshot(_:)))
+        SnapshotRevertMenu.rebuild(menu, for: instance, entries: entries)
     }
 
     /// Brings the app menu's quit section to ``AppMenuQuitItem/items(downgradesQuitToGUIClose:)`` for the current
@@ -334,137 +283,15 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         ReservedShortcut.apply(in: editMenu, disabled: preferences.disabledReservedShortcuts)
     }
 
-    // MARK: - Menu Validation
+    // MARK: - VM Command Items
 
-    /// The capability a menu selector performs, or `nil` for an app-level
-    /// command no VM's state gates.
-    ///
-    /// Selectors are AppKit's vocabulary, so the mapping lives here rather than
-    /// in the headless catalog.
-    static func capability(for action: Selector?) -> VMCapability? {
-        switch action {
-        case #selector(AppDelegate.startVM(_:)): .start
-        case #selector(AppDelegate.startVMInRecovery(_:)): .startInRecovery
-        case #selector(AppDelegate.pauseVM(_:)): .pause
-        case #selector(AppDelegate.resumeVM(_:)): .resume
-        // Suspended VMs have no live VM to stop — `stopVM(_:)` routes them to
-        // the discard-saved-state confirmation instead, so the menu bar's one
-        // stop item covers both capabilities and is validated against both.
-        case #selector(AppDelegate.stopVM(_:)): .stop
-        // Suspended is excluded: the retitled stop item ("Discard Saved
-        // State…") is the one surface for that action, and two enabled items
-        // must not alias one action under two names.
-        case #selector(AppDelegate.forceStopVM(_:)): .forceStop
-        case #selector(AppDelegate.stopAnywayVM(_:)): .stopAnyway
-        case #selector(AppDelegate.restartVM(_:)): .restart
-        case #selector(AppDelegate.cancelRestartVM(_:)): .cancelRestart
-        // Each restart is offered where the stop it takes is.
-        case #selector(AppDelegate.restartAnywayVM(_:)): .stopAnyway
-        case #selector(AppDelegate.forceRestartVM(_:)): .forceStop
-        case #selector(AppDelegate.saveVM(_:)): .suspend
-        case #selector(AppDelegate.takeSnapshot(_:)): .takeSnapshot
-        case #selector(AppDelegate.renameVM(_:)): .rename
-        // Same gate for the primary and its ⌥-alternate, in both pairs.
-        case #selector(AppDelegate.cloneVM(_:)), #selector(AppDelegate.cloneVMAlternate(_:)): .clone
-        case #selector(AppDelegate.deleteVM(_:)), #selector(AppDelegate.deleteImmediatelyVM(_:)):
-            .delete
-        case #selector(AppDelegate.showVMInFinder(_:)): .showInFinder
-        case #selector(AppDelegate.copyGuestClipboardToMac(_:)): .copyGuestClipboardToMac
-        case #selector(AppDelegate.copyMacClipboardToGuest(_:)): .copyMacClipboardToGuest
-        case #selector(AppDelegate.showGuestAgentStatus(_:)): .showGuestAgentStatus
-        case #selector(AppDelegate.toggleGuestAgentDisk(_:)): .toggleGuestAgentDisk
-        case #selector(AppDelegate.attachUSBAccessory(_:)),
-            #selector(AppDelegate.detachUSBAccessory(_:)):
-            .editUSBAccessories
-        case #selector(AppDelegate.togglePopOut(_:)): .togglePopOut
-        case #selector(AppDelegate.toggleFullscreen(_:)): .toggleFullscreen
-        case #selector(AppDelegate.toggleSettingsPane(_:)): .toggleSettingsPane
-        default: nil
-        }
-    }
-
-    /// Decides `menuItem`'s enablement and, for the commands whose wording
-    /// depends on state, retitles it.
-    func validate(_ menuItem: NSMenuItem) -> Bool {
-        validate(menuItem, workingInstance: activeInstance)
-    }
-
-    /// ``validate(_:)`` with `workingInstance` as the VM the working window
-    /// shows.
-    func validate(_ menuItem: NSMenuItem, workingInstance: VMInstance?) -> Bool {
-        if menuItem.action == #selector(AppDelegate.toggleClipboardPassthrough(_:)) {
-            return validatePassthrough(menuItem, target: target(of: menuItem, workingInstance: workingInstance))
-        }
-        // App-level commands — New, Show Library, Open VMs Folder, Check Config
-        // Files, Quit Completely — are never gated on the selection, or a selected import
-        // still copying would disable the GUI's only full-quit affordance.
-        guard let capability = Self.capability(for: menuItem.action) else { return true }
-
-        // The wording a missing selection still sets, applied before the
-        // selection guard so none strands the last selection's: the
-        // guest-agent item's title is part of what it reports (see
-        // `unavailableTitle`), the Clone items name the preference, and a
-        // clipboard command's or Cancel Restart's subtitle says why it is
-        // unavailable.
-        let target = self.target(of: menuItem, workingInstance: workingInstance)
-        switch menuItem.action {
-        case #selector(AppDelegate.cancelRestartVM(_:)):
-            let offer = target.flatMap { viewModel.capabilities.cancelRestartOffer(for: $0) }
-            menuItem.title = offer?.title ?? AppCommandTitle.cancelRestart
-            menuItem.subtitle = offer?.reason
-        case #selector(AppDelegate.copyGuestClipboardToMac(_:)), #selector(AppDelegate.copyMacClipboardToGuest(_:)):
-            menuItem.subtitle = target.flatMap { viewModel.capabilities.clipboardCommandsGap(on: $0) }?.reason
-        case #selector(AppDelegate.toggleGuestAgentDisk(_:)):
-            menuItem.title = GuestAgentDiskControl.unavailableTitle
-        case #selector(AppDelegate.cloneVM(_:)):
-            menuItem.title = preferences.cloneMenuItems(for: target?.configuration).primary.title
-        case #selector(AppDelegate.cloneVMAlternate(_:)):
-            let alternate = preferences.cloneMenuItems(for: target?.configuration).alternate
-            menuItem.isHidden = alternate == nil
-            if let alternate { menuItem.title = alternate.title }
-        default:
-            break
-        }
-
-        guard let instance = target else { return false }
-        let isAvailable = viewModel.capabilities.isAvailable(capability, on: instance)
-
-        switch menuItem.action {
-        case #selector(AppDelegate.startVM(_:)):
-            // Install-flavored title for pending-install VMs.
-            menuItem.title = instance.startAction.label
-        case #selector(AppDelegate.stopVM(_:)):
-            // The title names what this VM's stop does, which is what its own
-            // state admits; enablement is the availability read beside it.
-            menuItem.title = viewModel.capabilities.stopAction(for: instance).menuTitle
-            return viewModel.capabilities.isStopActionAvailable(on: instance)
-        case #selector(AppDelegate.toggleGuestAgentDisk(_:)):
-            let model = GuestAgentDiskControl.model(for: instance, in: viewModel.capabilities)
-            menuItem.title = model.title
-            return model.isEnabled
-        case #selector(AppDelegate.togglePopOut(_:)):
-            // `isDisplayDetached` (not window existence): a hidden (headless)
-            // display has no window but still pops back *in*.
-            menuItem.title = instance.isDisplayDetached ? "Pop In Display" : "Pop Out Display"
-        case #selector(AppDelegate.toggleFullscreen(_:)):
-            menuItem.title =
-                instance.isInFullscreen ? "Exit Fullscreen Display" : "Fullscreen Display"
-        default:
-            break
-        }
-        return isAvailable
-    }
-
-    /// Checks the passthrough item when `instance` runs passthrough, enabled while a write flipping it takes.
-    private func validatePassthrough(_ menuItem: NSMenuItem, target instance: VMInstance?) -> Bool {
-        guard let instance else {
-            menuItem.state = .off
-            return false
-        }
-        let key = VMConfigurationKeyRegistry.clipboardPassthrough
-        let isOn = instance.configuration.clipboardPassthroughEnabled
-        menuItem.state = isOn ? .on : .off
-        return viewModel.capabilities.isAvailable(key, writing: String(!isOn), on: instance)
+    /// A Virtual Machine or Edit menu item for `command`, acting on the VM the
+    /// working window shows and showing it as it presents now.
+    private func commandItem(_ command: VMCommand, keyEquivalent: String = "") -> NSMenuItem {
+        NSMenuItem(
+            invocation: VMCommandInvocation(command, .workingWindow),
+            presentation: viewModel.menuPresentation(of: command, on: windows.workingInstance),
+            keyEquivalent: keyEquivalent)
     }
 
     // MARK: - Main Menu
@@ -551,7 +378,11 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenu.addItem(.separator())
-        for item in ClipboardCommandMenu.items() { editMenu.addItem(item) }
+        // The two copy directions carry the ``ReservedShortcut`` the user has on, which
+        // ``applyReservedShortcuts()`` shows on them.
+        for command in [VMCommand.copyGuestClipboardToMac, .copyMacClipboardToGuest, .toggleClipboardPassthrough] {
+            editMenu.addItem(commandItem(command))
+        }
         editMenu.addItem(.separator())
         // A guest display that captures system keys (System Key Forwarding
         // Always, the default, or Full Screen Only in full screen) receives ⌘F
@@ -593,43 +424,34 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         // Virtual Machine menu
         let vmMenuItem = NSMenuItem()
         let vmMenu = NSMenu(title: "Virtual Machine")
-        vmMenu.addItem(
-            withTitle: AppCommandTitle.start, action: #selector(AppDelegate.startVM(_:)), keyEquivalent: "r")
+        vmMenu.addItem(commandItem(.start, keyEquivalent: "r"))
         // The ⌥⌘R shortcut is shared with "Resume" — unambiguous because a VM is
         // never both stopped and paused, and recovery precedes Resume in menu order.
-        let recoveryItem = vmMenu.addItem(
-            withTitle: "Start in Recovery Mode…",
-            action: #selector(AppDelegate.startVMInRecovery(_:)), keyEquivalent: "r")
+        let recoveryItem = commandItem(.startInRecovery, keyEquivalent: "r")
         recoveryItem.keyEquivalentModifierMask = [.command, .option]
-        let pauseItem = vmMenu.addItem(
-            withTitle: AppCommandTitle.pause, action: #selector(AppDelegate.pauseVM(_:)), keyEquivalent: "p")
+        vmMenu.addItem(recoveryItem)
+        let pauseItem = commandItem(.pause, keyEquivalent: "p")
         pauseItem.keyEquivalentModifierMask = [.command, .option]
-        let resumeItem = vmMenu.addItem(
-            withTitle: AppCommandTitle.resume, action: #selector(AppDelegate.resumeVM(_:)), keyEquivalent: "r")
+        vmMenu.addItem(pauseItem)
+        let resumeItem = commandItem(.resume, keyEquivalent: "r")
         resumeItem.keyEquivalentModifierMask = [.command, .option]
+        vmMenu.addItem(resumeItem)
         // Every power command is listed, with nothing behind Option, so each
         // can be found here; validation disables what the VM does not take.
-        for (title, action) in [
-            (AppCommandTitle.stop, #selector(AppDelegate.stopVM(_:))),
-            ("Stop Anyway…", #selector(AppDelegate.stopAnywayVM(_:))),
-            ("Force Stop…", #selector(AppDelegate.forceStopVM(_:))),
-            (AppCommandTitle.restart, #selector(AppDelegate.restartVM(_:))),
-            ("Restart Anyway…", #selector(AppDelegate.restartAnywayVM(_:))),
-            ("Force Restart…", #selector(AppDelegate.forceRestartVM(_:))),
-            (AppCommandTitle.cancelRestart, #selector(AppDelegate.cancelRestartVM(_:))),
+        for command in [
+            VMCommand.stop, .stopAnyway, .forceStop, .restart, .restartAnyway, .forceRestart, .cancelRestart,
         ] {
-            vmMenu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            vmMenu.addItem(commandItem(command))
         }
         vmMenu.addItem(.separator())
-        let saveItem = vmMenu.addItem(
-            withTitle: AppCommandTitle.suspend, action: #selector(AppDelegate.saveVM(_:)), keyEquivalent: "s")
+        let saveItem = commandItem(.suspend, keyEquivalent: "s")
         saveItem.keyEquivalentModifierMask = [.command, .option]
+        vmMenu.addItem(saveItem)
         // "Take Snapshot…" gathers input (the sheet's name and notes), so the
         // ellipsis is HIG-correct here.
-        let takeSnapshotItem = vmMenu.addItem(
-            withTitle: AppCommandTitle.takeSnapshot + "\u{2026}", action: #selector(AppDelegate.takeSnapshot(_:)),
-            keyEquivalent: "s")
+        let takeSnapshotItem = commandItem(.takeSnapshot, keyEquivalent: "s")
         takeSnapshotItem.keyEquivalentModifierMask = [.command, .shift]
+        vmMenu.addItem(takeSnapshotItem)
         let revertItem = NSMenuItem(title: SnapshotRevertMenu.title, action: nil, keyEquivalent: "")
         let revertMenu = NSMenu(title: SnapshotRevertMenu.title)
         // Rebuilt from the target VM's manifest whenever this submenu or the
@@ -640,74 +462,49 @@ final class MainMenuController: NSObject, NSMenuDelegate {
         revertItem.submenu = revertMenu
         revertSnapshotMenu = revertMenu
         // Seeded so the parent item is never a live entry onto an empty submenu.
-        rebuildRevertSnapshotMenu(revertMenu, for: activeInstance)
+        rebuildRevertSnapshotMenu(revertMenu, for: windows.workingInstance)
         vmMenu.addItem(revertItem)
         vmMenu.addItem(makeUSBAccessoryItem())
         vmMenu.delegate = self
         virtualMachineMenu = vmMenu
         vmMenu.addItem(.separator())
-        let popOutItem = vmMenu.addItem(
-            withTitle: "Pop Out Display",
-            action: #selector(AppDelegate.togglePopOut(_:)),
-            keyEquivalent: "o"
-        )
+        let popOutItem = commandItem(.togglePopOut, keyEquivalent: "o")
         popOutItem.keyEquivalentModifierMask = [.command, .shift]
-        let fullscreenItem = vmMenu.addItem(
-            withTitle: "Fullscreen Display",
-            action: #selector(AppDelegate.toggleFullscreen(_:)),
-            keyEquivalent: "f"
-        )
+        vmMenu.addItem(popOutItem)
+        let fullscreenItem = commandItem(.toggleFullscreen, keyEquivalent: "f")
         fullscreenItem.keyEquivalentModifierMask = [.command, .shift]
+        vmMenu.addItem(fullscreenItem)
         vmMenu.addItem(.separator())
         // No ellipsis on "Rename": it starts an inline edit on the sidebar row (like
         // Finder's single-item Rename), not a dialog.
-        vmMenu.addItem(
-            withTitle: AppCommandTitle.rename, action: #selector(AppDelegate.renameVM(_:)), keyEquivalent: "")
-        let cloneItems = preferences.cloneMenuItems(for: nil)
-        vmMenu.addItem(
-            withTitle: cloneItems.primary.title, action: #selector(AppDelegate.cloneVM(_:)),
-            keyEquivalent: "d")
+        vmMenu.addItem(commandItem(.rename))
+        vmMenu.addItem(commandItem(.clone, keyEquivalent: "d"))
         // Clones as the other outcome. Always visible, like Start in Recovery
         // Mode: this menu shows advanced actions plainly, reserving
-        // ⌥-alternates for irreversible ones. `validate(_:)` re-reads both
-        // titles on every menu open, so a setting change or a VM offering one
-        // outcome is picked up. The ⌥⌘D key equivalent is eclipsed by the
-        // system's Dock-hiding hotkey; the item fires from the pointer.
-        let cloneAlternateItem = vmMenu.addItem(
-            withTitle: cloneItems.alternate?.title ?? "",
-            action: #selector(AppDelegate.cloneVMAlternate(_:)),
-            keyEquivalent: "d")
+        // ⌥-alternates for irreversible ones. Validation re-reads both titles
+        // on every menu open, so a setting change or a VM offering one outcome
+        // is picked up. The ⌥⌘D key equivalent is eclipsed by the system's
+        // Dock-hiding hotkey; the item fires from the pointer.
+        let cloneAlternateItem = commandItem(.cloneAlternate, keyEquivalent: "d")
         cloneAlternateItem.keyEquivalentModifierMask = [.command, .option]
-        vmMenu.addItem(
-            withTitle: AppCommandTitle.showInFinder, action: #selector(AppDelegate.showVMInFinder(_:)),
-            keyEquivalent: "")
+        vmMenu.addItem(cloneAlternateItem)
+        vmMenu.addItem(commandItem(.showInFinder))
         vmMenu.addItem(.separator())
         // "Move to Trash…" gathers input (the delete sheet lets the user pick which
         // external files to remove too), so the ellipsis is HIG-correct here.
-        let deleteItem = vmMenu.addItem(
-            withTitle: AppCommandTitle.moveToTrash + "\u{2026}", action: #selector(AppDelegate.deleteVM(_:)),
-            keyEquivalent: "\u{08}")
+        let deleteItem = commandItem(.moveToTrash, keyEquivalent: "\u{08}")
         deleteItem.keyEquivalentModifierMask = [.command]
+        vmMenu.addItem(deleteItem)
         // ⌥-alternate, Finder's idiom for this pair: it is irreversible, so it stays
         // tucked behind Option rather than one slip from the pointer.
-        let deleteImmediatelyItem = vmMenu.addItem(
-            withTitle: "Delete Immediately…",
-            action: #selector(AppDelegate.deleteImmediatelyVM(_:)), keyEquivalent: "\u{08}")
+        let deleteImmediatelyItem = commandItem(.deleteImmediately, keyEquivalent: "\u{08}")
         deleteImmediatelyItem.keyEquivalentModifierMask = [.command, .option]
         deleteImmediatelyItem.isAlternate = true
+        vmMenu.addItem(deleteImmediatelyItem)
         vmMenu.addItem(.separator())
         // No ellipsis: the window it opens asks for nothing.
-        vmMenu.addItem(
-            withTitle: "Guest Agent Status", action: #selector(AppDelegate.showGuestAgentStatus(_:)),
-            keyEquivalent: "")
-        // Title is a placeholder — `validate(_:)` retitles per agent status and
-        // attach state on every menu open.
-        vmMenu.addItem(
-            NSMenuItem(
-                title: GuestAgentDiskControl.unavailableTitle,
-                action: #selector(AppDelegate.toggleGuestAgentDisk(_:)),
-                keyEquivalent: ""
-            ))
+        vmMenu.addItem(commandItem(.showGuestAgentStatus))
+        vmMenu.addItem(commandItem(.toggleGuestAgentDisk))
         vmMenuItem.submenu = vmMenu
         mainMenu.addItem(vmMenuItem)
 

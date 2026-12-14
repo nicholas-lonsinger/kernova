@@ -167,7 +167,7 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
 
     /// The dropdown's VM rows for the current library.
     private func currentRows() -> [StatusMenuVMRow] {
-        StatusMenuVMSection.rows(for: viewModel.entries, capabilities: viewModel.capabilities)
+        StatusMenuVMSection.rows(for: viewModel.entries, viewModel: viewModel)
     }
 
     // MARK: - Transfer readout
@@ -403,7 +403,7 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
             let instance = viewModel.instances.first(where: { $0.instanceID == id })
         else { return }
         if viewModel.capabilities.cancelRestartOffer(for: instance)?.asks == true { onOpen(id) }
-        Task { await viewModel.cancelRestart(instance) }
+        VMCommandInvocation(.cancelRestart, .vm(instance)).send()
     }
 
     @objc private func quitTapped() { onQuit() }

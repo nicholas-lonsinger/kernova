@@ -78,7 +78,13 @@ package enum VMCapability: CaseIterable, Hashable {
     case editTags
     case delete
     case showInFinder
+    /// Pop the display out of the main window or back in.
+    ///
+    /// Opening a window needs a session showing a display; popping in from a
+    /// window or headless needs none, so it is available in every state a VM
+    /// can be in the library (``VMAffordance/detachedDisplay``).
     case togglePopOut
+    /// Enter fullscreen, or leave it; decided as ``togglePopOut`` is.
     case toggleFullscreen
     /// Copy the guest's clipboard to the Mac's: named only while the VM's
     /// settings and guest agent leave no ``ClipboardCommandsGap``.
@@ -237,8 +243,16 @@ package enum VMCapability: CaseIterable, Hashable {
             return .operation(.copyingOut(mode))
         case .delete:
             return .operation(.deleting)
-        case .togglePopOut, .toggleFullscreen:
-            return .affordance(.externalDisplay)
+        case .togglePopOut:
+            let opensWindow =
+                VMDisplayPlacement.popOutAction(
+                    hasWindow: instance.displayMode.hasWindow, mode: instance.displayMode) == .popOut
+            return .affordance(opensWindow ? .externalDisplay : .detachedDisplay)
+        case .toggleFullscreen:
+            let opensWindow =
+                VMDisplayPlacement.fullscreenAction(hasWindow: instance.displayMode.hasWindow)
+                == .openWindow
+            return .affordance(opensWindow ? .externalDisplay : .detachedDisplay)
         case .copyGuestClipboardToMac, .copyMacClipboardToGuest:
             guard instance.clipboardCommandsGap == nil else { return nil }
             return .affordance(.clipboard)
@@ -288,7 +302,7 @@ package enum SharedDirectoryListEdit: Hashable, Sendable, CaseIterable {
 /// to *enable*, ``accepts(_:on:)`` for what a verb takes when the user commits.
 ///
 /// Headless: it imports no AppKit and holds no titles. What a command is called
-/// belongs to `VMInstance+Display`, and a menu's structure to the menu.
+/// on each surface belongs to ``VMCommand``, and a menu's structure to the menu.
 @MainActor
 package struct VMCapabilityCatalog {
     let library: VMLibrary

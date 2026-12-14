@@ -2,24 +2,6 @@ import AppKit
 import KernovaCommandModel
 import KernovaCore
 
-/// Identifies which VM and accessory a USB Device item names, carried as the
-/// item's `representedObject`.
-///
-/// `deviceID` is the attachment's UUID when the item detaches a device the
-/// guest holds, and `nil` when it attaches one the guest does not.
-@MainActor
-final class USBAccessoryMenuRef: NSObject {
-    let instance: VMInstance
-    let registryID: UInt64
-    let deviceID: UUID?
-
-    init(instance: VMInstance, registryID: UInt64, deviceID: UUID?) {
-        self.instance = instance
-        self.registryID = registryID
-        self.deviceID = deviceID
-    }
-}
-
 /// The "USB Device" submenu: the accessories this guest holds, then the ones
 /// available to attach.
 ///
@@ -34,53 +16,50 @@ enum USBAccessoryMenu {
     /// broken.
     static let emptyTitle = "No USB Accessories"
 
-    /// Fills `menu` with one item per attached accessory, then one per
-    /// available accessory.
+    /// The entries of `instance`'s submenu: a detach for each attached accessory, then an attach for each
+    /// available one.
     ///
-    /// `isEnabled` is the caller's edit gate, so an attach is never offered on a
-    /// VM that could not take one. A `nil` `target` leaves the items nil-target,
-    /// dispatching the actions down the responder chain.
-    static func rebuild(
-        _ menu: NSMenu, for instance: VMInstance?, attached: [USBAccessorySummary],
-        available: [USBAccessorySummary],
-        isEnabled: Bool, target: AnyObject?, attachAction: Selector, detachAction: Selector
-    ) {
+    /// Each is enabled by the edit gate, so an attach is never offered on a VM that could not take one.
+    static func entries(
+        attached: [USBAccessorySummary], available: [USBAccessorySummary], on instance: VMInstance?,
+        viewModel: VMLibraryViewModel
+    ) -> [VMCommandMenuEntry] {
+        let detaches = attached.compactMap { accessory in
+            accessory.deviceID.map {
+                VMCommand.detachUSBAccessory(registryID: accessory.registryID, deviceID: $0, name: accessory.name)
+            }
+        }
+        let attaches = available.map {
+            VMCommand.attachUSBAccessory(registryID: $0.registryID, name: $0.name)
+        }
+        return (detaches + attaches).map {
+            VMCommandMenuEntry(command: $0, presentation: viewModel.menuPresentation(of: $0, on: instance))
+        }
+    }
+
+    /// Fills `menu` with one item per entry, the accessories this guest holds checked, each acting on
+    /// `instance`.
+    static func rebuild(_ menu: NSMenu, for instance: VMInstance?, entries: [VMCommandMenuEntry]) {
         menu.removeAllItems()
         menu.autoenablesItems = false
 
-        guard let instance, !attached.isEmpty || !available.isEmpty else {
+        guard let instance, !entries.isEmpty else {
             let empty = NSMenuItem(title: emptyTitle, action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
             return
         }
 
-        for item in attached {
-            let menuItem = NSMenuItem(
-                title: item.name, action: detachAction, keyEquivalent: "")
-            menuItem.target = target
-            menuItem.representedObject = USBAccessoryMenuRef(
-                instance: instance, registryID: item.registryID, deviceID: item.deviceID)
+        var previousWasDetach = false
+        for entry in entries {
             // A checkmark is what says "in this guest" without a second column
             // of copy, and detaching is what clicking a checked row does.
-            menuItem.state = .on
-            menuItem.isEnabled = isEnabled
-            menu.addItem(menuItem)
-        }
-
-        if !attached.isEmpty && !available.isEmpty {
-            menu.addItem(.separator())
-        }
-
-        for accessory in available {
-            let menuItem = NSMenuItem(
-                title: accessory.name, action: attachAction, keyEquivalent: "")
-            menuItem.target = target
-            menuItem.representedObject = USBAccessoryMenuRef(
-                instance: instance, registryID: accessory.registryID, deviceID: nil)
-            menuItem.state = .off
-            menuItem.isEnabled = isEnabled
-            menu.addItem(menuItem)
+            let isDetach = if case .detachUSBAccessory = entry.command { true } else { false }
+            if previousWasDetach && !isDetach { menu.addItem(.separator()) }
+            previousWasDetach = isDetach
+            menu.addItem(
+                NSMenuItem(
+                    invocation: VMCommandInvocation(entry.command, .vm(instance)), presentation: entry.presentation))
         }
     }
 }

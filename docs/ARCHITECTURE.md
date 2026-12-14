@@ -33,7 +33,9 @@ call the core and present its refusals in their own idiom; the out-of-process
 ones open in `AppResidencyController.registerAutomationFrontDoors`:
 
 - `VMLibraryViewModel` — the app's own UI, through `VMLibraryPresenting` and
-  `LibraryWindowPresenting`.
+  `LibraryWindowPresenting`. The app's menu bar, context menus, toolbars and status
+  item build their VM commands from `VMCommand`, which `VMCommandController`
+  performs.
 - `VMCommandSocketListener` → `VMCommandEnvelopeRouter` — the `kernova` tool.
 - `VMIntentGateway` — Shortcuts and Spotlight.
 - `VMURLGateway` — `kernova:` links.
