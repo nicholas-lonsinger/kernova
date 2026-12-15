@@ -37,6 +37,18 @@ final class VMDisplayBackingView: NSView {
         didSet { observeDropAvailability() }
     }
 
+    /// The banner listing the displayed VM's transfers while this view's window is in full screen.
+    private var transferBanner: VMDisplayTransferBanner?
+
+    /// Lists `instance`'s transfers over this display while its window is in full screen, wherever the view is
+    /// hosted.
+    func showTransfers(of instance: VMInstance) {
+        transferBanner?.removeFromSuperview()
+        let banner = VMDisplayTransferBanner(instance: instance)
+        banner.install(over: self)
+        transferBanner = banner
+    }
+
     /// Keeps the drag registration in step with ``transferHost``'s
     /// availability.
     private var dropAvailabilityObservation: ObservationLoop?
@@ -165,6 +177,8 @@ final class VMDisplayBackingView: NSView {
     /// Leaves the applied settings where they are: with no VM attached there is
     /// nothing left for them to act on.
     func detach() {
+        transferBanner?.removeFromSuperview()
+        transferBanner = nil
         show(display: nil, isPaused: false, transitionText: nil, processEnd: nil)
     }
 

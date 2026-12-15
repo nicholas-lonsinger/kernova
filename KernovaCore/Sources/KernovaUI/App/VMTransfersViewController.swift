@@ -11,8 +11,7 @@ import KernovaTransferProgress
 /// then the refusal that stands with its Clear — updated in place as the report
 /// changes.
 ///
-/// Shown in the display window's full-screen banner too, where a report of
-/// several transfers is ``show(_:vmName:summarized:)`` as one summary row.
+/// Shown in the display's full-screen banner too.
 @MainActor
 final class VMTransfersViewController: NSViewController {
     /// Cancels the operation a row's readout was rendered for.
@@ -23,8 +22,6 @@ final class VMTransfersViewController: NSViewController {
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "VMTransfersViewController")
 
     private let rows = NSStackView()
-    /// The summary row of several transfers, once one has been shown.
-    private let summaryRow = TransfersSummaryRow()
     /// The readout rows on screen, by the operation each shows, so an update
     /// moves a row's bar rather than starting a new one.
     private var readouts: [ClipboardTransferOperationID: ClipboardProgressReadoutView] = [:]
@@ -95,12 +92,8 @@ final class VMTransfersViewController: NSViewController {
         preferredContentSize = size
     }
 
-    /// Shows the entries of `report`, the report of the VM named `vmName`: with `summarized`, one row summing up
-    /// its transfers where there are several, which `onSummaryTap` answers a click on.
-    func show(
-        _ report: ClipboardTransferReport, vmName: String, summarized: Bool = false,
-        onSummaryTap: (() -> Void)? = nil
-    ) {
+    /// Shows the entries of `report`, the report of the VM named `vmName`.
+    func show(_ report: ClipboardTransferReport, vmName: String) {
         loadViewIfNeeded()
         var shown: [NSView] = []
         var kept: Set<ClipboardTransferOperationID> = []
@@ -115,12 +108,7 @@ final class VMTransfersViewController: NSViewController {
             shown.append(row)
         }
 
-        if summarized, report.readouts.count > 1 {
-            summaryRow.show(count: report.readouts.count, fraction: report.combinedFraction, onTap: onSummaryTap)
-            shown.append(summaryRow)
-        } else {
-            for readout in report.readouts { addReadout(readout) }
-        }
+        for readout in report.readouts { addReadout(readout) }
         if let refusal = report.refusal {
             let row = refusalRow ?? TransferRefusalRow()
             row.show(
@@ -245,71 +233,8 @@ private final class TransferRefusalRow: NSView {
     }
 }
 
-/// One row summing up several transfers: how many, and their progress together.
-@MainActor
-private final class TransfersSummaryRow: NSView {
-    private let headline = NSTextField(labelWithString: "")
-    private let detail = NSTextField(labelWithString: "")
-    private let bar = NSProgressIndicator()
-    private var onTap: (() -> Void)?
-
-    init() {
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-
-        headline.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
-        headline.textColor = .labelColor
-        detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        detail.textColor = .secondaryLabelColor
-        bar.style = .bar
-        bar.isIndeterminate = false
-        bar.minValue = 0
-        bar.maxValue = 1
-        bar.controlSize = .small
-
-        let stack = NSStackView(views: [headline, bar, detail])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 4
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: CalloutStyle.width),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: CalloutStyle.verticalSpacing),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -CalloutStyle.verticalSpacing),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CalloutStyle.padding),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CalloutStyle.padding),
-            bar.widthAnchor.constraint(equalTo: stack.widthAnchor),
-        ])
-        addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(tapped)))
-
-        setAccessibilityElement(true)
-        setAccessibilityRole(.button)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("TransfersSummaryRow does not support NSCoder")
-    }
-
-    func show(count: Int, fraction: Double, onTap: (() -> Void)?) {
-        headline.stringValue = ClipboardProgressFormat.groupHeadline(count: count)
-        detail.stringValue = ClipboardProgressFormat.percent(fraction: fraction)
-        bar.doubleValue = fraction
-        self.onTap = onTap
-        setAccessibilityLabel(ClipboardProgressFormat.groupSummary(count: count, fraction: fraction))
-    }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    @objc private func tapped() {
-        onTap?()
-    }
-}
-
-/// The Transfers popover of one anchor — a toolbar item or a banner — showing
-/// the list for the VM it was opened for and following its report until the
-/// report has nothing left to list.
+/// The Transfers toolbar item's popover, showing the list for the VM it was
+/// opened for and following its report until the report has nothing left to list.
 @MainActor
 final class VMTransfersPopover {
     private let presenter = PopoverPresenter()

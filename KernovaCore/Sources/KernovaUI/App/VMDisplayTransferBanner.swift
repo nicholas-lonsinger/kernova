@@ -4,16 +4,16 @@ import KernovaCore
 import KernovaKit
 import KernovaTransferProgress
 
-/// The banner over a VM's display, in the window's top-right corner, that shows
-/// the VM's transfers while the window is in full screen — where the menu bar
-/// and the Transfers toolbar item are hidden.
+/// The banner over a VM's display, in its top-right corner, that lists the VM's
+/// transfers while the window hosting the display is in full screen — where the
+/// menu bar and the Transfers toolbar item are hidden.
 ///
-/// It renders the report the Transfers item and its popover read, through the
-/// same list: one transfer as its own readout, several as one summary row that
-/// opens the popover's list, a standing refusal with its Clear. It is shown
-/// only in full screen and only while the report has something to list.
+/// It shows what the Transfers popover shows, from the same report through the
+/// same list: every transfer with its Cancel, then a standing refusal with its
+/// Clear. It is shown only in full screen and only while the report has
+/// something to list, in whichever window the display view is in.
 @MainActor
-final class VMDisplayTransferBanner {
+final class VMDisplayTransferBanner: NSVisualEffectView {
     /// Clears the guest's menu bar, as a notification banner does the Mac's.
     private static let topInset: CGFloat = 40
     private static let trailingInset: CGFloat = 16
@@ -21,42 +21,38 @@ final class VMDisplayTransferBanner {
 
     private let instance: VMInstance
     private let list: VMTransfersViewController
-    private let popover = VMTransfersPopover()
-    private let banner = NSVisualEffectView()
     private var observation: ObservationLoop?
 
-    /// Whether the window is in full screen, as its delegate reported.
+    /// Whether the window this banner is in is in full screen.
     private var isFullScreen = false
 
-    /// Puts the banner over `host`, hidden, and starts following `instance`.
-    init(instance: VMInstance, over host: NSView) {
+    /// A banner for `instance`, hidden until its window is in full screen with a transfer to list.
+    init(instance: VMInstance) {
         self.instance = instance
         self.list = VMTransfersViewController(instance: instance)
+        super.init(frame: .zero)
 
-        banner.material = .hudWindow
-        banner.blendingMode = .withinWindow
-        banner.state = .active
-        banner.appearance = NSAppearance(named: .darkAqua)
-        banner.wantsLayer = true
-        banner.layer?.cornerRadius = Self.cornerRadius
-        banner.layer?.masksToBounds = true
-        banner.translatesAutoresizingMaskIntoConstraints = false
-        banner.isHidden = true
-        banner.setAccessibilityElement(true)
-        banner.setAccessibilityRole(.group)
+        material = .hudWindow
+        blendingMode = .withinWindow
+        state = .active
+        appearance = NSAppearance(named: .darkAqua)
+        wantsLayer = true
+        layer?.cornerRadius = Self.cornerRadius
+        layer?.masksToBounds = true
+        translatesAutoresizingMaskIntoConstraints = false
+        isHidden = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
 
         list.loadViewIfNeeded()
         let content = list.view
         content.translatesAutoresizingMaskIntoConstraints = false
-        banner.addSubview(content)
-        host.addSubview(banner)
+        addSubview(content)
         NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: banner.topAnchor),
-            content.bottomAnchor.constraint(equalTo: banner.bottomAnchor),
-            content.leadingAnchor.constraint(equalTo: banner.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: banner.trailingAnchor),
-            banner.topAnchor.constraint(equalTo: host.topAnchor, constant: Self.topInset),
-            banner.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -Self.trailingInset),
+            content.topAnchor.constraint(equalTo: topAnchor),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
 
         observation = observeRecurring(
@@ -67,52 +63,68 @@ final class VMDisplayTransferBanner {
             apply: { [weak self] in self?.refresh() })
     }
 
-    /// Follows the window's full-screen state, which its delegate reports.
-    func setFullScreen(_ fullScreen: Bool) {
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("VMDisplayTransferBanner does not support NSCoder")
+    }
+
+    /// Pins the banner to `host`'s top-right corner.
+    func install(over host: NSView) {
+        host.addSubview(self)
+        NSLayoutConstraint.activate([
+            topAnchor.constraint(equalTo: host.topAnchor, constant: Self.topInset),
+            trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -Self.trailingInset),
+        ])
+    }
+
+    // MARK: - Full screen
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let window { NotificationCenter.default.removeObserver(self, name: nil, object: window) }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return setFullScreen(false) }
+        let center = NotificationCenter.default
+        center.addObserver(
+            self, selector: #selector(windowDidEnterFullScreen),
+            name: NSWindow.didEnterFullScreenNotification, object: window)
+        center.addObserver(
+            self, selector: #selector(windowWillExitFullScreen),
+            name: NSWindow.willExitFullScreenNotification, object: window)
+        setFullScreen(window.styleMask.contains(.fullScreen))
+    }
+
+    @objc private func windowDidEnterFullScreen(_ notification: Notification) { setFullScreen(true) }
+    @objc private func windowWillExitFullScreen(_ notification: Notification) { setFullScreen(false) }
+
+    private func setFullScreen(_ fullScreen: Bool) {
         isFullScreen = fullScreen
         refresh()
     }
 
-    /// Stops following the VM and puts the banner away, for a window that is closing.
-    func stop() {
-        observation?.cancel()
-        observation = nil
-        popover.close()
-        banner.isHidden = true
-    }
+    // MARK: - Content
 
     private func refresh() {
         let report = instance.clipboardTransferReport
         guard isFullScreen, report != .idle else {
-            popover.close()
-            banner.isHidden = true
+            isHidden = true
             return
         }
-        list.show(report, vmName: instance.name, summarized: true) { [weak self] in self?.openList() }
-        banner.setAccessibilityLabel(Self.label(for: report, vmName: instance.name))
-        banner.isHidden = false
-        popover.refresh(for: instance)
+        list.show(report, vmName: instance.name)
+        setAccessibilityLabel(Self.label(for: report, vmName: instance.name))
+        isHidden = false
     }
 
-    /// Opens the Transfers popover's list from the banner.
-    private func openList() {
-        popover.toggle(for: instance) { [banner] presenter, content in
-            presenter.show(content: content, from: banner, preferredEdge: .minY)
-        }
-    }
-
-    /// What VoiceOver reads of the banner: the one transfer's summary, the count and progress of several, or
-    /// the refusal's notice.
+    /// What VoiceOver reads of the banner: each listed transfer's summary, then the refusal's notice.
     private static func label(for report: ClipboardTransferReport, vmName: String) -> String {
-        let readouts = report.readouts
-        let transfers =
-            readouts.count > 1
-            ? ClipboardProgressFormat.groupSummary(count: readouts.count, fraction: report.combinedFraction)
-            : readouts.first.map { ClipboardProgressFormat.summary($0, pendingBehind: 0) }
+        let transfers = report.readouts.map { ClipboardProgressFormat.summary($0, pendingBehind: 0) }
         let refusal = report.refusal.map {
             let wording = ClipboardTransferWording.wording(for: $0, vmName: vmName)
             return "\(wording.headline) \(wording.message)"
         }
-        return [transfers, refusal].compactMap(\.self).joined(separator: ". ")
+        return (transfers + [refusal].compactMap(\.self)).joined(separator: ". ")
     }
 }

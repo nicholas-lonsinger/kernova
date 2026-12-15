@@ -127,20 +127,9 @@ public enum ClipboardProgressFormat {
 
     /// Percent complete ("42%"), floored so it never reads 100 % before the
     /// operation actually finishes.
-    public static func percent(fraction: Double) -> String {
+    static func percent(fraction: Double) -> String {
         let clamped = min(1, max(0, fraction))
         return "\(Int(clamped * 100))%"
-    }
-
-    /// What a surface summing up `count` transfers calls them ("3 transfers").
-    public static func groupHeadline(count: Int) -> String {
-        "\(count) transfer\(count == 1 ? "" : "s")"
-    }
-
-    /// One-line summary of `count` transfers at `fraction` together, for the accessibility label of a surface
-    /// that sums them up.
-    public static func groupSummary(count: Int, fraction: Double) -> String {
-        "\(groupHeadline(count: count)) — \(percent(fraction: fraction))"
     }
 
     /// One-line summary for a tooltip and the readout's accessibility label,
