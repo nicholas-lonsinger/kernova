@@ -81,16 +81,17 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
     /// Why the slot skipped a callout.
     public enum SkipReason: Equatable, Sendable, CustomStringConvertible {
         /// The status item can't carry a popover: hidden by the app, dropped
-        /// from a crowded menu bar, or with its dropdown already open.
-        case unreachable(visible: Bool, onScreen: Bool, menuOpen: Bool)
+        /// from a crowded menu bar while the menu bar is up, or with its
+        /// dropdown already open.
+        case unreachable(visible: Bool, onScreen: Bool, menuBarVisible: Bool, menuOpen: Bool)
         /// A callout of a higher standing is up.
         case outranked
 
         /// The reason as a log line names it.
         public var description: String {
             switch self {
-            case .unreachable(let visible, let onScreen, let menuOpen):
-                "visible=\(visible), onScreen=\(onScreen), menuOpen=\(menuOpen)"
+            case .unreachable(let visible, let onScreen, let menuBarVisible, let menuOpen):
+                "visible=\(visible), onScreen=\(onScreen), menuBarVisible=\(menuBarVisible), menuOpen=\(menuOpen)"
             case .outranked:
                 "a callout that outranks it is up"
             }
@@ -204,18 +205,29 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
     /// and VoiceOver announces it, reaches it as one button and dismisses it
     /// by pressing that button.
     ///
-    /// Logs nothing: the caller logs the outcome at the level its own rate
-    /// calls for.
+    /// The callout goes up while the menu bar is hidden, by a full-screen window
+    /// for instance, wherever the button's window then sits; while the menu bar
+    /// is up, the button must be on a screen, which an item macOS dropped from
+    /// a crowded bar is not. Both outcomes are logged with what macOS reports
+    /// of the button's placement.
     public func show(_ content: NSViewController, as lifetime: CalloutLifetime) -> ShowResult {
         let visible = statusItem.isVisible
         let onScreen = statusItem.isButtonOnScreen
+        let menuBarVisible = NSMenu.menuBarVisible()
         let dropdownOpen = isDropdownOpen
-        guard let button = statusItem.button, visible, onScreen, !dropdownOpen else {
-            return .skipped(.unreachable(visible: visible, onScreen: onScreen, menuOpen: dropdownOpen))
+        let placement = Self.placement(of: statusItem.button)
+        guard let button = statusItem.button, visible, onScreen || !menuBarVisible, !dropdownOpen else {
+            let reason = SkipReason.unreachable(
+                visible: visible, onScreen: onScreen, menuBarVisible: menuBarVisible, menuOpen: dropdownOpen)
+            Self.logger.log(.notice, "Callout skipped: \(String(describing: reason), privacy: .public); \(placement, privacy: .public)")
+            return .skipped(reason)
         }
         guard let showing = tenancy.begin(lifetime) else {
             return .skipped(.outranked)
         }
+        Self.logger.log(
+            .notice,
+            "Callout shown: onScreen=\(onScreen), menuBarVisible=\(menuBarVisible); \(placement, privacy: .public)")
 
         // Re-arm cleanly if a prior callout is still up.
         dismissTask?.cancel()
@@ -253,6 +265,14 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
                 ])
         }
         return .shown(showing)
+    }
+
+    /// The button's window frame and its screen's frame, as macOS reports them.
+    private static func placement(of button: NSView?) -> String {
+        let window = button?.window
+        let windowFrame = window.map { NSStringFromRect($0.frame) } ?? "no window"
+        let screenFrame = window?.screen.map { NSStringFromRect($0.frame) } ?? "no screen"
+        return "buttonWindowFrame=\(windowFrame), screenFrame=\(screenFrame)"
     }
 
     /// Puts `content`'s popover up from `button`.
