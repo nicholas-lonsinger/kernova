@@ -185,7 +185,7 @@ struct NetworkAttachmentCoordinatorTests {
         return wait.seconds
     }
 
-    @Test("An attach the host keeps failing is retried twice as far apart each time, up to hourly, whatever links it changes")
+    @Test("A failing attach is retried twice as far apart each time, up to hourly, whatever links it changes")
     func failingAttachIsRetriedFurtherApart() async throws {
         let clock = GatedEngineClock()
         let h = makeHarness(
@@ -275,7 +275,7 @@ struct NetworkAttachmentCoordinatorTests {
         h.coordinator.stop()
     }
 
-    @Test("A wait that ends while an operation holds the session attaches nothing, and a disconnect then is still reported")
+    @Test("A wait ending while the session is held attaches nothing, and a disconnect then is still reported")
     func aHeldSessionStillReportsItsDevice() async throws {
         let clock = GatedEngineClock()
         let h = makeHarness(
