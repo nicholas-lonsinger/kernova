@@ -59,8 +59,9 @@ public protocol StatusItemCalloutSlot: AnyObject {
 /// Every callout shares the anchor, so they share the slot, and which callout
 /// holds it follows ``CalloutLifetime``'s standing. A callout is non-modal and
 /// stays up through clicks elsewhere, which go to whatever was clicked, and
-/// through Kernova re-hosting the status item (``rehost(_:)``); the status
-/// item's menu opens only from the user's own click.
+/// through Kernova re-hosting the status item (``rehost(_:)``), but closes
+/// when the status item leaves the screen, as it does behind a full-screen
+/// window; the status item's menu opens only from the user's own click.
 ///
 /// Once its owner hands it the dropdown (``attachDropdown()``), the menu is
 /// attached exactly while no callout is up and no wait holds the main thread
@@ -184,6 +185,29 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
         }
         NotificationCenter.default.addObserver(
             self, selector: #selector(syncMenuAttachment), name: NestedEventLoopWait.holdChanged, object: nil)
+        // The menu bar leaves the screen with a Space switch (a window entering
+        // full screen is one), a window finishing its entry, or a display
+        // change; none of them touches the callout on its own.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(closeIfOffScreen), name: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(closeIfOffScreen), name: NSWindow.didEnterFullScreenNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(closeIfOffScreen), name: NSApplication.didChangeScreenParametersNotification,
+            object: nil)
+    }
+
+    /// Closes the callout up once its status item is off screen, so a callout
+    /// is up only while the item that anchors it is.
+    ///
+    /// The close ends the showing like any other: the owner's reveal, if the
+    /// callout was one, stays spent, and the callout goes up again only when
+    /// the owner shows it.
+    @objc private func closeIfOffScreen() {
+        guard tenancy.current != nil, !statusItem.isButtonOnScreen else { return }
+        Self.logger.log(.notice, "Callout closed: the status item left the screen")
+        dismiss()
     }
 
     /// Takes over the status item's dropdown, which its owner sets nowhere
