@@ -219,7 +219,9 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
         guard let button = statusItem.button, visible, onScreen || !menuBarVisible, !dropdownOpen else {
             let reason = SkipReason.unreachable(
                 visible: visible, onScreen: onScreen, menuBarVisible: menuBarVisible, menuOpen: dropdownOpen)
-            Self.logger.log(.notice, "Callout skipped: \(String(describing: reason), privacy: .public); \(placement, privacy: .public)")
+            Self.logger.log(
+                .notice,
+                "Callout skipped: \(String(describing: reason), privacy: .public); \(placement, privacy: .public)")
             return .skipped(reason)
         }
         guard let showing = tenancy.begin(lifetime) else {
