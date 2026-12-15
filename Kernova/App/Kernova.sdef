@@ -202,7 +202,7 @@
 			<property name="shutdown request in flight" code="KvSr" type="boolean" access="r" description="Whether a request to shut its guest down is being sent.">
 				<cocoa key="shutdownRequestInFlight"/>
 			</property>
-			<property name="network attachment" code="KvNt" type="text" access="r" description="Its live network device as Kernova last saw it: attached to the network its settings choose, bridgedFallback while a bridged virtual machine is on its own NAT network, detached, or detachedRetrying while Kernova has another attempt scheduled; missing value with no session or no network.">
+			<property name="network attachment" code="KvNt" type="text" access="r" description="Its live network device as Kernova last saw it: attached to the network its settings choose, bridgedFallback while a bridged virtual machine is on its own NAT network, or detached while it is on none; missing value with no session or no network.">
 				<cocoa key="networkAttachment"/>
 			</property>
 			<property name="guest operating system" code="KvOS" type="text" access="r" description="Which guest it runs.">

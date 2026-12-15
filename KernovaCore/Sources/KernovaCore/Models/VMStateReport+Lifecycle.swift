@@ -157,8 +157,8 @@ extension VMNetworkAttachment {
         switch state {
         case .attached(let plan):
             self = joined == .bridged && plan == .bridgedFallback ? .bridgedFallback : .attached
-        case .detached(let retrying):
-            self = retrying ? .detachedRetrying : .detached
+        case .detached:
+            self = .detached
         }
     }
 }

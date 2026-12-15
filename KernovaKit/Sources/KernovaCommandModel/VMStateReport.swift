@@ -288,10 +288,8 @@ public enum VMNetworkAttachment: String, Codable, CaseIterable, Sendable {
     case attached
     /// A Bridged VM on its own NAT network, its interface unavailable.
     case bridgedFallback
-    /// On no network, with no attempt of Kernova's scheduled.
+    /// On no network.
     case detached
-    /// On no network, with an attempt of Kernova's scheduled.
-    case detachedRetrying
 
     /// Whether the device is on the network the user chose.
     var isOnChosenNetwork: Bool { self == .attached }
@@ -302,7 +300,6 @@ public enum VMNetworkAttachment: String, Codable, CaseIterable, Sendable {
         case .attached: "Connected"
         case .bridgedFallback: "On Its Own NAT Network"
         case .detached: "Not Connected"
-        case .detachedRetrying: "Not Connected, Trying Again"
         }
     }
 }

@@ -76,12 +76,12 @@ struct CLIRenderingTests {
                     status: .paused, failure: nil, operation: .takingSnapshot, owed: [.restart],
                     session: VMSessionReport(
                         id: session, guest: .paused, pendingStop: nil, shutdownRequestInFlight: false),
-                    network: .detachedRetrying, agentStatus: nil, address: .notSeen),
+                    network: .detached, agentStatus: nil, address: .notSeen),
                 "Taking Snapshot, Restart Requested",
                 [
                     "Failure": nil,
                     "Session": nil,
-                    "Network": "nat, common (Not Connected, Trying Again)",
+                    "Network": "nat, common (Not Connected)",
                     "IP Address": "Not seen on the network",
                 ]
             ),

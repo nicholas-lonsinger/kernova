@@ -262,7 +262,6 @@ enum VMNetworkAttachmentOption: String, AppEnum {
     case attached
     case bridgedFallback
     case detached
-    case detachedRetrying
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Network Attachment")
 
@@ -270,7 +269,6 @@ enum VMNetworkAttachmentOption: String, AppEnum {
         .attached: "Connected",
         .bridgedFallback: "On Its Own NAT Network",
         .detached: "Not Connected",
-        .detachedRetrying: "Not Connected, Trying Again",
     ]
 
     /// The case naming `attachment`.
@@ -280,7 +278,6 @@ enum VMNetworkAttachmentOption: String, AppEnum {
             case .attached: .attached
             case .bridgedFallback: .bridgedFallback
             case .detached: .detached
-            case .detachedRetrying: .detachedRetrying
             }
     }
 }

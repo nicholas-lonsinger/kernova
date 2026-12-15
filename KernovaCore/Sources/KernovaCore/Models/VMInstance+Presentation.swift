@@ -61,8 +61,8 @@ extension ClipboardFilesAbsence {
 /// the user chose (``VMInstance/networkAttachmentNotice``).
 package struct NetworkAttachmentNotice: Equatable, Sendable {
     package let message: String
-    /// Whether Reconnect is offered beside the message: recovery has no
-    /// attempt of its own scheduled, and would act on Reconnect now.
+    /// Whether Reconnect is offered beside the message: recovery
+    /// would act on it now.
     package let offersReconnect: Bool
 }
 
@@ -168,7 +168,6 @@ extension VMInstance {
         let missingInterface = configuration.bridgedInterfaceIdentifier.map {
             "network interface \($0) isn\u{2019}t available"
         }
-        let retrying: Bool
         switch reportedNetwork {
         case .attached?, nil:
             return nil
@@ -178,9 +177,7 @@ extension VMInstance {
                 ?? "No network interface can be bridged, so this VM is on an \(bridgedFallbackNetwork)."
             return NetworkAttachmentNotice(message: message, offersReconnect: reconcilesNetworkAttachment)
         case .detached?:
-            retrying = false
-        case .detachedRetrying?:
-            retrying = true
+            break
         }
         // NAT and Host Only wait on the app's own network, not a host
         // interface — pointing the user at Wi-Fi/Ethernet would misdirect
@@ -199,9 +196,8 @@ extension VMInstance {
                 }
         }
         return NetworkAttachmentNotice(
-            message: "This VM isn\u{2019}t connected to a network: \(reason)."
-                + (retrying ? " Kernova is trying again." : ""),
-            offersReconnect: !retrying && reconcilesNetworkAttachment)
+            message: "This VM isn\u{2019}t connected to a network: \(reason).",
+            offersReconnect: reconcilesNetworkAttachment)
     }
 
     /// What the stop slot — the toolbar segment and the menu item sharing it —

@@ -69,9 +69,7 @@ struct NetworkAttachmentCoordinatorTests {
         primary: String? = nil,
         entitled: Bool = false,
         materialized: [VmnetNetworkSelection] = [.common(.nat), .common(.hostOnly)],
-        retryDelays: [TimeInterval] = [],
-        vmnetRematerializeDelays: [TimeInterval] = NetworkAttachmentCoordinator.defaultVmnetRematerializeDelays,
-        clock: any EngineClock = TestEngineClock()
+        clock: any EngineClock = GatedEngineClock()
     ) -> Harness {
         let provider = MockBridgedInterfaceProvider(available: available, primary: primary)
         let vmnet = ScriptedVmnetNetworks()
@@ -91,8 +89,6 @@ struct NetworkAttachmentCoordinatorTests {
             linkObserver: links,
             vmnetNetworks: sessionNetworks,
             entitlements: entitled ? .entitled : .unentitled,
-            retryDelays: retryDelays,
-            vmnetRematerializeDelays: vmnetRematerializeDelays,
             clock: clock,
             isEligible: { eligibility.eligible },
             choice: { choiceBox.choice },
@@ -121,7 +117,8 @@ struct NetworkAttachmentCoordinatorTests {
         h.choiceBox.choice = NetworkChoice(
             mode: .hostOnly, bridgedInterfaceIdentifier: nil, membership: .network(lab))
         h.coordinator.configurationChanged()
-        #expect(h.coordinator.isPending)
+        #expect(h.reports.last == .detached)
+        let overtaken = try #require(h.coordinator.nextStepForTesting)
         try await h.vmnet.operations.createEntered.wait { h.materializeRequests == [.hostOnly] }
 
         // The user switches back before the named network's create returns.
@@ -129,16 +126,14 @@ struct NetworkAttachmentCoordinatorTests {
             mode: .hostOnly, bridgedInterfaceIdentifier: nil, membership: .isolated)
         h.coordinator.configurationChanged()
         #expect(h.device.currentPlan == .vmnet(.own(.hostOnly)))
-        #expect(!h.coordinator.isPending)
 
         createHold.signal()
-        try await h.coordinator.vmnetMaterializationTaskForTesting?.joined()
+        try await overtaken.joined()
 
         #expect(h.subnet(.hostOnly, .vm(h.owner)) != nil)
         #expect(h.subnet(.hostOnly, .named(lab)) == nil)
         #expect(h.vmnet.operations.releasedNetworks.count == 1)
         #expect(h.device.currentPlan == .vmnet(.own(.hostOnly)))
-        #expect(!h.coordinator.isPending)
         h.coordinator.stop()
     }
 
@@ -160,12 +155,11 @@ struct NetworkAttachmentCoordinatorTests {
         h.provider.setPrimary("en0")
         h.device.plan = nil
         h.coordinator.attachmentWasDisconnected(error: TestFailure("undock"))
-        try await h.coordinator.vmnetMaterializationTaskForTesting?.joined()
+        try await h.coordinator.nextStepForTesting?.joined()
 
         #expect(!h.device.appliedPlans.contains(.bridged("en0")))
         #expect(h.device.currentPlan == .vmnet(.own(.nat)))
         #expect(h.subnet(.nat, .vm(h.owner)) != nil)
-        #expect(!h.coordinator.isPending)
         h.coordinator.stop()
     }
 
@@ -181,33 +175,34 @@ struct NetworkAttachmentCoordinatorTests {
         h.links.postChange()
     }
 
-    @Test("An attach the host keeps failing is retried at 1, 2, 4 and 8 s and then left, whatever links it changes")
-    func failingAttachSpendsTheLadder() async throws {
+    /// Ends the wait recovery is in, and with it makes the next attempt.
+    private func endWait(_ clock: GatedEngineClock) async throws -> TimeInterval {
+        let wait = try #require(clock.parked.first)
+        #expect(clock.parked.count == 1)
+        clock.advance(seconds: wait.seconds)
+        clock.release(wait)
+        await clock.completion(of: wait)
+        return wait.seconds
+    }
+
+    @Test("An attach the host keeps failing is retried twice as far apart each time, up to hourly, whatever links it changes")
+    func failingAttachIsRetriedFurtherApart() async throws {
         let clock = GatedEngineClock()
         let h = makeHarness(
-            choice: NetworkChoice(mode: .nat, bridgedInterfaceIdentifier: nil),
-            entitled: true,
-            retryDelays: NetworkAttachmentCoordinator.defaultRetryDelays,
-            clock: clock)
+            choice: NetworkChoice(mode: .nat, bridgedInterfaceIdentifier: nil), entitled: true, clock: clock)
         h.coordinator.activate()
 
         var waits: [TimeInterval] = []
-        failAttach(h)
-        // Bounded past the ladder, so a ladder that never ends fails the test.
-        while let rung = clock.parked.first, waits.count < 10 {
-            #expect(clock.parked.count == 1)
-            #expect(h.reports.last == .detached(retrying: true))
-            waits.append(rung.seconds)
-            clock.advance(seconds: rung.seconds)
-            clock.release(rung)
-            await clock.completion(of: rung)
+        for _ in 0..<14 {
             failAttach(h)
+            #expect(h.reports.last == .detached)
+            waits.append(try await endWait(clock))
         }
 
-        #expect(waits == [1, 2, 4, 8])
-        #expect(h.device.appliedPlans.count == 5)
-        #expect(h.reports.last == .detached(retrying: false))
+        #expect(waits == [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 3600, 3600])
+        #expect(h.device.appliedPlans.count == 15)
 
+        failAttach(h)
         h.coordinator.reconnect()
         #expect(h.reports.last == .attached(.vmnet(.common(.nat))))
         failAttach(h)
@@ -215,31 +210,29 @@ struct NetworkAttachmentCoordinatorTests {
         h.coordinator.stop()
     }
 
-    @Test("An attachment that held is replaced at once when it drops, however many attaches came before it")
+    @Test("An attachment that held is replaced at once when it drops, and the waits before it are forgotten")
     func heldAttachmentIsReplacedAtOnce() async throws {
         let clock = GatedEngineClock()
         let h = makeHarness(
-            choice: NetworkChoice(mode: .nat, bridgedInterfaceIdentifier: nil),
-            entitled: true,
-            retryDelays: [1],
-            clock: clock)
+            choice: NetworkChoice(mode: .nat, bridgedInterfaceIdentifier: nil), entitled: true, clock: clock)
         h.coordinator.activate()
-        failAttach(h)
-        let rung = try #require(clock.parked.first)
-        clock.release(rung)
-        await clock.completion(of: rung)
-        #expect(h.device.appliedPlans.count == 2)
+        for _ in 0..<3 {
+            failAttach(h)
+            _ = try await endWait(clock)
+        }
 
-        clock.advance(seconds: 3600)
+        clock.advance(seconds: 7200)
         h.coordinator.attachmentWasDisconnected(error: TestFailure("the network went away"))
-
         #expect(h.reports.last == .attached(.vmnet(.common(.nat))))
-        #expect(h.device.appliedPlans.count == 3)
+        #expect(clock.parked.isEmpty)
+
+        failAttach(h)
+        #expect(clock.parked.map(\.seconds) == [1])
         h.coordinator.stop()
     }
 
-    @Test("A Bridged VM whose attaches are spent bridges again when its interface leaves and returns")
-    func returnedInterfaceStartsTheLadderOver() async throws {
+    @Test("A Bridged VM waiting to attach again does so at once when its interface leaves and returns")
+    func returnedInterfaceEndsTheWait() async throws {
         let h = makeHarness(
             choice: NetworkChoice(mode: .bridged, bridgedInterfaceIdentifier: "en1"),
             available: [Self.ethernet],
@@ -247,7 +240,7 @@ struct NetworkAttachmentCoordinatorTests {
             materialized: [.own(.nat)])
         h.coordinator.activate()
         failAttach(h)
-        #expect(h.reports.last == .detached(retrying: false))
+        #expect(h.reports.last == .detached)
 
         h.provider.setAvailable([])
         h.links.postChange()
@@ -259,52 +252,45 @@ struct NetworkAttachmentCoordinatorTests {
         h.coordinator.stop()
     }
 
-    @Test("Once its network can't be made, a detached VM reads as not retrying, and Reconnect reattaches it")
-    func spentAttemptsReadAsNotRetryingAndReconnectReattaches() async throws {
+    @Test("A network that can't be made is tried again until it can be")
+    func unmadeNetworkIsTriedUntilMade() async throws {
         let clock = GatedEngineClock()
         let h = makeHarness(
             choice: NetworkChoice(mode: .hostOnly, bridgedInterfaceIdentifier: nil, membership: .isolated),
             entitled: true,
-            vmnetRematerializeDelays: [1],
             clock: clock)
         h.vmnet.operations.setCreateNetworkError(TestFailure("the network can't be made"))
         h.coordinator.activate()
+        try await h.coordinator.nextStepForTesting?.joined()
+        #expect(h.reports.last == .detached)
 
-        try await clock.sleepRequested.wait { !clock.parked.isEmpty }
-        #expect(h.reports.last == .detached(retrying: true))
-
-        clock.release(try #require(clock.parked.first))
-        try await h.coordinator.vmnetMaterializationTaskForTesting?.joined()
-        #expect(clock.parked.isEmpty)
-        #expect(h.reports.last == .detached(retrying: false))
+        #expect(try await endWait(clock) == 1)
+        try await h.coordinator.nextStepForTesting?.joined()
+        #expect(clock.parked.map(\.seconds) == [2])
 
         h.vmnet.operations.setCreateNetworkError(nil)
-        h.coordinator.reconnect()
-        try await h.coordinator.vmnetMaterializationTaskForTesting?.joined()
+        _ = try await endWait(clock)
+        try await h.coordinator.nextStepForTesting?.joined()
         #expect(h.reports.last == .attached(.vmnet(.own(.hostOnly))))
         h.coordinator.stop()
     }
 
-    @Test("While an operation holds the session, a retry coming due and a disconnect still report the device")
+    @Test("A wait that ends while an operation holds the session attaches nothing, and a disconnect then is still reported")
     func aHeldSessionStillReportsItsDevice() async throws {
         let clock = GatedEngineClock()
         let h = makeHarness(
             choice: NetworkChoice(mode: .hostOnly, bridgedInterfaceIdentifier: nil, membership: .isolated),
             entitled: true,
             materialized: [.own(.hostOnly)],
-            retryDelays: [1],
             clock: clock)
         h.coordinator.activate()
         failAttach(h)
-        #expect(h.reports.last == .detached(retrying: true))
+        let attaches = h.device.appliedPlans.count
 
-        // The rung comes due while the session is held, so it is dropped and
-        // nothing is scheduled.
         h.eligibility.eligible = false
-        let rung = try #require(clock.parked.first)
-        clock.release(rung)
-        await clock.completion(of: rung)
-        #expect(h.reports.last == .detached(retrying: false))
+        _ = try await endWait(clock)
+        #expect(h.device.appliedPlans.count == attaches)
+        #expect(clock.parked.isEmpty)
 
         h.eligibility.eligible = true
         h.coordinator.reconnect()
@@ -312,7 +298,7 @@ struct NetworkAttachmentCoordinatorTests {
 
         h.eligibility.eligible = false
         h.coordinator.attachmentWasDisconnected(error: TestFailure("the interface failed to start"))
-        #expect(h.reports.last == .detached(retrying: false))
+        #expect(h.reports.last == .detached)
         h.coordinator.stop()
     }
 }

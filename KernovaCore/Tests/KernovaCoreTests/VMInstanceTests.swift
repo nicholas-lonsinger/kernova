@@ -98,24 +98,23 @@ struct VMInstanceTests {
 
     // MARK: - Network attachment notice
 
-    @Test("A detached VM offers Reconnect only once recovery has nothing scheduled and its guest runs")
-    func reconnectIsOfferedOnlyWhenSpentAndLive() throws {
+    @Test("A detached VM offers Reconnect only while its guest runs")
+    func reconnectIsOfferedOnlyWhileTheGuestRuns() throws {
         let session = UUID()
         let live = VMLifecycle.running(sessionID: session)
         let instance = VMInstanceFixture.make(lifecycle: live)
         let context = instance.beginSessionContextForTesting()
-        let rows: [(lifecycle: VMLifecycle, retrying: Bool, offersReconnect: Bool)] = [
-            (live, true, false),
-            (live, false, true),
+        let rows: [(lifecycle: VMLifecycle, offersReconnect: Bool)] = [
+            (live, true),
             // Whatever holds the VM, while its guest executes.
-            (.operating(.capturingSnapshot(.live), from: live), false, true),
-            (.livePaused(sessionID: session), false, false),
-            (.operating(.capturingSnapshot(.live), from: .livePaused(sessionID: session)), false, false),
-            (.operating(.forceStopping, from: live), false, false),
+            (.operating(.capturingSnapshot(.live), from: live), true),
+            (.livePaused(sessionID: session), false),
+            (.operating(.capturingSnapshot(.live), from: .livePaused(sessionID: session)), false),
+            (.operating(.forceStopping, from: live), false),
         ]
         for row in rows {
             instance.activity.placeForTesting(row.lifecycle)
-            instance.networkAttachmentReported(.detached(retrying: row.retrying), on: context)
+            instance.networkAttachmentReported(.detached, on: context)
             let notice = try #require(instance.networkAttachmentNotice, "\(row)")
             #expect(notice.offersReconnect == row.offersReconnect, "\(row)")
         }

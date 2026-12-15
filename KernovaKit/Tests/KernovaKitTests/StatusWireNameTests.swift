@@ -42,7 +42,6 @@ struct StatusWireNameTests {
         let stops: [(VMPendingStop, String)] = [(.forceStop, "forceStop"), (.byOperation, "byOperation")]
         let attachments: [(VMNetworkAttachment, String)] = [
             (.attached, "attached"), (.bridgedFallback, "bridgedFallback"), (.detached, "detached"),
-            (.detachedRetrying, "detachedRetrying"),
         ]
         let agents: [(VMAgentStatus, String)] = [
             (.waiting, "waiting"), (.agent(.current), "current"), (.agent(.connected), "connected"),

@@ -98,7 +98,7 @@ struct VMLifecycleStateTableTests {
             NetworkAttachmentCoordinator(
                 vmName: instance.name, device: device, interfaces: MockBridgedInterfaceProvider(),
                 linkObserver: MockNetworkLinkObserver(), vmnetNetworks: device.vmnetNetworks,
-                entitlements: .unentitled, retryDelays: [], clock: TestEngineClock(),
+                entitlements: .unentitled, clock: GatedEngineClock(),
                 isEligible: { [weak instance] in instance?.reconcilesNetworkAttachment ?? false },
                 choice: { NetworkChoice(mode: .nat, bridgedInterfaceIdentifier: nil) },
                 onAttachmentChange: { _ in })

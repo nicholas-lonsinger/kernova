@@ -410,8 +410,7 @@ struct VMStateReportTests {
             (.attached(.bridgedFallback), ownNAT, .attached),
             (.attached(.bridged("en0")), .bridged, .attached),
             (.attached(.nat), nil, .attached),
-            (.detached(retrying: false), .bridged, .detached),
-            (.detached(retrying: true), ownNAT, .detachedRetrying),
+            (.detached, .bridged, .detached),
         ]
         for (state, joined, expected) in cases {
             #expect(
