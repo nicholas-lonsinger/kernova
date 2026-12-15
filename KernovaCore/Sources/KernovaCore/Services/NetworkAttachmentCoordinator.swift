@@ -108,6 +108,50 @@ package protocol NetworkLinkObserving: AnyObject {
     func stop()
 }
 
+/// The attaches recovery has made toward one plan, and so what it may still
+/// spend on it.
+///
+/// Every attach is counted here, and only a ladder for another plan, an
+/// attachment that held, or a cause outside recovery starts the count over: an
+/// attach changes host links itself — its `vmenet` and `bridge` interfaces
+/// each post one — so an event recovery can cause never refills what its
+/// attaches spend.
+private struct AttachLadder {
+    let plan: NetworkAttachmentPlan?
+    /// The wait before each attach after the first.
+    private let delays: [TimeInterval]
+    private var attaches = 0
+    /// When the last attach was made, `nil` once its attachment is gone.
+    private var attachedAt: EngineInstant?
+
+    init(plan: NetworkAttachmentPlan?, delays: [TimeInterval]) {
+        self.plan = plan
+        self.delays = delays
+    }
+
+    /// How long to wait before the next attach — zero for the first — or `nil`
+    /// once the ladder is spent.
+    var nextDelay: TimeInterval? {
+        guard attaches > 0 else { return 0 }
+        return attaches <= delays.count ? delays[attaches - 1] : nil
+    }
+
+    mutating func recordAttach(at now: EngineInstant) {
+        attaches += 1
+        attachedAt = now
+    }
+
+    /// The attachment is gone. VZ accepts an attach before it has succeeded
+    /// and reports the failure as this same disconnect, so one that outlasted
+    /// the longest wait counts as having held, and starts the count over:
+    /// reattaching at once is then never faster than the ladder at its slowest.
+    mutating func recordDisconnect(at now: EngineInstant) {
+        guard let attachedAt else { return }
+        self.attachedAt = nil
+        if let longest = delays.max(), attachedAt.seconds(to: now) > longest { attaches = 0 }
+    }
+}
+
 /// Keeps one VM session's live network attachment realizing the mode the user
 /// chose — across VZ's attachment-disconnect callback, a boot or restore that
 /// came up detached, host link changes, live mode/interface edits, and the
@@ -131,22 +175,14 @@ package final class NetworkAttachmentCoordinator {
     private static let logger = KernovaLogger(
         subsystem: "app.kernova", category: "NetworkAttachmentCoordinator")
 
-    /// Reattempt cadence, in seconds, after a failed attach; escalated while
-    /// attaches keep failing, reset by each fresh trigger. Bounded: once
-    /// exhausted, only a fresh trigger reconciles. It exists because
-    /// `VZBridgedNetworkInterface.networkInterfaces` can lag the dynamic-store
-    /// event announcing the interface.
+    /// The wait, in seconds, before each attach after the first toward one
+    /// plan. Once they are spent, recovery attaches again only for another
+    /// plan, a configuration change, an activation or the user's Reconnect.
     static let defaultRetryDelays: [TimeInterval] = [1, 2, 4, 8]
 
-    /// A disconnect this soon, in seconds, after an attach attempt is that
-    /// attempt failing — an install reports failure only asynchronously, as
-    /// another disconnect — so it routes through the retry ladder instead of
-    /// reattaching immediately, which would spin at the failure's cadence.
-    static let disconnectBurstWindow: TimeInterval = 1
-
     /// Reattempt cadence, in seconds, after a failed vmnet materialization
-    /// while a Host Only session sits detached. The NetworkSharing daemon
-    /// publishes no recovery notification, so attempts pace themselves —
+    /// while a session on a vmnet network sits detached. The NetworkSharing
+    /// daemon publishes no recovery notification, so attempts pace themselves —
     /// bounded like the attach ladder; a later reconcile trigger re-enters.
     static let defaultVmnetRematerializeDelays: [TimeInterval] = [8, 16, 32]
 
@@ -161,7 +197,6 @@ package final class NetworkAttachmentCoordinator {
     private let retryDelays: [TimeInterval]
     private let vmnetRematerializeDelays: [TimeInterval]
     private let clock: any EngineClock
-    private var lastAttachAttemptAt: EngineInstant?
     private let isEligible: @MainActor () -> Bool
     private let choice: @MainActor () -> NetworkChoice?
     private let onAttachmentChange: @MainActor (NetworkAttachmentState?) -> Void
@@ -181,8 +216,9 @@ package final class NetworkAttachmentCoordinator {
     }
 
     private var isActive = false
+    private var ladder: AttachLadder
+    /// The ladder's next attach, scheduled only while the device is detached.
     private var retryTask: Task<Void, Never>?
-    private var nextRetryIndex = 0
     private var vmnetMaterializationTask: Task<Void, Never>?
     /// The network the in-flight materialization serves — a live switch to
     /// another vmnet network must supersede it, not be swallowed by the
@@ -214,6 +250,7 @@ package final class NetworkAttachmentCoordinator {
         self.vmnetNetworks = vmnetNetworks
         self.entitlements = entitlements
         self.retryDelays = retryDelays
+        self.ladder = AttachLadder(plan: nil, delays: retryDelays)
         self.vmnetRematerializeDelays = vmnetRematerializeDelays
         self.clock = clock
         self.isEligible = isEligible
@@ -228,7 +265,7 @@ package final class NetworkAttachmentCoordinator {
             isActive = true
             linkObserver.start { [weak self] in self?.hostLinkChanged() }
         }
-        reconcile(trigger: "activate")
+        reconcile(on: .activation)
     }
 
     package func stop() {
@@ -244,7 +281,7 @@ package final class NetworkAttachmentCoordinator {
     /// attachment-disconnect callback, which `VZVirtualMachineDelegate.h`
     /// documents as the network interface failing to start, or an install
     /// whose build found nothing. Never surfaced as a VM error; the answer is
-    /// always to reattach.
+    /// to reattach, as the ladder paces it.
     func attachmentWasDisconnected(error: any Error) {
         Self.logger.log(
             .warning,
@@ -255,47 +292,56 @@ package final class NetworkAttachmentCoordinator {
         // to reattach right now.
         device.attachmentWasDisconnected()
         guard isActive else { return }
-        guard isEligible() else {
-            publish()
-            return
-        }
-        let isFailedAttachReport =
-            lastAttachAttemptAt.map { clock.seconds(since: $0) < Self.disconnectBurstWindow } ?? false
-        guard isFailedAttachReport else {
-            reconcile(trigger: "disconnect")
-            return
-        }
-        // Let the ladder pace the next attempt rather than reattaching in
-        // lockstep with a persistently failing attach.
-        if retryTask == nil { scheduleRetry() }
-        publish()
+        ladder.recordDisconnect(at: clock.now)
+        reconcile(on: .disconnect)
     }
 
     /// A live mode or interface edit reached the persisted configuration.
     func configurationChanged() {
         guard isActive else { return }
-        reconcile(trigger: "configuration change")
+        reconcile(on: .configurationChange)
     }
 
-    /// The user's Reconnect: a fresh trigger like any other, so an attach
-    /// that fails starts the bounded ladder over.
+    /// The user's Reconnect: attaches now, with the whole ladder behind it.
     func reconnect() {
         guard isActive else { return }
-        reconcile(trigger: "reconnect")
+        reconcile(on: .reconnect)
     }
 
     private func hostLinkChanged() {
         guard isActive else { return }
-        reconcile(trigger: "host link change")
+        reconcile(on: .hostLinkChange)
     }
 
-    private func reconcile(trigger: String, resetBackoff: Bool = true) {
-        cancelRetry()
+    /// What has recovery look at the device again.
+    private enum Trigger: String {
+        case activation
+        case configurationChange = "configuration change"
+        case reconnect
+        case disconnect
+        case hostLinkChange = "host link change"
+        case materialization = "vmnet network materialized"
+        /// The ladder's scheduled attach came due.
+        case retry
+
+        /// Whether recovery's own attaches can never cause it, so that it
+        /// starts the ladder over.
+        var isOutsideRecovery: Bool {
+            switch self {
+            case .activation, .configurationChange, .reconnect: true
+            case .disconnect, .hostLinkChange, .materialization, .retry: false
+            }
+        }
+    }
+
+    private func reconcile(on trigger: Trigger) {
         defer { publish() }
         // The guest is not executing, or is being stopped: the trigger is
         // dropped, and the next activation — or a later trigger — reconciles.
-        guard isEligible() else { return }
-        if resetBackoff { nextRetryIndex = 0 }
+        guard isEligible() else {
+            cancelRetry()
+            return
+        }
 
         guard let choice = choice() else {
             // The picker disables None while the VM runs — a session losing its
@@ -304,45 +350,61 @@ package final class NetworkAttachmentCoordinator {
                 .warning,
                 "Network reconcile for '\(self.vmName, privacy: .public)' found no network choice — leaving the attachment alone"
             )
+            cancelRetry()
             tracksDevice = false
             return
         }
         tracksDevice = true
 
         let desired = choice.plan(entitlements: entitlements, interfaces: interfaces, holding: device.currentPlan)
-        if device.currentPlan != desired {
-            if let desired {
-                lastAttachAttemptAt = clock.now
-                if device.apply(desired) {
-                    Self.logger.log(
-                        .notice,
-                        "Attached network for '\(self.vmName, privacy: .public)' (\(String(describing: desired), privacy: .public), on \(trigger, privacy: .public))"
-                    )
-                } else {
-                    Self.logger.log(
-                        .warning,
-                        "Could not attach network for '\(self.vmName, privacy: .public)' (\(String(describing: desired), privacy: .public) refused, on \(trigger, privacy: .public))"
-                    )
-                }
-            }
-            // A refused apply leaves the previous attachment live, and a choice
-            // this build can't attach leaves whatever was there: either is a
-            // network the user didn't choose, so the device detaches
-            // (docs/NETWORKING.md).
-            if device.currentPlan != desired, device.currentPlan != nil { device.detach() }
+        if trigger.isOutsideRecovery || ladder.plan != desired {
+            cancelRetry()
+            ladder = AttachLadder(plan: desired, delays: retryDelays)
         }
-
-        if device.currentPlan == nil {
+        guard device.currentPlan != desired else { return }
+        guard let desired else {
+            // This build can't attach the choice, and what is attached is a
+            // network the user didn't choose (docs/NETWORKING.md).
+            device.detach()
+            return
+        }
+        if trigger == .retry || ladder.nextDelay == 0 {
+            attach(desired, on: trigger)
+        } else if retryTask == nil {
             scheduleRetry()
-            if let selection = desired?.vmnetSelection { ensureVmnetMaterialization(of: selection) }
+        }
+    }
+
+    /// Puts the device on `plan`, or leaves it detached with what would attach
+    /// it under way.
+    private func attach(_ plan: NetworkAttachmentPlan, on trigger: Trigger) {
+        if device.apply(plan) {
+            ladder.recordAttach(at: clock.now)
+            Self.logger.log(
+                .notice,
+                "Attached network for '\(self.vmName, privacy: .public)' (\(String(describing: plan), privacy: .public), on \(trigger.rawValue, privacy: .public))"
+            )
+            return
+        }
+        Self.logger.log(
+            .warning,
+            "Could not attach network for '\(self.vmName, privacy: .public)' (\(String(describing: plan), privacy: .public) refused, on \(trigger.rawValue, privacy: .public))"
+        )
+        // A refused apply leaves the previous attachment live, on a network the
+        // user didn't choose (docs/NETWORKING.md).
+        if device.currentPlan != nil { device.detach() }
+        if let selection = plan.vmnetSelection {
+            // Refused for want of the network, so nothing reached the host and
+            // the ladder is unspent.
+            ensureVmnetMaterialization(of: selection)
+        } else {
+            ladder.recordAttach(at: clock.now)
+            scheduleRetry()
         }
     }
 
     /// Drives the app's vmnet network toward materialized while a session in
-    /// a vmnet-backed mode sits detached, reconciling the moment it is ready —
-    /// the wake-up signal ladder exhaustion would otherwise leave missing,
-    /// since host link changes are a bridged signal and a detached device
-    /// fires no disconnects.
+    /// a vmnet-backed mode sits detached, reconciling the moment it is ready.
     private func ensureVmnetMaterialization(of selection: VmnetNetworkSelection) {
         if vmnetMaterializationTask != nil {
             guard vmnetMaterializationSelection != selection else { return }
@@ -365,7 +427,7 @@ package final class NetworkAttachmentCoordinator {
                     // has since left goes with the hold.
                     withExtendedLifetime(hold) {
                         if let coordinator = self, coordinator.isActive {
-                            coordinator.reconcile(trigger: "vmnet network materialized")
+                            coordinator.reconcile(on: .materialization)
                         }
                     }
                     return
@@ -389,13 +451,11 @@ package final class NetworkAttachmentCoordinator {
     }
 
     private func scheduleRetry() {
-        guard nextRetryIndex < retryDelays.count else { return }
-        let delay = retryDelays[nextRetryIndex]
-        nextRetryIndex += 1
+        guard let delay = ladder.nextDelay else { return }
         retryTask = clock.schedule(after: delay) { @MainActor [weak self] in
             guard let self, !Task.isCancelled else { return }
             self.retryTask = nil
-            self.reconcile(trigger: "retry", resetBackoff: false)
+            self.reconcile(on: .retry)
         }
     }
 

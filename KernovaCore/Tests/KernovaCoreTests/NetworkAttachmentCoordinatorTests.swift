@@ -39,6 +39,7 @@ struct NetworkAttachmentCoordinatorTests {
         let coordinator: NetworkAttachmentCoordinator
         let device: MockNetworkDeviceControl
         let provider: MockBridgedInterfaceProvider
+        let links: MockNetworkLinkObserver
         let vmnet: ScriptedVmnetNetworks
         /// The VM the coordinator's session view is for.
         let owner: UUID
@@ -82,11 +83,12 @@ struct NetworkAttachmentCoordinatorTests {
         let choiceBox = ChoiceBox(choice)
         let eligibility = EligibilityBox()
         let reports = ReportBox()
+        let links = MockNetworkLinkObserver()
         let coordinator = NetworkAttachmentCoordinator(
             vmName: "Test VM",
             device: device,
             interfaces: provider,
-            linkObserver: MockNetworkLinkObserver(),
+            linkObserver: links,
             vmnetNetworks: sessionNetworks,
             entitlements: entitled ? .entitled : .unentitled,
             retryDelays: retryDelays,
@@ -96,7 +98,7 @@ struct NetworkAttachmentCoordinatorTests {
             choice: { choiceBox.choice },
             onAttachmentChange: { reports.last = $0 })
         return Harness(
-            coordinator: coordinator, device: device, provider: provider,
+            coordinator: coordinator, device: device, provider: provider, links: links,
             vmnet: vmnet, owner: owner, choiceBox: choiceBox, eligibility: eligibility, reports: reports,
             preMaterialized: vmnet.operations.createdKinds.count)
     }
@@ -169,26 +171,109 @@ struct NetworkAttachmentCoordinatorTests {
 
     // MARK: - Retries
 
-    @Test("Once its attempts are spent, a detached VM reads as not retrying, and Reconnect reattaches it")
+    /// One attach the host accepts and then fails, as macOS 27.2.1 was observed
+    /// to: the attach's own interfaces post link changes on both sides of the
+    /// disconnect.
+    private func failAttach(_ h: Harness) {
+        h.links.postChange()
+        h.links.postChange()
+        h.coordinator.attachmentWasDisconnected(error: TestFailure("Internal Network Error"))
+        h.links.postChange()
+    }
+
+    @Test("An attach the host keeps failing is retried at 1, 2, 4 and 8 s and then left, whatever links it changes")
+    func failingAttachSpendsTheLadder() async throws {
+        let clock = GatedEngineClock()
+        let h = makeHarness(
+            choice: NetworkChoice(mode: .nat, bridgedInterfaceIdentifier: nil),
+            entitled: true,
+            retryDelays: NetworkAttachmentCoordinator.defaultRetryDelays,
+            clock: clock)
+        h.coordinator.activate()
+
+        var waits: [TimeInterval] = []
+        failAttach(h)
+        // Bounded past the ladder, so a ladder that never ends fails the test.
+        while let rung = clock.parked.first, waits.count < 10 {
+            #expect(clock.parked.count == 1)
+            #expect(h.reports.last == .detached(retrying: true))
+            waits.append(rung.seconds)
+            clock.advance(seconds: rung.seconds)
+            clock.release(rung)
+            await clock.completion(of: rung)
+            failAttach(h)
+        }
+
+        #expect(waits == [1, 2, 4, 8])
+        #expect(h.device.appliedPlans.count == 5)
+        #expect(h.reports.last == .detached(retrying: false))
+
+        h.coordinator.reconnect()
+        #expect(h.reports.last == .attached(.vmnet(.common(.nat))))
+        failAttach(h)
+        #expect(clock.parked.map(\.seconds) == [1])
+        h.coordinator.stop()
+    }
+
+    @Test("An attachment that held is replaced at once when it drops, however many attaches came before it")
+    func heldAttachmentIsReplacedAtOnce() async throws {
+        let clock = GatedEngineClock()
+        let h = makeHarness(
+            choice: NetworkChoice(mode: .nat, bridgedInterfaceIdentifier: nil),
+            entitled: true,
+            retryDelays: [1],
+            clock: clock)
+        h.coordinator.activate()
+        failAttach(h)
+        let rung = try #require(clock.parked.first)
+        clock.release(rung)
+        await clock.completion(of: rung)
+        #expect(h.device.appliedPlans.count == 2)
+
+        clock.advance(seconds: 3600)
+        h.coordinator.attachmentWasDisconnected(error: TestFailure("the network went away"))
+
+        #expect(h.reports.last == .attached(.vmnet(.common(.nat))))
+        #expect(h.device.appliedPlans.count == 3)
+        h.coordinator.stop()
+    }
+
+    @Test("A Bridged VM whose attaches are spent bridges again when its interface leaves and returns")
+    func returnedInterfaceStartsTheLadderOver() async throws {
+        let h = makeHarness(
+            choice: NetworkChoice(mode: .bridged, bridgedInterfaceIdentifier: "en1"),
+            available: [Self.ethernet],
+            entitled: true,
+            materialized: [.own(.nat)])
+        h.coordinator.activate()
+        failAttach(h)
+        #expect(h.reports.last == .detached(retrying: false))
+
+        h.provider.setAvailable([])
+        h.links.postChange()
+        #expect(h.reports.last == .attached(.vmnet(.own(.nat))))
+
+        h.provider.setAvailable([Self.ethernet])
+        h.links.postChange()
+        #expect(h.reports.last == .attached(.bridged("en1")))
+        h.coordinator.stop()
+    }
+
+    @Test("Once its network can't be made, a detached VM reads as not retrying, and Reconnect reattaches it")
     func spentAttemptsReadAsNotRetryingAndReconnectReattaches() async throws {
         let clock = GatedEngineClock()
         let h = makeHarness(
             choice: NetworkChoice(mode: .hostOnly, bridgedInterfaceIdentifier: nil, membership: .isolated),
             entitled: true,
-            retryDelays: [1],
-            vmnetRematerializeDelays: [],
+            vmnetRematerializeDelays: [1],
             clock: clock)
         h.vmnet.operations.setCreateNetworkError(TestFailure("the network can't be made"))
         h.coordinator.activate()
 
-        // The ladder's rung is still parked once the first materialization
-        // has failed.
-        try await h.coordinator.vmnetMaterializationTaskForTesting?.joined()
+        try await clock.sleepRequested.wait { !clock.parked.isEmpty }
         #expect(h.reports.last == .detached(retrying: true))
 
-        let rung = try #require(clock.parked.first)
-        clock.release(rung)
-        await clock.completion(of: rung)
+        clock.release(try #require(clock.parked.first))
         try await h.coordinator.vmnetMaterializationTaskForTesting?.joined()
         #expect(clock.parked.isEmpty)
         #expect(h.reports.last == .detached(retrying: false))
@@ -206,12 +291,11 @@ struct NetworkAttachmentCoordinatorTests {
         let h = makeHarness(
             choice: NetworkChoice(mode: .hostOnly, bridgedInterfaceIdentifier: nil, membership: .isolated),
             entitled: true,
+            materialized: [.own(.hostOnly)],
             retryDelays: [1],
-            vmnetRematerializeDelays: [],
             clock: clock)
-        h.vmnet.operations.setCreateNetworkError(TestFailure("the network can't be made"))
         h.coordinator.activate()
-        try await h.coordinator.vmnetMaterializationTaskForTesting?.joined()
+        failAttach(h)
         #expect(h.reports.last == .detached(retrying: true))
 
         // The rung comes due while the session is held, so it is dropped and
@@ -223,9 +307,7 @@ struct NetworkAttachmentCoordinatorTests {
         #expect(h.reports.last == .detached(retrying: false))
 
         h.eligibility.eligible = true
-        h.vmnet.operations.setCreateNetworkError(nil)
         h.coordinator.reconnect()
-        try await h.coordinator.vmnetMaterializationTaskForTesting?.joined()
         #expect(h.reports.last == .attached(.vmnet(.own(.hostOnly))))
 
         h.eligibility.eligible = false

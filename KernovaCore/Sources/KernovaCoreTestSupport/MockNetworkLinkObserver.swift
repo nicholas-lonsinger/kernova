@@ -1,9 +1,14 @@
 @testable import KernovaCore
 
-/// No-op stand-in for `NetworkLinkObserving`: no link change ever fires.
+/// Stand-in for `NetworkLinkObserving` whose link changes the test posts.
 @MainActor
 final class MockNetworkLinkObserver: NetworkLinkObserving {
-    func start(onChange: @escaping @MainActor () -> Void) {}
+    private var onChange: (@MainActor () -> Void)?
 
-    func stop() {}
+    func start(onChange: @escaping @MainActor () -> Void) { self.onChange = onChange }
+
+    func stop() { onChange = nil }
+
+    /// Delivers one host link change, as the dynamic store does.
+    func postChange() { onChange?() }
 }
