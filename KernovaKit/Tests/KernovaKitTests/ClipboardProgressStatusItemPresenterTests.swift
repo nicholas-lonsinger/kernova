@@ -23,25 +23,28 @@ struct ClipboardProgressStatusItemPresenterTests {
         var events: [Event] = []
         private var tenancy = TransientStatusItemPopover.Tenancy()
 
-        var current: TransientStatusItemPopover.Showing? { tenancy.current }
+        var current: TransientStatusItemPopover.Showing? { tenancy.up?.showing }
 
         func show(_ content: NSViewController, as lifetime: CalloutLifetime)
             -> TransientStatusItemPopover.ShowResult
         {
-            guard let showing = tenancy.begin(lifetime) else {
+            guard let callout = tenancy.begin(lifetime, content: { _ in content }) else {
                 return .skipped(.outranked)
             }
             shown.append(content)
-            return .shown(showing)
+            return .shown(callout.showing)
         }
 
         func dismiss(_ showing: TransientStatusItemPopover.Showing) -> Bool {
-            guard tenancy.end(showing) else { return false }
+            switch tenancy.end(showing) {
+            case .alreadyEnded, .endedCovered: return false
+            case .emptied, .uncovered: break
+            }
             events.append(.dismissed(showing))
             return true
         }
 
-        func holds(_ showing: TransientStatusItemPopover.Showing) -> Bool { tenancy.current == showing }
+        func holds(_ showing: TransientStatusItemPopover.Showing) -> Bool { current == showing }
 
         var readoutForClick: (() -> TransientStatusItemPopover.ShowResult?)?
     }

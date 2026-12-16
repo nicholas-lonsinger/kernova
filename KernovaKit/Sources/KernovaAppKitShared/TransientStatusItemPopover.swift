@@ -5,8 +5,10 @@ import KernovaLogging
 /// How long a callout stays in the status item's slot, which follows from the
 /// kind of thing it says.
 public enum CalloutLifetime: Sendable {
-    /// Up until its owner dismisses it: a transfer's live readout.
-    case heldByOwner
+    /// Up until its owner dismisses it: a transfer's live readout. A callout
+    /// that takes the slot from it only covers it: once that one ends, this one
+    /// comes back if `resumes`, read at that moment, says so, and ends otherwise.
+    case heldByOwner(resumes: @MainActor @Sendable () -> Bool)
     /// Information, which goes away by itself after `seconds`.
     case informational(seconds: TimeInterval)
     /// An error, which stays until the user clicks it or the status item, or
@@ -41,11 +43,11 @@ public protocol StatusItemCalloutSlot: AnyObject {
     func show(_ content: NSViewController, as lifetime: CalloutLifetime)
         -> TransientStatusItemPopover.ShowResult
 
-    /// Closes `showing`'s callout if it still holds the slot; `false` otherwise.
+    /// Ends `showing`, up or covered, and says whether its callout was up.
     @discardableResult
     func dismiss(_ showing: TransientStatusItemPopover.Showing) -> Bool
 
-    /// Whether `showing`'s callout still holds the slot.
+    /// Whether `showing`'s callout is the one up.
     func holds(_ showing: TransientStatusItemPopover.Showing) -> Bool
 
     /// Shows the transfer readout in the callout for a click on the status item made while a wait holds the main
@@ -67,10 +69,10 @@ public protocol StatusItemCalloutSlot: AnyObject {
 /// (`NestedEventLoopWait`), decided afresh whenever either changes: menu
 /// tracking entered under a wait holds the callback's return — a paste's file —
 /// until the menu closes. A click on the status item with the menu detached
-/// closes the callout that is up, then opens the menu unless a wait holds the
-/// main thread; with no callout up during a wait, it shows the transfer
-/// readout in the callout (``StatusItemCalloutSlot/readoutForClick``), and
-/// opens nothing when there is none.
+/// empties the slot, a covered callout included, and opens the menu. While a
+/// wait holds the main thread it opens no menu: it closes the callout that is
+/// up, or with none up shows the transfer readout in the callout
+/// (``StatusItemCalloutSlot/readoutForClick``), if there is one.
 @MainActor
 public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
     /// One callout's time in the slot, handed to whoever showed it.
@@ -105,45 +107,78 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
         case skipped(SkipReason)
     }
 
-    /// Which showing holds the slot, and its lifetime.
+    /// The callouts in the slot: at most one its owner holds, and at most one
+    /// information or error, which covers it.
+    @MainActor
     struct Tenancy {
-        private var lastSerial: UInt64 = 0
-        private(set) var current: Showing?
-        /// The standing of `current`'s lifetime.
-        private var currentStanding = 0
-        /// What `current`'s failure stands by, when it reports one.
-        private var currentStands: (@MainActor @Sendable () -> Bool)?
+        /// One callout in the slot.
+        struct Callout {
+            let showing: Showing
+            let lifetime: CalloutLifetime
+            let content: NSViewController
+        }
 
-        /// Hands the slot to a new showing of `lifetime`, replacing whichever
-        /// held it — or `nil`, leaving the slot as it was, when one of a higher
-        /// standing holds it.
-        mutating func begin(_ lifetime: CalloutLifetime) -> Showing? {
-            guard current == nil || lifetime.standing >= currentStanding else { return nil }
+        /// What ending a showing did to the slot.
+        enum Ending {
+            /// Nothing: the showing had ended already.
+            case alreadyEnded
+            /// The showing's callout was covered, and the one covering it stays up.
+            case endedCovered
+            /// The showing's callout was up, and nothing is now.
+            case emptied
+            /// The showing's callout was up, and the one it covered is now.
+            case uncovered(Callout)
+        }
+
+        private var lastSerial: UInt64 = 0
+        private var held: Callout?
+        private var covering: Callout?
+
+        /// The callout on screen, or `nil` when the slot is empty.
+        var up: Callout? { covering ?? held }
+
+        /// Puts a new showing of `lifetime` up with what `content` makes for it
+        /// — or returns `nil`, leaving the slot as it was, when a callout of a
+        /// higher standing is up.
+        mutating func begin(
+            _ lifetime: CalloutLifetime, content: (Showing) -> NSViewController
+        ) -> Callout? {
+            if let up, up.lifetime.standing > lifetime.standing { return nil }
             lastSerial += 1
             let showing = Showing(serial: lastSerial)
-            current = showing
-            currentStanding = lifetime.standing
-            if case .error(_, let stands) = lifetime { currentStands = stands } else { currentStands = nil }
-            return showing
+            let callout = Callout(showing: showing, lifetime: lifetime, content: content(showing))
+            switch lifetime {
+            case .heldByOwner: held = callout
+            case .informational, .error: covering = callout
+            }
+            return callout
         }
 
         /// The showing up whose failure no longer stands, or `nil`.
-        @MainActor func retired() -> Showing? {
-            guard let current, let currentStands, !currentStands() else { return nil }
-            return current
+        func retired() -> Showing? {
+            guard let up, case .error(_, let stands) = up.lifetime, !stands() else { return nil }
+            return up.showing
         }
 
-        /// Ends `showing`'s tenancy; `false` when it no longer holds the slot,
-        /// because a newer showing replaced it or the slot was emptied.
-        mutating func end(_ showing: Showing) -> Bool {
-            guard current == showing else { return false }
-            current = nil
-            return true
+        /// Ends `showing`, and the callout it covered unless that one resumes.
+        mutating func end(_ showing: Showing) -> Ending {
+            if held?.showing == showing {
+                held = nil
+                return covering == nil ? .emptied : .endedCovered
+            }
+            guard covering?.showing == showing else { return .alreadyEnded }
+            covering = nil
+            guard let held, case .heldByOwner(let resumes) = held.lifetime, resumes() else {
+                self.held = nil
+                return .emptied
+            }
+            return .uncovered(held)
         }
 
-        /// Empties the slot, whoever held it.
-        mutating func endAny() {
-            current = nil
+        /// Empties the slot, whatever was in it.
+        mutating func endAll() {
+            held = nil
+            covering = nil
         }
     }
 
@@ -156,8 +191,6 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
 
     private let presenter = PopoverPresenter()
     private var tenancy = Tenancy()
-    /// What the popover up shows, so a re-host can put it back up.
-    private var presented: NSViewController?
     /// Whether the status item is being re-hosted, whose close of the popover
     /// up ends nothing.
     private var rehosting = false
@@ -178,8 +211,7 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
         // newer callout has already replaced leaves the detachment in place.
         presenter.onClose = { [weak self] in
             guard let self, !self.rehosting, !self.presenter.isShown else { return }
-            self.tenancy.endAny()
-            self.presented = nil
+            self.tenancy.endAll()
             self.syncMenuAttachment()
         }
         NotificationCenter.default.addObserver(
@@ -210,10 +242,15 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
         let visible = statusItem.isVisible
         let onScreen = statusItem.isButtonOnScreen
         let dropdownOpen = isDropdownOpen
-        guard let button = statusItem.button, visible, onScreen, !dropdownOpen else {
+        guard statusItem.button != nil, visible, onScreen, !dropdownOpen else {
             return .skipped(.unreachable(visible: visible, onScreen: onScreen, menuOpen: dropdownOpen))
         }
-        guard let showing = tenancy.begin(lifetime) else {
+        let begun = tenancy.begin(lifetime) { showing in
+            guard case .error(let announcement, _) = lifetime else { return content }
+            return ClickToDismissCalloutController(
+                content: content, label: announcement, onDismiss: { [weak self] in self?.dismiss(showing) })
+        }
+        guard let callout = begun else {
             return .skipped(.outranked)
         }
 
@@ -228,35 +265,29 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
         // a frame.
         syncMenuAttachment()
 
-        let shown: NSViewController
-        switch lifetime {
-        case .heldByOwner:
-            shown = content
-        case .informational(let seconds):
-            shown = content
+        if case .informational(let seconds) = lifetime {
             dismissTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                 guard !Task.isCancelled else { return }
-                self?.dismiss(showing)
+                self?.dismiss(callout.showing)
             }
-        case .error(let announcement, _):
-            shown = ClickToDismissCalloutController(
-                content: content, label: announcement, onDismiss: { [weak self] in self?.dismiss(showing) })
         }
-        present(shown, from: button)
+        present(callout)
         if case .error(let announcement, _) = lifetime {
             NSAccessibility.post(
-                element: shown.view, notification: .announcementRequested,
+                element: callout.content.view, notification: .announcementRequested,
                 userInfo: [
                     .announcement: announcement,
                     .priority: NSAccessibilityPriorityLevel.high.rawValue,
                 ])
         }
-        return .shown(showing)
+        return .shown(callout.showing)
     }
 
-    /// Puts `content`'s popover up from `button`.
-    private func present(_ content: NSViewController, from button: NSView) {
+    /// Puts `callout`'s popover up from the status item's button, in place of
+    /// the one up; with no button to anchor it, empties the slot.
+    private func present(_ callout: Tenancy.Callout) {
+        guard let button = statusItem.button else { return dismiss() }
         // A `.transient` popover closes when the app deactivates (see
         // `PopoverPresenter`'s `onClose` doc), and a callout outlives that: a
         // soft quit deactivates the app moments after the reminder shows, acting
@@ -265,12 +296,12 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
         // The lifetime, a click on the status item, and the content's own
         // controls bound the lifetime instead.
         presenter.show(
-            content: content, from: button, preferredEdge: .minY, behavior: .applicationDefined, contentSize: nil)
-        presented = content
+            content: callout.content, from: button, preferredEdge: .minY, behavior: .applicationDefined,
+            contentSize: nil)
     }
 
     /// Runs `change`, which re-hosts the status item's button — an activation
-    /// policy change does — and puts whatever holds the slot back up after it.
+    /// policy change does — and puts the callout up back up after it.
     ///
     /// A popover closes once its anchor moves to another window, and the close
     /// a re-host brings ends nothing: the callout goes back up from the
@@ -279,10 +310,9 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
         rehosting = true
         defer { rehosting = false }
         change()
-        guard tenancy.current != nil, let presented else { return }
-        guard let button = statusItem.button else { return dismiss() }
+        guard let up = tenancy.up else { return }
         presenter.close()
-        present(presented, from: button)
+        present(up)
     }
 
     /// Dismisses the error up when the failure it reports no longer stands.
@@ -293,34 +323,42 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
         dismiss(retired)
     }
 
-    /// Closes `showing`'s callout if it still holds the slot, so an owner never
-    /// closes a newer callout that replaced its own.
+    /// Ends `showing`, so an owner never closes a newer callout that took the
+    /// slot from its own, and puts the callout it covered back up if that one
+    /// resumes.
     ///
-    /// `false` when `showing` no longer held the slot and nothing closed.
+    /// `false` when `showing`'s callout was not up, and so nothing closed.
     @discardableResult
     public func dismiss(_ showing: Showing) -> Bool {
-        guard tenancy.end(showing) else { return false }
-        close()
+        switch tenancy.end(showing) {
+        case .alreadyEnded, .endedCovered:
+            return false
+        case .emptied:
+            close()
+        case .uncovered(let callout):
+            dismissTask?.cancel()
+            dismissTask = nil
+            present(callout)
+        }
         return true
     }
 
     public func holds(_ showing: Showing) -> Bool {
-        tenancy.current == showing
+        tenancy.up?.showing == showing
     }
 
-    /// Closes whatever the slot holds, cancels its auto-dismiss timer, and
-    /// reattaches the dropdown unless a wait holds the main thread.
+    /// Empties the slot, a covered callout included, cancels its auto-dismiss
+    /// timer, and reattaches the dropdown unless a wait holds the main thread.
     ///
     /// Idempotent.
     public func dismiss() {
-        tenancy.endAny()
+        tenancy.endAll()
         close()
     }
 
     private func close() {
         dismissTask?.cancel()
         dismissTask = nil
-        presented = nil
         presenter.close()
         syncMenuAttachment()
     }
@@ -329,7 +367,7 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
     /// wait holds the main thread, routing a click on the status item to
     /// ``statusItemTapped()`` otherwise.
     @objc private func syncMenuAttachment() {
-        let attached = tenancy.current == nil && !NestedEventLoopWait.holdsMainThread
+        let attached = tenancy.up == nil && !NestedEventLoopWait.holdsMainThread
         guard attached != (statusItem.menu != nil) else { return }
         statusItem.menu = attached ? menu : nil
         statusItem.button?.target = attached ? nil : self
@@ -339,11 +377,12 @@ public final class TransientStatusItemPopover: NSObject, StatusItemCalloutSlot {
     /// Handles a click on the status item while the dropdown is detached: by a
     /// callout up, or by a wait holding the main thread.
     @objc private func statusItemTapped() {
-        guard tenancy.current == nil else {
-            dismiss()
-            guard statusItem.menu != nil else {
+        if let up = tenancy.up {
+            guard !NestedEventLoopWait.holdsMainThread else {
+                dismiss(up.showing)
                 return Self.logger.log(.notice, "A click while a wait holds the main thread closed the callout")
             }
+            dismiss()
             // Deferred a tick: popping the menu from inside the button-action
             // callback the same click is still delivering re-enters menu
             // tracking mid-event. By then a wait may hold the main thread.

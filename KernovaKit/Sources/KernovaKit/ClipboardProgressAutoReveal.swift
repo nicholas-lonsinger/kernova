@@ -55,16 +55,15 @@ public struct ClipboardProgressAutoReveal: Equatable, Sendable {
     /// Folds in a change to the delivered readout, calling `reveal` when this
     /// readout earns its operation's one reveal.
     ///
-    /// `readout` is the snapshot being shown (`nil` when the readout clears) and
-    /// `dropdownIsOpen` whether the dropdown, which carries the readout itself,
-    /// is on screen. `reveal` shows the callout and returns whether it went up:
-    /// a status item that can't carry it — dropped from a crowded menu bar, or
-    /// behind a full-screen window — showed nothing, so the reveal is not spent
-    /// and a later update can still take it.
+    /// `readout` is the snapshot being shown and `dropdownIsOpen` whether the
+    /// dropdown, which carries the readout itself, is on screen. `reveal` shows
+    /// the callout and returns whether it went up: a status item that can't
+    /// carry it — dropped from a crowded menu bar, or behind a full-screen
+    /// window — showed nothing, so the reveal is not spent and a later update
+    /// can still take it.
     public mutating func readoutChanged(
-        _ readout: ClipboardProgressSnapshot?, dropdownIsOpen: Bool, reveal: () -> Bool
+        _ readout: ClipboardProgressSnapshot, dropdownIsOpen: Bool, reveal: () -> Bool
     ) -> ClipboardProgressRevealDecision {
-        guard let readout else { return .none }
         if let lastSpent, readout.operationID <= lastSpent { return .none }
         // Must stay ahead of the `dropdownIsOpen` branch: a readout nobody is
         // waiting on must not spend the reveal, or one minted after an awaited

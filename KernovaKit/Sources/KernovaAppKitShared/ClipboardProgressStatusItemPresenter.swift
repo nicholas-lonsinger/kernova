@@ -24,15 +24,15 @@ public final class ClipboardProgressStatusItemPresenter {
     /// readout carried. `nil` leaves every readout without a Cancel button.
     private let onCancel: ((ClipboardTransferOperationID) -> Void)?
 
+    /// The transfer report last applied.
+    private var report = ClipboardTransferReport.idle
     /// The readout on screen, or `nil` when there is none.
-    private var readout: ClipboardTransferReadout?
-    /// How many transfers run that the readout on screen leaves out.
-    private var pendingBehind = 0
+    private var readout: ClipboardTransferReadout? { report.shown }
 
     /// The one-line summary of the readout on screen, or `nil` when there is
     /// none.
     public var summary: String? {
-        readout.map { ClipboardProgressFormat.summary($0, pendingBehind: pendingBehind) }
+        readout.map { ClipboardProgressFormat.summary($0, pendingBehind: report.pendingBehind) }
     }
 
     /// The dropdown's live readout, built on first use and then kept so it
@@ -102,19 +102,18 @@ public final class ClipboardProgressStatusItemPresenter {
     /// Cancel button — there is nothing left to stop. A refusal has no bar at
     /// all: its surface is the notice and the dropdown's per-VM line.
     public func apply(_ report: ClipboardTransferReport) {
-        let rendered = report.shown
-        self.readout = rendered
-        pendingBehind = report.pendingBehind
+        self.report = report
+        let rendered = readout
         deliveredAt = clock.now
         if let rendered {
             let id = rendered.snapshot.operationID
             let allowsCancel = if case .running(let snapshot) = rendered { snapshot.isCancellable } else { false }
-            dropdownReadout.apply(rendered, pendingBehind: pendingBehind)
+            dropdownReadout.apply(rendered, pendingBehind: report.pendingBehind)
             dropdownReadout.onCancel =
                 allowsCancel
                 ? cancelHandler(for: id, closingSurface: { [weak self] in self?.menu.cancelTracking() })
                 : nil
-            calloutReadout.apply(rendered, pendingBehind: pendingBehind)
+            calloutReadout.apply(rendered, pendingBehind: report.pendingBehind)
             calloutReadout.onCancel =
                 allowsCancel
                 ? cancelHandler(for: id, closingSurface: { [weak self] in self?.dismissCallout() })
@@ -181,13 +180,25 @@ public final class ClipboardProgressStatusItemPresenter {
     /// clears or its Cancel closes it; nil when there is no readout.
     private func showCalloutForClick() -> TransientStatusItemPopover.ShowResult? {
         guard let readout else { return nil }
-        let result = slot.show(calloutContent, as: .heldByOwner)
+        let result = showCallout(of: readout.snapshot.operationID)
         if case .shown(let showing) = result {
             calloutShowing = showing
             calloutShownByClick = true
             log(.shown, skip: nil, readout: readout.snapshot, dropdownOpen: slot.isDropdownOpen)
         }
         return result
+    }
+
+    /// Shows the callout for `operation`, whose end while another callout covers
+    /// it is what keeps it from coming back.
+    private func showCallout(of operation: ClipboardTransferOperationID)
+        -> TransientStatusItemPopover.ShowResult
+    {
+        slot.show(
+            calloutContent,
+            as: .heldByOwner(resumes: { [weak self] in
+                self?.report.running.contains { $0.operationID == operation } ?? false
+            }))
     }
 
     /// Adds or removes the readout rows from a dropdown that is already on
@@ -213,8 +224,8 @@ public final class ClipboardProgressStatusItemPresenter {
         }
     }
 
-    /// Closes the readout's callout if it still holds the slot; `false` when it
-    /// was not up.
+    /// Ends the readout's callout, up or covered by another; `false` when it was
+    /// not up.
     @discardableResult
     private func dismissCallout() -> Bool {
         guard let showing = calloutShowing else { return false }
@@ -225,10 +236,11 @@ public final class ClipboardProgressStatusItemPresenter {
     /// Runs the reveal decision for the current readout, showing the callout
     /// when the readout earns it.
     private func revealIfEarned(_ readout: ClipboardProgressSnapshot?) {
+        guard let readout else { return armRevisit(for: nil) }
         let dropdownOpen = slot.isDropdownOpen
         var skip: TransientStatusItemPopover.SkipReason?
         let decision = autoReveal.readoutChanged(readout, dropdownIsOpen: dropdownOpen) {
-            switch slot.show(calloutContent, as: .heldByOwner) {
+            switch showCallout(of: readout.operationID) {
             case .shown(let showing):
                 calloutShowing = showing
                 calloutShownByClick = false
@@ -239,8 +251,6 @@ public final class ClipboardProgressStatusItemPresenter {
             }
         }
         armRevisit(for: readout)
-        // A clear has logged its own line.
-        guard let readout else { return }
         log(decision, skip: skip, readout: readout, dropdownOpen: dropdownOpen)
     }
 
