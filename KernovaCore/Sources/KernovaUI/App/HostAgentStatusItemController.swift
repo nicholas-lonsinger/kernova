@@ -254,19 +254,22 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
     func showSoftQuitReminder() {
         guard !viewModel.preferences.menuBarQuitReminderDismissed else { return }
 
+        var showing: TransientStatusItemPopover.Showing?
         let content = MenuBarQuitReminderViewController(onStopReminding: { [weak self] in
             guard let self else { return }
             self.viewModel.preferences.menuBarQuitReminderDismissed = true
             Self.logger.log(.info, "Soft-quit menu-bar reminder silenced by the user")
-            self.transientPopover.dismiss()
+            if let showing { self.transientPopover.dismiss(showing) }
         })
-        if case .skipped(let reason) = transientPopover.show(content, as: Self.softQuitReminderLifetime) {
+        switch transientPopover.show(content, as: Self.softQuitReminderLifetime) {
+        case .shown(let shown):
+            showing = shown
+            Self.logger.log(.debug, "Showing soft-quit menu-bar reminder")
+        case .skipped(let reason):
             Self.logger.log(
                 .info,
                 "Soft-quit reminder skipped — \(String(describing: reason), privacy: .public)")
-            return
         }
-        Self.logger.log(.debug, "Showing soft-quit menu-bar reminder")
     }
 
     // MARK: - Icon / tooltip
