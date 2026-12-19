@@ -52,7 +52,7 @@ images=$(
     find "$app/Contents" -type f \( -name '*.dylib' -o -perm -u+x \) 2>/dev/null |
         while IFS= read -r candidate; do
             case "$(file -b "$candidate" 2>/dev/null)" in
-                *Mach-O*) echo "$candidate" ;;
+                (*Mach-O*) echo "$candidate" ;;
             esac
         done
 )
