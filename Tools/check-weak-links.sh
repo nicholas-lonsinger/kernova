@@ -51,9 +51,9 @@ fi
 images=$(
     find "$app/Contents" -type f \( -name '*.dylib' -o -perm -u+x \) 2>/dev/null |
         while IFS= read -r candidate; do
-            if file -b "$candidate" 2>/dev/null | grep -q 'Mach-O'; then
-                echo "$candidate"
-            fi
+            case "$(file -b "$candidate" 2>/dev/null)" in
+                *Mach-O*) echo "$candidate" ;;
+            esac
         done
 )
 

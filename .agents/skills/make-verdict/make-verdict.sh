@@ -161,7 +161,7 @@ strip_ansi() { sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g"; }
 clean_log() { strip_ansi <"$log"; }
 
 build_failed() {
-    clean_log | grep -qE '^\*\* [A-Z ]*BUILD FAILED \*\*|^The following build commands failed:'
+    grep -qE '^\*\* [A-Z ]*BUILD FAILED \*\*|^The following build commands failed:' < <(clean_log)
 }
 
 # Compiler, linker, and driver errors, deduplicated (xcodebuild repeats each

@@ -90,7 +90,7 @@ records='by-hand gone-live hidden live live-no-start modified unmerged untracked
 # listed <verb> <output> — the worktrees <output> names after <verb>.
 listed() { sed -n "s/^$1 \([^ :]*\).*/\1/p" <<<"$2" | sort | paste -sd ' ' -; }
 # record <name> / branch <name> — whether git still holds the worktree's record, or the branch.
-record() { git -C "$main" worktree list --porcelain | grep -qx "worktree $wts/$1" && echo yes || echo no; }
+record() { grep -qx "worktree $wts/$1" < <(git -C "$main" worktree list --porcelain) && echo yes || echo no; }
 branch() { git -C "$main" rev-parse -q --verify "refs/heads/$1" >/dev/null && echo yes || echo no; }
 
 out=$(bash "$main/Tools/prune-worktrees.sh" -n 2>&1)
