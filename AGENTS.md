@@ -68,6 +68,8 @@ Build and test through the `Makefile` (`make help`); its `xcodebuild` flags are 
 
 A session runs the app and its `Contents/Helpers/kernova` from its own worktree's build, never a copy it finds on disk: every other checkout's `DerivedData/` holds another session's build, and one of those may be the copy that session is testing.
 
+While building, run only the suites that cover the change. When it is finished and pushed, run everything through `make attest`, and again only if its content changes. Don't re-run a pass on the same inputs, or benchmark old against new unless the change claims a speedup; a new test is still seen failing first. An intermittent failure, or a change that can lose a disk image, save file or user's file, gets as much checking as it needs.
+
 A failing test that *What earns a guard* keeps is evidence about the design, never the target: its fix names the structure that let the failure happen and changes it. An intermittent failure is owed the same root cause as a steady one, and a cause is named only once it is traced: until then a failure is reported as what was observed, cause unknown.
 
 ### What earns a guard
