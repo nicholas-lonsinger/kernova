@@ -21,7 +21,7 @@
 //                   covering releases that were never current when a snapshot
 //                   happened to be taken
 //   apple-unlisted  an Apple image URL written into this script, for a release
-//                   the feed named under another Mac model only (step 3b)
+//                   neither the feed's copies nor the index hold (step 3b)
 //
 // All four are Apple's own URLs. No third-party catalog is consulted, so
 // nothing here carries an attribution obligation. No build ships on an
@@ -267,9 +267,14 @@ let session: URLSession = {
     return URLSession(configuration: configuration)
 }()
 
-func get(_ url: URL) async -> Data? {
+/// Fetches a URL, or nil when a redirect ended anywhere but `origin`.
+///
+/// The archive answers for a snapshot it cannot serve with a redirect to the
+/// nearest one it can, whose builds would be credited to the wrong date.
+func get(_ url: URL, onlyFrom origin: URL? = nil) async -> Data? {
     guard let (data, response) = try? await session.data(from: url),
-        let http = response as? HTTPURLResponse, http.statusCode == 200
+        let http = response as? HTTPURLResponse, http.statusCode == 200,
+        origin == nil || http.url == origin
     else { return nil }
     return data
 }
@@ -432,7 +437,7 @@ for stamp in timestamps {
     if body == nil {
         let replay = requireURL(
             "https://web.archive.org/web/\(stamp)id_/\(feedURL.absoluteString)")
-        body = await get(replay)
+        body = await get(replay, onlyFrom: replay)
         if let body { try? body.write(to: cached) }
         // Unhurried: web.archive.org is a donated public service.
         try? await Task.sleep(nanoseconds: 400_000_000)
@@ -497,24 +502,29 @@ if indexedReadable {
     log("  could not read the index — it adds no build(s) this run")
 }
 
-// MARK: - 3b. Apple images this device was never listed for
+// MARK: - 3b. Apple images no step above can find
 //
-// The feed publishes one image per device, and a release cut for a single Mac
-// model is listed under that model alone. The universal image it names still
-// carries the virtual-machine boot chain, so it installs as a guest, but no
-// step above can find it: nothing under this device's key ever named it, and
-// no crawl reached its URL.
+// A release superseded before a snapshot caught it, whose image URL no crawl
+// reached either, is in none of the sources above. Nor is one cut for a single
+// Mac model, which the feed lists under that model alone, though the universal
+// image it names carries the virtual-machine boot chain and installs as a
+// guest.
 //
 // An entry here supplies a URL to ask Apple about, nothing more. Step 4 puts it
 // through the same HEAD and hardware-model check as every other candidate, so
 // one that Apple has withdrawn drops out on its own.
 
 let unlistedURLs = [
+    // macOS 27.3 shipped on 2026-12-14 and was superseded by 27.3.1 on
+    // 2026-12-21. The archive's newest feed snapshot before that window is
+    // 2026-11-15.
+    "https://updates.cdn-apple.com/2026FallFCS/4686dae0-e307-41d0-91de-505318423d84"
+        + "/UniversalMac_27.3_26C62_Restore.ipsw",
     // macOS 26.3.2 shipped for the MacBook Neo (Mac17,5) on 2026-03-08 and was
     // superseded by 26.4 on 2026-03-20. The archive's newest feed snapshot
     // before that window is 2026-02-19 and its next is 2026-03-28.
     "https://updates.cdn-apple.com/2026WinterFCS/fullrestores/047-94879"
-        + "/40A2B65E-4E49-4EAA-8BEC-62A305007488/UniversalMac_26.3.2_25D2140_Restore.ipsw"
+        + "/40A2B65E-4E49-4EAA-8BEC-62A305007488/UniversalMac_26.3.2_25D2140_Restore.ipsw",
 ]
 
 var unlisted = 0
