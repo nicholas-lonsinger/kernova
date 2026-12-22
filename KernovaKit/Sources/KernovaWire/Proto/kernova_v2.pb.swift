@@ -2771,16 +2771,21 @@ public nonisolated struct Kernova_V2_DragPolicy: Sendable {
 }
 
 /// OPEN body of DRAG_TAKE (host -> peer): the drag the peer offers left the
-/// VM's display, and the host takes it over. The peer puts its catcher up
-/// over the screen under the guest pointer and reports ARMED, or ENDs the take
-/// REFUSED.
+/// VM's display, and the host takes it over. The peer ENDs the take REFUSED,
+/// or hands the drag over one of two ways. A peer with a catcher puts it up
+/// over the screen under the guest pointer and reports ARMED. A peer with none
+/// lists the drag and reports AWAITING_CANCEL.
 ///
 /// Every button release the host injects is a real drop under the guest
-/// pointer, so it injects one onto the catcher only after the catcher's
-/// TARGETED, and for a delivering drop only after DELIVERING. The guest's
-/// button stays held while the host's Mac drag session runs. The peer ENDs the
-/// take once the guest's drag is over; the host's RESET calls the take off
-/// before any release, and the peer then takes its catcher down.
+/// pointer. With a catcher, it injects one onto it only after the catcher's
+/// TARGETED, and for a delivering drop only after DELIVERING, and the guest's
+/// button stays held while the host's Mac drag session runs. With none, it
+/// presses Escape in the guest and releases only after CANCELLED, before its
+/// Mac drag session begins: the guest's drag is over by then, and the release
+/// drops nothing. The peer ENDs the take once the guest's drag is over, and
+/// for a peer with no catcher once it has also sized the items; the host's
+/// RESET calls the take off before any release, and the peer then takes its
+/// catcher down.
 public nonisolated struct Kernova_V2_DragTake: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2863,14 +2868,15 @@ public nonisolated struct Kernova_V2_DragDeliver: Sendable {
 /// Peer -> host on DRAG_TAKE, one per MESSAGE frame: a step, or one fact of
 /// the drag's listing, naming or sizing.
 ///
-/// The peer lists the drag's items before the take's first STEP_TARGETED:
-/// `item_count`, then that many `item`. After a delivering drop it sends one
-/// `promise_name` per promised item of the taken offer, in its order, then
-/// STEP_NAMED, then one `size` per item of the taken offer, in its order, then
-/// its END CAUGHT. A report out of that order resets the take
-/// STREAM_PROTOCOL_ERROR, and one whose content breaks its rule
-/// MALFORMED_MESSAGE; a listing the host cannot hold resets it TOO_LARGE. A
-/// report setting none is ignored.
+/// The peer lists the drag's items before the take's first STEP_TARGETED or its
+/// STEP_AWAITING_CANCEL: `item_count`, then that many `item`. A take runs a
+/// catcher's steps or AWAITING_CANCEL and then CANCELLED, never both. After a
+/// delivering drop, or after CANCELLED, it sends one `promise_name` per
+/// promised item of the taken offer, in its order, then STEP_NAMED, then one
+/// `size` per item of the taken offer, in its order, then its END CAUGHT. A
+/// report out of that order resets the take STREAM_PROTOCOL_ERROR, and one
+/// whose content breaks its rule MALFORMED_MESSAGE; a listing the host cannot
+/// hold resets it TOO_LARGE. A report setting none is ignored.
 public nonisolated struct Kernova_V2_DragTakeReport: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2979,8 +2985,19 @@ public nonisolated struct Kernova_V2_DragTakeReport: Sendable {
     /// The delivering drop called the drag's promises in, and the
     /// `promise_name`s before this named each, once: one per promised item,
     /// and no two alike, nor alike any other item's name, ignoring case. The
-    /// taken offer serves each promise from then on.
+    /// taken offer serves each promise from then on. After CANCELLED, which no
+    /// drop follows, it names the promises of a peer that called them in
+    /// itself, none for a drag without any.
     case named // = 6
+
+    /// The peer has no catcher and has listed the drag: the host cancels the
+    /// guest's drag by pressing Escape in the guest, and releases nothing
+    /// before CANCELLED. Once per take, in place of ARMED and TARGETED.
+    case awaitingCancel // = 7
+
+    /// The peer observed the guest's drag to be over: a release now drops
+    /// nothing. Once per take, only after AWAITING_CANCEL.
+    case cancelled // = 8
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -2996,6 +3013,8 @@ public nonisolated struct Kernova_V2_DragTakeReport: Sendable {
       case 4: self = .deliverRefused
       case 5: self = .stoodDown
       case 6: self = .named
+      case 7: self = .awaitingCancel
+      case 8: self = .cancelled
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -3009,6 +3028,8 @@ public nonisolated struct Kernova_V2_DragTakeReport: Sendable {
       case .deliverRefused: return 4
       case .stoodDown: return 5
       case .named: return 6
+      case .awaitingCancel: return 7
+      case .cancelled: return 8
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -3022,6 +3043,8 @@ public nonisolated struct Kernova_V2_DragTakeReport: Sendable {
       .deliverRefused,
       .stoodDown,
       .named,
+      .awaitingCancel,
+      .cancelled,
     ]
 
   }
@@ -3032,10 +3055,10 @@ public nonisolated struct Kernova_V2_DragTakeReport: Sendable {
 /// The peer's END body on DRAG_TAKE. A caught drag's offer stays open until
 /// the host releases it.
 ///
-/// CAUGHT after STEP_NAMED and one `size` per item of the taken offer, so by a
-/// delivering drop, delivered the drag; after STEP_NAMED with another count of
-/// sizes, it reads as CAUGHT undelivered. CAUGHT with no STEP_NAMED delivered
-/// nothing, and the taken offer carries the drag as offered.
+/// CAUGHT after STEP_NAMED and one `size` per item of the taken offer delivered
+/// the drag; after STEP_NAMED with another count of sizes, it reads as CAUGHT
+/// undelivered. CAUGHT with no STEP_NAMED delivered nothing, and the taken
+/// offer carries the drag as offered.
 public nonisolated struct Kernova_V2_DragTakeOutcome: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -3060,7 +3083,7 @@ public nonisolated struct Kernova_V2_DragTakeOutcome: Sendable {
     /// fallback: treated as KIND_REFUSED
     case unspecified // = 0
 
-    /// the drag ended on the catcher
+    /// the drag ended: on the catcher, or CANCELLED
     case caught // = 1
 
     /// `error` says why: DRAG_NOT_CURRENT, DRAG_PRESS_OVER, or TOO_LARGE for an
@@ -5571,7 +5594,7 @@ nonisolated extension Kernova_V2_DragTakeReport: SwiftProtobuf.Message, SwiftPro
 }
 
 nonisolated extension Kernova_V2_DragTakeReport.Step: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STEP_UNSPECIFIED\0\u{1}STEP_ARMED\0\u{1}STEP_TARGETED\0\u{1}STEP_DELIVERING\0\u{1}STEP_DELIVER_REFUSED\0\u{1}STEP_STOOD_DOWN\0\u{1}STEP_NAMED\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STEP_UNSPECIFIED\0\u{1}STEP_ARMED\0\u{1}STEP_TARGETED\0\u{1}STEP_DELIVERING\0\u{1}STEP_DELIVER_REFUSED\0\u{1}STEP_STOOD_DOWN\0\u{1}STEP_NAMED\0\u{1}STEP_AWAITING_CANCEL\0\u{1}STEP_CANCELLED\0")
 }
 
 nonisolated extension Kernova_V2_DragTakeOutcome: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

@@ -286,9 +286,10 @@ final class VMDisplayBackingView: NSView {
     /// `.copy` when this drag can be sent to the guest, else the empty operation
     /// AppKit renders as "no" — no accept badge, and a release springs back.
     ///
-    /// A drag out of this same VM is the guest's own drag, still live in the
-    /// guest: its take moves the guest pointer with it and says whether a drop
-    /// here goes to the guest. Its promises are never read — they would be
+    /// A drag out of this same VM is the take's to answer: where the guest's
+    /// own drag is still live, the take moves the guest pointer with it and
+    /// says whether a drop here goes to the guest; where that drag was
+    /// cancelled, no drop does. Its promises are never read — they would be
     /// written by pulling from the guest that is to receive them.
     private func dragOperation(for sender: any NSDraggingInfo) -> NSDragOperation {
         if let take = ownDragOut(sender) {

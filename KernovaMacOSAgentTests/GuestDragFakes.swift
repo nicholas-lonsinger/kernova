@@ -261,6 +261,8 @@ final class FakeGuestDragPeer: GuestDragOutPeer {
         case deliverRefused
         case stoodDown
         case named([String])
+        case awaitingCancel
+        case cancelled
         case caught(sizes: [UInt64]?)
         case returned
         case refused(ErrorCode)
@@ -287,6 +289,8 @@ final class FakeGuestDragPeer: GuestDragOutPeer {
             case .report(.deliverRefused): return .deliverRefused
             case .report(.stoodDown): return .stoodDown
             case .report(.named(let names)): return .named(names.map { String(decoding: $0, as: UTF8.self) })
+            case .report(.awaitingCancel): return .awaitingCancel
+            case .report(.cancelled): return .cancelled
             case .caught(let sizes): return .caught(sizes: sizes)
             case .returned: return .returned
             case .refused(let error): return .refused(error.code)

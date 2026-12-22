@@ -15,7 +15,8 @@ import UniformTypeIdentifiers
 /// catcher is the drag's target, the guest's button held while a Mac session
 /// carries the drag, a drag that comes back over the display dropping inside
 /// the guest, the delivery a Mac destination's drop asks for, and the offers'
-/// release once nothing will pull again.
+/// release once nothing will pull again; and for a guest with no catcher, the
+/// button released only once its drag is cancelled.
 @Suite("GuestDragTake", .caseScoped)
 @MainActor
 struct GuestDragTakeTests {
@@ -29,6 +30,8 @@ struct GuestDragTakeTests {
         case beginSession
         case release
         case resumeTracking
+        case cancel
+        case releaseKeepingPress
     }
 
     /// A display that records what the take asks of it; each release also
@@ -43,6 +46,8 @@ struct GuestDragTakeTests {
         func injectDrag(at point: CGPoint) { calls.append(.drag(point)) }
         func returnToExitPoint() { calls.append(.returnToExit) }
         func resumeTracking() { calls.append(.resumeTracking) }
+        func injectCancel() { calls.append(.cancel) }
+        func injectReleaseKeepingPress() { calls.append(.releaseKeepingPress) }
 
         func injectRelease() {
             calls.append(.release)
@@ -268,6 +273,101 @@ struct GuestDragTakeTests {
             state.withLock { $0 = (true, error) }
             changed.notify()
         }
+    }
+
+    // MARK: - A guest with no catcher
+
+    /// One thing that can happen to a take of a drag the guest has the host
+    /// cancel.
+    enum CancelPathEvent: CaseIterable {
+        // The display's.
+        case withheldDrag, withheldMouseUp, pointerReturned, displayAbandoned
+        // The Mac session's.
+        case sessionCameBack, sessionEnded
+        // The guest's.
+        case listed, awaitingCancel, cancelled, takeEnded, offerEnded
+        // The host's own.
+        case newerTake, terminating
+    }
+
+    private func happen(_ event: CancelPathEvent, to take: GuestDragTake) {
+        switch event {
+        case .withheldDrag: take.withheldDrag()
+        case .withheldMouseUp: take.withheldMouseUp()
+        case .pointerReturned: take.pointerReturned()
+        case .displayAbandoned: take.displayAbandoned()
+        case .sessionCameBack:
+            _ = take.hostSession(over: display, at: CGPoint(x: 0, y: 0))
+            _ = take.hostSessionDropped(on: display, at: CGPoint(x: 0, y: 0))
+        case .sessionEnded: take.hostSessionEnded(dropped: false)
+        case .listed: transport.report(.listed(transport.listed))
+        case .awaitingCancel: transport.report(.awaitingCancel)
+        case .cancelled: transport.report(.cancelled)
+        case .takeEnded: transport.end(.caught(nil))
+        case .offerEnded: take.offerEnded()
+        case .newerTake: take.newerTakeBegan()
+        case .terminating: take.endForTermination()
+        }
+    }
+
+    /// Runs `check` after the last event of every order of up to `depth`
+    /// events that follow `start`, each on a take of its own. An order goes on
+    /// while its take can still release; past that, by one event more.
+    private static func everyOrder(
+        after start: [CancelPathEvent], depth: Int, _ check: (GuestDragTakeTests, [CancelPathEvent]) -> Void
+    ) {
+        for event in CancelPathEvent.allCases {
+            let events = start + [event]
+            let suite = GuestDragTakeTests()
+            let take = suite.makeTake()
+            for event in events { suite.happen(event, to: take) }
+            check(suite, events)
+            guard depth > 1 else { continue }
+            let settled =
+                switch take.phase {
+                case .released, .unreleased, .abandoned: true
+                case .handingOff, .cancelling, .detached, .ready, .carried: false
+                }
+            everyOrder(after: events, depth: settled ? 1 : depth - 1, check)
+        }
+    }
+
+    @Test("no order of events releases the guest's button before the guest reports its drag cancelled")
+    func nothingReleasesBeforeCancelled() {
+        var released = 0
+        Self.everyOrder(after: [], depth: 5) { suite, events in
+            let calls = suite.display.calls
+            if calls.contains(.releaseKeepingPress) { released += 1 }
+            #expect(!calls.contains(.release), "\(events)")
+            #expect(!calls.contains(.releaseKeepingPress) || events.contains(.cancelled), "\(events)")
+        }
+        #expect(released > 0, "no order reached a release")
+    }
+
+    @Test("a mouse-up while the guest's drag is being cancelled hands the press back")
+    func mouseUpWhileCancellingHandsThePressBack() {
+        let take = makeTake()
+        happen(.listed, to: take)
+        happen(.awaitingCancel, to: take)
+        #expect(display.calls == [.cancel])
+        take.withheldMouseUp()
+
+        #expect(take.phase == .abandoned)
+        #expect(display.calls == [.cancel, .returnToExit, .resumeTracking])
+        #expect(transport.cancels == 1)
+    }
+
+    @Test("once the guest's drag is cancelled, no order of events hands the press back or releases it again")
+    func detachedNeverHandsThePressBack() {
+        var sessions = 0
+        Self.everyOrder(after: [.listed, .awaitingCancel, .cancelled], depth: 4) { suite, events in
+            let calls = suite.display.calls
+            if calls.contains(.beginSession) { sessions += 1 }
+            #expect(calls.filter { $0 == .releaseKeepingPress || $0 == .release }.count == 1, "\(events)")
+            #expect(!calls.contains(.resumeTracking), "\(events)")
+            #expect(!calls.contains(.returnToExit), "\(events)")
+        }
+        #expect(sessions > 0, "no order began a Mac session")
     }
 
     // MARK: - Drag-back-in

@@ -930,9 +930,12 @@ message EndRecord {
 // still land. The items the peer landed before stay.
 // DRAG: the peer offers a drag in progress in the guest as a DRAG_OFFER of no
 // items, and the host takes it with DRAG_TAKE, which lists the drag's items,
-// one per MESSAGE, before its first TARGETED: they become the offer's items,
-// which the host then pulls. A DRAG_OFFER whose count is not 0 is reset
-// MALFORMED_MESSAGE.
+// one per MESSAGE, before its first TARGETED or its AWAITING_CANCEL: they
+// become the offer's items, which the host then pulls. A DRAG_OFFER whose
+// count is not 0 is reset MALFORMED_MESSAGE. A DRAG_OFFER may outlast its drag
+// on a guest whose platform reports no end to one: the host takes an offer
+// only for the press it arrived in, and the peer refuses a take of a drag that
+// is over DRAG_NOT_CURRENT.
 
 // FeatureAdvert.params for CLIPBOARD, both sides.
 message ClipboardCapability {
@@ -1005,16 +1008,21 @@ message DragPolicy {
 }
 
 // OPEN body of DRAG_TAKE (host -> peer): the drag the peer offers left the
-// VM's display, and the host takes it over. The peer puts its catcher up
-// over the screen under the guest pointer and reports ARMED, or ENDs the take
-// REFUSED.
+// VM's display, and the host takes it over. The peer ENDs the take REFUSED,
+// or hands the drag over one of two ways. A peer with a catcher puts it up
+// over the screen under the guest pointer and reports ARMED. A peer with none
+// lists the drag and reports AWAITING_CANCEL.
 //
 // Every button release the host injects is a real drop under the guest
-// pointer, so it injects one onto the catcher only after the catcher's
-// TARGETED, and for a delivering drop only after DELIVERING. The guest's
-// button stays held while the host's Mac drag session runs. The peer ENDs the
-// take once the guest's drag is over; the host's RESET calls the take off
-// before any release, and the peer then takes its catcher down.
+// pointer. With a catcher, it injects one onto it only after the catcher's
+// TARGETED, and for a delivering drop only after DELIVERING, and the guest's
+// button stays held while the host's Mac drag session runs. With none, it
+// presses Escape in the guest and releases only after CANCELLED, before its
+// Mac drag session begins: the guest's drag is over by then, and the release
+// drops nothing. The peer ENDs the take once the guest's drag is over, and
+// for a peer with no catcher once it has also sized the items; the host's
+// RESET calls the take off before any release, and the peer then takes its
+// catcher down.
 message DragTake {
   // The token of the peer's open DRAG_OFFER.
   bytes token = 1;
@@ -1047,14 +1055,15 @@ message DragDeliver {
 // Peer -> host on DRAG_TAKE, one per MESSAGE frame: a step, or one fact of
 // the drag's listing, naming or sizing.
 //
-// The peer lists the drag's items before the take's first STEP_TARGETED:
-// `item_count`, then that many `item`. After a delivering drop it sends one
-// `promise_name` per promised item of the taken offer, in its order, then
-// STEP_NAMED, then one `size` per item of the taken offer, in its order, then
-// its END CAUGHT. A report out of that order resets the take
-// STREAM_PROTOCOL_ERROR, and one whose content breaks its rule
-// MALFORMED_MESSAGE; a listing the host cannot hold resets it TOO_LARGE. A
-// report setting none is ignored.
+// The peer lists the drag's items before the take's first STEP_TARGETED or its
+// STEP_AWAITING_CANCEL: `item_count`, then that many `item`. A take runs a
+// catcher's steps or AWAITING_CANCEL and then CANCELLED, never both. After a
+// delivering drop, or after CANCELLED, it sends one `promise_name` per
+// promised item of the taken offer, in its order, then STEP_NAMED, then one
+// `size` per item of the taken offer, in its order, then its END CAUGHT. A
+// report out of that order resets the take STREAM_PROTOCOL_ERROR, and one
+// whose content breaks its rule MALFORMED_MESSAGE; a listing the host cannot
+// hold resets it TOO_LARGE. A report setting none is ignored.
 message DragTakeReport {
   enum Step {
     STEP_UNSPECIFIED = 0;      // fallback: ignored
@@ -1073,8 +1082,17 @@ message DragTakeReport {
     // The delivering drop called the drag's promises in, and the
     // `promise_name`s before this named each, once: one per promised item,
     // and no two alike, nor alike any other item's name, ignoring case. The
-    // taken offer serves each promise from then on.
+    // taken offer serves each promise from then on. After CANCELLED, which no
+    // drop follows, it names the promises of a peer that called them in
+    // itself, none for a drag without any.
     STEP_NAMED = 6;
+    // The peer has no catcher and has listed the drag: the host cancels the
+    // guest's drag by pressing Escape in the guest, and releases nothing
+    // before CANCELLED. Once per take, in place of ARMED and TARGETED.
+    STEP_AWAITING_CANCEL = 7;
+    // The peer observed the guest's drag to be over: a release now drops
+    // nothing. Once per take, only after AWAITING_CANCEL.
+    STEP_CANCELLED = 8;
   }
   reserved 2, 3;
   reserved "promise_names", "items";
@@ -1101,14 +1119,14 @@ message DragTakeReport {
 // The peer's END body on DRAG_TAKE. A caught drag's offer stays open until
 // the host releases it.
 //
-// CAUGHT after STEP_NAMED and one `size` per item of the taken offer, so by a
-// delivering drop, delivered the drag; after STEP_NAMED with another count of
-// sizes, it reads as CAUGHT undelivered. CAUGHT with no STEP_NAMED delivered
-// nothing, and the taken offer carries the drag as offered.
+// CAUGHT after STEP_NAMED and one `size` per item of the taken offer delivered
+// the drag; after STEP_NAMED with another count of sizes, it reads as CAUGHT
+// undelivered. CAUGHT with no STEP_NAMED delivered nothing, and the taken
+// offer carries the drag as offered.
 message DragTakeOutcome {
   enum Kind {
     KIND_UNSPECIFIED = 0;  // fallback: treated as KIND_REFUSED
-    KIND_CAUGHT = 1;       // the drag ended on the catcher
+    KIND_CAUGHT = 1;       // the drag ended: on the catcher, or CANCELLED
     // `error` says why: DRAG_NOT_CURRENT, DRAG_PRESS_OVER, or TOO_LARGE for an
     // item whose report does not fit one MESSAGE frame
     KIND_REFUSED = 2;

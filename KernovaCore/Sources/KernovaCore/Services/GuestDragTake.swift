@@ -54,13 +54,27 @@ package struct DraggedOutItem: Equatable, Sendable {
     }
 
     /// The item carried out of the guest by `representation`, at `index` among
-    /// its item's representations (`DragItems.carried(_:)`).
+    /// its item's representations (`DragItems.carried(_:)`). One declaring no
+    /// Apple type, as a Linux guest's, takes its type from its name's
+    /// extension: for a folder the package it names, or else a folder, and for
+    /// a file without one, data.
     package init(_ representation: Representation, at index: UInt32) {
         let isDirectory = representation.storage == .folder
         let declared = representation.type.appleUTI.flatMap { UTType($0) }
         self.init(
-            name: representation.name, type: declared ?? (isDirectory ? .folder : .data), isDirectory: isDirectory,
-            isPromised: representation.promised, representation: index, sizeEstimate: representation.sizeEstimate)
+            name: representation.name,
+            type: declared ?? Self.type(named: representation.name, isDirectory: isDirectory),
+            isDirectory: isDirectory, isPromised: representation.promised, representation: index,
+            sizeEstimate: representation.sizeEstimate)
+    }
+
+    private static func type(named name: Data, isDirectory: Bool) -> UTType {
+        let pathExtension = (String(decoding: name, as: UTF8.self) as NSString).pathExtension
+        guard !pathExtension.isEmpty else { return isDirectory ? .folder : .data }
+        guard isDirectory else { return UTType(filenameExtension: pathExtension) ?? .data }
+        // An extension no package declares answers a dynamic type.
+        let package = UTType(filenameExtension: pathExtension, conformingTo: .package)
+        return package.flatMap { $0.isDynamic ? nil : $0 } ?? .folder
     }
 
     package init(
@@ -139,13 +153,24 @@ package protocol GuestDragDisplay: AnyObject {
     /// ``injectDrag(at:)`` — when it is anywhere else.
     func returnToExitPoint()
 
+    /// Presses and releases Escape in the guest, which cancels its drag.
+    ///
+    /// Called at most once per take.
+    func injectCancel()
+
     /// Releases the guest's button where the last event the display sent put
     /// the guest pointer, with a constructed mouse-up, which drops the guest's
     /// drag on whatever is under it; the rest of the press reaches the guest
     /// no more.
     ///
-    /// Called at most once per take.
+    /// A take releases the guest's button at most once, by this or by
+    /// ``injectReleaseKeepingPress()``.
     func injectRelease()
+
+    /// Releases the guest's button as ``injectRelease()`` does, for a guest
+    /// whose drag is already cancelled, while the display goes on withholding
+    /// the physical press, which a Mac drag session then begins from.
+    func injectReleaseKeepingPress()
 
     /// Begins the Mac drag session carrying `take`'s items from the physical
     /// drag event the display is withholding right now, reporting whether one
@@ -242,18 +267,28 @@ package protocol GuestDragTaking: AnyObject, Sendable {
 /// on, each item pulled from the guest to where a Mac destination writes it.
 ///
 /// Every button release the take injects is a real drop under the guest
-/// pointer, so it lands in one of two places: on a catcher that reported
-/// `TARGETED` for its latest showing, or where the user's own release would
+/// pointer, so it lands in one of three places: on a catcher that reported
+/// `TARGETED` for its latest showing; where the user's own release would
 /// have landed with drag-out off — where they let go over this VM's display,
-/// or, when no catcher can take the drop, where the drag left the display.
+/// or, when no catcher can take the drop, where the drag left the display;
+/// or nowhere, once a guest with no catcher reported its drag `CANCELLED`.
 ///
-/// The guest's drag stays live, its button held, for as long as the Mac
+/// A guest with no catcher says `AWAITING_CANCEL` instead: the take presses
+/// Escape in the guest and releases nothing before `CANCELLED`, so a guest
+/// that ignores the key leaves a take that can only be abandoned. The drag is
+/// cancelled before the Mac session begins rather than when it is dropped, so
+/// that session carries the items alone: brought back over the display, it
+/// drops nothing in the guest. Such a guest sizes the items and ends the take
+/// itself, asked for no delivery.
+///
+/// A catcher's guest drag stays live, its button held, for as long as the Mac
 /// session runs: over this VM's display the catcher stands down and the guest
 /// pointer follows the session, so a drag that comes back drops inside the
 /// guest, released only once the guest reports the catcher `STOOD_DOWN`.
 /// `NSDraggingSession` cannot be withdrawn, so the session begins only from
-/// ``Phase/ready``, which only `TARGETED` enters, and every end before it
-/// hands the press back.
+/// ``Phase/ready``, which only `TARGETED` enters, or ``Phase/detached``, which
+/// only `CANCELLED` enters; every end before it hands the press back, but from
+/// ``Phase/detached``, where the guest's drag is gone and its button up.
 ///
 /// A drag a Mac destination takes is delivered: the take asks the guest
 /// (`DragDeliver`) and releases onto its catcher once the guest answers; the
@@ -281,6 +316,13 @@ package final class GuestDragTake: GuestDragTaking {
         /// The guest reported its catcher as the drag's target, so the next
         /// physical event may begin the Mac session or release onto it.
         case ready
+        /// The guest has no catcher and listed the drag: Escape is pressed in
+        /// the guest, whose button stays held until it reports the drag over.
+        case cancelling
+        /// The guest's drag is cancelled and its button released, and the
+        /// physical press is still withheld: the next drag event begins the
+        /// Mac session.
+        case detached
         /// A Mac drag session carries the items, and the guest's button is
         /// still held.
         case carried(Carriage)
@@ -321,6 +363,9 @@ package final class GuestDragTake: GuestDragTaking {
         case dropPoint
         /// Where the drag left the display, when no catcher could take it.
         case exitPoint
+        /// Before any Mac session, once the guest reported its drag cancelled:
+        /// the release dropped nothing.
+        case cancelledDrag
     }
 
     nonisolated package var items: [DraggedOutItem] { carried.withLock { $0 } }
@@ -508,27 +553,40 @@ package final class GuestDragTake: GuestDragTaking {
             hostSessionLive = true
             phase = .carried(.outside(targeted: true))
             Self.logger.log(.notice, "A Mac drag session carries the guest's drag; its button stays held")
-        case .handingOff(armed: false), .carried, .released, .unreleased, .abandoned:
+        case .detached:
+            guard display?.beginHostSession(carrying: self) == true else {
+                return endDetached(because: "no Mac session began")
+            }
+            hasHostSession = true
+            hostSessionLive = true
+            phase = .released(at: .cancelledDrag)
+            stopWatching()
+            Self.logger.log(.notice, "A Mac drag session carries the items of the guest's cancelled drag")
+        case .handingOff(armed: false), .cancelling, .carried, .released, .unreleased, .abandoned:
             break
         }
     }
 
     package func withheldMouseUp() {
         switch phase {
-        case .handingOff: abandon(because: "the button came up before the guest's catcher was targeted")
+        case .handingOff, .cancelling: abandon(because: "the button came up before the guest's drag was handed over")
         case .ready: release(at: .catcher)
+        case .detached: endDetached(because: "the button came up before the Mac session began")
         case .carried, .released, .unreleased, .abandoned: break
         }
     }
 
     package func pointerReturned() {
+        guard phase != .detached else { return endDetached(because: "the pointer came back over the display") }
         abandon(because: "the pointer came back over the display")
     }
 
     package func displayAbandoned() {
         switch phase {
-        case .handingOff, .ready:
+        case .handingOff, .ready, .cancelling:
             abandon(because: "the display can no longer carry the press")
+        case .detached:
+            endDetached(because: "the display can no longer carry the press")
         case .carried(let carriage):
             // Nothing can wait for a target any more: a new press is about to
             // reach the guest, or the display is gone.
@@ -632,7 +690,8 @@ package final class GuestDragTake: GuestDragTaking {
                 nudge()
             case .carried(.outside(targeted: false)), .carried(.ended):
                 nudge()
-            case .handingOff(armed: true), .ready, .carried, .released, .unreleased, .abandoned:
+            case .handingOff(armed: true), .ready, .cancelling, .detached, .carried, .released, .unreleased,
+                .abandoned:
                 break
             }
         case .listed(let listed):
@@ -650,9 +709,19 @@ package final class GuestDragTake: GuestDragTaking {
                 Self.logger.log(.notice, "The guest's catcher, shown again, is the drag's target")
             case .carried(.ended):
                 releaseOntoCatcher()
-            case .ready, .carried, .released, .unreleased, .abandoned:
+            case .ready, .cancelling, .detached, .carried, .released, .unreleased, .abandoned:
                 break
             }
+        case .awaitingCancel:
+            guard case .handingOff = phase else { return }
+            phase = .cancelling
+            display?.injectCancel()
+            Self.logger.log(.notice, "Pressed Escape in the guest to cancel its drag")
+        case .cancelled:
+            guard phase == .cancelling else { return }
+            phase = .detached
+            display?.injectReleaseKeepingPress()
+            Self.logger.log(.notice, "The guest's drag is over; released its button")
         case .delivering, .deliverRefused:
             deliveryAnswered(delivering: report == .delivering)
         case .stoodDown:
@@ -682,8 +751,11 @@ package final class GuestDragTake: GuestDragTaking {
             break
         }
         switch phase {
-        case .handingOff, .ready:
+        case .handingOff, .ready, .cancelling:
             abandon(because: "the take ended before the Mac session: \(reason)")
+        case .detached:
+            // The guest has nothing more to say of a drag it reported over.
+            break
         case .carried(let carriage):
             catcherLost = true
             Self.logger.log(.notice, "The guest's catcher can no longer take the drag: \(reason, privacy: .public)")
@@ -704,7 +776,8 @@ package final class GuestDragTake: GuestDragTaking {
         guard offerOpen else { return }
         offerOpen = false
         switch phase {
-        case .handingOff, .ready: abandon(because: "the guest's offer ended")
+        case .handingOff, .ready, .cancelling: abandon(because: "the guest's offer ended")
+        case .detached: endDetached(because: "the guest's offer ended")
         case .carried, .released, .unreleased, .abandoned:
             endWrites(.interrupted(fileCount: unlanded))
             retireIfDone()
@@ -717,7 +790,8 @@ package final class GuestDragTake: GuestDragTaking {
     /// pasteboard until a newer session writes it (``promisesReplaced()``).
     func newerTakeBegan() {
         switch phase {
-        case .handingOff, .ready: abandon(because: "a newer drag replaced it")
+        case .handingOff, .ready, .cancelling: abandon(because: "a newer drag replaced it")
+        case .detached: endDetached(because: "a newer drag replaced it")
         case .carried: endUnreleased(because: "a newer drag replaced it")
         case .released, .unreleased, .abandoned: break
         }
@@ -736,7 +810,8 @@ package final class GuestDragTake: GuestDragTaking {
     /// before the process resolves them on its way out.
     func endForTermination() {
         switch phase {
-        case .handingOff, .ready: abandon(because: "the app is terminating")
+        case .handingOff, .ready, .cancelling: abandon(because: "the app is terminating")
+        case .detached: endDetached(because: "the app is terminating")
         case .carried: endUnreleased(because: "the app is terminating")
         case .released: if takeOpen { transport.cancel() }
         // Each called the take off as it ended.
@@ -757,7 +832,8 @@ package final class GuestDragTake: GuestDragTaking {
 
     private func vmStopped() {
         switch phase {
-        case .handingOff, .ready: abandon(because: "the VM stopped running")
+        case .handingOff, .ready, .cancelling: abandon(because: "the VM stopped running")
+        case .detached: endDetached(because: "the VM stopped running")
         case .carried: endUnreleased(because: "the VM stopped running")
         case .released, .unreleased, .abandoned: break
         }
@@ -809,11 +885,12 @@ package final class GuestDragTake: GuestDragTaking {
     }
 
     /// Releases the guest's button at `spot`, which only ``Phase/ready`` and
-    /// ``Phase/carried(_:)`` reach, and so at most once.
+    /// ``Phase/carried(_:)`` reach, and so at most once: a cancelled drag's
+    /// is released as ``Phase/detached`` is entered, which leads to neither.
     private func release(at spot: ReleaseSpot) {
         switch phase {
         case .ready, .carried: break
-        case .handingOff, .released, .unreleased, .abandoned: return
+        case .handingOff, .cancelling, .detached, .released, .unreleased, .abandoned: return
         }
         phase = .released(at: spot)
         stopWatching()
@@ -836,12 +913,24 @@ package final class GuestDragTake: GuestDragTaking {
         retireIfDone()
     }
 
+    /// Ends a take whose guest drag is cancelled with no Mac session, calling
+    /// it off: the guest's button is up, so nothing of the press goes back to
+    /// the guest.
+    private func endDetached(because reason: String) {
+        guard phase == .detached else { return }
+        phase = .released(at: .cancelledDrag)
+        stopWatching()
+        if takeOpen { transport.cancel() }
+        Self.logger.log(.notice, "Ended the take of a cancelled guest drag: \(reason, privacy: .public)")
+        retireIfDone()
+    }
+
     /// Ends a take before its Mac session, calling it off, returning the guest
     /// pointer to where the drag left the display and handing the press back.
     private func abandon(because reason: String) {
         switch phase {
-        case .handingOff, .ready: break
-        case .carried, .released, .unreleased, .abandoned: return
+        case .handingOff, .ready, .cancelling: break
+        case .detached, .carried, .released, .unreleased, .abandoned: return
         }
         phase = .abandoned
         stopWatching()
@@ -875,7 +964,7 @@ package final class GuestDragTake: GuestDragTaking {
     /// still written.
     private func retireIfDone() {
         switch phase {
-        case .handingOff, .ready, .carried: return
+        case .handingOff, .ready, .cancelling, .detached, .carried: return
         case .released, .unreleased, .abandoned: break
         }
         guard !takeOpen, inFlight.isEmpty, owed.isEmpty else { return }
@@ -1225,6 +1314,7 @@ extension GuestDragTake.ReleaseSpot {
         case .catcher: "catcher"
         case .dropPoint: "drop point"
         case .exitPoint: "exit point"
+        case .cancelledDrag: "cancelled drag"
         }
     }
 }

@@ -14,12 +14,15 @@ import Virtualization
 /// one the pointer comes back inside the display before the Mac session
 /// begins, hands the rest of the press back, looking again for a drag to take;
 /// once a session carries it, the take drives the guest pointer until it
-/// releases.
+/// releases. A guest with no catcher has its drag cancelled by Escape, and its
+/// button released, before the session begins.
 ///
 /// `VZVirtualMachineView` receives a press as ordinary `mouseDown`/
 /// `mouseDragged`/`mouseUp` calls and runs no tracking loop of its own, and a
 /// constructed event handed to them reaches the guest: observed on a macOS 27.2
-/// host with a macOS 26.6.2 guest (2026-10-14), not documented —
+/// host with a macOS 26.6.2 guest (2026-10-14), and, for constructed key events
+/// too, the app neither active nor its window key, on a macOS 27.3 host with
+/// Ubuntu 26.04.1 and Fedora 45 guests (2026-12-21); not documented —
 /// `VZVirtualMachineView.h` says nothing about constructed events.
 @MainActor
 class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
@@ -155,8 +158,18 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
         inject(.leftMouseDragged, at: exitPoint)
     }
 
+    func injectCancel() {
+        guard let down = makeEscape(.keyDown), let up = makeEscape(.keyUp) else { return }
+        super.keyDown(with: down)
+        super.keyUp(with: up)
+    }
+
     func injectRelease() {
         press = .idle
+        injectReleaseKeepingPress()
+    }
+
+    func injectReleaseKeepingPress() {
         inject(.leftMouseUp, at: guestPointer)
     }
 
@@ -233,6 +246,19 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
                 x: base.x + (bounds.midX >= base.x ? 1 : -1),
                 y: base.y + (bounds.midY >= base.y ? 1 : -1))
         }
+    }
+
+    private func makeEscape(_ type: NSEvent.EventType) -> NSEvent? {
+        let escape = "\u{1b}"
+        let event = NSEvent.keyEvent(
+            with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window?.windowNumber ?? 0, context: nil, characters: escape,
+            charactersIgnoringModifiers: escape, isARepeat: false, keyCode: 53)
+        if event == nil {
+            Self.logger.log(.fault, "Could not construct a \(type.rawValue, privacy: .public) key event")
+            assertionFailure("NSEvent.keyEvent returned nil for Escape")
+        }
+        return event
     }
 
     private func makeEvent(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent? {

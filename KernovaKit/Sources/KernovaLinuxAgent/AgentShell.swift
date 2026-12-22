@@ -47,6 +47,7 @@ enum AgentShell {
     private struct Held: Sendable {
         var runtime: PeerAgentRuntime?
         var clipboard: X11ClipboardOwner?
+        var drag: X11DragOwner?
         var bus: DBusBusConnection?
         var watcher: LogindPeerStateWatcher?
         var termination: (any DispatchSourceSignal)?
@@ -100,7 +101,8 @@ enum AgentShell {
     /// Runs the peer for `role`: reads its identity, then holds a connection to the host through
     /// `PeerAgentRuntime` for as long as logind gives it a session to serve, forwarding its own records
     /// when the host's policy turns LOGS on, and, as the session peer, landing what the host drops in the
-    /// user's download directory and showing it in the file manager, and sharing a GNOME desktop's clipboard.
+    /// user's download directory and showing it in the file manager, sharing a GNOME desktop's clipboard, and offering
+    /// the host the drags of files that start on it.
     private static func runPeer(_ role: PeerRole, label: String) -> Never {
         // First, so every record the process makes reaches the ring, the start notice included.
         let logs = LogForwarding()
@@ -133,12 +135,18 @@ enum AgentShell {
         let logind = Logind(connection: bus)
         let update = updateInstaller(scope: claim.scope, label: label)
         let environment = ProcessInfo.processInfo.environment
-        let clipboard = role == .sessionPeer ? clipboardOwner(environment) : nil
-        held.withLock { $0.clipboard = clipboard }
+        let display = role == .sessionPeer ? gnomeDisplay(environment) : nil
+        let clipboard = display.flatMap { clipboardOwner($0, environment) }
+        let drag = display.map(dragOwner)
+        held.withLock {
+            $0.clipboard = clipboard
+            $0.drag = drag
+        }
         // Dials nothing until the watcher's first state.
         let runtime = PeerAgentRuntime(
             claim: claim, state: nil, logs: logs, update: update,
-            items: role == .sessionPeer ? sessionItems(environment, clipboard: clipboard) : nil, dialer: dialer,
+            items: role == .sessionPeer ? sessionItems(environment, clipboard: clipboard, drag: drag) : nil,
+            dialer: dialer,
             scheduler: SystemScheduler(), logger: logger,
             handlers: PeerAgentRuntime.Handlers(
                 event: { event in
@@ -181,44 +189,55 @@ enum AgentShell {
 
     /// What the session peer serves of the item features: DROP, landing each drop in the download directory
     /// `environment`'s user directories name as it arrives, and showing what landed in the file manager; and CLIPBOARD
-    /// where `clipboard` owns it.
+    /// where `clipboard` owns it, and DRAG where `drag` does.
     private static func sessionItems(
-        _ environment: [String: String], clipboard: X11ClipboardOwner?
+        _ environment: [String: String], clipboard: X11ClipboardOwner?, drag: X11DragOwner?
     ) -> SessionPeerItems {
         SessionPeerItems(
             fileSystem: POSIXTreeFileSystem(), subsystem: "app.kernova.agent",
             dropFolder: { XDGDirectories.download(environment: environment) },
             dropLanded: { drop in revealQueue.async { reveal(drop) } },
-            owners: { calls in ItemFeatureOwners(clipboard: clipboard?.owner(calls: calls)) })
+            owners: { calls in
+                ItemFeatureOwners(clipboard: clipboard?.owner(calls: calls), drag: drag?.owner(calls: calls))
+            })
     }
 
-    /// CLIPBOARD's owner where `environment` names a GNOME desktop, its X11 display and that display's authority
-    /// file, and a cache directory to stage the host's clipboard in, whose staging an exited peer left it reclaims;
-    /// nil elsewhere, which leaves CLIPBOARD absent. One record says which.
-    private static func clipboardOwner(_ environment: [String: String]) -> X11ClipboardOwner? {
+    /// The X11 display of the GNOME desktop `environment` names, which CLIPBOARD and DRAG connect to; nil elsewhere,
+    /// which leaves both absent, and a record says why.
+    private static func gnomeDisplay(_ environment: [String: String]) -> X11Display? {
+        func unavailable(_ reason: String) -> X11Display? {
+            logger.log(.notice, "Clipboard sharing and drag out are unavailable: \(reason, privacy: .public)")
+            return nil
+        }
         let desktops = environment["XDG_CURRENT_DESKTOP"] ?? ""
         // KWin and wlroots refuse an unfocused X11 client a Wayland application's copy, which Mutter serves it
         // (docs/research/2026-12-06-linux-background-clipboard.md).
         guard desktops.split(separator: ":").contains("GNOME") else {
-            return clipboardUnavailable("XDG_CURRENT_DESKTOP '\(desktops)' names no GNOME desktop")
+            return unavailable("XDG_CURRENT_DESKTOP '\(desktops)' names no GNOME desktop")
         }
-        guard let display = environment["DISPLAY"], !display.isEmpty else {
-            return clipboardUnavailable("DISPLAY is not set")
-        }
+        guard let display = environment["DISPLAY"], !display.isEmpty else { return unavailable("DISPLAY is not set") }
         guard let authority = environment["XAUTHORITY"], !authority.isEmpty else {
-            return clipboardUnavailable("XAUTHORITY is not set")
+            return unavailable("XAUTHORITY is not set")
         }
+        return X11Display(name: display, authority: authority)
+    }
+
+    /// CLIPBOARD's owner on `display`, where `environment` names a cache directory to stage the host's clipboard in,
+    /// whose staging an exited peer left it reclaims; nil without one, which leaves CLIPBOARD absent. One record says
+    /// which.
+    private static func clipboardOwner(_ display: X11Display, _ environment: [String: String]) -> X11ClipboardOwner? {
         guard let cache = XDGDirectories.cacheHome(environment: environment) else {
-            return clipboardUnavailable("neither XDG_CACHE_HOME nor HOME is set")
+            logger.log(.notice, "Clipboard sharing is unavailable: neither XDG_CACHE_HOME nor HOME is set")
+            return nil
         }
         let stagingRoot = ProcessStagingRoot(
             parent: URL(fileURLWithPath: cache + "/kernova-agent/clipboard-staging", isDirectory: true))
         stagingRoot.reclaimAbandonedRoots()
         logger.log(
             .notice,
-            "Clipboard sharing connects to X11 display \(display, privacy: .public) once the host turns it on")
+            "Clipboard sharing connects to X11 display \(display.name, privacy: .public) once the host turns it on")
         return X11ClipboardOwner(
-            display: display, authority: authority, stagingRoot: stagingRoot,
+            display: display, stagingRoot: stagingRoot,
             folderParent: XDGDirectories.runtimeDirectory(environment: environment).map {
                 URL(fileURLWithPath: $0 + "/kernova-agent/clipboard", isDirectory: true)
             },
@@ -226,9 +245,12 @@ enum AgentShell {
             folderLost: { end(failing: "The clipboard folder's FUSE mount ended") })
     }
 
-    private static func clipboardUnavailable(_ reason: String) -> X11ClipboardOwner? {
-        logger.log(.notice, "Clipboard sharing is unavailable: \(reason, privacy: .public)")
-        return nil
+    /// DRAG's owner on `display`.
+    private static func dragOwner(_ display: X11Display) -> X11DragOwner {
+        logger.log(
+            .notice, "Drag out connects to X11 display \(display.name, privacy: .public) once the host turns it on")
+        return X11DragOwner(
+            display: display, connectionLost: { end(failing: "The session peer's X11 connection ended") })
     }
 
     /// Where a drop's reveal runs: its call waits on the file manager, which the bus may first have to start.
@@ -346,13 +368,17 @@ enum AgentShell {
 
     /// Ends the process with `status`: once it holds a runtime, through its close, which closes the connection
     /// with `SHUTTING_DOWN` and removes what a pull landed and did not publish, then the clipboard's, which gives up
-    /// what it published on the X11 display; at once before.
+    /// what it published on the X11 display, and drag out's; at once before.
     private static func end(_ status: Int32) {
-        let (runtime, clipboard) = held.withLock { ($0.runtime, $0.clipboard) }
+        let (runtime, clipboard, drag) = held.withLock { ($0.runtime, $0.clipboard, $0.drag) }
         guard let runtime else { exit(status) }
         runtime.close {
-            guard let clipboard else { exit(status) }
-            clipboard.close { exit(status) }
+            let closeDrag: @Sendable () -> Void = {
+                guard let drag else { exit(status) }
+                drag.close { exit(status) }
+            }
+            guard let clipboard else { return closeDrag() }
+            clipboard.close(then: closeDrag)
         }
     }
 

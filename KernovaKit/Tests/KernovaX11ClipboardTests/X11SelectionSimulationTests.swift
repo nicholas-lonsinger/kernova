@@ -43,6 +43,8 @@ struct X11SelectionSimulationTests {
             Budget(copies: [.text, .image], reads: 1, serves: 1),
             Budget(copies: [.reassert], reads: 1, serves: 1),
             Budget(copies: [.largeImage, .text], reads: 1, serves: 1),
+            // A drag's selection: the engine holds whichever it is built with.
+            Budget(selection: .drag, copies: [.text, .text], reads: 1, serves: 1),
         ])
     func servesRaceCopies(_ budget: Budget) throws {
         var simulation = Simulation(budget: budget)
@@ -166,6 +168,8 @@ struct Budget: Hashable, Sendable, CustomTestStringConvertible {
     /// The most bytes one property answers with on such a server.
     static let leastAnswerLimit = leastMaximumRequestBytes - 28
 
+    /// The selection the engine holds and the server's model changes.
+    var selection = X11Selection.clipboard
     /// How the client that copies answers by `INCR`.
     var owner = Owner.mutter
     /// Mutter's owner changes, in order.
@@ -204,7 +208,8 @@ struct Budget: Hashable, Sendable, CustomTestStringConvertible {
     var maximumRequestBytes: Int { publicationBytes == nil ? 16_777_212 : Self.leastMaximumRequestBytes }
 
     var testDescription: String {
-        "\(owner == .mutter ? "" : "\(owner.rawValue), ")\(fromStart ? "from the start, " : "")"
+        "\(selection == .clipboard ? "" : "drag, ")\(owner == .mutter ? "" : "\(owner.rawValue), ")"
+            + "\(fromStart ? "from the start, " : "")"
             + "copies \(copies.map(\.rawValue)), \(publishes) publish, \(retracts) retract, "
             + "\(asks) ask, \(reads) read, \(serves) serve, \(abandons) abandon, \(closes) close, "
             + "\(consumerDeaths) death\(publicationBytes.map { ", publications of \($0) bytes" } ?? "")"
@@ -293,6 +298,7 @@ enum Atoms {
     }
 
     static let clipboard = named("CLIPBOARD")
+    static let dragSelection = named("XdndSelection")
     static let targets = named("TARGETS")
     static let timestamp = named("TIMESTAMP")
     static let utf8 = named("UTF8_STRING")
@@ -548,6 +554,7 @@ struct World: Hashable {
 
     var engine: X11SelectionEngine
     private var budget: Budget
+    private var selectionAtom: X11Atom { budget.selection == .clipboard ? Atoms.clipboard : Atoms.dragSelection }
     private let bytes: PublicationBytes
     private let setup: X11Setup
 
@@ -614,7 +621,7 @@ struct World: Hashable {
         self.budget = budget
         self.bytes = bytes
         setup = Simulation.setup(maximumRequestBytes: budget.maximumRequestBytes)
-        engine = X11SelectionEngine(setup: setup, deadlines: Simulation.deadlines)
+        engine = X11SelectionEngine(setup: setup, selection: budget.selection, deadlines: Simulation.deadlines)
         processed = setup.requestsSent
         history[Change(owner: owner, time: lastChange)] = mutterContent
     }
@@ -1280,7 +1287,7 @@ struct World: Hashable {
                     sequence, type: value?.type ?? .none, format: value?.format ?? 0, after: after, Data(read)))
             if deletes { propertyDeleted(window, property) }
         case .setSelectionOwner(let window, let selection, let requested):
-            guard selection == Atoms.clipboard else { return }
+            guard selection == selectionAtom else { return }
             let changed = requested == 0 ? time : requested
             guard changed >= lastChange, changed <= time else { return }
             setOwner(
@@ -1400,7 +1407,7 @@ struct World: Hashable {
         othersChangedLast = byOthers && atStart != nil && selecting
         if selecting {
             inbound.append(
-                .event(sequence: sequence, .ownerChanged(owner: window, selection: Atoms.clipboard, timestamp: changed))
+                .event(sequence: sequence, .ownerChanged(owner: window, selection: selectionAtom, timestamp: changed))
             )
         }
     }
@@ -1511,7 +1518,7 @@ struct World: Hashable {
             .event(
                 sequence: sequence,
                 .selectionNotify(
-                    time: transfer.time, requestor: window, selection: Atoms.clipboard, target: transfer.type,
+                    time: transfer.time, requestor: window, selection: selectionAtom, target: transfer.type,
                     property: transfer.property)))
     }
 
@@ -1528,7 +1535,7 @@ struct World: Hashable {
                 sequence: sequence,
                 .selectionRequest(
                     X11SelectionRequest(
-                        time: lastChange, owner: owner, requestor: requestor, selection: Atoms.clipboard,
+                        time: lastChange, owner: owner, requestor: requestor, selection: selectionAtom,
                         target: Atoms.utf8, property: Atoms.metaSelection))))
     }
 
@@ -1576,7 +1583,7 @@ struct World: Hashable {
         streams[window] = nil
         time += 1
         let request = X11SelectionRequest(
-            time: lastChange, owner: owner, requestor: window, selection: Atoms.clipboard, target: Atoms.utf8,
+            time: lastChange, owner: owner, requestor: window, selection: selectionAtom, target: Atoms.utf8,
             property: Atoms.metaSelection)
         if let publication = publicationOf[owner] {
             asks[window] = Ask(publication: publication, target: Atoms.utf8)

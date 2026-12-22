@@ -75,6 +75,8 @@ struct X11TypeVocabulary: ClipboardTypeVocabulary {
 /// The atoms this client names, interned in the order of ``names``.
 public struct X11Atoms: Hashable, Sendable {
     let clipboard: X11Atom
+    /// `XdndSelection`.
+    let dragSelection: X11Atom
     let targets: X11Atom
     let timestamp: X11Atom
     let incr: X11Atom
@@ -88,10 +90,18 @@ public struct X11Atoms: Hashable, Sendable {
     let vocabulary: [[X11VocabularyEntry]]
 
     /// The names to intern, `conversionProperty` the name of ``property``, then the vocabulary's targets, then
-    /// ``X11TypeVocabulary/fileList``.
+    /// ``X11TypeVocabulary/fileList``, then `XdndSelection`.
     public static func names(conversionProperty: String) -> [String] {
         ["CLIPBOARD", "TARGETS", "TIMESTAMP", "INCR", conversionProperty] + vocabularyNames
-            + [X11TypeVocabulary.fileList]
+            + [X11TypeVocabulary.fileList, "XdndSelection"]
+    }
+
+    /// The atom naming `selection`.
+    func atom(of selection: X11Selection) -> X11Atom {
+        switch selection {
+        case .clipboard: clipboard
+        case .drag: dragSelection
+        }
     }
 
     private static let vocabularyNames = X11TypeVocabulary.table.joined().flatMap(\.targets)
@@ -99,7 +109,7 @@ public struct X11Atoms: Hashable, Sendable {
     /// The atoms `interned` names, one for each of ``names(conversionProperty:)`` in order; nil when the count is not
     /// theirs.
     public init?(interned: [X11Atom], conversionProperty: String) {
-        guard interned.count == 6 + Self.vocabularyNames.count else { return nil }
+        guard interned.count == 7 + Self.vocabularyNames.count else { return nil }
         propertyName = conversionProperty
         clipboard = interned[0]
         targets = interned[1]
@@ -107,6 +117,7 @@ public struct X11Atoms: Hashable, Sendable {
         incr = interned[3]
         property = interned[4]
         fileList = interned[5 + Self.vocabularyNames.count]
+        dragSelection = interned[6 + Self.vocabularyNames.count]
         var next = 5
         vocabulary = X11TypeVocabulary.table.map { content in
             content.map { entry in
