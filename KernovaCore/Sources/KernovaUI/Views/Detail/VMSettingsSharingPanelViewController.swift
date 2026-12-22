@@ -318,6 +318,9 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
                 .body(
                     "Needs the session agent installed for that user; the system service alone doesn't handle drag and drop."
                 ),
+                .body(
+                    "In a Wayland session, drag and drop starts the guest's X11 compatibility server, Xwayland, if it isn't already running, and it keeps running until that user logs out, even after drag and drop is turned off."
+                ),
             ]
         }
     }

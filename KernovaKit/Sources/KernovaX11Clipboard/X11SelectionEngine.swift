@@ -121,8 +121,10 @@ public struct X11SelectionEngine: Hashable, Sendable {
         /// The selection moved on from the holder before its owner answered: another owner took it, the owner gave
         /// it up, or this client wrote, the serve asked while that change was still resolving included.
         case movedOn
-        /// The holder does not list the target, or its owner refused it.
-        case unavailable
+        /// The holder does not list the target, so its owner was not asked.
+        case notListed
+        /// The owner answered that it does not convert the selection to the target.
+        case refused
         /// The owner answered with a property longer than one read takes.
         case readFailed
     }
@@ -936,7 +938,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
                 resolved(resolution, targets: [], &outputs)
             case .targets: break
             case .size(let read, let holder, _): outputs.append(.readEnded(id: read, .holds(holder, [])))
-            case .serve(let id, _, _): outputs.append(.serveEnded(id: id, .unavailable))
+            case .serve(let id, _, _): outputs.append(.serveEnded(id: id, .refused))
             case .abandoned: break
             }
             return finishClose(&outputs)
@@ -1182,7 +1184,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         guard standing == .others(holder), resolution == nil else {
             return outputs.append(.serveEnded(id: id, .movedOn))
         }
-        guard holder.targets.contains(target) else { return outputs.append(.serveEnded(id: id, .unavailable)) }
+        guard holder.targets.contains(target) else { return outputs.append(.serveEnded(id: id, .notListed)) }
         convert(target, time: holder.time, for: .serve(id: id, ceiling: ceiling, taken: 0), &outputs)
     }
 

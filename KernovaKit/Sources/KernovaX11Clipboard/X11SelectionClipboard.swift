@@ -24,6 +24,31 @@ enum X11FileListReading: Equatable, Sendable {
     case movedOn
 }
 
+/// Why a serve of a holder's target gave no bytes.
+private enum X11ServeFailure: Error {
+    /// The owner answered that it does not convert the selection to the target.
+    case refused
+    /// The holder does not list the target, so its owner was not asked.
+    case notListed
+    /// The selection moved on from the holder before its owner answered.
+    case movedOn
+    /// The connection ended, the clipboard closed or the serve was cancelled, whatever its owner would have answered.
+    case ended
+    case readFailed
+    /// The owner holds more than the serve keeps, `limitBytes`.
+    case tooLarge(limitBytes: UInt64)
+
+    /// The failure as a clipboard's pull reports it.
+    var clipboardError: ClipboardServeError {
+        switch self {
+        case .refused, .notListed, .ended: .unavailable
+        case .movedOn: .movedOn
+        case .readFailed: .readFailed
+        case .tooLarge(let limitBytes): .tooLarge(limitBytes: limitBytes)
+        }
+    }
+}
+
 /// One selection of an X11 server's, through one connection: the selection as ``X11SelectionEngine`` holds it, fed the
 /// server's packets in the order the server sent them and every call made here, its requests sent in the order it
 /// numbered them. CLIPBOARD is a clipboard end's ``PlatformClipboard``; `XdndSelection`, which holds a drag in
@@ -79,7 +104,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
 
     /// A serve waiting: what hears its end, the most bytes it keeps, and where its `INCR` chunks go.
     private struct Serve {
-        let continuation: CheckedContinuation<Result<Data, ClipboardServeError>, Never>
+        let continuation: CheckedContinuation<Result<Data, X11ServeFailure>, Never>
         let byteCeiling: UInt64
         /// The chunks of a serve kept in memory, as a file list's are, which is parsed whole; nil for one spilled.
         var gathered: Data?
@@ -230,10 +255,10 @@ public final class X11SelectionClipboard: PlatformClipboard {
     private func fileList(of holder: X11SelectionEngine.Holder) async -> X11FileListReading {
         switch await serve(holder, target: setup.atoms.fileList, byteCeiling: .max, inMemory: true) {
         case .success(let bytes): .entries(X11FileList.entries(bytes))
+        case .failure(.refused): .refused
         case .failure(.movedOn): .movedOn
-        // The connection's end and a serve its caller cancelled answer unavailable too, which no owner said.
-        case .failure(.unavailable) where !ended && !Task.isCancelled: .refused
-        case .failure: .unanswered
+        case .failure(.notListed): .noFileList
+        case .failure(.ended), .failure(.readFailed), .failure(.tooLarge): .unanswered
         }
     }
 
@@ -386,7 +411,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
         self.serves = [:]
         for serve in serves.values {
             serve.spill?.discard()
-            serve.continuation.resume(returning: .failure(.unavailable))
+            serve.continuation.resume(returning: .failure(.ended))
         }
         let publications = publications
         self.publications = [:]
@@ -491,11 +516,11 @@ public final class X11SelectionClipboard: PlatformClipboard {
         apply(engine.handle(.taken(id: id)))
     }
 
-    /// Ends serve `id` with `error`: its spill goes, and the engine reads what its owner still sends and discards it.
-    private func fail(_ id: Int, _ error: ClipboardServeError) {
+    /// Ends serve `id` with `failure`: its spill goes, and the engine reads what its owner still sends and discards it.
+    private func fail(_ id: Int, _ failure: X11ServeFailure) {
         guard let serve = serves.removeValue(forKey: id) else { return }
         serve.spill?.discard()
-        serve.continuation.resume(returning: .failure(error))
+        serve.continuation.resume(returning: .failure(failure))
         apply(engine.handle(.abandon(id: id)))
     }
 
@@ -519,7 +544,8 @@ public final class X11SelectionClipboard: PlatformClipboard {
         case .incremental: continuation.resume(returning: .success(Data()))
         case .tooLarge: continuation.resume(returning: .failure(.tooLarge(limitBytes: serve.byteCeiling)))
         case .movedOn: continuation.resume(returning: .failure(.movedOn))
-        case .unavailable: continuation.resume(returning: .failure(.unavailable))
+        case .notListed: continuation.resume(returning: .failure(.notListed))
+        case .refused: continuation.resume(returning: .failure(.refused))
         case .readFailed: continuation.resume(returning: .failure(.readFailed))
         }
     }
@@ -550,7 +576,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
     /// cancelled serve ends at once, and what its owner still sends is read and discarded.
     fileprivate func serve(
         _ holder: X11SelectionEngine.Holder, target: X11Atom, byteCeiling: UInt64, inMemory: Bool = false
-    ) async -> Result<Data, ClipboardServeError> {
+    ) async -> Result<Data, X11ServeFailure> {
         nextCall += 1
         let id = nextCall
         let inbox = inbox
@@ -563,7 +589,7 @@ public final class X11SelectionClipboard: PlatformClipboard {
                     engine.handle(.serve(id: id, holder, target: target, ceiling: Int(clamping: byteCeiling))))
             }
         } onCancel: { [weak self] in
-            inbox.send { self?.fail(id, .unavailable) }
+            inbox.send { self?.fail(id, .ended) }
         }
     }
 
@@ -613,8 +639,8 @@ private final class X11HoldingSource: ClipboardHoldingSource {
         switch origins[route.number] {
         case .target(let target):
             guard let clipboard, let holder else { throw .unavailable }
-            return ClipboardServed(
-                .bytes(try await clipboard.serve(holder, target: target, byteCeiling: byteCeiling).get()))
+            let served = await clipboard.serve(holder, target: target, byteCeiling: byteCeiling)
+            return ClipboardServed(.bytes(try served.mapError(\.clipboardError).get()))
         case .local(let url, let storage):
             return ClipboardServed(try await Self.local(url, as: storage))
         }
