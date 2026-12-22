@@ -6,9 +6,10 @@ import Virtualization
 /// The VM's screen, which takes a guest drag over when the pointer leaves it
 /// holding the press.
 ///
-/// A press that began here and is dragged outside asks the host to take the
-/// guest's drag over — on every outside drag event, so an offer that lands after
-/// the pointer left still takes over. From then until the take settles, no
+/// A press that began here and is dragged clear of the display
+/// (``departureMargin``) asks the host to take the guest's drag over — on every
+/// drag event there, so an offer that lands after the pointer left still takes
+/// over. From then until the take settles, no
 /// physical drag or mouse-up reaches the guest: each is withheld and drives the
 /// take, and the guest sees only what the take injects. A take that fails, or
 /// one the pointer comes back inside the display before the Mac session
@@ -65,6 +66,11 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
     /// fire.
     private static let nudgeInset: CGFloat = 8
 
+    /// How far past the display's edges a drag goes before it is taken over: a
+    /// drag meant for something at the guest's edge often crosses it, and a
+    /// guest with no catcher loses the drag once it is taken.
+    private static let departureMargin: CGFloat = 24
+
     private static let logger = KernovaLogger(
         subsystem: "app.kernova", category: "VMDisplayMachineView")
 
@@ -83,7 +89,7 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
     override func mouseDragged(with event: NSEvent) {
         switch press {
         case .tracking:
-            guard !isOverDisplay(event), let take = transferHost()?.takeGuestDrag(display: self)
+            guard isClearOfDisplay(event), let take = transferHost()?.takeGuestDrag(display: self)
             else { return forwardPhysical(event) }
             // Withheld from here: the guest's pointer stays where the last
             // forwarded event put it until the take moves it.
@@ -140,6 +146,12 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
         let point = convert(event.locationInWindow, from: nil)
         return (bounds.minX...bounds.maxX).contains(point.x)
             && (bounds.minY...bounds.maxY).contains(point.y)
+    }
+
+    /// Whether `event` lies farther than ``departureMargin`` past the display.
+    private func isClearOfDisplay(_ event: NSEvent) -> Bool {
+        let point = convert(event.locationInWindow, from: nil)
+        return !bounds.insetBy(dx: -Self.departureMargin, dy: -Self.departureMargin).contains(point)
     }
 
     // MARK: - GuestDragDisplay

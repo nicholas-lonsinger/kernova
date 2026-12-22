@@ -312,7 +312,9 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
                 .body(
                     "Lets you drag files and folders between this Mac and the virtual machine's display. Files dropped on the display go to the Downloads folder of the user logged in to the desktop at the guest's screen, or to their home folder if no Downloads folder is set for them; files dragged out of it are copied where you drop them."
                 ),
-                .body("Dragging out needs a GNOME desktop."),
+                .body(
+                    "Dragging out needs a GNOME desktop. A file dragged well past the display's edge can't be dropped back in the virtual machine; start the drag again."
+                ),
                 .body(
                     "Needs the session agent installed for that user; the system service alone doesn't handle drag and drop."
                 ),
