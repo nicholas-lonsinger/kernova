@@ -147,7 +147,7 @@ moved && verdict 0 fast-forwarded "branch=$branch" "path=$root"
 
 if [ "${#DISCARD[@]}" -gt 0 ]; then
     for path in "${DISCARD[@]}"; do
-        printf '%s\n' "$files" | grep -qxF -- "$path" \
+        grep -qxF -- "$path" <<<"$files" \
             || verdict 1 setup-error reason=not-blocking "path=$path" "files=$(csv "$files")"
         git -C "$root" checkout --quiet -- "$path" 2>/dev/null \
             || verdict 1 setup-error reason=discard-failed "path=$path"
