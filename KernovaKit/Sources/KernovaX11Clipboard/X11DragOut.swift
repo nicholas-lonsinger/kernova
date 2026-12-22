@@ -157,6 +157,11 @@ public final class X11DragOut {
 
     private func selectionChanged() {
         guard let observation else { return }
+        // The drag it named is over, whatever the selection holds now.
+        if let previous = offered {
+            offered = nil
+            peer.withdrawDrag(previous.token)
+        }
         let generation = selection.generation
         Task { await self.offer(at: generation, under: observation) }
     }
@@ -167,7 +172,6 @@ public final class X11DragOut {
         guard self.observation === observation, selection.generation == generation,
             case .entries(let entries) = reading, entries.contains(where: \.isFile)
         else { return }
-        if let previous = offered { peer.withdrawDrag(previous.token) }
         var generator = SystemRandomNumberGenerator()
         let token = Data((0..<16).map { _ in UInt8.random(in: .min ... .max, using: &generator) })
         offered = Offer(token: token, generation: generation, entries: entries)

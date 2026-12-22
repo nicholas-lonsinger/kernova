@@ -1,10 +1,11 @@
 # Mutter publishes a Wayland drag as `XdndSelection` when it starts, so a windowless X11 client can read its files; Escape ends it, sent from the Mac too
 
-**Date:** 2026-12-21 · **Host:** macOS 27.3, Debug builds of Kernova · **Guests:** clones of two testing-pool VMs, each on its default GNOME session, auto-logged in on the VM's display
+**Date:** 2026-12-21 · **Host:** macOS 27.3, Debug builds of Kernova · **Guests:** clones of testing-pool VMs, each on its default GNOME session, auto-logged in on the VM's display
 
 | Guest | Session | Files |
 |---|---|---|
 | Ubuntu 26.04.1 LTS | GNOME Shell 50.1 on Wayland, `libmutter-18-0` 50.1-0ubuntu2.6 | Nautilus 50.2.2 |
+| Ubuntu 24.04.5 LTS, product run only | GNOME Shell 46.0 on Wayland | not recorded |
 | Fedora Linux 45 Workstation | GNOME Shell 51.2 on Wayland, `mutter-51.2-1.fc45` | Nautilus 51.2 |
 
 This supersedes section C, and the open question on `XdndSelection`, of
@@ -39,6 +40,20 @@ specification or GNOME documentation describes it.
 - **Firefox (Ubuntu) offers a dragged web image as an address:** `text/uri-list` held its `http` URL, beside
   `application/x-moz-file-promise` and image types.
 
+- **Observed: an X11 application's drag is its own, and the Mac's Escape does not end it.** With Files run under
+  `GDK_BACKEND=x11` on Ubuntu 26.04.1, `XdndSelection` announced the drag and gave its files, but after the Escape its list was
+  never refused, the drag icon stayed, and the button's release dropped the file at the display's edge, in 3 of 3 drags.
+  On Fedora the list was never refused either, 3 of 3. **Source, Mutter 46.0, 50.1 and 51.1:** the window
+  `_NET_SUPPORTING_WM_CHECK` names (`init_leader_window`,
+  [`src/x11/meta-x11-display.c`](https://github.com/GNOME/mutter/blob/51.1/src/x11/meta-x11-display.c)) and the one that owns a
+  Wayland drag's `XdndSelection` are created on one X connection, so an owner whose id differs from that window's outside the
+  server's resource-id mask is an application's.
+- **Observed: a guest drag released past the display drops at its edge.** On a Kernova build with no drag out for Linux,
+  Files' drag released over a Finder window left the file on Ubuntu's desktop at the display's right edge: moved from
+  Wayland Files, copied from X11 Files, 3 of 3 each.
+- **Observed: GNOME 46 behaves the same for a Wayland application's drag.** On Ubuntu 24.04.5 a product build read, cancelled
+  and copied out 3 of 3 drags from Files; in the one whose log was kept, the list was refused 47 ms after the Escape.
+
 ## How other products do it
 
 Read on this date from source and vendor pages; none was run.
@@ -66,9 +81,11 @@ Read on this date from source and vendor pages; none was run.
    and `dnd_finished` on the same monotonic clock as both scripts.
 4. For the Mac's Escape, a throwaway build of Kernova sent the key to each display on a Darwin notification while the
    guest's scripted drag was held and Finder was frontmost.
+5. The X11, edge-release and GNOME 46 drags were made by hand-paced pointer input on the Mac over the VM's display, against
+   Kernova builds with and without this route; `xlsclients` and `_NET_CLIENT_LIST` confirmed which windows were X11.
 
 ## Not covered
 
-- Drags started by X11 applications under Xwayland, whose own client owns `XdndSelection` and receives the Escape.
-- Desktops other than GNOME, and GNOME before 50.
+- Why the Escape does not end an X11 application's drag, and whether one from a keyboard does.
+- Desktops other than GNOME, GNOME before 46, and GNOME sessions on Xorg.
 - A list long enough for an `INCR` answer.
