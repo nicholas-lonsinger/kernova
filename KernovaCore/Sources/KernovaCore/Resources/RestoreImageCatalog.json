@@ -1,12 +1,29 @@
 {
   "device" : "VirtualMac2,1",
-  "generatedAt" : "2026-12-05",
+  "generatedAt" : "2026-12-22",
   "images" : [
+    {
+      "build" : "26C91",
+      "lastModified" : "Sat, 19 Dec 2026 03:48:58 GMT",
+      "sizeBytes" : 25731481818,
+      "source" : "apple-live",
+      "url" : "https://updates.cdn-apple.com/2026FallFCS/b4fd2908-58c9-4027-b19b-0a631089ba22/UniversalMac_27.3.1_26C91_Restore.ipsw",
+      "version" : "27.3.1"
+    },
+    {
+      "build" : "26C62",
+      "lastModified" : "Fri, 11 Dec 2026 15:59:38 GMT",
+      "sizeBytes" : 25967679363,
+      "source" : "apple-unlisted",
+      "url" : "https://updates.cdn-apple.com/2026FallFCS/4686dae0-e307-41d0-91de-505318423d84/UniversalMac_27.3_26C62_Restore.ipsw",
+      "version" : "27.3"
+    },
     {
       "build" : "26B131",
       "lastModified" : "Fri, 06 Nov 2026 22:18:16 GMT",
       "sizeBytes" : 25595954706,
-      "source" : "apple-live",
+      "snapshot" : "20261115163825",
+      "source" : "apple-archived",
       "url" : "https://updates.cdn-apple.com/2026FallFCS/c202a724-db7e-4d56-917b-110aa0226507/UniversalMac_27.2.1_26B131_Restore.ipsw",
       "version" : "27.2.1"
     },
@@ -14,7 +31,7 @@
       "build" : "26B123",
       "lastModified" : "Fri, 23 Oct 2026 13:19:03 GMT",
       "sizeBytes" : 25595669503,
-      "source" : "apple-live",
+      "source" : "apple-indexed",
       "url" : "https://updates.cdn-apple.com/2026FallFCS/c9671975-52db-4fb5-9af2-00217169ba8d/UniversalMac_27.2_26B123_Restore.ipsw",
       "version" : "27.2"
     },
@@ -22,7 +39,7 @@
       "build" : "26A434",
       "lastModified" : "Thu, 24 Sep 2026 21:23:41 GMT",
       "sizeBytes" : 26637307067,
-      "source" : "apple-live",
+      "source" : "apple-indexed",
       "url" : "https://updates.cdn-apple.com/2026FallFCS/59241290-5d51-4ca8-9df4-31624b9a4eac/UniversalMac_27.0.1_26A434_Restore.ipsw",
       "version" : "27.0.1"
     },
@@ -64,7 +81,7 @@
       "build" : "25F84",
       "lastModified" : "Thu, 25 Jun 2026 14:41:06 GMT",
       "sizeBytes" : 19769902281,
-      "snapshot" : "20260703050121",
+      "snapshot" : "20260703055158",
       "source" : "apple-archived",
       "url" : "https://updates.cdn-apple.com/2026SpringFCS/fullrestores/140-24263/B95838F0-6815-4F0B-A039-156526C081AD/UniversalMac_26.5.2_25F84_Restore.ipsw",
       "version" : "26.5.2"
