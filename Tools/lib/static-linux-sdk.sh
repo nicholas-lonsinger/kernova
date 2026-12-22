@@ -66,7 +66,7 @@ swift_toolchain_missing() {
         elif [ ! -d "$(swift_sdks_dir)/$id.artifactbundle" ]; then
             echo "$id"
         fi
-    elif ! swift sdk list 2>/dev/null | grep -qxF "$id"; then
+    elif ! grep -qxF "$id" <<<"$(swift sdk list 2>/dev/null)"; then
         echo "$id"
     fi
 }
