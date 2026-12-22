@@ -11,7 +11,8 @@ import DequeModule
 public enum X11Selection: Hashable, Sendable {
     /// `CLIPBOARD`.
     case clipboard
-    /// `XdndSelection`, which holds a drag in progress.
+    /// `XdndSelection`, which holds a drag in progress: held, to this client, only while the window manager's client
+    /// owns it, and by nothing while another client does.
     case drag
 }
 
@@ -329,6 +330,9 @@ public struct X11SelectionEngine: Hashable, Sendable {
             case owner(write: Int, expected: X11Window?)
             /// The `GetProperty` of the conversion into `requestor`.
             case property(requestor: X11Window)
+            /// The `GetProperty` of the root window naming a window of the window manager's, whose client must own
+            /// the drag selection for `resolution` to ask its owner anything.
+            case windowManager(Resolution)
             /// The `InternAtom` of the next of ``properties``.
             case interned
             /// The `GetSelectionOwner` behind every request given before ``Input/close``.
@@ -549,6 +553,11 @@ public struct X11SelectionEngine: Hashable, Sendable {
                     return fail("a malformed GetProperty reply", &outputs)
                 }
                 read(value, of: requestor, &outputs)
+            case .windowManager(let resolution):
+                guard let value = X11Wire.property(reply) else {
+                    return fail("a malformed GetProperty reply", &outputs)
+                }
+                checked(resolution, against: value, &outputs)
             case .interned:
                 guard let property = X11Wire.internedAtom(reply), property != .none else {
                     return fail("a malformed InternAtom reply", &outputs)
@@ -630,7 +639,30 @@ public struct X11SelectionEngine: Hashable, Sendable {
         }
         let resolution = Resolution(owner: owner, time: time, stamp: changes, initial: initial)
         self.resolution = resolution
-        convert(setup.atoms.targets, time: time, for: .targets(resolution), &outputs)
+        guard selection == setup.atoms.dragSelection else { return askTargets(of: resolution, &outputs) }
+        // Read for each drag: a connect can start Xwayland before the window manager has set it.
+        send(
+            .getProperty(setup.root, property: setup.atoms.supportingWMCheck, delete: false, longLength: 1),
+            .windowManager(resolution), &outputs)
+    }
+
+    private mutating func askTargets(of resolution: Resolution, _ outputs: inout [Output]) {
+        convert(setup.atoms.targets, time: resolution.time, for: .targets(resolution), &outputs)
+    }
+
+    /// The root window's `_NET_SUPPORTING_WM_CHECK` came for `resolution`: its owner is asked what it offers when it
+    /// is the client that created the window named, and holds nothing for this client otherwise.
+    private mutating func checked(
+        _ resolution: Resolution, against value: X11PropertyValue, _ outputs: inout [Output]
+    ) {
+        guard self.resolution == resolution else { return }
+        // Two resources are one client's exactly when their ids agree outside the server's resource-id mask.
+        let isWindowManagers =
+            value.type == .window && value.format == 32 && value.value.count == 4
+            && (word(value.value, at: 0) ^ resolution.owner.rawValue) & ~setup.resourceMask == 0
+        guard !isWindowManagers else { return askTargets(of: resolution, &outputs) }
+        self.resolution = nil
+        if resolution.initial { settle(.nothing, &outputs) } else { replace(with: .nothing, &outputs) }
     }
 
     private mutating func resolved(_ resolution: Resolution, targets: [X11Atom], _ outputs: inout [Output]) {

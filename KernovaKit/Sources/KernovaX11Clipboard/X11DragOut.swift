@@ -56,15 +56,16 @@ extension PeerItemCalls: X11DragPeer {
     }
 }
 
-/// DRAG on the session peer of a desktop with an X11 display: each drag in the guest that names a file is offered to
-/// the host, a taken one is handed over by the host cancelling it, and the files its pulls read are served from
-/// where they are.
+/// DRAG on the session peer of a desktop with an X11 display: each drag in the guest that names a file, and whose
+/// `XdndSelection` the window manager's client holds (``X11Selection/drag``), is offered to the host, a taken one is
+/// handed over by the host cancelling it, and the files its pulls read are served from where they are.
 ///
 /// Observed on Ubuntu 26.04.1 (Mutter 50.1) and Fedora 45 (Mutter 51.2), 2026-12-21, not documented: Mutter claims
 /// `XdndSelection` as a drag starts in any Wayland application, and its `text/uri-list` can be read while the button
-/// is held. X11 reports no end to a drag. A cancelled drag's list is refused within 0.1 s, while a drag dropped
-/// inside the guest may go on answering it. So a refused list, or a selection that moved on, proves a drag over, and
-/// an answered one proves nothing.
+/// is held. A drag from an X11 application is that application's own to hold, and is not offered: on Ubuntu 26.04.1,
+/// with Files run under `GDK_BACKEND=x11`, the host's Escape did not end one (3 of 3). X11 reports no end to a drag.
+/// A cancelled drag's list is refused within 0.1 s, while a drag dropped inside the guest may go on answering it. So a
+/// refused list, or a selection that moved on, proves a drag over, and an answered one proves nothing.
 @MainActor
 public final class X11DragOut {
     /// How long between reads of a drag the host is cancelling.

@@ -6,13 +6,15 @@ import Testing
 /// ``X11SelectionEngine`` against a model X server, a model of GNOME's Mutter and model consumers — fakes of what Kernova
 /// does not own, the consumers and Mutter speaking ICCCM §2.7.2's `INCR`, or, where a scenario's ``Budget/owner`` says,
 /// the client that copies answering `INCR` as xclip's or xsel's source does — through every interleaving, up to each
-/// scenario's bound, of another client's owner change, this client's publish, retract and close, a consumer's request
+/// scenario's bound, of another client's owner change — Mutter's, or an X11 application's with a window of its own —
+/// this client's publish, retract and close, a consumer's request
 /// and death, and a read, serve and abandonment of another client's holding, with every packet, request, chunk and
 /// deletion crossing in its own step. At every step:
 /// - (a) bytes served are the bytes of the holding the read found, chunk by chunk, within the serve's ceiling, or the
 ///   serve fails, too large only when they are over it; bytes answering a consumer are the bytes of the publication it
 ///   asked, whole when its `INCR` transfer ends;
-/// - (c) no read reports this client's own publication, or GNOME's copy of it, as another client's holding;
+/// - (c) no read reports this client's own publication, or GNOME's copy of it, as another client's holding, and none
+///   of the drag selection reports a holding of an application's;
 /// - (d) an own write moves the generation by one and is what the own generation names; nothing else moves the own
 ///   generation, and the generation moves only at a replacement another client made after this client's start, read
 ///   since the last move;
@@ -47,6 +49,18 @@ struct X11SelectionSimulationTests {
             Budget(selection: .drag, copies: [.text, .text], reads: 1, serves: 1),
         ])
     func servesRaceCopies(_ budget: Budget) throws {
+        var simulation = Simulation(budget: budget)
+        try simulation.run()
+    }
+
+    @Test(
+        "A drag held by an application's client is never read, and one held by the window manager's is",
+        arguments: [
+            Budget(selection: .drag, copies: [.application, .text], reads: 2, serves: 1),
+            Budget(selection: .drag, copies: [.text, .application], reads: 1, serves: 1),
+            Budget(selection: .drag, copies: [.application], reads: 1, fromStart: true),
+        ])
+    func dragHolders(_ budget: Budget) throws {
         var simulation = Simulation(budget: budget)
         try simulation.run()
     }
@@ -244,6 +258,8 @@ enum Copy: String, Hashable, Sendable {
     case largeImage
     /// A Wayland application's text, which Mutter answers for with `INCR`.
     case largeText
+    /// An X11 application's text, owned through a window of its own client, not the window manager's.
+    case application
 }
 
 /// How the client that copies answers this client's conversions by `INCR`, each as its source does.
@@ -305,6 +321,9 @@ enum Atoms {
     static let plainUTF8 = named("text/plain;charset=utf-8")
     static let png = named("image/png")
     static let incr = named("INCR")
+    static let supportingWMCheck = named("_NET_SUPPORTING_WM_CHECK")
+    /// Predefined `WINDOW`.
+    static let window = X11Atom(33)
     /// Mutter's conversion property, which this client never interns.
     static let metaSelection = X11Atom(900)
 }
@@ -317,7 +336,11 @@ struct Violation: Error, CustomStringConvertible {
 // MARK: - The search
 
 struct Simulation {
+    static let root = X11Window(0x0000_03C5)
     static let mutterWindow = X11Window(0x0040_0004)
+    /// The window `_NET_SUPPORTING_WM_CHECK` names, another of Mutter's client.
+    static let windowManagerCheck = X11Window(0x0040_0001)
+    static let applicationWindow = X11Window(0x0060_0004)
     /// The engine's deadlines, in as few ticks as tell them apart: a transfer quiet through two ends, and a close one
     /// tick old ends every transfer.
     static let deadlines = X11SelectionEngine.Deadlines(tickNanoseconds: 0, quietTicks: 2, closingTicks: 1)
@@ -331,7 +354,7 @@ struct Simulation {
 
     static func setup(maximumRequestBytes: Int) -> X11Setup {
         X11Setup(
-            root: X11Window(0x0000_03C5), resourceBase: 0x00E0_0000, resourceMask: 0x001F_FFFF,
+            root: Simulation.root, resourceBase: 0x00E0_0000, resourceMask: 0x001F_FFFF,
             maximumRequestBytes: maximumRequestBytes, xfixes: 138, atoms: atoms,
             // Its sequence numbers wrap past 65,535 within a scenario.
             requestsSent: 65_520)
@@ -779,7 +802,8 @@ struct World: Hashable {
         guard content.targets.contains(target) else { return nil }
         switch content {
         case .nothing: return nil
-        case .mutter(let serial, .text), .mutter(let serial, .reassert): return Data("text \(serial)".utf8)
+        case .mutter(let serial, .text), .mutter(let serial, .reassert), .mutter(let serial, .application):
+            return Data("text \(serial)".utf8)
         case .mutter(_, .emptyText): return Data()
         case .mutter(let serial, .image), .mutter(let serial, .largeImage): return Data("png \(serial)".utf8)
         case .mutter(let serial, .largeText): return Data("t \(serial)".utf8)
@@ -1113,6 +1137,8 @@ struct World: Hashable {
     /// (c): `holder` is another client's own holding.
     private func checkAnothers(_ holder: X11SelectionEngine.Holder) throws {
         switch content(of: holder) {
+        case .mutter(_, .application) where budget.selection == .drag:
+            throw Violation(description: "(c) a read of the drag selection reported an application's holding")
         case .mutter: return
         case let content:
             throw Violation(description: "(c) a read reported \(String(describing: content)) as another's holding")
@@ -1197,9 +1223,13 @@ struct World: Hashable {
     }
 
     private func check(_ reading: X11SelectionEngine.Reading) throws {
-        let held: Content =
-            owner == .none
-            ? .nothing : owner == Simulation.mutterWindow ? mutterContent : .publication(publicationOf[owner] ?? -1)
+        let held = currentContent
+        if budget.selection == .drag, owner == Simulation.applicationWindow {
+            guard reading == .holds(nil, []) else {
+                throw Violation(description: "(c) an application holds the drag selection, and a read found \(reading)")
+            }
+            return
+        }
         switch (held, reading) {
         case (.publication, .ownPublication):
             return
@@ -1217,9 +1247,14 @@ struct World: Hashable {
 
     private var sequence: UInt16 { UInt16(truncatingIfNeeded: processed) }
 
+    /// Mutter or the application owns, answering from what it last copied.
+    private var otherClientOwns: Bool {
+        owner == Simulation.mutterWindow || owner == Simulation.applicationWindow
+    }
+
     private var currentContent: Content {
         if owner == .none { return .nothing }
-        if owner == Simulation.mutterWindow { return mutterContent }
+        if otherClientOwns { return mutterContent }
         return publicationOf[owner].map(Content.publication) ?? .nothing
     }
 
@@ -1273,6 +1308,12 @@ struct World: Hashable {
             guard target.properties.removeValue(forKey: property) != nil else { return }
             windows[window] = target
             propertyDeleted(window, property)
+        case .getProperty(Simulation.root, Atoms.supportingWMCheck, false, _):
+            let named = Simulation.windowManagerCheck.rawValue
+            inbound.append(
+                propertyReply(
+                    sequence, type: Atoms.window, format: 32, after: 0,
+                    Data((0..<4).map { UInt8(truncatingIfNeeded: named >> (8 * $0)) })))
         case .getProperty(let window, let property, let delete, let longLength):
             guard var target = windows[window] else { return badWindow(window) }
             let value = target.properties[property]
@@ -1307,7 +1348,7 @@ struct World: Hashable {
                         .selectionNotify(
                             time: requested, requestor: requestor, selection: selection, target: target,
                             property: .none)))
-            } else if owner == Simulation.mutterWindow {
+            } else if otherClientOwns {
                 mutterRequests.append(request)
             } else {
                 inbound.append(.event(sequence: sequence, .selectionRequest(request)))
@@ -1420,7 +1461,8 @@ struct World: Hashable {
             mutterSerial += 1
             mutterContent = .mutter(serial: mutterSerial, copy)
         }
-        setOwner(Simulation.mutterWindow, at: time, holding: mutterContent, byOthers: true)
+        let window = copy == .application ? Simulation.applicationWindow : Simulation.mutterWindow
+        setOwner(window, at: time, holding: mutterContent, byOthers: true)
     }
 
     /// Mutter answers `request` from what the selection holds when it does, into the window it was asked from: by

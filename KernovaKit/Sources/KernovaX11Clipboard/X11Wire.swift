@@ -29,6 +29,8 @@ public struct X11Atom: Hashable, Sendable {
     public static let atom = X11Atom(4)
     /// Predefined `INTEGER`.
     static let integer = X11Atom(19)
+    /// Predefined `WINDOW`.
+    static let window = X11Atom(33)
 }
 
 /// A request this client sends, as the X11 protocol encodes it in LSB-first byte order (``X11Wire/encode(_:)``).
