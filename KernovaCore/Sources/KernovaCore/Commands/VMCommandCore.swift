@@ -134,7 +134,7 @@ package final class VMCommandCore {
     ///
     /// A hook rather than a call, for the reason ``surfaceDisplay`` states: the
     /// quit is an AppKit termination, and the core performs none.
-    var requestQuit: (() -> Void)?
+    var requestQuit: (@MainActor () async -> AppTerminationController.FullQuitAnswer)?
 
     /// What the user's own attaches and detaches mean for what a guest takes
     /// back on its own: told of each, so the menu, the CLI and the pairing

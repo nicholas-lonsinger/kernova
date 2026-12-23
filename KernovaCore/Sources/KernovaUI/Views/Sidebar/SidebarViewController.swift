@@ -1,7 +1,6 @@
 import AppKit
 import KernovaCommandModel
 import KernovaCore
-import KernovaLogging
 import UniformTypeIdentifiers
 
 /// Pure-AppKit sidebar: a source-list `NSOutlineView` listing virtual machines
@@ -15,8 +14,6 @@ import UniformTypeIdentifiers
 /// `viewModel.selection`, idempotent in both directions.
 @MainActor
 final class SidebarViewController: NSViewController {
-    static let logger = KernovaLogger(subsystem: "app.kernova", category: "SidebarViewController")
-
     let viewModel: VMLibraryViewModel
     /// What a detail line stated relative to the present reads it from.
     private let clock: MinuteClock

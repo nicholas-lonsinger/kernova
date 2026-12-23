@@ -205,7 +205,7 @@ final class VMSettingsGeneralPanelViewController: NSViewController, VMSettingsPa
             // A name the library refuses opens the edit again, holding that
             // name, once the refusal is dismissed — as a sidebar rename does.
             showingRefusal(
-                "Couldn\u{2019}t Rename the Virtual Machine", in: self.view.window, logger: Self.logger,
+                "Couldn\u{2019}t Rename the Virtual Machine", in: self.view.window,
                 offeringStepsThrough: self.viewModel,
                 retry: { [weak self] in
                     guard let self, self.instance === instance else { return }

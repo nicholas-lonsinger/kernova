@@ -7,7 +7,7 @@ import AppKit
 /// `NSWindow`, attaches it to the parent, and fires ``onClose`` after dismissal.
 ///
 /// Use for **custom-content** sheets; for simple title/message/button alerts,
-/// prefer ``presentSheetAlert(_:in:completion:)``.
+/// prefer ``presentSheetAlert(_:in:)``.
 @MainActor
 final class SheetPresenter: NSObject {
     private var sheetWindow: NSWindow?
@@ -43,6 +43,7 @@ final class SheetPresenter: NSObject {
         sheet.titleVisibility = .hidden
         sheet.autorecalculatesKeyViewLoop = true
         sheet.contentViewController = content
+        sheet.preventsApplicationTerminationWhenModal = false
 
         parent.beginSheet(sheet) { [weak self] _ in
             // Only act if THIS sheet is still the current one: an orphaned
@@ -61,25 +62,14 @@ final class SheetPresenter: NSObject {
     /// ``onClose``.
     func close() {
         guard let sheetWindow else { return }
-        guard let parent = sheetWindow.sheetParent else {
-            // The parent was torn down without dismissing the sheet through
-            // `beginSheet`'s completion, so that completion will never fire —
-            // reconcile directly so `isShown` doesn't stick `true` and wedge any
-            // presenter that gates on it.
-            self.sheetWindow = nil
-            onClose?()
-            return
-        }
-        parent.endSheet(sheetWindow)
+        sheetWindow.sheetParent?.endSheet(sheetWindow)
     }
 
     /// Synchronously tears the sheet down for a teardown path that has already
     /// done its own state cleanup and just needs ``isShown`` to drop *now*.
     ///
     /// Unlike ``close()``, this does **not** wait for — or fire — the async
-    /// dismissal completion, so ``onClose`` is not called and ``isShown`` can't
-    /// linger `true` past teardown even if the parent window is destroyed before
-    /// its dismissal completion is delivered.
+    /// dismissal completion, so ``onClose`` is not called.
     func reset() {
         guard let sheetWindow else { return }
         sheetWindow.sheetParent?.endSheet(sheetWindow)

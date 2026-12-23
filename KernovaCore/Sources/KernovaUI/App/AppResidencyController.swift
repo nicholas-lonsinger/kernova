@@ -25,7 +25,7 @@ protocol AppLaunchHosting: AnyObject {
     func armAutoStartPass()
     /// Awaits the app's first library read.
     func awaitLibraryReady() async
-    /// Terminates the app unconditionally, bypassing the keep-in-menu-bar
+    /// Asks for the app to be terminated, bypassing the keep-in-menu-bar
     /// downgrade.
     func requestFullQuit()
 }

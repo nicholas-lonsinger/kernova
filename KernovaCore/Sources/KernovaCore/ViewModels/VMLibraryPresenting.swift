@@ -229,23 +229,23 @@ package struct StepRouteRequest {
 /// waits on is answered unasked instead, as each method says.
 @MainActor
 package protocol VMLibraryPresenting: AnyObject {
-    /// Show an error alert about `subject`, headed `title` with `message`,
+    /// Show an error alert about `subject` saying `raised`,
     /// reporting `action` — `nil` for an alert reporting something that
     /// happened rather than an action that failed — and offering `steps`
     /// beside OK; as one about no VM when `subject` names a VM the library no
     /// longer lists, such as the one a delete just removed.
     func presentError(
-        _ message: String, title: String, failing action: FailedAction?, about subject: AlertSubject,
+        _ raised: RaisedMessage, failing action: FailedAction?, about subject: AlertSubject,
         offering steps: [ErrorAlertStep])
-    /// Show the start-failed alert headed `title` for an attachment that
+    /// Show the start-failed alert headed as `raised` is for an attachment that
     /// couldn't be opened, offering to remove it from the configuration and
     /// start again.
     func presentStartFailedAttachment(
-        _ failure: StartFailedAttachment, title: String, for instance: VMInstance)
-    /// Show the launch pass's one account of the `undone` VMs it did not start.
-    /// A VM that leaves the library before the account is shown drops out of
-    /// it.
-    func presentStartSummary(title: String, undone: [VMGroupActionResult])
+        _ failure: StartFailedAttachment, _ raised: RaisedMessage, for instance: VMInstance)
+    /// Show the launch pass's one account, `raised`, of the `undone` VMs it did
+    /// not start. A VM that leaves the library before the account is shown
+    /// drops out of it.
+    func presentStartSummary(_ raised: RaisedMessage, undone: [VMGroupActionResult])
     /// Show the unified delete sheet: the VM's in-bundle disks plus any external
     /// files, each individually selectable for deletion. `permanently` selects
     /// the immediate (bypass-Trash) variant.

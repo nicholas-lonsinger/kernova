@@ -483,7 +483,6 @@ extension VMLibrary {
             listed = try await Task.detached(priority: .userInitiated) { try storage.listVMBundles() }.value
                 .sorted(by: Self.bundleNameOrder)
         } catch {
-            logger.log(.error, "Failed to load VM library: \(error.localizedDescription, privacy: .public)")
             presentError(error, failing: .readLibrary, about: .library)
             hasLoadedLibrary = true
             return nil
@@ -619,8 +618,6 @@ extension VMLibrary {
         do {
             diskBundles = try storageService.listVMBundles().sorted(by: Self.bundleNameOrder)
         } catch {
-            logger.log(
-                .error, "Directory reconciliation failed: \(error.localizedDescription, privacy: .public)")
             presentError(error, failing: .readLibrary, about: .library)
             return ReconcilePass(reads: [])
         }
@@ -743,10 +740,6 @@ extension VMLibrary {
         guard instance.activity.hasLiveVirtualMachine, !instance.bundle.isAtItsPath,
             reportedBundlesLeft.insert(instance.id).inserted
         else { return }
-        logger.log(
-            .error,
-            "The bundle '\(instance.name, privacy: .public)' was read from is no longer at \(instance.bundleURL.lastPathComponent, privacy: .public) while its guest is live — writing nothing more there"
-        )
         surfaceNotice(
             "The bundle Kernova read \u{201C}\(instance.name)\u{201D} from is no longer at "
                 + "\u{201C}\(instance.bundleURL.lastPathComponent)\u{201D} in the VMs folder. "

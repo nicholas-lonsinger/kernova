@@ -510,15 +510,30 @@ package final class VMLibrary: VMAdmissionPeers {
             || instances.contains { $0.lifecycle.quit == .waitsOut }
     }
 
+    /// Where the app's termination is. It only ever advances: a termination
+    /// always ends the process.
+    enum Termination {
+        case notBegun
+        /// The termination save pass runs.
+        case saving
+        /// The pass is over, and AppKit may end the process.
+        case leaving
+    }
+
+    private(set) var termination = Termination.notBegun
+
     /// Whether the app's termination has begun — from then on, admission
     /// refuses every operation the termination did not ask for.
-    ///
-    /// Never cleared: a termination always ends the process.
-    private(set) var isTerminating = false
+    var isTerminating: Bool { termination != .notBegun }
 
     /// Begins the app's termination.
     func beginTermination() {
-        isTerminating = true
+        termination = .saving
+    }
+
+    /// Records that the termination save pass is over.
+    func finishTerminationSaves() {
+        termination = .leaving
     }
 
     /// What keeps this process from passing a host USB accessory through to a
@@ -793,10 +808,6 @@ package final class VMLibrary: VMAdmissionPeers {
     ) -> Adoption {
         let bundleName = url.deletingPathExtension().lastPathComponent
         if reportedDuplicateBundles.insert(bundleName).inserted {
-            logger.log(
-                .error,
-                "\(url.lastPathComponent, privacy: .public) carries the identifier of '\(holderName, privacy: .public)' at \(holder.lastPathComponent, privacy: .public), which the library already holds — left out"
-            )
             surfaceNotice(
                 "\u{201C}\(url.lastPathComponent)\u{201D} holds the same identifier as \u{201C}\(holder.lastPathComponent)\u{201D}, "
                     + "the bundle of \u{201C}\(holderName)\u{201D} in the library, so Kernova didn\u{2019}t add it.",
@@ -1206,10 +1217,6 @@ package final class VMLibrary: VMAdmissionPeers {
             return .stopped(.refused(.heldByAnotherCopy))
         } catch {
             if let mutateFailure { throw mutateFailure }
-            logger.log(
-                .error,
-                "Failed to save the configuration for '\(instance.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
-            )
             let failure = SettingsWriteFailure(
                 vmName: instance.name, failed: .configuration, landed: [], underlying: error)
             presentError(failure, failing: .saveSettings(of: instance.name), about: .vm(instance))
@@ -1283,10 +1290,6 @@ package final class VMLibrary: VMAdmissionPeers {
         } catch let refused as VMAdmissionRefusal where refused.refusal == .heldByAnotherCopy {
             return .refused(.heldByAnotherCopy)
         } catch {
-            logger.log(
-                .error,
-                "Failed to save the host state for '\(instance.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
-            )
             let failure = SettingsWriteFailure(
                 vmName: instance.name, failed: .hostState, landed: landed, underlying: error)
             presentError(failure, failing: .saveSettings(of: instance.name), about: .vm(instance))
@@ -1312,10 +1315,6 @@ package final class VMLibrary: VMAdmissionPeers {
         do {
             try permit.bundle.commitConfiguration { $0.removableMedia = media }
         } catch {
-            logger.log(
-                .error,
-                "Failed to settle the removable media config for '\(instance.name, privacy: .public)': \(error.localizedDescription, privacy: .public)"
-            )
             presentError(error, failing: .saveSettings(of: instance.name), about: .vm(instance))
             return
         }

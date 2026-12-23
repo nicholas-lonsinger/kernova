@@ -157,6 +157,28 @@ struct AppAlertPresenterTests {
         init(_ value: Value) { self.value = value }
     }
 
+    @Test("A question AppKit ends is answered unasked once, and a message it ends is shown again")
+    func alertEndedByAppKit() {
+        let h = makeHarness()
+        h.showLibrary()
+        let answers = Box<[PresenterAnswer<ConfirmationAnswer>]>([])
+        h.presenter.presentConfirmationRequest(confirmationRequest(answers: answers))
+        #expect(h.dismissShownAlert(.abort))
+        #expect(answers.value == [.unasked])
+        #expect(!h.isShowingAlert)
+
+        h.presenter.presentError(
+            RaisedMessage.raise(title: "Couldn\u{2019}t Start", message: "No disk."), failing: nil,
+            about: .library, offering: [])
+        #expect(h.dismissShownAlert(.abort))
+        #expect(h.isShowingAlert)
+        #expect(h.dismissShownAlert(.alertFirstButtonReturn))
+        #expect(!h.isShowingAlert)
+
+        h.closeLibrary()
+        #expect(answers.value == [.unasked])
+    }
+
     // MARK: - A step refusal's routes
 
     private static let clone = VMSummary(name: "Clone", status: .suspended)

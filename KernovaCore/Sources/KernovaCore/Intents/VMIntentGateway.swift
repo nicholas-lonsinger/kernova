@@ -327,9 +327,8 @@ package final class VMIntentGateway {
     /// Readiness first, like every verb: the library read is what the save pass
     /// has to run over, and a quit racing it would take the process down with
     /// nothing to suspend.
-    func quit() async {
-        await ready()
-        commands.quit()
+    func quit() async throws {
+        try await perform(.quit, on: nil) { try await self.commands.quit() }
     }
 
     // MARK: - Snapshots

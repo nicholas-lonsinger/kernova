@@ -34,7 +34,7 @@ extension VMLibraryViewModel {
             return
         }
         guard !report.undone.isEmpty else { return }
-        presenter?.presentError(
-            report.undoneMessage(in: .app), title: failing.heading, failing: failing, about: .library, offering: [])
+        let raised = RaisedMessage.raise(title: failing.heading, message: report.undoneMessage(in: .app))
+        presenter?.presentError(raised, failing: failing, about: .library, offering: [])
     }
 }

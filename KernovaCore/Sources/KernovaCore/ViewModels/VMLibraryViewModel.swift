@@ -123,6 +123,8 @@ package final class VMLibraryViewModel {
 
     package func beginTermination() { library.beginTermination() }
 
+    package func finishTerminationSaves() { library.finishTerminationSaves() }
+
     /// ``VMLibrary/startLibrary()``, answering the VMs its read found marked
     /// to start automatically.
     @discardableResult
@@ -577,7 +579,7 @@ package final class VMLibraryViewModel {
     /// Asks for the app to be taken down, for the quit verb an automation door
     /// carries. The app delegate answers it with the same full quit the status
     /// item's Quit performs.
-    @ObservationIgnored package var onRequestQuit: (() -> Void)?
+    @ObservationIgnored package var onRequestQuit: (@MainActor () async -> AppTerminationController.FullQuitAnswer)?
 
     /// Asks for a VM's bundle to be selected in the Finder, for the verb that
     /// puts it there. The app delegate answers it with the Workspace call.
@@ -640,10 +642,6 @@ package final class VMLibraryViewModel {
         do {
             try await library.moveToTrash(bundle)
         } catch {
-            Self.logger.log(
-                .error,
-                "Couldn't move \(bundle.bundleURL.lastPathComponent, privacy: .public) to the Trash: \(error.localizedDescription, privacy: .public)"
-            )
             present(
                 error, failing: .delete(bundle.bundleURL.lastPathComponent, permanently: false),
                 about: .library)
@@ -773,7 +771,8 @@ package final class VMLibraryViewModel {
             self?.present(error, failing: action, about: subject)
         }
         library.onNotice = { [weak self] title, message, subject in
-            self?.presenter?.presentError(message, title: title, failing: nil, about: subject, offering: [])
+            let raised = RaisedMessage.raise(title: title, message: message)
+            self?.presenter?.presentError(raised, failing: nil, about: subject, offering: [])
         }
         library.onUnreadableFilesFound = { [weak self] in
             guard let self else { return }
@@ -807,7 +806,7 @@ package final class VMLibraryViewModel {
             self?.onRevealInFinder?(instance)
         }
         commands.requestQuit = { [weak self] in
-            self?.onRequestQuit?()
+            await self?.onRequestQuit?() ?? .refused
         }
         commands.displayBootSurface = { [weak self] instance in
             self?.displayBootSurface?(instance)
@@ -1776,7 +1775,9 @@ package final class VMLibraryViewModel {
     package func startAutomaticVMsForLaunch(_ marked: Set<UUID>) async {
         let results = await commandsLeavingEditsOpen.startVMsMarkedToStartAutomatically(marked)
         guard !results.undone.isEmpty else { return }
-        presenter?.presentStartSummary(title: Self.autoStartUndoneTitle, undone: results.undone)
+        let raised = RaisedMessage.raise(
+            title: Self.autoStartUndoneTitle, message: results.undone.undoneMessage(for: .start, in: .app))
+        presenter?.presentStartSummary(raised, undone: results.undone)
     }
 
     /// What the launch pass heads its account of the VMs it left undone with.
@@ -1890,16 +1891,17 @@ package final class VMLibraryViewModel {
                 "No sheet to raise for an unconsented \(prompt.kind.rawValue, privacy: .public) about no VM"
             )
         case (.operationFailed(_, _, .removeStartFailedAttachment(let failure)?, _)?, .vm(let instance)):
-            presenter?.presentStartFailedAttachment(failure, title: title, for: instance)
+            let raised = RaisedMessage.raise(title: title, message: failure.message)
+            presenter?.presentStartFailedAttachment(failure, raised, for: instance)
         case (.shutdownNotCarriedOut(let failure)?, .vm(let instance)):
+            let raised = RaisedMessage.raise(title: title, message: error.localizedDescription)
             presenter?.presentError(
-                error.localizedDescription, title: title, failing: action,
+                raised, failing: action,
                 about: .session(instance, failure.session),
                 offering: failure.offersForceStop ? [.forceStop(instance)] : [])
         default:
-            presenter?.presentError(
-                error.localizedDescription, title: title, failing: action, about: subject,
-                offering: steps(offeredBy: error))
+            let raised = RaisedMessage.raise(title: title, message: error.localizedDescription)
+            presenter?.presentError(raised, failing: action, about: subject, offering: steps(offeredBy: error))
         }
     }
 
@@ -1947,8 +1949,8 @@ package final class VMLibraryViewModel {
             presenter?.presentCancelRestart(prompt, for: instance)
         case .startBesideSharedMachineIdentity:
             // Raised where it could not be asked: the refusal it stands for.
-            presenter?.presentError(
-                prompt.message, title: action.heading, failing: action, about: .vm(instance), offering: [])
+            let raised = RaisedMessage.raise(title: action.heading, message: prompt.message)
+            presenter?.presentError(raised, failing: action, about: .vm(instance), offering: [])
         default:
             Self.logger.log(
                 .debug,

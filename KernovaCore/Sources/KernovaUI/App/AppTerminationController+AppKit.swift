@@ -4,14 +4,16 @@ import KernovaCore
 
 /// What ``AppTerminationController`` reads from and asks of AppKit: the quit
 /// Apple Event being handled, the running application that sent it, and the
-/// termination a finished save pass ends.
+/// termination it asks for and answers.
 extension AppTerminationController {
     /// A controller wired to the process's own Apple Event manager, running
     /// applications and `NSApp`.
     convenience init(viewModel: VMLibraryViewModel, residency: any SoftQuitHosting) {
         self.init(
             viewModel: viewModel, residency: residency, pendingQuitEvent: Self.currentQuitEvent,
-            senderProbe: .runningProcesses, endTermination: Self.end)
+            senderProbe: .runningProcesses,
+            terminate: { NSApp.terminate(nil) },
+            replyToTermination: { NSApp.reply(toApplicationShouldTerminate: true) })
     }
 
     /// Whether `event` is the Standard Suite's quit.
@@ -29,16 +31,6 @@ extension AppTerminationController {
         guard let event = NSAppleEventManager.shared().currentAppleEvent, isQuitEvent(event)
         else { return nil }
         return QuitEvent(senderPID: event.attributeDescriptor(forKeyword: keySenderPIDAttr)?.int32Value)
-    }
-
-    /// Ends a termination the way `ending` names, through AppKit.
-    static func end(_ ending: TerminationEnding) {
-        switch ending {
-        case .deferredReply:
-            NSApplication.shared.reply(toApplicationShouldTerminate: true)
-        case .terminate:
-            NSApp.terminate(nil)
-        }
     }
 }
 
