@@ -217,6 +217,7 @@ In progress since 2026-09-16: everything since 0.10.0 (TestFlight build 835). Th
 - **Escape closes popovers over a VM's display.** A popover takes the keyboard while open, so typed keys no longer reach the guest ([#1797](https://github.com/nicholas-lonsinger/kernova/pull/1797)).
 - **Window and menu bar fixes.** A Dock click restores only a minimized window, Open Kernova from the menu bar or Dock reliably brings it forward, and a pop-out or full-screen VM's menu bar row opens its display whenever there's one to show ([#1316](https://github.com/nicholas-lonsinger/kernova/pull/1316), [#1386](https://github.com/nicholas-lonsinger/kernova/pull/1386), [#1584](https://github.com/nicholas-lonsinger/kernova/pull/1584)).
 - **HiDPI is unavailable while a display resizes with its window.** Such a display takes your screen's pixel density whatever HiDPI (Retina) was set to, so the switch in Settings ▸ System is now dimmed and says why, and `kernova set`, AppleScript and Shortcuts refuse a change to `display.hidpi`. Turn off Automatically resize with window to choose the density; a macOS guest known to run macOS 13 or earlier doesn't resize with its window, so HiDPI still applies to it ([#2349](https://github.com/nicholas-lonsinger/kernova/pull/2349)).
+- **macOS guests: a display without HiDPI is now 1x.** With HiDPI (Retina) off, a macOS guest could run a scaled 2x mode; a 1280×800 display ran as 1024×640. It now runs at the display's own size, one point to a pixel, from its next cold start (PRLINK).
 
 ### Settings
 

@@ -96,7 +96,7 @@ struct VMCommandCoreConfigurationTests {
         let harness = makeHarness()
         let instance = makeInstance(in: harness, guestOS: .macOS) {
             $0.displayResolution = DisplayBootSizing.Resolution(
-                width: 1602, height: 1202, ppi: DisplayBootSizing.hiDPIPixelsPerInch)
+                width: 1602, height: 1202, density: .hiDPI)
             $0.displaySizesToWindow = false
             $0.displayHiDPI = true
         }

@@ -23,7 +23,7 @@ struct VMSettingsSystemPanelTests {
     /// recording what the refusal shows.
     private func makeMachineEditController(
         resolution: DisplayBootSizing.Resolution = DisplayBootSizing.Resolution(
-            width: 1920, height: 1200, ppi: DisplayBootSizing.standardPixelsPerInch)
+            width: 1920, height: 1200, density: .standard)
     ) -> (
         VMSettingsViewController, VMInstance, MockVMLibraryPresenting, MockVMStorageService
     ) {
@@ -52,7 +52,7 @@ struct VMSettingsSystemPanelTests {
         let instance = viewModel.library.registerFixture(guestOS: .macOS) {
             $0.displayResolution = resolution
             $0.displaySizesToWindow = false
-            $0.displayHiDPI = DisplayBootSizing.isHiDPI(ppi: resolution.ppi)
+            $0.displayHiDPI = resolution.density == .hiDPI
         }
         let vc = makeSettingsPane(instance: instance, viewModel: viewModel, isReadOnly: false)
         vc.loadViewIfNeeded()
