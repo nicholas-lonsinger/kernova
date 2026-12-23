@@ -384,11 +384,9 @@ final class MainMenuController: NSObject, NSMenuDelegate {
             editMenu.addItem(commandItem(command))
         }
         editMenu.addItem(.separator())
-        // A guest display that captures system keys (System Key Forwarding
-        // Always, the default, or Full Screen Only in full screen) receives ⌘F
-        // first. Otherwise this item takes ⌘F before the display's keyDown sees
-        // it, even while disabled (measured on macOS 27.0), and the guest's own
-        // Find is out of reach: accepted, for the standard Find shortcut.
+        // A guest display with the keyboard receives ⌘F before this item does,
+        // whatever its System Key Forwarding (real key presses with it on
+        // Never, macOS 27.3, 2026-12-23).
         editMenu.addItem(
             withTitle: "Find VM…", action: #selector(AppDelegate.findVM(_:)), keyEquivalent: "f")
         self.editMenu = editMenu
