@@ -1189,6 +1189,13 @@ package final class VMLibraryViewModel {
         }
     }
 
+    /// The Network panel's Reconnect.
+    package func reconnectNetwork(_ instance: VMInstance) {
+        runSync(.reconnectNetwork(instance), on: instance) {
+            try self.verbs().reconnectNetwork(.id(instance.id))
+        }
+    }
+
     package func forceStop(_ instance: VMInstance) async {
         await run(.stop(instance), on: instance) {
             try await self.verbs().stop(

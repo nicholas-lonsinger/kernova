@@ -284,6 +284,11 @@ package final class VMIntentGateway {
         }
     }
 
+    /// Has Kernova try the VM's network now.
+    func reconnectNetwork(_ id: UUID) async throws {
+        try await perform(.reconnectNetwork, on: id) { try self.commands.reconnectNetwork(.id(id)) }
+    }
+
     /// ``VMCommandCore/wait(_:until:timeout:)``, answering the VM as it stood
     /// when it met `condition`.
     func wait(

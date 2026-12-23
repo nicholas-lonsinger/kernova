@@ -218,6 +218,28 @@ struct CancelRestartIntent: ConsentingIntent {
     }
 }
 
+struct ReconnectVMNetworkIntent: AppIntent {
+    static let title: LocalizedStringResource = "Reconnect Virtual Machine Network"
+    static let description: IntentDescription? = IntentDescription(
+        "Tries the network a running virtual machine is set to use at once, with a fresh series of attempts, and finishes without waiting for it to connect. The virtual machine’s Network Attachment says whether it is connected. One already connected to that network stays as it is. Fails for a virtual machine that is not running, a paused one included, and for one whose network mode is None.",
+        categoryName: "Virtual Machines")
+
+    @Parameter(title: "Virtual Machine")
+    var vm: VMEntity
+
+    @Dependency private var gateway: VMIntentGateway
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Reconnect the network of \(\.$vm)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await gateway.reconnectNetwork(vm.id)
+        return .result()
+    }
+}
+
 struct WaitForVMIntent: AppIntent {
     static let title: LocalizedStringResource = "Wait for Virtual Machine"
     // "five minutes" is `CommandTimeout.waitDefault`: a description is a

@@ -35,6 +35,7 @@ extension VMVerbVocabulary {
         case .suspend: [KernovaCommand.Suspend.self]
         case .restart: [KernovaCommand.Restart.self]
         case .cancelRestart: [KernovaCommand.CancelRestart.self]
+        case .reconnectNetwork: [KernovaCommand.ReconnectNetwork.self]
         case .wait: [KernovaCommand.Wait.self]
         case .open: [KernovaCommand.Open.self]
         case .reveal: [KernovaCommand.Reveal.self]

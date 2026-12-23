@@ -54,6 +54,60 @@ struct VMCommandCoreTests {
             hostState: hostState, mutate: mutate)
     }
 
+    // MARK: - Reconnecting the network
+
+    @Test("Reconnect tries a running guest's network, and refuses wherever recovery would do nothing")
+    func reconnectTriesTheNetworkOrRefuses() async throws {
+        enum Ending: Equatable { case attached, takenAndDropped, wrongState, busy, noNetwork }
+        let session = UUID()
+        let live = VMLifecycle.running(sessionID: session)
+        var stopping = VMLifecycle.operating(.saving, from: live)
+        stopping.setOperationStop(.byOperation(VMOutcome()))
+        let rows: [(lifecycle: VMLifecycle, networkEnabled: Bool, Ending)] = [
+            (live, true, .attached),
+            // Whatever holds the VM, while its guest runs.
+            (.operating(.deletingSnapshot, from: live), true, .attached),
+            (stopping, true, .busy),
+            (.livePaused(sessionID: session), true, .wrongState),
+            (.operating(.forceStopping, from: live), true, .wrongState),
+            (.stopped, true, .wrongState),
+            (live, false, .noNetwork),
+            (.stopped, false, .noNetwork),
+        ]
+        for (lifecycle, networkEnabled, expected) in rows {
+            let harness = makeHarness()
+            let instance = makeInstance(in: harness, lifecycle: live) { $0.networkEnabled = networkEnabled }
+            let device = MockNetworkDeviceControl()
+            let context = instance.beginSessionContextForTesting()
+            let recovery = NetworkAttachmentCoordinator(
+                vmName: instance.name, device: device, interfaces: MockBridgedInterfaceProvider(),
+                linkObserver: MockNetworkLinkObserver(), vmnetNetworks: device.vmnetNetworks,
+                entitlements: .unentitled, retryDelays: [], clock: TestEngineClock(),
+                isEligible: { [weak instance] in instance?.reconcilesNetworkAttachment ?? false },
+                choice: { [weak instance] in instance?.configuration.networkChoice },
+                onAttachmentChange: { _ in })
+            context.networkAttachmentCoordinator = recovery
+            recovery.activate()
+            // The network went, and recovery's attempts with it.
+            device.detach()
+            instance.activity.placeForTesting(lifecycle)
+
+            let ending: Ending
+            do {
+                try harness.core.reconnectNetwork(.id(instance.id))
+                ending = device.currentPlan == .nat ? .attached : .takenAndDropped
+            } catch let error as CommandError {
+                switch error {
+                case .busy: ending = .busy
+                case .invalidState: ending = .wrongState
+                case .stepRequired: ending = .noNetwork
+                default: throw error
+                }
+            }
+            #expect(ending == expected, "\(lifecycle), network \(networkEnabled)")
+        }
+    }
+
     // MARK: - Joining a bring-up
 
     @Test("A start arriving while one is in flight joins it instead of issuing a second")

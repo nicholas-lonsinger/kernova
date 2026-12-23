@@ -57,6 +57,10 @@ extension FailedAction {
         Self("Cancel the Restart of \(quoted(instance.name))")
     }
 
+    static func reconnectNetwork(_ instance: VMInstance) -> Self {
+        Self("Reconnect the Network of \(quoted(instance.name))")
+    }
+
     static func pause(_ instance: VMInstance) -> Self { Self("Pause \(quoted(instance.name))") }
 
     static func suspend(_ instance: VMInstance) -> Self { Self("Suspend \(quoted(instance.name))") }

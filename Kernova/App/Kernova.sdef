@@ -568,6 +568,14 @@
 			</parameter>
 		</command>
 
+		<command name="reconnect network" code="KrnvRcNw" description="Try the network a running virtual machine is set to use at once, with a fresh series of attempts, without waiting for it to connect: its network attachment says whether it is. One already connected to that network stays as it is. A virtual machine that is not running refuses, a paused one included, as does one whose network mode is none.">
+			<cocoa class="VMReconnectNetworkScriptCommand"/>
+			<direct-parameter description="The virtual machine whose network to try again, or a list of them.">
+				<type type="virtual machine"/>
+				<type type="virtual machine" list="yes"/>
+			</direct-parameter>
+		</command>
+
 		<command name="pause" code="KrnvPaus" description="Freeze a running guest in memory.">
 			<cocoa class="VMPauseScriptCommand"/>
 			<direct-parameter description="The virtual machine to pause, or a list of them.">

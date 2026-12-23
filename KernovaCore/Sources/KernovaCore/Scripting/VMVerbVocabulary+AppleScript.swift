@@ -16,6 +16,7 @@ extension VMVerbVocabulary {
         case .pause: "pause"
         case .resume: "resume"
         case .suspend: "suspend"
+        case .reconnectNetwork: "reconnect network"
         case .reveal: "reveal"
         case .list: "get virtual machines"
         case .info: "get virtual machine"
