@@ -167,42 +167,6 @@ extension UpdateManifestValue {
     }
 }
 
-extension AppValue {
-    static let maxCount = 32
-    static let displayNameBytes = 128
-    static let identifierBytes = 256
-
-    /// The app within the wire's bounds, as the receiver normalizes it; the
-    /// sender applies it too, so `maxCount` apps always fit one message.
-    var normalized: AppValue {
-        AppValue(
-            displayName: Normalize.display(displayName, maxBytes: Self.displayNameBytes),
-            identifier: Normalize.display(identifier, maxBytes: Self.identifierBytes), processID: processID)
-    }
-
-    var proto: Kernova_V2_BlockingApp {
-        let normalized = normalized
-        var app = Kernova_V2_BlockingApp()
-        app.displayName = normalized.displayName
-        app.identifier = normalized.identifier
-        app.processID = normalized.processID
-        return app
-    }
-
-    init(received app: Kernova_V2_BlockingApp) {
-        self = AppValue(displayName: app.displayName, identifier: app.identifier, processID: app.processID).normalized
-    }
-
-    /// An apps list as sent: at most `maxCount`, each normalized.
-    static func wire(_ apps: [AppValue]) -> [Kernova_V2_BlockingApp] {
-        apps.prefix(maxCount).map(\.proto)
-    }
-
-    static func received(_ apps: [Kernova_V2_BlockingApp]) -> [AppValue] {
-        apps.prefix(maxCount).map(AppValue.init(received:))
-    }
-}
-
 extension PowerOffer {
     /// The `PowerCapability` params it advertises.
     public var encoded: Data {

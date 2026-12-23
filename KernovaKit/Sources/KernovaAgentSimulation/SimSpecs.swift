@@ -11,11 +11,7 @@ import KernovaWire
 package enum PowerReport: Sendable, Equatable {
     case accepted
     case refused(ErrorCode)
-    case askingApps
-    case waitingOnApps([AppValue])
     case handedOff
-    case blocked([AppValue])
-    case cancelledInGuest
     case failed(ErrorCode)
 }
 
@@ -40,7 +36,7 @@ package struct PowerScript: Sendable {
     package init(
         offer: Availability<PowerOffer> = .available(PowerOffer(actions: [.shutdown, .restart], asksAppsToQuit: true)),
         steps: [(after: SimWindow, report: PowerReport)] = [
-            (.ms(20) ... .ms(80), .accepted), (.ms(50) ... .ms(150), .askingApps), (.ms(100) ... .ms(300), .handedOff),
+            (.ms(20) ... .ms(80), .accepted), (.ms(100) ... .ms(300), .handedOff),
         ],
         onCancel: CancelBehavior = .confirm(after: .ms(20) ... .ms(80))
     ) {

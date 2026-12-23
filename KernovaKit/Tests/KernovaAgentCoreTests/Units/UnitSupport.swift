@@ -38,24 +38,16 @@ enum Unit {
         (try? Kernova_V2_Error(serializedBytes: payload)) ?? Kernova_V2_Error()
     }
 
-    static func progress(_ stage: Kernova_V2_PowerProgress.Stage, apps: Int = 0) -> Kernova_V2_PowerProgress {
+    static func progress(_ stage: Kernova_V2_PowerProgress.Stage) -> Kernova_V2_PowerProgress {
         var progress = Kernova_V2_PowerProgress()
         progress.stage = stage
-        progress.apps = (0..<apps).map { index in
-            var app = Kernova_V2_BlockingApp()
-            app.displayName = "App \(index)"
-            return app
-        }
         return progress
     }
 
-    static func outcome(
-        _ kind: Kernova_V2_PowerOutcome.Kind, _ code: ErrorCode? = nil, apps: Int = 0
-    ) -> Data {
+    static func outcome(_ kind: Kernova_V2_PowerOutcome.Kind, _ code: ErrorCode? = nil) -> Data {
         var outcome = Kernova_V2_PowerOutcome()
         outcome.kind = kind
         if let code { outcome.error.code = code }
-        outcome.apps = progress(.waitingOnApps, apps: apps).apps
         return encode(outcome)
     }
 

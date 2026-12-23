@@ -11,10 +11,6 @@ import KernovaWire
 public enum PowerRoutingOutcome: Sendable, Equatable {
     /// A peer took it, and the guest is going down.
     case handedOff
-    /// These apps stopped it; the guest keeps running.
-    case blocked([AppValue])
-    /// A user in the guest cancelled it.
-    case cancelledInGuest
     /// The guest's OS gave up after accepting it.
     case failed(WireError)
     /// The host cannot tell whether the guest is going down.
@@ -46,10 +42,6 @@ public struct PowerRoutingProgress: Sendable, Equatable {
         case asking
         /// The peer's OS took it.
         case accepted
-        /// The guest is asking apps to quit.
-        case askingApps
-        /// These apps are holding it up.
-        case waitingOnApps([AppValue])
     }
 
     /// The action routed.
@@ -94,11 +86,9 @@ extension PowerRoutingOutcome {
     /// The outcome a terminal routing output names; nil for an output that ends nothing.
     init?(_ output: RoutingOutput) {
         switch output {
-        case .ask, .progress:
+        case .ask:
             return nil
         case .handedOff: self = .handedOff
-        case .blocked(_, let apps): self = .blocked(apps)
-        case .cancelledInGuest: self = .cancelledInGuest
         case .failed(_, let error): self = .failed(error)
         case .indeterminate: self = .indeterminate
         case .lostAfterAcceptance: self = .lostAfterAcceptance

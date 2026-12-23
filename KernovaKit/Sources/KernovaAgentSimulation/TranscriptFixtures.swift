@@ -160,7 +160,7 @@ package enum FrozenFields {
                 let outcome =
                     (try? Kernova_V2_PowerOutcome(serializedBytes: frame.payload)) ?? Kernova_V2_PowerOutcome()
                 return FrozenLine(
-                    "\(prefix) END outcome.kind=\(outcome.kind.rawValue) outcome.code=\(outcome.error.code.rawValue) outcome.apps=\(apps(outcome.apps))"
+                    "\(prefix) END outcome.kind=\(outcome.kind.rawValue) outcome.code=\(outcome.error.code.rawValue)"
                 )
             case .updatePull:
                 guard !frame.payload.isEmpty else { return FrozenLine("\(prefix) END empty") }
@@ -175,8 +175,7 @@ package enum FrozenFields {
             if id == 0 { return session(frame.payload) }
             guard kinds[id] == .powerRequest else { return nil }
             let progress = (try? Kernova_V2_PowerProgress(serializedBytes: frame.payload)) ?? Kernova_V2_PowerProgress()
-            return FrozenLine(
-                "\(prefix) MSG progress.stage=\(progress.stage.rawValue) progress.apps=\(apps(progress.apps))")
+            return FrozenLine("\(prefix) MSG progress.stage=\(progress.stage.rawValue)")
         }
     }
 
@@ -248,10 +247,6 @@ package enum FrozenFields {
                 return "\(feature.rawValue)=v\(advert.version):none"
             }
         }.joined(separator: " ")
-    }
-
-    static func apps(_ apps: [Kernova_V2_BlockingApp]) -> String {
-        "[" + apps.map(\.displayName).joined(separator: ",") + "]"
     }
 
     package static func hex(_ data: Data) -> String {

@@ -35,15 +35,11 @@ extension CoreUnits {
             frames.on(2).filter { $0.type == .reset }.map { Unit.error($0.payload).code }
         }
 
-        static func progress(_ stage: Kernova_V2_PowerProgress.Stage, apps: Int = 0) -> Frame {
-            WireFrames.message(2, Unit.progress(stage, apps: apps))
+        static func end(_ kind: Kernova_V2_PowerOutcome.Kind, _ code: ErrorCode? = nil) -> Frame {
+            Unit.end(2, Unit.outcome(kind, code))
         }
 
-        static func end(_ kind: Kernova_V2_PowerOutcome.Kind, _ code: ErrorCode? = nil, apps: Int = 0) -> Frame {
-            Unit.end(2, Unit.outcome(kind, code, apps: apps))
-        }
-
-        static let accepted = progress(.accepted)
+        static let accepted = WireFrames.message(2, Unit.progress(.accepted))
 
         struct Row: Sendable, CustomTestStringConvertible {
             var name: String
@@ -79,29 +75,11 @@ extension CoreUnits {
             ),
             Row(name: "END HANDED_OFF", frames: [end(.handedOff)], result: .indeterminate),
             Row(name: "END UNSPECIFIED", frames: [end(.unspecified)], result: .indeterminate),
-            Row(
-                name: "ASKING_APPS before ACCEPTED", frames: [progress(.askingApps)], result: .indeterminate,
-                reset: .streamProtocolError),
-            Row(
-                name: "WAITING_ON_APPS before ACCEPTED", frames: [progress(.waitingOnApps, apps: 1)],
-                result: .indeterminate, reset: .streamProtocolError),
             Row(name: "RESET CANCELLED", frames: [WireFrames.reset(2, code: 50)], result: .indeterminate),
             Row(name: "RESET STREAM_PROTOCOL_ERROR", frames: [WireFrames.reset(2, code: 53)], result: .indeterminate),
             Row(name: "RESET POWER_OS_FAILED", frames: [WireFrames.reset(2, code: 104)], result: .indeterminate),
             Row(name: "RESET of an unknown code", frames: [WireFrames.reset(2, code: 999)], result: .indeterminate),
-            Row(
-                name: "ASKING_APPS", afterAccepted: true, frames: [progress(.askingApps)],
-                result: .progress(.askingApps, [])),
-            Row(
-                name: "WAITING_ON_APPS", afterAccepted: true, frames: [progress(.waitingOnApps, apps: 2)],
-                result: .progress(.waitingOnApps, [AppValue(displayName: "App 0"), AppValue(displayName: "App 1")])),
             Row(name: "END HANDED_OFF", afterAccepted: true, frames: [end(.handedOff)], result: .finished(.handedOff)),
-            Row(
-                name: "END BLOCKED", afterAccepted: true, frames: [end(.blocked, apps: 2)],
-                result: .finished(.blocked([AppValue(displayName: "App 0"), AppValue(displayName: "App 1")]))),
-            Row(
-                name: "END CANCELLED_IN_GUEST", afterAccepted: true, frames: [end(.cancelledInGuest)],
-                result: .finished(.cancelledInGuest)),
             Row(
                 name: "END FAILED", afterAccepted: true, frames: [end(.failed, .powerOsFailed)],
                 result: .finished(.failed(WireError(.powerOsFailed)))),

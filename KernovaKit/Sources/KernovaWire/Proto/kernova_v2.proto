@@ -516,12 +516,12 @@ message PowerProgress {
   enum Stage {
     STAGE_UNSPECIFIED = 0;     // fallback: ignored
     STAGE_ACCEPTED = 1;        // the OS took the request; first, at most once
-    STAGE_ASKING_APPS = 2;     // after ACCEPTED: apps are being asked to quit
-    STAGE_WAITING_ON_APPS = 3; // after ACCEPTED: `apps` are holding it up
+    reserved 2, 3;
+    reserved "STAGE_ASKING_APPS", "STAGE_WAITING_ON_APPS";
   }
   Stage stage = 1;
-  // WAITING_ON_APPS: at most 32; the receiver drops the rest.
-  repeated BlockingApp apps = 2;
+  reserved 2;
+  reserved "apps";
 }
 
 // FROZEN. The peer's END body on POWER_REQUEST.
@@ -533,24 +533,14 @@ message PowerOutcome {
                                  // provider, except on POWER_IN_PROGRESS, where it stops routing.
     // Valid only after STAGE_ACCEPTED (the host never tries another provider):
     KIND_HANDED_OFF = 2;         // the OS is going down; nothing more will come
-    KIND_BLOCKED = 3;            // an app stopped it; `apps` name them
-    KIND_CANCELLED_IN_GUEST = 4; // a user in the guest cancelled it
+    reserved 3, 4;
+    reserved "KIND_BLOCKED", "KIND_CANCELLED_IN_GUEST";
     KIND_FAILED = 5;             // the OS gave up after accepting; `error` says how
   }
   Kind kind = 1;
   Error error = 2;
-  repeated BlockingApp apps = 3;  // BLOCKED: at most 32
-}
-
-// FROZEN. An app the guest reports as holding a power request. Claimed.
-// Strings stripped of control and format characters and clipped by the
-// receiver: display_name to 128 UTF-8 bytes, identifier to 256.
-message BlockingApp {
-  string display_name = 1;
-  // Bundle identifier (macOS), desktop-file id or executable name (Linux),
-  // executable name (Windows).
-  string identifier = 2;
-  int32 process_id = 3;
+  reserved 3;
+  reserved "apps";
 }
 
 // ============================================================================

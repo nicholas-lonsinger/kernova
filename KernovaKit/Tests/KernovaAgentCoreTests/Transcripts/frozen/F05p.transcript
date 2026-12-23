@@ -1,4 +1,4 @@
-# F05p power: shutdown accepted → asking apps → handed off — peer pinned
+# F05p power: shutdown accepted → handed off — peer pinned
 pinned peer  fixture=linux-session-v1
 current host fixture=host-default token=000102030405060708090a0b0c0d0e0f
 end 2500
@@ -14,7 +14,5 @@ t=1000   expect  h>p s=2 OPEN kind=POWER_REQUEST body.action=1 body.acceptance_d
 t=1000   expect  h>p s=2 END empty
 t=1250   p>h     00000002 00 01 00000002 0801
 t=1251   ev      host power id=1 accepted
-t=1400   p>h     00000002 00 01 00000002 0802
-t=1401   ev      host power id=1 progress stage=2 apps=
 t=1600   p>h     00000002 02 00 00000002 0802
 t=1601   ev      host power id=1 finished handedOff

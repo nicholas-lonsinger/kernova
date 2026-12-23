@@ -219,14 +219,8 @@ public struct RoutingPeer: ConsolePeer, Sendable, Equatable {
 public enum RoutingOutput: Sendable, Equatable {
     /// Send `action` to this peer as a power request, without waiting for apps when `ignoringApps`.
     case ask(PeerHandle, PowerAction, ignoringApps: Bool = false)
-    /// Progress after acceptance.
-    case progress(PeerHandle, PowerStage, [AppValue])
     /// The guest is going down.
     case handedOff(PeerHandle)
-    /// Apps blocked it.
-    case blocked(PeerHandle, [AppValue])
-    /// A user in the guest cancelled it.
-    case cancelledInGuest(PeerHandle)
     /// The OS failed after accepting.
     case failed(PeerHandle, WireError)
     /// The host cannot know what happened; offer Force Stop.
@@ -288,8 +282,6 @@ public struct PowerRouting: Sendable {
         case .accepted:
             routing.accepted = true
             active = routing
-        case .progress(let stage, let apps):
-            if routing.accepted { outputs.append(.progress(peer, stage, apps)) }
         case .refused(let error):
             guard !routing.accepted else { return end(.indeterminate(peer)) }
             routing.refusals.append(PeerRefusal(peer: peer, error: error))
@@ -303,8 +295,6 @@ public struct PowerRouting: Sendable {
         case .finished(let finish):
             switch finish {
             case .handedOff: end(.handedOff(peer))
-            case .blocked(let apps): end(.blocked(peer, apps))
-            case .cancelledInGuest: end(.cancelledInGuest(peer))
             case .failed(let error): end(.failed(peer, error))
             }
         }

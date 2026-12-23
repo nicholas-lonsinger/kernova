@@ -16,4 +16,4 @@ t=8000   h>p     00000000 05 00 00000008 0000000000000002
 t=12000  h>p     00000000 05 00 00000008 0000000000000003
 t=12001  ev      peer power cancel id=2
 t=12500  in      peer power cancelled id=2
-t=12500  expect  p>h s=2 END outcome.kind=1 outcome.code=56 outcome.apps=[]
+t=12500  expect  p>h s=2 END outcome.kind=1 outcome.code=56

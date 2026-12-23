@@ -14,7 +14,7 @@ enum TranscriptFiles {
 
     /// Every frozen file: `Fnnh` with the host pinned, `Fnnp` the peer.
     static let frozenNames =
-        ["F01", "F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "F14"].flatMap {
+        ["F01", "F02", "F03", "F04", "F05", "F06", "F08", "F09", "F10", "F11", "F14"].flatMap {
             ["\($0)h.transcript", "\($0)p.transcript"]
         } + ["F12h.transcript", "F13h.transcript"]
 

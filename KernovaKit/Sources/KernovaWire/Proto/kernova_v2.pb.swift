@@ -1562,9 +1562,6 @@ public nonisolated struct Kernova_V2_PowerProgress: Sendable {
 
   public var stage: Kernova_V2_PowerProgress.Stage = .unspecified
 
-  /// WAITING_ON_APPS: at most 32; the receiver drops the rest.
-  public var apps: [Kernova_V2_BlockingApp] = []
-
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum Stage: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -1575,12 +1572,6 @@ public nonisolated struct Kernova_V2_PowerProgress: Sendable {
 
     /// the OS took the request; first, at most once
     case accepted // = 1
-
-    /// after ACCEPTED: apps are being asked to quit
-    case askingApps // = 2
-
-    /// after ACCEPTED: `apps` are holding it up
-    case waitingOnApps // = 3
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -1591,8 +1582,6 @@ public nonisolated struct Kernova_V2_PowerProgress: Sendable {
       switch rawValue {
       case 0: self = .unspecified
       case 1: self = .accepted
-      case 2: self = .askingApps
-      case 3: self = .waitingOnApps
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -1601,8 +1590,6 @@ public nonisolated struct Kernova_V2_PowerProgress: Sendable {
       switch self {
       case .unspecified: return 0
       case .accepted: return 1
-      case .askingApps: return 2
-      case .waitingOnApps: return 3
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -1611,8 +1598,6 @@ public nonisolated struct Kernova_V2_PowerProgress: Sendable {
     public static let allCases: [Kernova_V2_PowerProgress.Stage] = [
       .unspecified,
       .accepted,
-      .askingApps,
-      .waitingOnApps,
     ]
 
   }
@@ -1637,9 +1622,6 @@ public nonisolated struct Kernova_V2_PowerOutcome: Sendable {
   /// Clears the value of `error`. Subsequent reads from it will return its default value.
   public mutating func clearError() {self._error = nil}
 
-  /// BLOCKED: at most 32
-  public var apps: [Kernova_V2_BlockingApp] = []
-
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum Kind: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -1655,12 +1637,6 @@ public nonisolated struct Kernova_V2_PowerOutcome: Sendable {
     /// Valid only after STAGE_ACCEPTED (the host never tries another provider):
     case handedOff // = 2
 
-    /// an app stopped it; `apps` name them
-    case blocked // = 3
-
-    /// a user in the guest cancelled it
-    case cancelledInGuest // = 4
-
     /// the OS gave up after accepting; `error` says how
     case failed // = 5
     case UNRECOGNIZED(Int)
@@ -1674,8 +1650,6 @@ public nonisolated struct Kernova_V2_PowerOutcome: Sendable {
       case 0: self = .unspecified
       case 1: self = .refused
       case 2: self = .handedOff
-      case 3: self = .blocked
-      case 4: self = .cancelledInGuest
       case 5: self = .failed
       default: self = .UNRECOGNIZED(rawValue)
       }
@@ -1686,8 +1660,6 @@ public nonisolated struct Kernova_V2_PowerOutcome: Sendable {
       case .unspecified: return 0
       case .refused: return 1
       case .handedOff: return 2
-      case .blocked: return 3
-      case .cancelledInGuest: return 4
       case .failed: return 5
       case .UNRECOGNIZED(let i): return i
       }
@@ -1698,8 +1670,6 @@ public nonisolated struct Kernova_V2_PowerOutcome: Sendable {
       .unspecified,
       .refused,
       .handedOff,
-      .blocked,
-      .cancelledInGuest,
       .failed,
     ]
 
@@ -1708,27 +1678,6 @@ public nonisolated struct Kernova_V2_PowerOutcome: Sendable {
   public init() {}
 
   fileprivate var _error: Kernova_V2_Error? = nil
-}
-
-/// FROZEN. An app the guest reports as holding a power request. Claimed.
-/// Strings stripped of control and format characters and clipped by the
-/// receiver: display_name to 128 UTF-8 bytes, identifier to 256.
-public nonisolated struct Kernova_V2_BlockingApp: Sendable {
-  // SwiftProtobuf.Message conformance is added in an extension below. See the
-  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
-  // methods supported on all messages.
-
-  public var displayName: String = String()
-
-  /// Bundle identifier (macOS), desktop-file id or executable name (Linux),
-  /// executable name (Windows).
-  public var identifier: String = String()
-
-  public var processID: Int32 = 0
-
-  public var unknownFields = SwiftProtobuf.UnknownStorage()
-
-  public init() {}
 }
 
 /// FROZEN. FeatureAdvert.params for UPDATE. The host's is empty.
@@ -4020,7 +3969,7 @@ nonisolated extension Kernova_V2_PowerRequest: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Kernova_V2_PowerProgress: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PowerProgress"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}stage\0\u{1}apps\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}stage\0\u{b}apps\0\u{c}\u{2}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -4029,7 +3978,6 @@ nonisolated extension Kernova_V2_PowerProgress: SwiftProtobuf.Message, SwiftProt
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularEnumField(value: &self.stage) }()
-      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.apps) }()
       default: break
       }
     }
@@ -4039,27 +3987,23 @@ nonisolated extension Kernova_V2_PowerProgress: SwiftProtobuf.Message, SwiftProt
     if self.stage != .unspecified {
       try visitor.visitSingularEnumField(value: self.stage, fieldNumber: 1)
     }
-    if !self.apps.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.apps, fieldNumber: 2)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Kernova_V2_PowerProgress, rhs: Kernova_V2_PowerProgress) -> Bool {
     if lhs.stage != rhs.stage {return false}
-    if lhs.apps != rhs.apps {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
 nonisolated extension Kernova_V2_PowerProgress.Stage: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STAGE_UNSPECIFIED\0\u{1}STAGE_ACCEPTED\0\u{1}STAGE_ASKING_APPS\0\u{1}STAGE_WAITING_ON_APPS\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STAGE_UNSPECIFIED\0\u{1}STAGE_ACCEPTED\0")
 }
 
 nonisolated extension Kernova_V2_PowerOutcome: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PowerOutcome"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}error\0\u{1}apps\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}error\0\u{b}apps\0\u{c}\u{3}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -4069,7 +4013,6 @@ nonisolated extension Kernova_V2_PowerOutcome: SwiftProtobuf.Message, SwiftProto
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularEnumField(value: &self.kind) }()
       case 2: try { try decoder.decodeSingularMessageField(value: &self._error) }()
-      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.apps) }()
       default: break
       }
     }
@@ -4086,63 +4029,19 @@ nonisolated extension Kernova_V2_PowerOutcome: SwiftProtobuf.Message, SwiftProto
     try { if let v = self._error {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
     } }()
-    if !self.apps.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.apps, fieldNumber: 3)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Kernova_V2_PowerOutcome, rhs: Kernova_V2_PowerOutcome) -> Bool {
     if lhs.kind != rhs.kind {return false}
     if lhs._error != rhs._error {return false}
-    if lhs.apps != rhs.apps {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
 nonisolated extension Kernova_V2_PowerOutcome.Kind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0KIND_UNSPECIFIED\0\u{1}KIND_REFUSED\0\u{1}KIND_HANDED_OFF\0\u{1}KIND_BLOCKED\0\u{1}KIND_CANCELLED_IN_GUEST\0\u{1}KIND_FAILED\0")
-}
-
-nonisolated extension Kernova_V2_BlockingApp: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".BlockingApp"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}display_name\0\u{1}identifier\0\u{3}process_id\0")
-
-  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.displayName) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.identifier) }()
-      case 3: try { try decoder.decodeSingularInt32Field(value: &self.processID) }()
-      default: break
-      }
-    }
-  }
-
-  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.displayName.isEmpty {
-      try visitor.visitSingularStringField(value: self.displayName, fieldNumber: 1)
-    }
-    if !self.identifier.isEmpty {
-      try visitor.visitSingularStringField(value: self.identifier, fieldNumber: 2)
-    }
-    if self.processID != 0 {
-      try visitor.visitSingularInt32Field(value: self.processID, fieldNumber: 3)
-    }
-    try unknownFields.traverse(visitor: &visitor)
-  }
-
-  public static func ==(lhs: Kernova_V2_BlockingApp, rhs: Kernova_V2_BlockingApp) -> Bool {
-    if lhs.displayName != rhs.displayName {return false}
-    if lhs.identifier != rhs.identifier {return false}
-    if lhs.processID != rhs.processID {return false}
-    if lhs.unknownFields != rhs.unknownFields {return false}
-    return true
-  }
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0KIND_UNSPECIFIED\0\u{1}KIND_REFUSED\0\u{1}KIND_HANDED_OFF\0\u{2}\u{3}KIND_FAILED\0")
 }
 
 nonisolated extension Kernova_V2_UpdateCapability: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

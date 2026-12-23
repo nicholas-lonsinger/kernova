@@ -96,20 +96,15 @@ func isHandedOff(_ output: RoutingOutput?) -> Bool {
 enum PowerScenarios {
     static let all: [Scenario] = [
         Scenario(
-            name: "power: accept → asking apps → handed off",
+            name: "power: accept → handed off",
             script: { world in
                 world.addPeer(.session())
                 world.at(in: .ms(500) ... .sec(2)) { world in world.hub.requestPower(.shutdown, world: world) }
             },
             expect: { world in
-                let progress = world.hub.routingOutputs.contains {
-                    if case .progress(_, .askingApps, _) = $0.output { return true }
-                    return false
-                }
-                return expectThat(
+                expectThat(
                     world.finalRouting == .handedOff(PeerHandle(rawValue: 0)),
                     "\(String(describing: world.finalRouting))")
-                    + expectThat(progress, "asking-apps progress reported")
             }),
         Scenario(
             name: "power: refuse → next provider → ACPI",
@@ -145,37 +140,6 @@ enum PowerScenarios {
                     world.finalRouting == .indeterminate(PeerHandle(rawValue: 0)),
                     "\(String(describing: world.finalRouting))")
                     + expectThat(world.hub.asks.count == 1, "no second provider asked")
-            }),
-        Scenario(
-            name: "power: accepted → waiting on apps → blocked",
-            script: { world in
-                var session = PeerSpec.session()
-                let apps = [AppValue(displayName: "Editor", identifier: "editor"), AppValue(displayName: "Mail")]
-                session.power.steps = [
-                    (.ms(10) ... .ms(50), .accepted), (.ms(20) ... .ms(80), .waitingOnApps(apps)),
-                    (.ms(20) ... .ms(80), .blocked(apps)),
-                ]
-                world.addPeer(session)
-                world.at(in: .ms(500) ... .sec(2)) { world in world.hub.requestPower(.shutdown, world: world) }
-            },
-            expect: { world in
-                guard case .blocked(_, let apps) = world.finalRouting else {
-                    return ["expected blocked, got \(String(describing: world.finalRouting))"]
-                }
-                return expectThat(apps.count == 2, "two apps")
-            }),
-        Scenario(
-            name: "power: cancelled in guest",
-            script: { world in
-                var session = PeerSpec.session()
-                session.power.steps = [(.ms(10) ... .ms(50), .accepted), (.ms(40) ... .ms(120), .cancelledInGuest)]
-                world.addPeer(session)
-                world.at(in: .ms(500) ... .sec(2)) { world in world.hub.requestPower(.shutdown, world: world) }
-            },
-            expect: { world in
-                expectThat(
-                    world.finalRouting == .cancelledInGuest(PeerHandle(rawValue: 0)),
-                    "\(String(describing: world.finalRouting))")
             }),
         Scenario(
             name: "power: peer deadline with confirmed cancel → next provider",

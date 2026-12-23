@@ -161,8 +161,6 @@ final class VMLifecycleCoordinator {
                 .notice,
                 "A shutdown of '\(instance.name, privacy: .public)' was still being routed")
             throw VMAdmissionRefusal(refusal: .stopRequestInFlight)
-        case .blocked(let apps): failure = .blocked(apps)
-        case .cancelledInGuest: failure = .cancelledInGuest
         case .failed(let error): failure = .failed(error)
         case .indeterminate: failure = .indeterminate
         }
