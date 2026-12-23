@@ -18,8 +18,8 @@ Kernova creates, runs and organizes virtual machines with Apple's [Virtualizatio
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-    <img src="docs/images/hero-light.png" alt="Kernova's main window: a sidebar of macOS and Linux virtual machines with color tags, a folder and a smart group, beside the desktop of a running macOS guest" width="900">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
+    <img src="docs/images/hero-light.webp" alt="Kernova's main window: a sidebar of macOS and Linux virtual machines with color tags, a folder and a smart group, beside the desktop of a running macOS guest" width="900">
   </picture>
 </p>
 
@@ -29,13 +29,38 @@ Kernova creates, runs and organizes virtual machines with Apple's [Virtualizatio
 
 Pick a macOS version from 12.0.1 on, or Ubuntu, Debian, Fedora or Kali, and Kernova downloads it. You can also start from an IPSW or ISO of your own. On macOS 27, the wizard can create the guest's user account as well, so the first boot skips Setup Assistant.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/catalog-macos-dark.webp">
+    <img src="docs/images/catalog-macos-light.webp" alt="The new VM wizard listing macOS versions to download, each with its build, size and release date" width="49%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/catalog-linux-dark.webp">
+    <img src="docs/images/catalog-linux-light.webp" alt="The new VM wizard listing Linux distributions to download: Ubuntu Desktop and Server, Debian, Fedora Workstation and Kali Linux" width="49%">
+  </picture>
+</p>
+
 ### Go back to a known state
 
 Take a named snapshot of a VM while it is running, suspended or stopped, and revert to it as often as you like. With Ephemeral Mode on, a VM returns to its baseline snapshot every time it shuts down: install once, break it as you please, shut it down, and it is clean again.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/snapshots-dark.webp">
+    <img src="docs/images/snapshots-light.webp" alt="A VM's Snapshots list with three named snapshots and their notes: one marked Current, one taken while the VM ran, and one marked as the Ephemeral Mode baseline" width="640">
+  </picture>
+</p>
+
 ### Work across the Mac and the guest
 
 Copy and paste text, images, files and folders in both directions. Drop files onto a guest's display, and drag them back out onto your Mac. Share folders from your Mac, and pass USB accessories through to a running guest. The clipboard and drag and drop use a small [guest agent](#guest-agent) that Kernova installs from a disk it attaches.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/transfer-dark.webp">
+    <img src="docs/images/transfer-light.webp" alt="The Transfers popover under the toolbar, showing a file being sent to a guest with its progress, speed and time remaining" width="600">
+  </picture>
+</p>
 
 ### Choose what each VM can reach
 
@@ -48,9 +73,24 @@ Copy and paste text, images, files and folders in both directions. Drop files on
 
 On NAT or Host Only, a VM can share a network with your other VMs, have one to itself, or join a named network you create for a group of them.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/network-dark.png">
+    <img src="docs/images/network-light.png" alt="A VM's Network settings with the Mode menu open: Common, Isolated and named networks under NAT and Host Only, then Bridged with each interface, and None" width="640">
+  </picture>
+</p>
+
 ### Keep a library of machines
 
 Sort VMs into folders, mark them with color tags, and save a filter as a smart group. Start, suspend, stop or restart a whole group at once. VMs keep running from the menu bar after you close the window, and a VM can start whenever Kernova opens.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.webp">
+    <img src="docs/images/library-light.webp" alt="The sidebar with a folder, a smart group and tagged VMs, and its filter menu open: filters by guest OS, state, network, tags and guest agent, grouping, sorting, and Save as Smart Group" width="420">
+  </picture>
+  <img src="docs/images/menu-bar.png" alt="Kernova's menu bar menu listing two running VMs, with Open Kernova and Quit Kernova" width="300">
+</p>
 
 ### Script it
 
@@ -119,13 +159,6 @@ This page describes the current source. The [changelog](CHANGELOG.md) says what 
 - A running VM can switch networks, except to or from None.
 - Kernova shows the guest's IP address on NAT and Host Only as your Mac sees it. Your own network assigns a bridged guest's address, so Kernova shows none.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/network-dark.png">
-    <img src="docs/images/network-light.png" alt="A VM's Network settings with the Mode menu open: Common, Isolated and named networks under NAT and Host Only, then Bridged with each interface, and None" width="640">
-  </picture>
-</p>
-
 ### Sharing with the guest
 
 - Clipboard: text, rich text, images, files and folders, both ways. Copy across when you choose, with Copy to Mac and Copy to Guest, or turn on Automatic Clipboard Passthrough. Data crosses only when something reads the clipboard. The default limit is 2 GB, and you can raise it to 16 GB.
@@ -146,6 +179,13 @@ This page describes the current source. The [changelog](CHANGELOG.md) says what 
 - Mark VMs with color tags.
 
 ## macOS and Linux guests
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/linux-guest-dark.webp">
+    <img src="docs/images/linux-guest-light.webp" alt="An Ubuntu Desktop guest in a window of its own, with the Files app open on its desktop" width="720">
+  </picture>
+</p>
 
 The features above work with both kinds of guest, except where this table says otherwise:
 
