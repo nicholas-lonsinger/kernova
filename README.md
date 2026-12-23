@@ -14,15 +14,6 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-FSL--1.1--ALv2-blue" alt="License: FSL-1.1-ALv2"></a>
 </p>
 
-<p align="center">
-  <a href="#get-kernova">Get Kernova</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#macos-and-linux-guests">macOS and Linux guests</a> ·
-  <a href="#automation">Automation</a> ·
-  <a href="#build-from-source">Build from source</a> ·
-  <a href="#help-and-feedback">Help</a>
-</p>
-
 Kernova creates, runs and organizes virtual machines with Apple's [Virtualization framework](https://developer.apple.com/documentation/virtualization). It suits anyone who tests software across macOS versions, needs a Linux desktop or server beside their Mac, or wants a machine to break and throw away.
 
 <p align="center">
@@ -32,75 +23,21 @@ Kernova creates, runs and organizes virtual machines with Apple's [Virtualizatio
   </picture>
 </p>
 
-- **Install without hunting for images.** Pick a macOS version from 12.0.1 on, or Ubuntu, Debian, Fedora or Kali, and Kernova downloads it.
-- **Undo what went wrong.** Snapshots capture a VM running, suspended or stopped. Ephemeral Mode returns one to a clean baseline at every shutdown.
-- **Work across the boundary.** Copy and paste, drag files both ways, share folders, and pass USB accessories through.
-- **Decide who a VM can talk to.** Put it on NAT, Host Only or your own network, isolate it, or group VMs on a named network.
-- **Script all of it.** Use the `kernova` command-line tool, Shortcuts, AppleScript or links.
-- **Keep it contained.** Kernova runs in the App Sandbox. On disk, it reaches only its own data, your Downloads folder and the files you choose.
+## What you can do
 
-## Get Kernova
+### Install a guest without hunting for images
 
-| You need | |
-|---|---|
-| **Mac** | Apple silicon, macOS 26 (Tahoe) or later |
-| **macOS guests** | macOS 12.0.1 (Monterey) or later. macOS runs at most two macOS VMs at once. |
-| **Linux guests** | A 64-bit Arm distribution |
+Pick a macOS version from 12.0.1 on, or Ubuntu, Debian, Fedora or Kali, and Kernova downloads it. You can also start from an IPSW or ISO of your own. On macOS 27, the wizard can create the guest's user account as well, so the first boot skips Setup Assistant.
 
-Test builds go out through TestFlight, and there is no public download or invitation link. To run Kernova yourself, [build it from source](#build-from-source).
+### Go back to a known state
 
-This page describes the current source. The [changelog](CHANGELOG.md) says what each release has, and what to do after updating.
+Take a named snapshot of a VM while it is running, suspended or stopped, and revert to it as often as you like. With Ephemeral Mode on, a VM returns to its baseline snapshot every time it shuts down: install once, break it as you please, shut it down, and it is clean again.
 
-### What needs more
+### Work across the Mac and the guest
 
-Most features work on any supported Mac and guest. These need something else:
+Copy and paste text, images, files and folders in both directions. Drop files onto a guest's display, and drag them back out onto your Mac. Share folders from your Mac, and pass USB accessories through to a running guest. The clipboard and drag and drop use a small [guest agent](#guest-agent) that Kernova installs from a disk it attaches.
 
-| Feature | Needs |
-|---|---|
-| Clipboard sharing, drag and drop, log forwarding | The [guest agent](#guest-agent) in the guest |
-| USB accessories | macOS 27 or later on the Mac |
-| Creating the macOS account during installation | macOS 27 or later on the Mac and in the guest |
-| Bridged, Host Only, isolated and named networks; the guest's IP address; USB accessories | A build signed with [entitlements a provisioning profile authorizes](#build-from-source) |
-
-## Features
-
-### Create
-
-- **macOS:** download the latest version, choose one from the catalog, paste an IPSW URL, or use a file you have.
-- **Linux:** choose Ubuntu, Debian, Fedora or Kali, paste an image URL, or use your own ISO. Kernova checks a distribution's image against the checksum its distributor publishes. You can also boot a Linux kernel directly.
-- **Skip Setup Assistant:** the wizard's Account step creates a macOS 27 guest's user, with automatic login and Remote Login if you want them. The password is never written to disk.
-- **Clone:** make a **New Machine** with its own identity and MAC address, or an **Exact Copy** that keeps both along with its snapshots. You can clone a VM while it runs.
-- **Import:** open a `.kernova` bundle or drag it into the sidebar. Clones and imports on the same APFS volume share space with the original.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/creation-account-dark.png">
-    <img src="docs/images/creation-account-light.png" alt="The new VM wizard's Account step, with fields for the macOS user's name and password and switches for automatic login and Remote Login" width="640">
-  </picture>
-</p>
-
-### Run
-
-- **Start, pause, suspend, restart and stop.** Suspend saves the guest's memory to disk so you can resume it later. Stop asks the guest to shut down, and Force Stop ends a guest that won't.
-- **Keep VMs running without a window.** By default, closing the last window or pressing ⌘Q leaves them running in the menu bar. **Quit Kernova** (⌥⌘Q) suspends them first.
-- **Start with your Mac.** Turn on **Start when Kernova opens** for a VM, and **Open at Login** for Kernova.
-- **View a VM your way:** in the library window, in a window of its own, or full screen. The display can resize with its window, and HiDPI is supported.
-- **Choose where system shortcuts go:** to the guest never, only in full screen, or always.
-- **Start in Recovery Mode** for macOS guests.
-
-### Snapshots and Ephemeral Mode
-
-- **Take as many named snapshots as you like**, with notes. One taken while a VM runs or is suspended includes its memory.
-- **Revert as often as you like.** A revert restores the disks and settings, and keeps the snapshot.
-- **Save space.** On APFS, a snapshot shares space with the VM's disks and takes more only as they change.
-- **Turn on Ephemeral Mode** to return a VM to its baseline snapshot at every shutdown.
-
-> [!TIP]
-> For a clean test machine every time, install once, turn on Ephemeral Mode, then break the VM as you please. Shut it down and it is back at its baseline. Restart and Suspend keep the session.
-
-Snapshots cover disks inside the VM's bundle. A VM with a writable external disk can be snapshotted only while it's stopped.
-
-### Networks
+### Choose what each VM can reach
 
 | Mode | What the guest reaches |
 |---|---|
@@ -109,9 +46,78 @@ Snapshots cover disks inside the VM's bundle. A VM with a writable external disk
 | **Bridged** | Your network directly, like a separate machine |
 | **None** | Nothing |
 
-With NAT or Host Only, a VM joins the **Common** network, an **Isolated** network of its own, or a **named network** that you create for a group of VMs. You can switch a running VM between networks, except to or from None.
+On NAT or Host Only, a VM can share a network with your other VMs, have one to itself, or join a named network you create for a group of them.
 
-Kernova shows the guest's IP address on NAT and Host Only as your Mac sees it. Your own network assigns a bridged guest's address, so Kernova shows none.
+### Keep a library of machines
+
+Sort VMs into folders, mark them with color tags, and save a filter as a smart group. Start, suspend, stop or restart a whole group at once. VMs keep running from the menu bar after you close the window, and a VM can start whenever Kernova opens.
+
+### Script it
+
+The `kernova` command-line tool, Shortcuts, AppleScript and `kernova://` links control what the app does. See [Automation](#automation).
+
+```bash
+kernova start Alpha
+kernova wait Alpha --until agent
+kernova snapshot take Alpha --name "before upgrade"
+```
+
+## Get Kernova
+
+| You need | |
+|---|---|
+| **Mac** | Apple silicon, macOS 26 (Tahoe) or later. USB accessories, and creating a macOS guest's account, need macOS 27. |
+| **macOS guests** | macOS 12.0.1 (Monterey) or later. macOS runs at most two macOS VMs at once. |
+| **Linux guests** | A 64-bit Arm distribution |
+
+Test builds go out through TestFlight, and there is no public download or invitation link. To run Kernova yourself, [build it from source](#build-from-source).
+
+This page describes the current source. The [changelog](CHANGELOG.md) says what each release has, and what to do after updating.
+
+## Features
+
+### Creating VMs
+
+- macOS from the latest version, a version in the catalog, an IPSW URL, or a file you have.
+- Linux from Ubuntu, Debian, Fedora or Kali in the catalog, an image URL, or your own ISO. Kernova checks a catalog image against the checksum its distributor publishes. It can also boot a Linux kernel directly.
+- For a macOS 27 guest, an Account step that creates the user, with automatic login and Remote Login if you want them. The password is never written to disk.
+- Clone a VM, even while it runs, as a New Machine with its own identity and MAC address, or as an Exact Copy that keeps both along with its snapshots.
+- Import a `.kernova` bundle by opening it or dragging it into the sidebar. Clones and imports on the same APFS volume share space with the original.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/creation-account-dark.png">
+    <img src="docs/images/creation-account-light.png" alt="The new VM wizard's Account step, with fields for the macOS user's name and password and switches for automatic login and Remote Login" width="640">
+  </picture>
+</p>
+
+### Running VMs
+
+- Start, pause, suspend, restart and stop. Suspend saves the guest's memory to disk so you can resume it later. Stop asks the guest to shut down, and Force Stop ends a guest that won't.
+- By default, closing the last window or pressing ⌘Q leaves VMs running in the menu bar. Quit Kernova (⌥⌘Q) suspends them first.
+- Turn on Start when Kernova opens for a VM, and Open at Login for Kernova, to have a VM start with your Mac.
+- A macOS guest can start in Recovery Mode.
+
+### Display and keyboard
+
+- Show a VM in the library window, in a window of its own, or full screen.
+- The display can resize with its window, and HiDPI is supported.
+- System shortcuts go to the guest never, only in full screen, or always.
+
+### Snapshots and Ephemeral Mode
+
+- Any number of named snapshots, with notes. One taken while a VM runs or is suspended includes its memory.
+- A revert restores the disks and settings, and keeps the snapshot.
+- On APFS, a snapshot shares space with the VM's disks and takes more only as they change.
+- Ephemeral Mode returns a VM to its baseline snapshot at every shutdown. Restart and Suspend keep the session.
+- Snapshots cover disks inside the VM's bundle. A VM with a writable external disk can be snapshotted only while it's stopped.
+
+### Networking
+
+- NAT, Host Only, Bridged or None, as in the table above.
+- On NAT or Host Only, a VM joins the Common network, an Isolated network of its own, or a named network that you create for a group of VMs.
+- A running VM can switch networks, except to or from None.
+- Kernova shows the guest's IP address on NAT and Host Only as your Mac sees it. Your own network assigns a bridged guest's address, so Kernova shows none.
 
 <p align="center">
   <picture>
@@ -120,25 +126,28 @@ Kernova shows the guest's IP address on NAT and Host Only as your Mac sees it. Y
   </picture>
 </p>
 
-### Share with the guest
+### Sharing with the guest
 
-- **Clipboard:** text, rich text, images, files and folders, both ways. Copy across when you choose, with **Copy to Mac** and **Copy to Guest**, or turn on **Automatic Clipboard Passthrough**. Data crosses only when something reads the clipboard. The default limit is 2 GB, and you can raise it to 16 GB.
-- **Drag and drop:** drop files on the VM's display and they land in the guest's Downloads folder. Drag files out of the guest onto your Mac.
-- **Shared folders:** share the folders you choose, read-only or read-write.
-- **USB accessories:** assign one to Kernova in the macOS **Virtual Machine Accessories** menu extra, then attach it to a running VM. Kernova remembers the pairing for next time.
-- **Sound:** guest audio plays through your Mac. The microphone is off until you turn it on for a VM.
-- **Disks:** add disks to a VM, and attach or eject disk images and ISOs while it runs. A new disk takes up space on your Mac as the guest writes to it.
-- **Serial console:** Kernova keeps a log, and can expose the console as a Unix socket for tools such as `socat`.
+- Clipboard: text, rich text, images, files and folders, both ways. Copy across when you choose, with Copy to Mac and Copy to Guest, or turn on Automatic Clipboard Passthrough. Data crosses only when something reads the clipboard. The default limit is 2 GB, and you can raise it to 16 GB.
+- Drag and drop: files dropped on the VM's display land in the guest's Downloads folder, and files dragged out of the guest are copied where you drop them on your Mac.
+- Shared folders: the folders you choose, read-only or read-write.
+- USB accessories: assign one to Kernova in the macOS Virtual Machine Accessories menu extra, then attach it to a running VM. Kernova remembers the pairing for next time.
 
-### Organize
+### Disks, sound and serial console
 
-- **Filter, group, sort and search** the sidebar by guest OS, state, network, tag and more.
-- **Save a filter as a smart group**, or collect VMs in **folders**. Start, suspend, stop or restart a whole group at once.
-- **Mark VMs with color tags.**
+- Add disks to a VM, and attach or eject disk images and ISOs while it runs. A new disk takes up space on your Mac as the guest writes to it.
+- Guest audio plays through your Mac. The microphone is off until you turn it on for a VM.
+- Kernova keeps a log of the serial console, and can expose the console as a Unix socket for tools such as `socat`.
+
+### Library
+
+- Filter, group, sort and search the sidebar by guest OS, state, network, tag and more.
+- Save a filter as a smart group, or collect VMs in folders. Start, suspend, stop or restart a whole group at once.
+- Mark VMs with color tags.
 
 ## macOS and Linux guests
 
-Everything above works with both, except where they differ here:
+The features above work with both kinds of guest, except where this table says otherwise:
 
 | | macOS guests | Linux guests |
 |---|---|---|
