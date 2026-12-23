@@ -1167,8 +1167,9 @@ package final class VMInstance {
     /// Re-pushes the current policy to the guest agents.
     ///
     /// For app-wide settings that reach the guest but produce no `VMConfiguration`
-    /// diff for `applyLivePolicy` to notice. The hub takes it running or not, and
-    /// builds a later session's connections from it.
+    /// diff for `applyLivePolicy` to notice, and for what the session's display
+    /// follows. A later session derives its own as it attaches
+    /// (``attachAgentTransport(_:)``).
     func resendAgentPolicy() {
         agentHub.setPolicy(agentHubPolicy(for: configuration))
     }
@@ -1203,8 +1204,8 @@ package final class VMInstance {
     /// Reacts to a configuration change: pushes the agent hub its new policy
     /// and the clipboard its gate, and applies what a running VM takes live.
     ///
-    /// The agent hub takes every change to its policy, running or not: it
-    /// builds a later session's connections from the policy it holds.
+    /// The policy pushed here is the current session's: a later one derives its
+    /// own as it attaches (``attachAgentTransport(_:)``).
     func applyLivePolicy(oldConfig: VMConfiguration, newConfig: VMConfiguration) {
         if agentHubPolicy(for: oldConfig) != agentHubPolicy(for: newConfig) {
             agentHub.setPolicy(agentHubPolicy(for: newConfig))
