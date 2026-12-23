@@ -70,7 +70,5 @@ With --system:
   /etc/systemd/system/kernova-agent-system.service   runs it
   /etc/systemd/system/kernova-agent-rollback.*       checks its updates
   /etc/sysusers.d/kernova-agent.conf                 its account
-  /etc/polkit-1/rules.d/50-kernova-agent.rules       lets it power off and
-                                                     restart the guest
 
 LICENSES.txt lists the licences of the software in kernova-agent.
