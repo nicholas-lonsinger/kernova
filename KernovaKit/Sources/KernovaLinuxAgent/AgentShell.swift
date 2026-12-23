@@ -146,7 +146,9 @@ enum AgentShell {
         let runtime = PeerAgentRuntime(
             claim: claim, state: nil, logs: logs, update: update,
             items: role == .sessionPeer ? sessionItems(environment, clipboard: clipboard, drag: drag) : nil,
-            displayScale: GNOMEDisplayScale.support(role: role, environment: environment), dialer: dialer,
+            displayScale: GNOMEDisplayScale.support(
+                role: role, environment: environment,
+                connectionLost: { end(failing: "The session peer's session bus ended") }), dialer: dialer,
             scheduler: SystemScheduler(), logger: logger,
             handlers: PeerAgentRuntime.Handlers(
                 event: { event in

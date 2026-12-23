@@ -10,7 +10,8 @@ public enum DBusServiceError: Error, Hashable, Sendable {
     /// A property or field holds a value of another type than the service
     /// documents.
     case valueMismatch(DBusValueMismatch)
-    /// `GetAll` left out a property the service documents.
+    /// The reply left out something the service documents: a property `GetAll`
+    /// answers with, or a monitor or current mode a logical monitor names.
     case missingProperty(String)
 
     /// The ERROR the service, or the bus on its behalf, answered with; nil

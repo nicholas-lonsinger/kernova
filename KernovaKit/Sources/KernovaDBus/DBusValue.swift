@@ -72,9 +72,21 @@ extension DBusValue {
         return value
     }
 
+    /// The INT32's value.
+    public func int32() throws(DBusValueMismatch) -> Int32 {
+        guard case .int32(let value) = self else { throw DBusValueMismatch(expected: .int32, actual: type) }
+        return value
+    }
+
     /// The UINT32's value.
     public func uint32() throws(DBusValueMismatch) -> UInt32 {
         guard case .uint32(let value) = self else { throw DBusValueMismatch(expected: .uint32, actual: type) }
+        return value
+    }
+
+    /// The DOUBLE's value.
+    public func double() throws(DBusValueMismatch) -> Double {
+        guard case .double(let value) = self else { throw DBusValueMismatch(expected: .double, actual: type) }
         return value
     }
 
