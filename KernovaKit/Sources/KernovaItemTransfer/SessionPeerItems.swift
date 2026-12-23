@@ -16,7 +16,7 @@ import KernovaWire
 /// What a guest agent's session peer serves of the item features, over one item sink and one item source: DROP,
 /// and CLIPBOARD and DRAG where the agent's OS builds them an owner. A feature with no owner is advertised absent
 /// `NOT_IMPLEMENTED`. A runtime serves it when built with
-/// ``KernovaAgentRuntime/PeerAgentRuntime/init(claim:state:power:logs:update:items:dialer:scheduler:logger:handlers:)``.
+/// ``KernovaAgentRuntime/PeerAgentRuntime/init(claim:state:power:logs:update:items:displayScale:dialer:scheduler:logger:handlers:)``.
 public final class SessionPeerItems: Sendable {
     let adapters: ItemAdapters
     private let router: ItemFeatureRouter<Void>
@@ -62,12 +62,13 @@ public final class SessionPeerItems: Sendable {
 }
 
 extension PeerAgentRuntime {
-    /// A runtime whose adapters are `power`, `logs`, `update` and, for a session peer, `items`, which hears each
-    /// event of the connection after `handlers.event` does.
+    /// A runtime whose adapters are `power`, `logs`, `update`, `displayScale` and, for a session peer, `items`, which
+    /// hears each event of the connection after `handlers.event` does.
     public convenience init(
         claim: PeerClaim, state: PeerSessionState?, power: (any PowerAdapter)? = nil, logs: LogForwarding?,
-        update: (any UpdateInstaller)?, items: SessionPeerItems?, dialer: any TransportDialer,
-        scheduler: any RuntimeScheduler, logger: KernovaLogger, handlers: Handlers
+        update: (any UpdateInstaller)?, items: SessionPeerItems?,
+        displayScale: DisplayScaleSupport = .absent(.notImplemented, debugDetail: "no adapter registered"),
+        dialer: any TransportDialer, scheduler: any RuntimeScheduler, logger: KernovaLogger, handlers: Handlers
     ) {
         var handlers = handlers
         if let items {
@@ -79,7 +80,8 @@ extension PeerAgentRuntime {
         }
         self.init(
             claim: claim, state: state,
-            registry: PeerFeatureRegistry(power: power, logs: logs, update: update, items: items?.adapters),
+            registry: PeerFeatureRegistry(
+                power: power, logs: logs, update: update, items: items?.adapters, displayScale: displayScale),
             dialer: dialer, scheduler: scheduler, logger: logger, handlers: handlers)
         items?.bind(self)
     }

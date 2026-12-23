@@ -229,8 +229,13 @@ package struct FeatureDescriptor: Sendable {
     package static let drag = FeatureDescriptor(
         feature: .drag, frozen: false, policyGoverned: true, version: 1,
         paramsDecode: { (try? Kernova_V2_DragCapability(serializedBytes: $0)) != nil })
+    package static let displayScale = FeatureDescriptor(
+        feature: .displayScale, frozen: false, policyGoverned: true, version: 1,
+        paramsDecode: { (try? Kernova_V2_DisplayScaleCapability(serializedBytes: $0)) != nil })
 
-    package static let all: [FeatureDescriptor] = [power, update, logs, itemTransfer, clipboard, drop, drag]
+    package static let all: [FeatureDescriptor] = [
+        power, update, logs, itemTransfer, clipboard, drop, drag, displayScale,
+    ]
 
     package static func lookup(_ feature: FeatureID) -> FeatureDescriptor? {
         all.first { $0.feature == feature }

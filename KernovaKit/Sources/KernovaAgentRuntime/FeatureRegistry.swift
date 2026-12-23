@@ -19,17 +19,30 @@ public struct PeerFeatureRegistry: Sendable {
     var update: (any UpdateInstaller)?
     /// Serves and lands items.
     var items: ItemAdapters?
+    /// Applies the host's display scale.
+    var displayScale: DisplayScaleSupport
 
     /// Creates a registry.
     public init(
         power: (any PowerAdapter)? = nil, logs: LogForwarding? = nil, update: (any UpdateInstaller)? = nil,
-        items: ItemAdapters? = nil
+        items: ItemAdapters? = nil,
+        displayScale: DisplayScaleSupport = .absent(.notImplemented, debugDetail: "no adapter registered")
     ) {
         self.power = power
         self.logs = logs
         self.update = update
         self.items = items
+        self.displayScale = displayScale
     }
+}
+
+/// How a shell serves DISPLAY_SCALE.
+public enum DisplayScaleSupport: Sendable {
+    /// Applies each scale the host states. `apply` returns at once; anything that waits runs on its own queue,
+    /// which carries out the scales in the order they came.
+    case served(apply: @Sendable (UInt32) -> Void)
+    /// Why this peer has none.
+    case absent(AbsenceReason, debugDetail: String)
 }
 
 /// The adapters that move items' bytes, and the features that offer items over them: the source serves this

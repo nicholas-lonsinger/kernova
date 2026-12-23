@@ -105,11 +105,12 @@ extension HostConfiguration: EndpointConfiguration {
     }
 }
 
-/// A host endpoint's power, logs and update machines, and the feature table the hub last heard.
+/// A host endpoint's power, logs, update and display-scale machines, and the feature table the hub last heard.
 package struct HostMachines: RoleMachines {
     package var power: PowerRequester
     package var logs = LogReceiver()
     package var update: UpdateServer
+    package var displayScale = DisplayScaleAdvertiser()
     private var lastStatus: FeatureStatusTable?
 
     /// The machines of a connection just accepted.

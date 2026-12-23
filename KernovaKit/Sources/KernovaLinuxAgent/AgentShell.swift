@@ -101,8 +101,8 @@ enum AgentShell {
     /// Runs the peer for `role`: reads its identity, then holds a connection to the host through
     /// `PeerAgentRuntime` for as long as logind gives it a session to serve, forwarding its own records
     /// when the host's policy turns LOGS on, and, as the session peer, landing what the host drops in the
-    /// user's download directory and showing it in the file manager, sharing a GNOME desktop's clipboard, and offering
-    /// the host the drags of files that start on it.
+    /// user's download directory and showing it in the file manager, sharing a GNOME desktop's clipboard, offering
+    /// the host the drags of files that start on it, and setting the desktop's scale to the one the host states.
     private static func runPeer(_ role: PeerRole, label: String) -> Never {
         // First, so every record the process makes reaches the ring, the start notice included.
         let logs = LogForwarding()
@@ -146,7 +146,7 @@ enum AgentShell {
         let runtime = PeerAgentRuntime(
             claim: claim, state: nil, logs: logs, update: update,
             items: role == .sessionPeer ? sessionItems(environment, clipboard: clipboard, drag: drag) : nil,
-            dialer: dialer,
+            displayScale: GNOMEDisplayScale.support(role: role, environment: environment), dialer: dialer,
             scheduler: SystemScheduler(), logger: logger,
             handlers: PeerAgentRuntime.Handlers(
                 event: { event in
@@ -202,6 +202,11 @@ enum AgentShell {
             })
     }
 
+    /// Whether `environment`'s `XDG_CURRENT_DESKTOP` names a GNOME desktop.
+    static func isGNOME(_ environment: [String: String]) -> Bool {
+        (environment["XDG_CURRENT_DESKTOP"] ?? "").split(separator: ":").contains("GNOME")
+    }
+
     /// The X11 display of the GNOME desktop `environment` names, which CLIPBOARD and DRAG connect to; nil elsewhere,
     /// which leaves both absent, and a record says why.
     private static func gnomeDisplay(_ environment: [String: String]) -> X11Display? {
@@ -212,7 +217,7 @@ enum AgentShell {
         let desktops = environment["XDG_CURRENT_DESKTOP"] ?? ""
         // KWin and wlroots refuse an unfocused X11 client a Wayland application's copy, which Mutter serves it
         // (docs/research/2026-12-06-linux-background-clipboard.md).
-        guard desktops.split(separator: ":").contains("GNOME") else {
+        guard isGNOME(environment) else {
             return unavailable("XDG_CURRENT_DESKTOP '\(desktops)' names no GNOME desktop")
         }
         guard let display = environment["DISPLAY"], !display.isEmpty else { return unavailable("DISPLAY is not set") }

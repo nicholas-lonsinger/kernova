@@ -27,6 +27,8 @@ public struct PeerConfiguration: Sendable {
     /// What this side serves of item transfer, clipboard, drop and drag. A system peer advertises the last
     /// three absent `NOT_SERVED_BY_ROLE` whatever this says.
     public var items = ItemFeatureAvailability.notImplemented
+    /// Whether this shell applies the host's display scale.
+    public var displayScale: Availability<NoParams> = .absent(.notImplemented, debugDetail: "")
     #if DEBUG
     /// Changes the connection's configuration once the endpoint has built it.
     package var tweakForTesting: @Sendable (inout ConnectionConfiguration) -> Void = { _ in }
@@ -67,7 +69,7 @@ public enum PeerInput: Sendable, Equatable {
     case itemCommand(ItemCommand)
 }
 
-/// What a peer endpoint asks of its power adapter, log ring and installer.
+/// What a peer endpoint asks of its power adapter, log ring, installer and display.
 package enum PeerRoleEffect: Sendable, Equatable {
     /// For the power adapter.
     case power(PowerEffect)
@@ -75,6 +77,8 @@ package enum PeerRoleEffect: Sendable, Equatable {
     case logs(LogEffect)
     /// For the installer.
     case update(UpdateEffect)
+    /// Draw this many display pixels per point of the UI.
+    case applyDisplayScale(UInt32)
 }
 
 /// What a peer endpoint tells the shell's UI and the dial schedule.
@@ -103,11 +107,13 @@ extension PeerConfiguration: EndpointConfiguration {
     }
 }
 
-/// A peer endpoint's power, logs and update machines, and the features that offer items it last said are usable.
+/// A peer endpoint's power, logs, update and display-scale machines, and the features that offer items it last said
+/// are usable.
 package struct PeerMachines: RoleMachines {
     package var power: PowerResponder
     package var logs: LogForwarder
     package var update: UpdateClient
+    package var displayScale: DisplayScaleReceiver
     /// The features that offer items `.itemFeatureUsable` last said are usable.
     private var usableItemFeatures: Set<FeatureID> = []
 
@@ -118,6 +124,7 @@ package struct PeerMachines: RoleMachines {
         logs = LogForwarder(availability: configuration.logs)
         update = UpdateClient(
             availability: configuration.update, ownHash: configuration.claim.payloadHash, generation: generation)
+        displayScale = DisplayScaleReceiver(availability: configuration.displayScale)
     }
 
     /// The host's policy and its offer coalesce.
