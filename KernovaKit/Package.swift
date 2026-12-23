@@ -248,13 +248,15 @@ var targets: [Target] = [
         ],
         swiftSettings: sharedSwiftSettings
     ),
-    // A guest's X11 CLIPBOARD as a `PlatformClipboard`, over a client of the X11 wire protocol of its own. Its
-    // sources, like `KernovaClipboardItems`', compile only for Darwin and Linux.
+    // A guest's X11 selections, over a client of the X11 wire protocol of its own: CLIPBOARD as a
+    // `PlatformClipboard`, and `XdndSelection` as the drags the guest agent offers. Its sources, like
+    // `KernovaClipboardItems`', compile only for Darwin and Linux.
     .target(
         name: "KernovaX11Clipboard",
         dependencies: [
             "KernovaClipboardItems", "KernovaPlatformPOSIX", "KernovaAgentRuntime", "KernovaAgentCore", "KernovaWire",
             "KernovaLogging", "KernovaStaging", "KernovaSynchronization", "KernovaFileTree", "CKernovaShims",
+            "KernovaItemTransfer", "KernovaTransferProgress",
             .product(name: "DequeModule", package: "swift-collections"),
         ],
         swiftSettings: sharedSwiftSettings
@@ -427,7 +429,10 @@ var targets: [Target] = [
     // Its suites, like the target they test, compile only for Darwin and Linux.
     .testTarget(
         name: "KernovaX11ClipboardTests",
-        dependencies: ["KernovaX11Clipboard", "KernovaClipboardItems", "KernovaStaging", "KernovaWire"],
+        dependencies: [
+            "KernovaX11Clipboard", "KernovaClipboardItems", "KernovaStaging", "KernovaWire", "KernovaAgentCore",
+            "KernovaAgentRuntime", "KernovaTransferProgress", "KernovaPortableTestSupport",
+        ],
         swiftSettings: sharedSwiftSettings
     ),
     // Its suites, like the target they test, compile only for Darwin and Linux.

@@ -7,9 +7,18 @@ import Foundation
 
 import DequeModule
 
-/// CLIPBOARD as one X11 client holds it: a value only ``handle(_:)`` moves, fed the server's packets in the order the
-/// server sent them and this client's calls, giving back the requests to send in the order given and what the calls
-/// and packets came to.
+/// Which selection a client holds.
+public enum X11Selection: Hashable, Sendable {
+    /// `CLIPBOARD`.
+    case clipboard
+    /// `XdndSelection`, which holds a drag in progress: held, to this client, only while the window manager's client
+    /// owns it, and by nothing while another client does.
+    case drag
+}
+
+/// One selection as one X11 client holds it: a value only ``handle(_:)`` moves, fed the server's packets in the order
+/// the server sent them and this client's calls, giving back the requests to send in the order given and what the
+/// calls and packets came to.
 ///
 /// ``generation`` moves once per replacement another client makes, and once per own write, which ``ownGeneration``
 /// names; who held the selection at ``Input/start`` moves nothing. A read waits while an owner change is unresolved. A
@@ -112,8 +121,10 @@ public struct X11SelectionEngine: Hashable, Sendable {
         /// The selection moved on from the holder before its owner answered: another owner took it, the owner gave
         /// it up, or this client wrote, the serve asked while that change was still resolving included.
         case movedOn
-        /// The holder does not list the target, or its owner refused it.
-        case unavailable
+        /// The holder does not list the target, so its owner was not asked.
+        case notListed
+        /// The owner answered that it does not convert the selection to the target.
+        case refused
         /// The owner answered with a property longer than one read takes.
         case readFailed
     }
@@ -321,6 +332,9 @@ public struct X11SelectionEngine: Hashable, Sendable {
             case owner(write: Int, expected: X11Window?)
             /// The `GetProperty` of the conversion into `requestor`.
             case property(requestor: X11Window)
+            /// The `GetProperty` of the root window naming a window of the window manager's, whose client must own
+            /// the drag selection for `resolution` to ask its owner anything.
+            case windowManager(Resolution)
             /// The `InternAtom` of the next of ``properties``.
             case interned
             /// The `GetSelectionOwner` behind every request given before ``Input/close``.
@@ -346,6 +360,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
     }
 
     private let deadlines: Deadlines
+    /// The selection held.
+    private let selection: X11Atom
 
     private static let ownerChangeMask: UInt32 = 0b111
     private static let propertyChangeMask: UInt32 = 0x0040_0000
@@ -401,10 +417,11 @@ public struct X11SelectionEngine: Hashable, Sendable {
     /// its other client does from here on.
     private var pastClosingDeadline: Bool { closing != nil && closingAge >= deadlines.closingTicks }
 
-    /// An engine over the connection `setup` describes, whose maximum request is at least
+    /// An engine holding `selection` over the connection `setup` describes, whose maximum request is at least
     /// ``leastMaximumRequestBytes``.
-    public init(setup: X11Setup, deadlines: Deadlines = .standard) {
+    public init(setup: X11Setup, selection: X11Selection, deadlines: Deadlines = .standard) {
         self.setup = setup
+        self.selection = setup.atoms.atom(of: selection)
         self.deadlines = deadlines
         sent = setup.requestsSent
         properties = [setup.atoms.property]
@@ -538,6 +555,11 @@ public struct X11SelectionEngine: Hashable, Sendable {
                     return fail("a malformed GetProperty reply", &outputs)
                 }
                 read(value, of: requestor, &outputs)
+            case .windowManager(let resolution):
+                guard let value = X11Wire.property(reply) else {
+                    return fail("a malformed GetProperty reply", &outputs)
+                }
+                checked(resolution, against: value, &outputs)
             case .interned:
                 guard let property = X11Wire.internedAtom(reply), property != .none else {
                     return fail("a malformed InternAtom reply", &outputs)
@@ -564,7 +586,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
             let sequence = unwrap(sequence)
             settle(through: sequence)
             switch event {
-            case .ownerChanged(let owner, let selection, let timestamp) where selection == setup.atoms.clipboard:
+            case .ownerChanged(let owner, let changed, let timestamp) where changed == selection:
                 ownerChanged(owner, timestamp, &outputs)
             case .selectionRequest(let request):
                 answer(request, &outputs)
@@ -595,10 +617,10 @@ public struct X11SelectionEngine: Hashable, Sendable {
         send(.createWindow(control, parent: setup.root, eventMask: 0), nil, &outputs)
         send(
             .xfixesSelectSelectionInput(
-                xfixes: setup.xfixes, window: control, selection: setup.atoms.clipboard, eventMask: Self.ownerChangeMask
+                xfixes: setup.xfixes, window: control, selection: selection, eventMask: Self.ownerChangeMask
             ),
             nil, &outputs)
-        send(.getSelectionOwner(setup.atoms.clipboard), .owner(write: 0, expected: nil), &outputs)
+        send(.getSelectionOwner(selection), .owner(write: 0, expected: nil), &outputs)
     }
 
     private mutating func ownerChanged(_ owner: X11Window, _ time: UInt32, _ outputs: inout [Output]) {
@@ -619,7 +641,30 @@ public struct X11SelectionEngine: Hashable, Sendable {
         }
         let resolution = Resolution(owner: owner, time: time, stamp: changes, initial: initial)
         self.resolution = resolution
-        convert(setup.atoms.targets, time: time, for: .targets(resolution), &outputs)
+        guard selection == setup.atoms.dragSelection else { return askTargets(of: resolution, &outputs) }
+        // Read for each drag: a connect can start Xwayland before the window manager has set it.
+        send(
+            .getProperty(setup.root, property: setup.atoms.supportingWMCheck, delete: false, longLength: 1),
+            .windowManager(resolution), &outputs)
+    }
+
+    private mutating func askTargets(of resolution: Resolution, _ outputs: inout [Output]) {
+        convert(setup.atoms.targets, time: resolution.time, for: .targets(resolution), &outputs)
+    }
+
+    /// The root window's `_NET_SUPPORTING_WM_CHECK` came for `resolution`: its owner is asked what it offers when it
+    /// is the client that created the window named, and holds nothing for this client otherwise.
+    private mutating func checked(
+        _ resolution: Resolution, against value: X11PropertyValue, _ outputs: inout [Output]
+    ) {
+        guard self.resolution == resolution else { return }
+        // Two resources are one client's exactly when their ids agree outside the server's resource-id mask.
+        let isWindowManagers =
+            value.type == .window && value.format == 32 && value.value.count == 4
+            && (word(value.value, at: 0) ^ resolution.owner.rawValue) & ~setup.resourceMask == 0
+        guard !isWindowManagers else { return askTargets(of: resolution, &outputs) }
+        self.resolution = nil
+        if resolution.initial { settle(.nothing, &outputs) } else { replace(with: .nothing, &outputs) }
     }
 
     private mutating func resolved(_ resolution: Resolution, targets: [X11Atom], _ outputs: inout [Output]) {
@@ -739,7 +784,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
 
     private mutating func sendBarrier(_ outputs: inout [Output]) {
         closing = .barrierSent
-        send(.getSelectionOwner(setup.atoms.clipboard), .barrier, &outputs)
+        send(.getSelectionOwner(selection), .barrier, &outputs)
     }
 
     /// Outputs ``Output/closed`` once no transfer is in flight — no answer streams, and no live conversion is left for
@@ -809,8 +854,8 @@ public struct X11SelectionEngine: Hashable, Sendable {
     /// Sets the owner to `owner` at `time`, confirmed by the `GetSelectionOwner` behind it; then destroys every
     /// window that owned before.
     private mutating func own(_ owner: X11Window, time: UInt32, confirming write: Int, _ outputs: inout [Output]) {
-        send(.setSelectionOwner(owner, selection: setup.atoms.clipboard, time: time), nil, &outputs)
-        send(.getSelectionOwner(setup.atoms.clipboard), .owner(write: write, expected: owner), &outputs)
+        send(.setSelectionOwner(owner, selection: selection, time: time), nil, &outputs)
+        send(.getSelectionOwner(selection), .owner(write: write, expected: owner), &outputs)
         owning = owner == .none ? nil : owner
         for window in retiring where window != owner { destroy(window, &outputs) }
         retiring = []
@@ -841,7 +886,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
             conversions[index].stage = .converting
             send(
                 .convertSelection(
-                    requestor: conversions[index].requestor, selection: setup.atoms.clipboard, target: target,
+                    requestor: conversions[index].requestor, selection: selection, target: target,
                     property: property, time: time),
                 nil, &outputs)
         }
@@ -893,7 +938,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
                 resolved(resolution, targets: [], &outputs)
             case .targets: break
             case .size(let read, let holder, _): outputs.append(.readEnded(id: read, .holds(holder, [])))
-            case .serve(let id, _, _): outputs.append(.serveEnded(id: id, .unavailable))
+            case .serve(let id, _, _): outputs.append(.serveEnded(id: id, .refused))
             case .abandoned: break
             }
             return finishClose(&outputs)
@@ -1139,7 +1184,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         guard standing == .others(holder), resolution == nil else {
             return outputs.append(.serveEnded(id: id, .movedOn))
         }
-        guard holder.targets.contains(target) else { return outputs.append(.serveEnded(id: id, .unavailable)) }
+        guard holder.targets.contains(target) else { return outputs.append(.serveEnded(id: id, .notListed)) }
         convert(target, time: holder.time, for: .serve(id: id, ceiling: ceiling, taken: 0), &outputs)
     }
 
@@ -1151,7 +1196,7 @@ public struct X11SelectionEngine: Hashable, Sendable {
         let destination = Destination(requestor: request.requestor, property: property)
         let replaced = answers.removeValue(forKey: destination)
         defer { if replaced?.isStreaming == true { finishClose(&outputs) } }
-        guard request.selection == setup.atoms.clipboard, case .publication(let publication) = standing,
+        guard request.selection == selection, case .publication(let publication) = standing,
             publication.window == request.owner, let time = publication.time
         else { return refuse(request, &outputs) }
         if request.target == setup.atoms.targets {

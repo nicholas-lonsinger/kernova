@@ -271,7 +271,7 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         case .linux:
             [
                 .body(
-                    "Clipboard sharing and drag and drop need the Kernova session agent installed for the user logged in to the desktop at the guest's screen; the system service alone doesn't share the clipboard or take drops. Log forwarding needs either one. Kernova offers to install or update them from the Virtual Machine menu."
+                    "Clipboard sharing and drag and drop need the Kernova session agent installed for the user logged in to the desktop at the guest's screen; the system service alone doesn't share the clipboard or handle drag and drop. Log forwarding needs either one. Kernova offers to install or update them from the Virtual Machine menu."
                 )
             ]
         }
@@ -310,9 +310,17 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         case .linux:
             [
                 .body(
-                    "Lets you drag files and folders from this Mac onto the virtual machine's display. They go to the Downloads folder of the user logged in to the desktop at the guest's screen, or to their home folder if no Downloads folder is set for them."
+                    "Lets you drag files and folders between this Mac and the virtual machine's display. Files dropped on the display go to the Downloads folder of the user logged in to the desktop at the guest's screen, or to their home folder if no Downloads folder is set for them; files dragged out of it are copied where you drop them."
                 ),
-                .body("Needs the session agent installed for that user; the system service alone doesn't take drops."),
+                .body(
+                    "Dragging out needs a GNOME desktop and an app running on Wayland, as Files does; a drag from an app running under X11 stays in the virtual machine. A file dragged well past the display's edge can't be dropped back in the virtual machine; start the drag again."
+                ),
+                .body(
+                    "Needs the session agent installed for that user; the system service alone doesn't handle drag and drop."
+                ),
+                .body(
+                    "In a Wayland session, drag and drop starts the guest's X11 compatibility server, Xwayland, if it isn't already running, and it keeps running until that user logs out, even after drag and drop is turned off."
+                ),
             ]
         }
     }

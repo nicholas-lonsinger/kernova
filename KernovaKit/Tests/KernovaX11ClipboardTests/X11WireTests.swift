@@ -79,7 +79,8 @@ struct X11WireTests {
         var engine = X11SelectionEngine(
             setup: X11Setup(
                 root: X11Window(0x3C5), resourceBase: 0x00E0_0000, resourceMask: 0x001F_FFFF,
-                maximumRequestBytes: 16_777_212, xfixes: 138, atoms: atoms, requestsSent: 30))
+                maximumRequestBytes: 16_777_212, xfixes: 138, atoms: atoms, requestsSent: 30),
+            selection: .clipboard)
         // CreateWindow, SelectSelectionInput and GetSelectionOwner are requests 31 to 33; nothing owns CLIPBOARD.
         _ = engine.handle(.start)
         _ = engine.handle(.packet(.reply(sequence: 33, reply([0x01, 0x00, 0x21, 0x00]))))

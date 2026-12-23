@@ -106,7 +106,7 @@ struct DragDeliveryTests {
     /// One report of a hostile peer's, on a take of a drag of a promise and a plain file.
     enum Word: CaseIterable {
         case countOfTwo, countOfNone, item, itemWithNoFile, targeted, name, nameWithAPath, nameAlikeTheFile, named,
-            size, armed
+            size, armed, awaitingCancel, cancelled
     }
 
     /// The drag the sweep's listing lists.
@@ -126,10 +126,16 @@ struct DragDeliveryTests {
         var nameAlikeTheFile = false
         var named = false
         var sizes = 0
+        /// A catcher's step arrived.
+        var catcher = false
+        var awaitingCancel = false
+        var cancelled = false
         /// The reports the host owes so far.
         var reports: [DragTakeReport] = []
 
         var listed: Bool { received == 2 }
+        /// Whether a STEP_NAMED or a name of its naming may arrive.
+        var mayName: Bool { listed && !named && (cancelled || !awaitingCancel) }
 
         /// The stand after `word`, or the code the host resets the take with. Worked by hand from the
         /// grammar: order breaks STREAM_PROTOCOL_ERROR, content MALFORMED_MESSAGE.
@@ -149,17 +155,18 @@ struct DragDeliveryTests {
                 guard let received, received < 2 else { return .resets(.streamProtocolError) }
                 return .resets(.malformedMessage)
             case .targeted:
-                guard listed else { return .resets(.streamProtocolError) }
+                guard listed, !awaitingCancel else { return .resets(.streamProtocolError) }
+                next.catcher = true
                 next.reports.append(.targeted)
             case .name, .nameAlikeTheFile:
-                guard listed, !named, names < 1 else { return .resets(.streamProtocolError) }
+                guard mayName, names < 1 else { return .resets(.streamProtocolError) }
                 next.names += 1
                 next.nameAlikeTheFile = word == .nameAlikeTheFile
             case .nameWithAPath:
-                guard listed, !named, names < 1 else { return .resets(.streamProtocolError) }
+                guard mayName, names < 1 else { return .resets(.streamProtocolError) }
                 return .resets(.malformedMessage)
             case .named:
-                guard listed, !named else { return .resets(.streamProtocolError) }
+                guard mayName else { return .resets(.streamProtocolError) }
                 guard names == 1, !nameAlikeTheFile else { return .resets(.malformedMessage) }
                 next.named = true
                 next.reports.append(.named([Data("IMG.heic".utf8)]))
@@ -167,7 +174,17 @@ struct DragDeliveryTests {
                 guard named, sizes < 2 else { return .resets(.streamProtocolError) }
                 next.sizes += 1
             case .armed:
+                guard !awaitingCancel else { return .resets(.streamProtocolError) }
+                next.catcher = true
                 next.reports.append(.armed)
+            case .awaitingCancel:
+                guard listed, !catcher, !awaitingCancel else { return .resets(.streamProtocolError) }
+                next.awaitingCancel = true
+                next.reports.append(.awaitingCancel)
+            case .cancelled:
+                guard awaitingCancel, !cancelled else { return .resets(.streamProtocolError) }
+                next.cancelled = true
+                next.reports.append(.cancelled)
             }
             return .takes(next)
         }
@@ -187,6 +204,8 @@ struct DragDeliveryTests {
         case .named: report(id, .step(.named))
         case .size: report(id, .size(7))
         case .armed: report(id, .step(.armed))
+        case .awaitingCancel: report(id, .step(.awaitingCancel))
+        case .cancelled: report(id, .step(.cancelled))
         }
     }
 

@@ -53,17 +53,23 @@ public enum DragTakeReport: Sendable, Equatable {
     /// The delivering drop called the drag's promises in: the name each took, one per promised item of the
     /// taken offer, in its order, which serves each promise from then on; each one path component. The host
     /// reports only names that pass ``DragItems/checkedNames(_:of:)``, and resets the take
-    /// `MALFORMED_MESSAGE` for any others.
+    /// `MALFORMED_MESSAGE` for any others. After `.cancelled` no drop follows, and the peer names the promises it
+    /// called in itself, none for a drag without any.
     case named([Data])
+    /// The peer has no catcher and has listed the drag: the host cancels the guest's drag by pressing Escape in
+    /// the guest, and releases nothing before `.cancelled`. Once, after `.listed`, in place of a catcher's steps.
+    case awaitingCancel
+    /// The peer observed the guest's drag to be over: a release now drops nothing. Once, after `.awaitingCancel`.
+    case cancelled
 }
 
 /// What the peer's owner says on a take: a step, which the take goes on after, or how it ended.
 public enum DragTakeAnswer: Sendable, Equatable {
     /// A step of the hand-off.
     case report(DragTakeReport)
-    /// The drag ended on the catcher. After `.report(.named)`, the drop delivered it, and `sizes` sizes each
-    /// item of the taken offer, promised ones included, in its order, 0 where unknown; nil when the drop
-    /// delivered nothing, and only then before `.report(.named)`. The taken offer stays open until the host
+    /// The drag ended on the catcher, or `.cancelled`. After `.report(.named)`, the drag is delivered, and
+    /// `sizes` sizes each item of the taken offer, promised ones included, in its order, 0 where unknown; nil when
+    /// nothing was delivered, and only then before `.report(.named)`. The taken offer stays open until the host
     /// releases it.
     case caught(sizes: [UInt64]?)
     /// The drag ended in the guest, its catcher stood down.
@@ -72,7 +78,7 @@ public enum DragTakeAnswer: Sendable, Equatable {
     case refused(WireError)
 }
 
-/// What a delivering drop delivered of a drag, by the index of each item in the taken offer.
+/// What a take delivered of a drag, by the index of each item in the taken offer.
 public struct DragDelivery: Sendable, Equatable {
     /// The name each promised item took once called in.
     public var names: [Int: Data]
@@ -88,7 +94,7 @@ public struct DragDelivery: Sendable, Equatable {
 
 /// How a take the host opened ended.
 public enum DragTakeResult: Sendable, Equatable {
-    /// The drag ended on the catcher; `delivery` is what a delivering drop delivered, which passed
+    /// The drag ended on the catcher, or `.cancelled`; `delivery` is what the take delivered, which passed
     /// ``DragItems/checkedNames(_:of:)`` and sized every item within ``DragItems/maxTotalEstimate``, or nil
     /// when it delivered nothing or sized another count of items. The taken offer stays open until this side
     /// releases it.
@@ -296,7 +302,8 @@ struct DropOffers: Sendable {
 ///
 /// The peer's reports carry the drag's listing, its promises' names and its items' sizes one fact per MESSAGE, in
 /// the order `DragTakeReport`'s schema gives. The host holds each report to where its take stands, and the
-/// listing to the taken offer's budget, resetting the take on the first that breaks either.
+/// listing to the taken offer's budget, resetting the take on the first that breaks either; the peer's own side
+/// holds what its owner answers to the same order.
 struct DragOffers: Sendable {
     /// DRAG.
     static let feature = FeatureID.drag
@@ -311,9 +318,20 @@ struct DragOffers: Sendable {
             case listed(count: Int)
         }
 
+        /// Which hand-off the take's steps are on: a catcher's, or the guest's drag cancelled.
+        enum HandOff: Sendable {
+            /// No step of either has passed.
+            case undeclared
+            case catcher
+            /// `AWAITING_CANCEL` passed, and `CANCELLED` has not.
+            case awaitingCancel
+            case cancelled
+        }
+
         var id: DragTakeID
         var token: Data
         var listing = Listing.unlisted
+        var handOff = HandOff.undeclared
         /// Host: the index of each promised item listed.
         var promised: [Int] = []
         /// Host: the promises' names that arrived, in order.
@@ -323,6 +341,37 @@ struct DragOffers: Sendable {
         /// Host: the items' sizes that arrived, in order, and their sum.
         var sizes: [UInt64] = []
         var sizeTotal: UInt64 = 0
+
+        /// Puts the take on a catcher's hand-off for one of its steps, returning whether it may take one.
+        mutating func stepOnCatcher() -> Bool {
+            switch handOff {
+            case .undeclared, .catcher:
+                handOff = .catcher
+                return true
+            case .awaitingCancel, .cancelled:
+                return false
+            }
+        }
+
+        /// Takes `AWAITING_CANCEL`, returning whether the take may: once, after the listing, on no catcher.
+        mutating func awaitCancel() -> Bool {
+            guard case .listed = listing, handOff == .undeclared else { return false }
+            handOff = .awaitingCancel
+            return true
+        }
+
+        /// Takes `CANCELLED`, returning whether the take may: once, after `AWAITING_CANCEL`.
+        mutating func cancelDrag() -> Bool {
+            guard handOff == .awaitingCancel else { return false }
+            handOff = .cancelled
+            return true
+        }
+
+        /// Whether `STEP_NAMED` may pass: once, after the listing, and not while a cancel is awaited.
+        var mayName: Bool {
+            guard case .listed = listing else { return false }
+            return !named && handOff != .awaitingCancel
+        }
     }
 
     /// A take's messages its stream has not taken yet and the END that waits behind them: a stream holds one
@@ -428,20 +477,32 @@ struct DragOffers: Sendable {
             guard case .listed = asked[index].listing else {
                 return connection.misuse("a TARGETED before the drag's items are listed")
             }
-            send([Self.report(.step(.targeted))], on: stream, &connection)
+            catcherStep(.targeted, at: index, &connection)
         case .report(.named(let names)):
-            guard case .listed = asked[index].listing, !asked[index].named, names.allSatisfy(PathComponent.isValid)
-            else { return connection.misuse("a STEP_NAMED before the listing, after another, or of a non-file name") }
+            guard asked[index].mayName, names.allSatisfy(PathComponent.isValid) else {
+                return connection.misuse(
+                    "a STEP_NAMED before the listing or the CANCELLED, after another, or of a non-file name")
+            }
             asked[index].named = true
             send(names.map { Self.report(.promiseName($0)) } + [Self.report(.step(.named))], on: stream, &connection)
         case .report(.armed):
-            send([Self.report(.step(.armed))], on: stream, &connection)
+            catcherStep(.armed, at: index, &connection)
         case .report(.delivering):
-            send([Self.report(.step(.delivering))], on: stream, &connection)
+            catcherStep(.delivering, at: index, &connection)
         case .report(.deliverRefused):
-            send([Self.report(.step(.deliverRefused))], on: stream, &connection)
+            catcherStep(.deliverRefused, at: index, &connection)
         case .report(.stoodDown):
-            send([Self.report(.step(.stoodDown))], on: stream, &connection)
+            catcherStep(.stoodDown, at: index, &connection)
+        case .report(.awaitingCancel):
+            guard asked[index].awaitCancel() else {
+                return connection.misuse("an AWAITING_CANCEL before the listing, after another, or with a catcher")
+            }
+            send([Self.report(.step(.awaitingCancel))], on: stream, &connection)
+        case .report(.cancelled):
+            guard asked[index].cancelDrag() else {
+                return connection.misuse("a CANCELLED with no AWAITING_CANCEL before it")
+            }
+            send([Self.report(.step(.cancelled))], on: stream, &connection)
         case .caught(let sizes):
             if let sizes {
                 guard asked[index].named, case .listed(let count) = asked[index].listing, sizes.count == count else {
@@ -458,6 +519,16 @@ struct DragOffers: Sendable {
             asked.remove(at: index)
             refuse(stream, error, &connection)
         }
+    }
+
+    /// Peer: says `step`, one of a catcher's, on the asked take at `index`.
+    private mutating func catcherStep(
+        _ step: Kernova_V2_DragTakeReport.Step, at index: Int, _ connection: inout Connection
+    ) {
+        guard asked[index].stepOnCatcher() else {
+            return connection.misuse("a catcher's step on a take with none")
+        }
+        send([Self.report(.step(step))], on: asked[index].id.stream, &connection)
     }
 
     /// Peer: lists `offered`, the drag's items, on the asked take at `index`, giving them to its offer; a take
@@ -612,8 +683,7 @@ struct DragOffers: Sendable {
     /// Host: a promise's name arrived on the take at `index`.
     private mutating func named(_ name: Data, at index: Int, _ connection: inout Connection) {
         let stream = opened[index].id.stream
-        guard case .listed = opened[index].listing, !opened[index].named,
-            opened[index].names.count < opened[index].promised.count
+        guard opened[index].mayName, opened[index].names.count < opened[index].promised.count
         else { return resetTake(stream, Self.disorder("a promise_name outside the drag's naming"), &connection) }
         guard PathComponent.isValid(name) else {
             return resetTake(
@@ -647,12 +717,26 @@ struct DragOffers: Sendable {
                 return resetTake(
                     take.id.stream, Self.disorder("a TARGETED before the drag's items are listed"), &connection)
             }
-            events.append(.report(take.id, .targeted))
-        case .named:
-            guard case .listed = take.listing, !take.named else {
+            catcherReported(.targeted, at: index, &connection)
+        case .awaitingCancel:
+            guard opened[index].awaitCancel() else {
                 return resetTake(
-                    take.id.stream, Self.disorder("a STEP_NAMED before the drag's listing, or after another"),
+                    take.id.stream,
+                    Self.disorder("an AWAITING_CANCEL before the listing, after another, or with a catcher"),
                     &connection)
+            }
+            events.append(.report(take.id, .awaitingCancel))
+        case .cancelled:
+            guard opened[index].cancelDrag() else {
+                return resetTake(
+                    take.id.stream, Self.disorder("a CANCELLED with no AWAITING_CANCEL before it"), &connection)
+            }
+            events.append(.report(take.id, .cancelled))
+        case .named:
+            guard take.mayName else {
+                return resetTake(
+                    take.id.stream,
+                    Self.disorder("a STEP_NAMED before the listing or the CANCELLED, or after another"), &connection)
             }
             guard let carried = items.offers.remoteOffer(take.token).flatMap({ DragItems.carried($0.items) }),
                 DragItems.checkedNames(take.names, of: carried.map(\.representation)) != nil
@@ -664,12 +748,21 @@ struct DragOffers: Sendable {
             }
             opened[index].named = true
             events.append(.report(take.id, .named(take.names)))
-        case .armed: events.append(.report(take.id, .armed))
-        case .delivering: events.append(.report(take.id, .delivering))
-        case .deliverRefused: events.append(.report(take.id, .deliverRefused))
-        case .stoodDown: events.append(.report(take.id, .stoodDown))
+        case .armed: catcherReported(.armed, at: index, &connection)
+        case .delivering: catcherReported(.delivering, at: index, &connection)
+        case .deliverRefused: catcherReported(.deliverRefused, at: index, &connection)
+        case .stoodDown: catcherReported(.stoodDown, at: index, &connection)
         case .unspecified, .UNRECOGNIZED: break
         }
+    }
+
+    /// Host: `report`, a catcher's step, arrived on the take at `index`.
+    private mutating func catcherReported(_ report: DragTakeReport, at index: Int, _ connection: inout Connection) {
+        let id = opened[index].id
+        guard opened[index].stepOnCatcher() else {
+            return resetTake(id.stream, Self.disorder("a catcher's step on a take with none"), &connection)
+        }
+        events.append(.report(id, report))
     }
 
     /// A report out of the take's order.

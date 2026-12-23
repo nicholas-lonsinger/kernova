@@ -39,7 +39,9 @@ struct VMInstanceDragOutTests {
         func injectNudge(_ nudge: GuestDragNudge) {}
         func injectDrag(at point: CGPoint) {}
         func returnToExitPoint() {}
+        func injectCancel() {}
         func injectRelease() {}
+        func injectReleaseKeepingPress() {}
         func beginHostSession(carrying take: any GuestDragTaking) -> Bool { false }
         func resumeTracking() {}
     }

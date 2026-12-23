@@ -6,20 +6,24 @@ import Virtualization
 /// The VM's screen, which takes a guest drag over when the pointer leaves it
 /// holding the press.
 ///
-/// A press that began here and is dragged outside asks the host to take the
-/// guest's drag over — on every outside drag event, so an offer that lands after
-/// the pointer left still takes over. From then until the take settles, no
+/// A press that began here and is dragged clear of the display
+/// (``departureMargin``) asks the host to take the guest's drag over — on every
+/// drag event there, so an offer that lands after the pointer left still takes
+/// over. From then until the take settles, no
 /// physical drag or mouse-up reaches the guest: each is withheld and drives the
 /// take, and the guest sees only what the take injects. A take that fails, or
 /// one the pointer comes back inside the display before the Mac session
 /// begins, hands the rest of the press back, looking again for a drag to take;
 /// once a session carries it, the take drives the guest pointer until it
-/// releases.
+/// releases. A guest with no catcher has its drag cancelled by Escape, and its
+/// button released, before the session begins.
 ///
 /// `VZVirtualMachineView` receives a press as ordinary `mouseDown`/
 /// `mouseDragged`/`mouseUp` calls and runs no tracking loop of its own, and a
 /// constructed event handed to them reaches the guest: observed on a macOS 27.2
-/// host with a macOS 26.6.2 guest (2026-10-14), not documented —
+/// host with a macOS 26.6.2 guest (2026-10-14), and, for constructed key events
+/// too, the app neither active nor its window key, on a macOS 27.3 host with
+/// Ubuntu 26.04.1 and Fedora 45 guests (2026-12-21); not documented —
 /// `VZVirtualMachineView.h` says nothing about constructed events.
 @MainActor
 class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
@@ -62,6 +66,11 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
     /// fire.
     private static let nudgeInset: CGFloat = 8
 
+    /// How far past the display's edges a drag goes before it is taken over: a
+    /// drag meant for something at the guest's edge often crosses it, and a
+    /// guest with no catcher loses the drag once it is taken.
+    private static let departureMargin: CGFloat = 24
+
     private static let logger = KernovaLogger(
         subsystem: "app.kernova", category: "VMDisplayMachineView")
 
@@ -80,7 +89,7 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
     override func mouseDragged(with event: NSEvent) {
         switch press {
         case .tracking:
-            guard !isOverDisplay(event), let take = transferHost()?.takeGuestDrag(display: self)
+            guard isClearOfDisplay(event), let take = transferHost()?.takeGuestDrag(display: self)
             else { return forwardPhysical(event) }
             // Withheld from here: the guest's pointer stays where the last
             // forwarded event put it until the take moves it.
@@ -139,6 +148,12 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
             && (bounds.minY...bounds.maxY).contains(point.y)
     }
 
+    /// Whether `event` lies farther than ``departureMargin`` past the display.
+    private func isClearOfDisplay(_ event: NSEvent) -> Bool {
+        let point = convert(event.locationInWindow, from: nil)
+        return !bounds.insetBy(dx: -Self.departureMargin, dy: -Self.departureMargin).contains(point)
+    }
+
     // MARK: - GuestDragDisplay
 
     func injectNudge(_ nudge: GuestDragNudge) {
@@ -155,8 +170,18 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
         inject(.leftMouseDragged, at: exitPoint)
     }
 
+    func injectCancel() {
+        guard let down = makeEscape(.keyDown), let up = makeEscape(.keyUp) else { return }
+        super.keyDown(with: down)
+        super.keyUp(with: up)
+    }
+
     func injectRelease() {
         press = .idle
+        injectReleaseKeepingPress()
+    }
+
+    func injectReleaseKeepingPress() {
         inject(.leftMouseUp, at: guestPointer)
     }
 
@@ -233,6 +258,19 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
                 x: base.x + (bounds.midX >= base.x ? 1 : -1),
                 y: base.y + (bounds.midY >= base.y ? 1 : -1))
         }
+    }
+
+    private func makeEscape(_ type: NSEvent.EventType) -> NSEvent? {
+        let escape = "\u{1b}"
+        let event = NSEvent.keyEvent(
+            with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window?.windowNumber ?? 0, context: nil, characters: escape,
+            charactersIgnoringModifiers: escape, isARepeat: false, keyCode: 53)
+        if event == nil {
+            Self.logger.log(.fault, "Could not construct a \(type.rawValue, privacy: .public) key event")
+            assertionFailure("NSEvent.keyEvent returned nil for Escape")
+        }
+        return event
     }
 
     private func makeEvent(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent? {
