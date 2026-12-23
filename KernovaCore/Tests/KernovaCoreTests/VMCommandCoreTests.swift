@@ -82,7 +82,7 @@ struct VMCommandCoreTests {
             let recovery = NetworkAttachmentCoordinator(
                 vmName: instance.name, device: device, interfaces: MockBridgedInterfaceProvider(),
                 linkObserver: MockNetworkLinkObserver(), vmnetNetworks: device.vmnetNetworks,
-                entitlements: .unentitled, retryDelays: [], clock: TestEngineClock(),
+                entitlements: .unentitled, clock: TestEngineClock(),
                 isEligible: { [weak instance] in instance?.reconcilesNetworkAttachment ?? false },
                 choice: { [weak instance] in instance?.configuration.networkChoice },
                 onAttachmentChange: { _ in })
