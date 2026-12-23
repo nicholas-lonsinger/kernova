@@ -52,6 +52,7 @@ struct KernovaScriptingDefinitionTests {
             "pause": "virtual machine", "resume": "virtual machine", "suspend": "virtual machine",
             "reveal": "virtual machine", "revert to": "snapshot", "cancel guest setup": "virtual machine",
             "cancel restart": "virtual machine", "cancel copy": "virtual machine", "change": "setting",
+            "reconnect network": "virtual machine",
             "attach": "USB accessory", "detach": "USB accessory",
         ]
         #expect(Set(try values("command", "name", in: suite)) == Set(addressed.keys).union(["import"]))

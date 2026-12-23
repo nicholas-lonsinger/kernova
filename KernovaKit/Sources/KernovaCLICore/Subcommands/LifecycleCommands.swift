@@ -394,6 +394,38 @@ extension KernovaCommand {
         }
     }
 
+    /// `kernova reconnect-network <vm>` — try a running guest's network again.
+    struct ReconnectNetwork: VerbCommand {
+        /// What `kernova reconnect-network --help` says.
+        static let configuration = CommandConfiguration(
+            commandName: "reconnect-network",
+            abstract: "Have Kernova try a running virtual machine's network again.",
+            discussion: "Tries the network the virtual machine is set to use at once, with a fresh "
+                + "series of attempts, as Reconnect in its Network settings does, and returns without "
+                + "waiting for it to connect. `kernova info` says whether it is connected, and "
+                + "`kernova ip --wait` waits until Kernova has seen the guest use an address. One "
+                + "already connected to that network stays as it is. A virtual machine that is not "
+                + "running refuses, a paused one included: Kernova tries its network again as it "
+                + "resumes. So does one whose network mode is None.")
+
+        /// Which virtual machine, by name or identifier.
+        @Argument(help: "The virtual machine's name or identifier.", completion: CompletionSource.vm)
+        var vm: String
+
+        /// The options every subcommand carries.
+        @OptionGroup var options: GlobalOptions
+
+        /// The request this command line stands for.
+        func verb() throws -> VMCommandRequest.Verb {
+            .reconnectNetwork(try SelectorParsing.selector(from: vm, forcingID: options.id))
+        }
+
+        /// Asks for the reconnect.
+        func run() throws {
+            try perform()
+        }
+    }
+
     /// `kernova cancel-setup <vm>` — interrupt the guest setup a first start
     /// began.
     struct CancelSetup: VerbCommand {

@@ -567,7 +567,7 @@ final class VMSettingsNetworkPanelViewController: NSViewController, VMSettingsPa
     }
 
     @objc private func reconnectTapped() {
-        instance.reconnectNetwork()
+        viewModel.reconnectNetwork(instance)
     }
 
     @objc private func generateMACAddressTapped() {

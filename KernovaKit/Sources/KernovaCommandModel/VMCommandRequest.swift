@@ -10,7 +10,7 @@ public struct VMCommandRequest: Codable, Sendable, Hashable {
     /// What this build speaks. A peer answering a different number is talking
     /// about a different vocabulary, so the mismatch is refused rather than
     /// negotiated.
-    public static let currentProtocolVersion = 30
+    public static let currentProtocolVersion = 31
 
     /// The vocabulary this request is written in.
     public var protocolVersion: Int
@@ -77,6 +77,9 @@ public struct VMCommandRequest: Codable, Sendable, Hashable {
         /// Withdraws the restart owed to the end of the VM's live session,
         /// sending its guest nothing.
         case cancelRestart(VMSelector, consent: Consent)
+        /// Has Kernova try the network the VM's configuration names now,
+        /// answering without waiting for it to attach.
+        case reconnectNetwork(VMSelector)
         /// `action` on every VM in `group`, asking nothing: a VM whose own verb
         /// would ask a question is passed by and reported. `timeout` is each
         /// member's own verb's, for an action that
@@ -158,6 +161,7 @@ public struct VMCommandRequest: Codable, Sendable, Hashable {
             case .suspend: .suspend
             case .restart: .restart
             case .cancelRestart: .cancelRestart
+            case .reconnectNetwork: .reconnectNetwork
             case .groupAction(let action, _, _): action.verb
             case .open: .open
             case .reveal: .reveal

@@ -175,6 +175,9 @@ package struct VMCommandEnvelopeRouter {
         case .cancelRestart(let selector, let consent):
             try commands.cancelRestart(selector, consent: consent)
             return .ok
+        case .reconnectNetwork(let selector):
+            try commands.reconnectNetwork(selector)
+            return .ok
         case .groupAction(let action, let group, let timeout):
             return .groupAction(
                 try await commands.groupAction(action, on: group, timeout: timeout, catchingUp: true))
@@ -280,7 +283,8 @@ extension VMCommandRequest.Verb {
         case .list, .groups, .info, .ipAddress, .snapshots, .snapshotSizes, .sharedDirectories,
             .storageDisks, .usbAccessories, .availableUSBAccessories, .usbPairings, .networks,
             .wait, .configurationKeys, .configuration,
-            .start, .cancelGuestSetup, .stop, .pause, .resume, .suspend, .restart, .cancelRestart, .groupAction,
+            .start, .cancelGuestSetup, .stop, .pause, .resume, .suspend, .restart, .cancelRestart,
+            .reconnectNetwork, .groupAction,
             .open, .reveal, .showInFinder,
             .takeSnapshot, .revertToSnapshot, .deleteSnapshot, .renameSnapshot, .setSnapshotNotes,
             .clone, .delete, .importVM, .cancelPreparing, .quit:

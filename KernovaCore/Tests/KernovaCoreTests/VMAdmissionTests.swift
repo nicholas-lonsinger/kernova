@@ -78,7 +78,7 @@ struct VMAdmissionTests {
     /// invalid state, `R` removed, `U` USB passthrough unavailable, `C` an
     /// identity conflict, `H` an accessory another attach holds, `T` refused
     /// by the app's termination, `O` refused as held by another copy, `S`
-    /// taken only by a stopped VM, `E` an Ephemeral baseline that can't be read,
+    /// taken only by a stopped VM, `N` no network device, `E` an Ephemeral baseline that can't be read,
     /// `L` a symbolic link in the bundle, `W` waiting out a return to the
     /// Ephemeral baseline.
     private static func code(_ decision: VMAdmission.Decision, held: VMOperationKind?) -> Character {
@@ -101,6 +101,7 @@ struct VMAdmissionTests {
         case .refuse(.stopRequestInFlight): "G"
         // Raised by the catalog alone, never by admission.
         case .refuse(.guestPaused): "?"
+        case .refuse(.noNetworkDevice): "N"
         // No fact here moves the bundle's directory.
         case .refuse(.bundleNotAtItsPath): "?"
         }

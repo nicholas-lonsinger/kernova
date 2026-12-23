@@ -21,6 +21,9 @@ package enum VMAdmission {
         /// Withdraw the restarts owed to the live session's end, sending the
         /// guest nothing (``VMActivity/cancelRestart()``).
         case cancelRestart
+        /// Have attachment recovery try the live network device's network now
+        /// (``VMActivity/reconnectNetwork()``).
+        case reconnectNetwork
         /// Drop the VM from the library.
         case evict
         case affordance(VMAffordance)
@@ -88,6 +91,9 @@ package enum VMAdmission {
         /// ``VMCapabilityCatalog`` for Stop Anyway, only where the VM
         /// would otherwise admit it, so a surface reads it as applicable.
         case guestPaused
+        /// The VM is configured with no network device, so there is nothing to
+        /// reconnect whatever state it is in.
+        case noNetworkDevice
         /// The directory at the VM's bundle path is no longer the one the VM
         /// was read from (``VMBundle/isAtItsPath``), and the request would
         /// write into the bundle (``VMAdmission/writesBundle(_:lifecycle:)``).
@@ -105,6 +111,7 @@ package enum VMAdmission {
                 (.heldByAnotherCopy, .heldByAnotherCopy),
                 (.ephemeralBaselineUnreadable, .ephemeralBaselineUnreadable),
                 (.stopRequestInFlight, .stopRequestInFlight), (.guestPaused, .guestPaused),
+                (.noNetworkDevice, .noNetworkDevice),
                 (.bundleNotAtItsPath, .bundleNotAtItsPath):
                 true
             case (.identityConflict(let l), .identityConflict(let r)):
@@ -209,8 +216,8 @@ package enum VMAdmission {
     /// Whether admitting `request` on a VM whose lifecycle is `lifecycle` can
     /// write into the VM's bundle: everything but asking a live guest to
     /// stop, pausing it, resuming it from a pause, force-stopping it,
-    /// cancelling an operation or a restart, dropping the VM from the
-    /// library, and every affordance but the guest-agent installer disk, whose
+    /// cancelling an operation or a restart, reconnecting its network,
+    /// dropping the VM from the library, and every affordance but the guest-agent installer disk, whose
     /// mount writes the configuration and a copy of the disk into the bundle.
     /// An affordance that records a preference, as a pop out does, records it
     /// through an edit of its own, decided apart.
@@ -231,7 +238,7 @@ package enum VMAdmission {
             if case .resuming = kind { return false }
             if case .forceStopping = kind { return false }
             return true
-        case .sessionAction, .cancel, .cancelRestart, .evict:
+        case .sessionAction, .cancel, .cancelRestart, .reconnectNetwork, .evict:
             return false
         }
     }
@@ -264,7 +271,7 @@ package enum VMAdmission {
                 && owesMediaReconcile(lifecycle)
         case .affordance(.guestAgentDisk):
             return owesMediaReconcile(lifecycle)
-        case .sessionAction, .cancel, .cancelRestart, .evict, .affordance:
+        case .sessionAction, .cancel, .cancelRestart, .reconnectNetwork, .evict, .affordance:
             return false
         }
     }
@@ -373,7 +380,7 @@ package enum VMAdmission {
             return resumeWork(settled).operationKind
         case .operation(let kind):
             return kind
-        case .edit, .sessionAction, .cancel, .cancelRestart, .evict, .affordance:
+        case .edit, .sessionAction, .cancel, .cancelRestart, .reconnectNetwork, .evict, .affordance:
             return nil
         }
     }
@@ -490,6 +497,9 @@ package enum VMAdmission {
             return .refuse(.invalidState)
         case .cancelRestart:
             return decideCancelRestart(restartPending: lifecycle.restartPending, stopPendingUnder: nil)
+        case .reconnectNetwork:
+            guard facts.networkEnabled else { return .refuse(.noNetworkDevice) }
+            return settled == .live(.executing) ? .admit : .refuse(.invalidState)
         case .evict:
             return settled.isAtRest ? .admit : .refuse(.invalidState)
         case .affordance(let affordance):
@@ -623,6 +633,12 @@ package enum VMAdmission {
             return decideCancelRestart(
                 restartPending: lifecycle.restartPending,
                 stopPendingUnder: lifecycle.pendingStop != nil ? holder : nil)
+        case .reconnectNetwork:
+            // Recovery acts while the guest runs, whatever holds the VM.
+            if lifecycle.guestRuns {
+                return decideSettled(
+                    request, posture: posture, settled: .live(.executing), lifecycle: lifecycle, facts: facts)
+            }
         case .start, .resume, .operation, .evict, .affordance:
             break
         }
@@ -802,6 +818,7 @@ extension VMAdmission.Refusal {
         case .symbolicLinkInBundle: "its bundle holds a symbolic link"
         case .stopRequestInFlight: "a request to shut its guest down is still being sent"
         case .guestPaused: "its guest is paused"
+        case .noNetworkDevice: "it has no network device"
         case .bundleNotAtItsPath: "the bundle it was read from is no longer at its path"
         }
     }

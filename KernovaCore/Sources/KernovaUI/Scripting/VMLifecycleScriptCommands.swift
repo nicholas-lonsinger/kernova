@@ -368,6 +368,14 @@ final class VMCancelRestartScriptCommand: VMScriptCommand {
     }
 }
 
+/// `reconnect network virtual machine …`
+@objc(VMReconnectNetworkScriptCommand)
+final class VMReconnectNetworkScriptCommand: VMScriptCommand {
+    override func run(_ gateway: VMScriptingGateway, on selectors: [VMSelector]) async throws {
+        try await gateway.reconnectNetwork(selectors)
+    }
+}
+
 /// `pause virtual machine …`
 @objc(VMPauseScriptCommand)
 final class VMPauseScriptCommand: VMScriptCommand {

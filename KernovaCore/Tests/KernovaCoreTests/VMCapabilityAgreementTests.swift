@@ -52,8 +52,11 @@ struct VMCapabilityAgreementTests {
     }
 
     /// Two shares, so a share removal the sweep calls keeps one and is a live
-    /// swap wherever the VM takes one.
-    private static func twoShares(_ config: inout VMConfiguration) {
+    /// swap wherever the VM takes one, and a network to reconnect that is not
+    /// the one the sweep switches to.
+    private static func sweptConfiguration(_ config: inout VMConfiguration) {
+        config.networkEnabled = true
+        config.networkMode = .hostOnly
         config.sharedDirectories = [
             SharedDirectory(path: "/Users/Shared/one"), SharedDirectory(path: "/Users/Shared/two"),
         ]
@@ -81,6 +84,7 @@ struct VMCapabilityAgreementTests {
             try await core.stop(vm, disposition: .anyway, consent: .none, timeout: nil)
         case .restart: try await core.restart(vm, disposition: .graceful, timeout: 1, consent: .none)
         case .cancelRestart: try core.cancelRestart(vm, consent: .none)
+        case .reconnectNetwork: try core.reconnectNetwork(vm)
         case .pause: try await core.pause(vm)
         case .resume: try await core.resume(vm, consent: .none)
         case .suspend: try await core.suspend(vm)
@@ -183,7 +187,7 @@ struct VMCapabilityAgreementTests {
                 let snapshot = VMSnapshot(name: "Kept", macAddress: nil)
                 let instance = RegisteredVMInstanceFixture.register(
                     name: "Agreeing", lifecycle: .stopped, guestOS: guestOS, snapshots: [snapshot],
-                    library: harness.library, preferences: preferences, mutate: Self.twoShares)
+                    library: harness.library, preferences: preferences, mutate: Self.sweptConfiguration)
                 harness.storage.files.setSnapshotConfiguration(
                     instance.configuration, id: snapshot.id, at: instance.bundleURL)
                 // The slot the operation started from is a file, as every

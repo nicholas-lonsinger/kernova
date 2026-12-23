@@ -24,6 +24,9 @@ package enum VMCapability: CaseIterable, Hashable {
     /// Withdraw the restarts owed to the live session's end, sending the
     /// guest nothing (``VMCommandCore/cancelRestart(_:consent:)``).
     case cancelRestart
+    /// Try the running guest's network again
+    /// (``VMCommandCore/reconnectNetwork(_:)``).
+    case reconnectNetwork
     /// Terminate the guest — Force Stop, and the stop half of Force Restart,
     /// which is offered wherever Force Stop is.
     case forceStop
@@ -112,6 +115,7 @@ package enum VMCapability: CaseIterable, Hashable {
         case .stop, .forceStop, .stopAnyway, .discardSavedState: .stop
         case .restart: .restart
         case .cancelRestart: .cancelRestart
+        case .reconnectNetwork: .reconnectNetwork
         case .pause: .pause
         case .resume: .resume
         case .suspend: .suspend
@@ -162,9 +166,8 @@ package enum VMCapability: CaseIterable, Hashable {
         case .rename: .rename
         case .editTags, .editPresentation: .hostPresentation
         case .info, .ipAddress, .snapshots, .start, .startInRecovery, .cancelGuestSetup, .stop,
-            .restart, .cancelRestart, .forceStop, .stopAnyway, .discardSavedState, .pause, .resume,
-            .suspend, .open,
-            .reveal,
+            .restart, .cancelRestart, .reconnectNetwork, .forceStop, .stopAnyway, .discardSavedState,
+            .pause, .resume, .suspend, .open, .reveal,
             .takeSnapshot, .revertToSnapshot, .deleteSnapshot, .createStorageDisk,
             .trashStorageDisk, .createRemovableMedia, .editUSBAccessories, .clone, .delete,
             .showInFinder, .togglePopOut, .toggleFullscreen, .copyGuestClipboardToMac,
@@ -194,6 +197,8 @@ package enum VMCapability: CaseIterable, Hashable {
             return instance.lifecycle.guestIsPaused ? .resume : .sessionAction(.requestStop)
         case .cancelRestart:
             return .cancelRestart
+        case .reconnectNetwork:
+            return .reconnectNetwork
         case .stopAnyway:
             // Only an agent runs it: a macOS guest's agent installed "For
             // everyone", connected.

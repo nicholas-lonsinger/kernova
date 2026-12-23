@@ -22,7 +22,7 @@ public struct KernovaCommand: ParsableCommand {
         subcommands: [
             List.self, Groups.self, Info.self, IP.self,
             Start.self, Stop.self, Suspend.self, Pause.self, Resume.self, Restart.self,
-            CancelRestart.self, CancelSetup.self,
+            CancelRestart.self, CancelSetup.self, ReconnectNetwork.self,
             Open.self, Reveal.self,
             Wait.self,
             Snapshot.self,

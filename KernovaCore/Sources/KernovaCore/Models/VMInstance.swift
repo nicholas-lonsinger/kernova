@@ -452,16 +452,11 @@ package final class VMInstance {
     }
 
     /// Whether attachment recovery acts on a trigger now — its coordinator's
-    /// eligibility, and so whether Reconnect would do anything: while the
+    /// eligibility, and what admission takes a Reconnect by: while the
     /// guest runs (``VMLifecycle/guestRuns``). Every edge where that turns
     /// true reconciles (``guestBeganRunning()``), so a trigger dropped
     /// meanwhile is answered then.
     package var reconcilesNetworkAttachment: Bool { lifecycle.guestRuns }
-
-    /// Has attachment recovery try the network the user chose now.
-    package func reconnectNetwork() {
-        networkAttachmentCoordinator?.reconnect()
-    }
 
     // MARK: - Bundle Layout
 

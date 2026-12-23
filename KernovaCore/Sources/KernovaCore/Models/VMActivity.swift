@@ -197,6 +197,14 @@ package final class VMActivity {
         withdrawContinuations(of: live, .cancelled)
     }
 
+    /// Reconnect: has the live session's attachment recovery try the network
+    /// the user chose now, with a fresh series of attempts. Returns once
+    /// recovery has taken the request, whatever becomes of the attach.
+    func reconnectNetwork() throws {
+        try requireAdmitted(.reconnectNetwork)
+        sessionContext?.networkAttachmentCoordinator?.reconnect()
+    }
+
     /// The continuations owed to sessions that are no longer live, in arrival
     /// order.
     private var continuationsDue: [VMFollowUp] {

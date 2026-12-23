@@ -1273,6 +1273,26 @@ extension VMCommandCore {
         }
     }
 
+    // MARK: - Network
+
+    /// Has the running VM's attachment recovery try the network the user
+    /// chose now, with a fresh series of attempts
+    /// (``VMActivity/reconnectNetwork()``). Returns once that is asked,
+    /// promising nothing of the attach; a device already on that network
+    /// stays as it is.
+    ///
+    /// Refused unless the guest runs with no stop pending: recovery acts on
+    /// no other, and tries by itself as a paused guest resumes.
+    package func reconnectNetwork(_ selector: VMSelector) throws {
+        let instance = try resolve(selector)
+        do {
+            try instance.activity.reconnectNetwork()
+            logger.log(.notice, "Network reconnect asked for '\(instance.name, privacy: .public)'")
+        } catch let refusal as VMAdmissionRefusal {
+            throw admissionRefusal(refusal.refusal, on: instance, verb: .reconnectNetwork)
+        }
+    }
+
     /// Refuses a restart `disposition` the VM does not take now, in the words
     /// of the stop it would take — before anything else is asked, so nobody
     /// answers a question for a restart that is then refused.

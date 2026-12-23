@@ -379,6 +379,12 @@ package final class VMCommandCore {
             .busy(vm: summary(instance), operation: "asking its guest to shut down")
         case .guestPaused:
             pausedStopRefusal(instance)
+        case .noNetworkDevice:
+            .stepRequired(
+                StepRequirement(
+                    message:
+                        "\u{201C}\(instance.name)\u{201D} has no network to reconnect: its network mode is None, which can be changed only while it is stopped."
+                ))
         case .ephemeralBaselineUnreadable:
             .unreadableConfigFile(verb: verb ?? .start, message: Self.ephemeralBaselineUnreadableMessage)
         case .symbolicLinkInBundle(let link):

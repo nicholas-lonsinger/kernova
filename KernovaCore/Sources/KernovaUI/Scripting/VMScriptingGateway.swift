@@ -660,6 +660,13 @@ final class VMScriptingGateway {
         }
     }
 
+    /// Has Kernova try each VM's network now.
+    func reconnectNetwork(_ selectors: [VMSelector]) async throws {
+        try await perform(.reconnectNetwork, on: selectors) {
+            try self.commands.reconnectNetwork($0)
+        }
+    }
+
     func pause(_ selectors: [VMSelector]) async throws {
         try await perform(.pause, on: selectors) {
             try await self.commands.pause($0)

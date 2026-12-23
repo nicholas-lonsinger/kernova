@@ -164,6 +164,12 @@ struct CLIVerbWireTests {
         #expect(anyway.sent == [.resume(.idOrName("Alpha"), consent: .all)])
     }
 
+    @Test("reconnect-network crosses as the verb that tries the network again")
+    func reconnectNetworkSendsItsVerb() async throws {
+        let exchanged = try await CLIWire.exchange(["reconnect-network", "Alpha"], answering: accepted)
+        #expect(exchanged.sent == [.reconnectNetwork(.idOrName("Alpha"))])
+    }
+
     @Test("restart crosses with the deadline bounding its shutdown half")
     func restartSendsItsDeadline() async throws {
         let bare = try await CLIWire.exchange(["restart", "Alpha"], answering: accepted)
