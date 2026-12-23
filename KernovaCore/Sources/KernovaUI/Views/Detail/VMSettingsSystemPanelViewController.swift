@@ -91,6 +91,8 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
     /// Says the next cold start sizes the display, while the display is sized
     /// to the window at startup and no save file stands in the way.
     private var displayResolutionCaption: GroupedFormStateNote?
+    /// Says why the HiDPI switch is disabled while the display follows its window.
+    private var displayHiDPINote: GroupedFormStateNote?
     /// Set while the user has explicitly chosen Custom, so the popup doesn't
     /// snap back to a preset the current size happens to match.
     private var displayResolutionIsCustom = false
@@ -196,6 +198,11 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
         displayHiDPISwitch = makeGroupedFormSwitch(target: self, action: #selector(displayHiDPIToggled))
         displayAutoResizeSwitch = makeGroupedFormSwitch(target: self, action: #selector(displayAutoResizeToggled))
 
+        let hiDPINote = GroupedFormStateNote(
+            Self.displayHiDPIFollowsWindowNote,
+            shownWhen: { [weak self] in self?.instance.configuration.displayFollowsWindow ?? false })
+        displayHiDPINote = hiDPINote
+
         let rows: [NSView] = [
             // Not `lockable`: the flag lives on the display view, so
             // it is legal to flip while the VM runs.
@@ -218,10 +225,12 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
                 displayResolutionPopUp),
             lockRegistry.lockable(makeGroupedFormCardRow("Width", control: displayWidthField), displayWidthField),
             lockRegistry.lockable(makeGroupedFormCardRow("Height", control: displayHeightField), displayHeightField),
-            lockRegistry.lockable(
-                makeGroupedFormCardRow(
-                    "HiDPI (Retina)", control: displayHiDPISwitch,
-                    info: Self.displayHiDPIInfo(isMacOS: isMacOS)), displayHiDPISwitch),
+            GroupedFormNotedRow(
+                lockRegistry.lockable(
+                    makeGroupedFormCardRow(
+                        "HiDPI (Retina)", control: displayHiDPISwitch,
+                        info: Self.displayHiDPIInfo(isMacOS: isMacOS)), displayHiDPISwitch),
+                notes: [hiDPINote]),
         ]
         // A save file keeps the next start a resume at the saved size
         // (`applyMatchWindowBootResolution` leaves it alone), so the note
@@ -245,28 +254,45 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
     /// fields are disabled.
     static let displayNextColdStartNote = "The next cold start sizes the display to fit its window."
 
+    /// The note under the HiDPI row while the display follows its window,
+    /// saying why the switch is disabled.
+    static let displayHiDPIFollowsWindowNote =
+        "Doesn\u{2019}t apply while the display resizes with its window: it takes your screen\u{2019}s pixel density."
+
     /// Info copy for the auto-resize row, whose consequences differ by guest OS.
     private static func displayAutoResizeInfo(isMacOS: Bool) -> [InfoPopoverParagraph] {
         if isMacOS {
             return [
                 .body(
                     "Lets the guest change its own resolution to match the window as you resize it, instead of scaling the boot resolution. Requires macOS 14 or later in the guest — earlier guests keep the resolution set at startup and scale it to fit."
-                )
+                ),
+                .body(
+                    "The display then takes your screen\u{2019}s pixel density, whatever HiDPI (Retina) is set to."
+                ),
             ]
         }
         return [
             .body(
-                "Lets the guest change its own resolution to match the window as you resize it. A scale chosen in GNOME\u{2019}s display settings can be lost when that happens; with the Kernova guest agent, HiDPI sets the scale instead."
-            )
+                "Lets the guest change its own resolution to match the window as you resize it. The display then takes your screen\u{2019}s pixel density, whatever HiDPI (Retina) is set to."
+            ),
+            .body(
+                "A guest running GNOME with the Kernova guest agent scales its interface to match the next time the display changes size or the guest starts. In any other guest, set the scale in the guest."
+            ),
+            .body(
+                "A scale chosen in GNOME\u{2019}s display settings can be lost when the resolution changes."
+            ),
         ]
     }
 
     private static func displayHiDPIInfo(isMacOS: Bool) -> [InfoPopoverParagraph] {
+        let keepsItsSize = InfoPopoverParagraph.body(
+            "Applies to a display that keeps its size, not one that resizes with its window.")
         let fittedToWindow = InfoPopoverParagraph.body(
-            "While the display is sized to fit the window, it fills the window at your screen's Retina scale instead of 1×."
+            "While the display is sized to fit the window at startup, it fills the window at your screen\u{2019}s Retina scale instead of 1×."
         )
         if isMacOS {
             return [
+                keepsItsSize,
                 .body(
                     "Doubles the pixel count and raises the reported pixel density, so the guest renders Retina-sharp at the size above: it boots at twice the width and height shown."
                 ),
@@ -274,6 +300,7 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
             ]
         }
         return [
+            keepsItsSize,
             .body("Doubles the pixel count: the guest boots at twice the width and height shown."),
             fittedToWindow,
             .body(
@@ -494,14 +521,15 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
         }
 
         // Match mode computes the size at start, so the size controls are inert
-        // (disabled, not hidden). HiDPI stays live — it picks the scale that
-        // computation runs at.
+        // (disabled, not hidden).
         let manualEnabled = !isReadOnly && !config.displaySizesToWindow
         for control in [displayResolutionPopUp, displayWidthField, displayHeightField] as [NSControl] {
             applyGroupedFormRowEnabled(manualEnabled, control: control)
         }
+        applyGroupedFormRowEnabled(!isReadOnly && !config.displayFollowsWindow, control: displayHiDPISwitch)
 
         displayResolutionCaption?.refresh()
+        displayHiDPINote?.refresh()
     }
 
     private func refreshAudio() {

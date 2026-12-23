@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import KernovaAgentCore
 import KernovaCommandModel
 import KernovaPasteboard
 import KernovaTestSupport
@@ -360,6 +361,32 @@ struct VMLibraryViewModelTests {
         #expect(measured.isEmpty)
         #expect(virtService.configurationAtStart?.displayWidth == 1920)
         #expect(virtService.configurationAtStart?.displayHeight == 1200)
+    }
+
+    @Test(
+        "With HiDPI off, a display that follows its window boots and scales at the screen's density",
+        arguments: [true, false])
+    func aFollowingDisplayTakesTheScreensDensity(sizesToWindow: Bool) async throws {
+        let (viewModel, _, _, virtService, _) = makeViewModel()
+        viewModel.displayBootSurface = { _ in Self.retinaSurface }
+        let instance = makeMatchWindowInstance(in: viewModel.library, guestOS: .linux) {
+            $0.displayHiDPI = false
+            $0.displayAutoResizes = true
+            $0.displaySizesToWindow = sizesToWindow
+            $0.displayResolution = DisplayBootSizing.Resolution(
+                width: 1920, height: 1200, ppi: DisplayBootSizing.standardPixelsPerInch)
+        }
+
+        await viewModel.start(instance)
+        // A chosen size boots as chosen; the framework resizes it at attach.
+        let booted = try #require(virtService.configurationAtStart)
+        #expect(booted.displayWidth == (sizesToWindow ? 2800 : 1920))
+        #expect(booted.displayHeight == (sizesToWindow ? 1760 : 1200))
+
+        instance.beginSessionContextForTesting()
+        instance.displayFollowsView(at: 2)
+        let policy = instance.agentHubPolicy(for: instance.configuration)
+        #expect(DisplayScalePolicyValue(policy)?.scale == 2)
     }
 
     // MARK: - Error Handling
