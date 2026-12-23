@@ -1,6 +1,6 @@
 {
   "device" : "VirtualMac2,1",
-  "generatedAt" : "2026-12-22",
+  "generatedAt" : "2026-12-23",
   "images" : [
     {
       "build" : "26C91",
@@ -81,7 +81,7 @@
       "build" : "25F84",
       "lastModified" : "Thu, 25 Jun 2026 14:41:06 GMT",
       "sizeBytes" : 19769902281,
-      "snapshot" : "20260703055158",
+      "snapshot" : "20260703050121",
       "source" : "apple-archived",
       "url" : "https://updates.cdn-apple.com/2026SpringFCS/fullrestores/140-24263/B95838F0-6815-4F0B-A039-156526C081AD/UniversalMac_26.5.2_25F84_Restore.ipsw",
       "version" : "26.5.2"
@@ -271,7 +271,7 @@
       "build" : "24B91",
       "lastModified" : "Fri, 15 Nov 2024 21:24:38 GMT",
       "sizeBytes" : 15755042223,
-      "snapshot" : "20241119234816",
+      "snapshot" : "20241125031312",
       "source" : "apple-archived",
       "url" : "https://updates.cdn-apple.com/2024FallFCS/fullrestores/072-30094/44BD016F-6EE3-4EE5-8890-6F9AA008C537/UniversalMac_15.1.1_24B91_Restore.ipsw",
       "version" : "15.1.1"
