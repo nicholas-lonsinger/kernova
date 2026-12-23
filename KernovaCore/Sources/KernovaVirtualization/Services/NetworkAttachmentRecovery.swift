@@ -80,8 +80,8 @@ final class VZNetworkDeviceHandle: NetworkDeviceControlling {
             }
         case .vmnet(let selection):
             // Non-blocking: an unmaterialized network refuses the apply, and
-            // the coordinator materializes it off-main and reconciles when
-            // it's ready.
+            // the coordinator materializes it off-main and applies the plan
+            // again when it's ready.
             guard let network = vmnetNetworks.joinedNetworkIfMaterialized(for: selection) else { return false }
             // Built from the handle joined here: `joinedNetworkIfMaterialized`
             // joins, so fetching again on the queue would re-join a network

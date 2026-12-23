@@ -39,6 +39,7 @@ final class MockVmnetNetworkOperator: VmnetNetworkOperating {
         deinit {
             let address = UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque())
             operations.state.withLock { $0.released.append(address) }
+            operations.networkReleased.notify()
         }
     }
 
@@ -64,6 +65,9 @@ final class MockVmnetNetworkOperator: VmnetNetworkOperating {
     }
 
     let createEntered = AsyncGate()
+
+    /// Fires after each network joins ``releasedNetworks``.
+    let networkReleased = AsyncGate()
 
     /// Every kind a create was asked for, in call order.
     var createdKinds: [VmnetNetworkKind] { state.withLock { $0.createdKinds } }

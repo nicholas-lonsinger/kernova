@@ -10,6 +10,8 @@ final class MockNetworkDeviceControl: NetworkDeviceControlling {
     /// the framework's disconnect behavior.
     var plan: NetworkAttachmentPlan?
     private(set) var appliedPlans: [NetworkAttachmentPlan] = []
+    /// Whether the host provides no plan at all.
+    var refusesPlans = false
     /// The session view a vmnet plan joins its network through, refusing the
     /// plan while that network is not materialized — as the real handle does.
     let vmnetNetworks: VmnetSessionNetworks
@@ -25,6 +27,7 @@ final class MockNetworkDeviceControl: NetworkDeviceControlling {
     var currentPlan: NetworkAttachmentPlan? { plan }
 
     func apply(_ plan: NetworkAttachmentPlan) -> Bool {
+        guard !refusesPlans else { return false }
         if let selection = plan.vmnetSelection,
             vmnetNetworks.joinedNetworkIfMaterialized(for: selection) == nil
         {
