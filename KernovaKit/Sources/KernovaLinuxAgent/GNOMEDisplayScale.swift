@@ -21,10 +21,10 @@ import KernovaPlatformLinux
 import KernovaPlatformPOSIX
 import KernovaSynchronization
 
-/// The user's GNOME desktop's UI scale, set at two moments: on what is on the display now, through Mutter's
-/// `DisplayConfig`, and in what Mutter derives a new display mode's scale from, the `scaling-factor` GSettings key
-/// or, where that is unset, the display's reported size. Mutter takes a new key value up only at its next display
-/// reconfiguration (observed on GNOME 50.1 and 51.2, 2026-12-22).
+/// The user's GNOME desktop's UI scale: what is on the display now, asked of Mutter's `DisplayConfig`, and what Mutter
+/// gives a display mode it has no configuration for, the `scaling-factor` GSettings key. With the key unset such a mode,
+/// a login's first or a resize's, comes up at 1 and is corrected on screen; with only the key, Mutter takes the scale up
+/// at its next new mode (docs/research/2026-12-23-mutter-display-scale.md).
 final class GNOMEDisplayScale: Sendable {
     private static let logger = KernovaLogger(subsystem: "app.kernova.agent", category: "DisplayScale")
 
