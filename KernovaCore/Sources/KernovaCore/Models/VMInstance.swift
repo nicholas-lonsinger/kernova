@@ -271,7 +271,7 @@ package final class VMInstance {
     /// (``reachesGuestAgent``). The single read site for the UI and automation.
     package var agentPresentation: GuestAgentPresentation? {
         guard reachesGuestAgent else { return nil }
-        return GuestAgentPresentation(hub: agentHubSnapshot)
+        return GuestAgentPresentation(hub: agentHubSnapshot, guestOS: configuration.guestOS)
     }
 
     /// Whether this VM's session shows its guest's agents
@@ -372,9 +372,13 @@ package final class VMInstance {
 
     /// The policy the hub sends `configuration`'s agents: LOGS exactly when it
     /// forwards guest logs, CLIPBOARD exactly when it shares the clipboard, its
-    /// paste ceiling `maxPasteBytes` and whether passthrough runs, and DROP and
-    /// DRAG exactly when files move by drag and drop.
-    static func agentHubPolicy(for configuration: VMConfiguration, maxPasteBytes: Int) -> PolicySnapshot {
+    /// paste ceiling `maxPasteBytes` and whether passthrough runs, DROP and
+    /// DRAG exactly when files move by drag and drop, and DISPLAY SCALE always,
+    /// its scale following `followedBackingScale`
+    /// (``GuestDisplayScale/scale(for:followingViewAt:)``).
+    static func agentHubPolicy(
+        for configuration: VMConfiguration, maxPasteBytes: Int, followedBackingScale: CGFloat?
+    ) -> PolicySnapshot {
         PolicySnapshot([
             FeaturePolicyValue(feature: .logs, enabled: configuration.agentLogForwardingEnabled),
             ClipboardPolicyValue(
@@ -384,13 +388,19 @@ package final class VMInstance {
             .policy(enabled: configuration.clipboardSharingEnabled),
             FeaturePolicyValue(feature: .drop, enabled: configuration.dropFilesEnabled),
             FeaturePolicyValue(feature: .drag, enabled: configuration.dropFilesEnabled),
+            DisplayScalePolicyValue(
+                scale: GuestDisplayScale.scale(for: configuration, followingViewAt: followedBackingScale)
+            )
+            .policy,
         ])
     }
 
     /// The policy the hub sends this VM's agents under `configuration`, with the
-    /// app-wide paste ceiling.
+    /// app-wide paste ceiling and the view the session's display follows.
     func agentHubPolicy(for configuration: VMConfiguration) -> PolicySnapshot {
-        Self.agentHubPolicy(for: configuration, maxPasteBytes: preferences.clipboardMaxPasteBytes)
+        Self.agentHubPolicy(
+            for: configuration, maxPasteBytes: preferences.clipboardMaxPasteBytes,
+            followedBackingScale: sessionContext?.followedBackingScale)
     }
 
     /// DRAG's owner: the guest's drag offers, and their takes over this VM's
@@ -518,7 +528,9 @@ package final class VMInstance {
                 ?? HostConnectionRuntime(
                     claim: PeerClaim(role: .host, versionLabel: bundleProducts.hostVersion),
                     scheduler: SystemScheduler(), payloadSource: payloads, items: items, logger: hubLogger),
-            policy: Self.agentHubPolicy(for: bundle.configuration, maxPasteBytes: preferences.clipboardMaxPasteBytes),
+            policy: Self.agentHubPolicy(
+                for: bundle.configuration, maxPasteBytes: preferences.clipboardMaxPasteBytes,
+                followedBackingScale: nil),
             payloads: payloads, logger: hubLogger,
             itemEvents: { itemRouter.deliver($0) }, publishingOn: .main
         ) { snapshot in
@@ -1091,7 +1103,7 @@ package final class VMInstance {
     /// When `configuration` has the Mac's clipboard offered to the guest: at
     /// every copy while passthrough is effective, and otherwise only by the
     /// clipboard commands. The guest agent hears the same setting in
-    /// CLIPBOARD's policy (``agentHubPolicy(for:maxPasteBytes:)``).
+    /// CLIPBOARD's policy (``agentHubPolicy(for:maxPasteBytes:followedBackingScale:)``).
     static func clipboardOfferGate(for configuration: VMConfiguration) -> ClipboardOfferGate {
         configuration.clipboardPassthroughIsEffective ? .everyCopy : .onCommand
     }
@@ -1132,6 +1144,16 @@ package final class VMInstance {
             transport, policy: agentHubPolicy(for: configuration),
             republisher: GuestLogRepublisher(vmLabel: name), tag: context.agentAttachment)
         context.hasAgentTransport = true
+    }
+
+    // MARK: - Display Scale
+
+    /// The session's display is sized to a view whose backing scale factor is
+    /// `backingScale`: the agents are told the scale that follows from it.
+    package func displayFollowsView(at backingScale: CGFloat) {
+        guard let sessionContext, sessionContext.followedBackingScale != backingScale else { return }
+        sessionContext.followedBackingScale = backingScale
+        resendAgentPolicy()
     }
 
     // MARK: - Agent Policy

@@ -410,10 +410,7 @@ extension VMCommandCore {
             )
             return
         }
-        let hiDPI =
-            instance.configuration.guestOS.supportsDisplayDensity
-            && instance.configuration.displayHiDPI
-        let scale = hiDPI ? surface.backingScaleFactor : 1
+        let scale = instance.configuration.displayIsHiDPI ? surface.backingScaleFactor : 1
         let resolution = DisplayBootSizing.resolution(
             fittingPoints: surface.pointSize, backingScaleFactor: scale)
         switch library.updateConfiguration(permit, mutate: { $0.displayResolution = resolution }) {

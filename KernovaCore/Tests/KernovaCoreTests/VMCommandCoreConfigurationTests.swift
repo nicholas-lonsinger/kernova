@@ -42,7 +42,7 @@ struct VMCommandCoreConfigurationTests {
         makeInstance(in: harness, guestOS: .linux)
 
         let error = try await #require(throws: CommandError.self) {
-            _ = try await harness.core.configuration(.name("Alpha"), keys: ["display.hidpi"])
+            _ = try await harness.core.configuration(.name("Alpha"), keys: ["input.devices"])
         }
         guard case .unsupported = error else {
             Issue.record("expected unsupported, got \(error)")

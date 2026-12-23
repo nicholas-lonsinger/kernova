@@ -51,8 +51,8 @@ struct DisplayBootSizing: Sendable {
 
     /// The boot resolution filling `points` on a screen of `scale`.
     ///
-    /// Pass `scale` 1 for a guest whose scanout carries no density channel, so
-    /// points and pixels stay 1:1.
+    /// Pass `scale` 1 for a display that is not HiDPI, so points and pixels
+    /// stay 1:1.
     static func resolution(
         fittingPoints points: CGSize, backingScaleFactor scale: CGFloat
     ) -> Resolution {

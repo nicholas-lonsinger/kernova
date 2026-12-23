@@ -107,13 +107,11 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
     /// Ignored when a save file exists.
     package var displaySizesToWindow: Bool
 
-    /// The user's intent for guest display density: `true` boots Retina-sharp
-    /// (double the pixels at `DisplayBootSizing.hiDPIPixelsPerInch`), `false` at 1×.
+    /// The density the next window-sized boot takes: `true` for HiDPI (double
+    /// the pixels at `DisplayBootSizing.hiDPIPixelsPerInch`), `false` for 1×.
     ///
-    /// `displayWidth`/`displayHeight`/`displayPPI` stay the values VZ receives;
-    /// with `displaySizesToWindow` on they are the previous boot's computed
-    /// artifact and only this flag survives to the next one. Linux guests ignore
-    /// it — a virtio scanout carries no density.
+    /// Consulted only while `displaySizesToWindow` is on; read
+    /// ``displayIsHiDPI``.
     package var displayHiDPI: Bool
 
     /// Backs `VZVirtualMachineView.automaticallyReconfiguresDisplay`, letting the
@@ -772,7 +770,16 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
 
     /// Whether the stored resolution — what the VM boots at — reads as HiDPI.
     var displayResolutionIsHiDPI: Bool {
-        guestOS.supportsDisplayDensity && DisplayBootSizing.isHiDPI(ppi: displayPPI)
+        DisplayBootSizing.isHiDPI(ppi: displayPPI)
+    }
+
+    /// Whether the VM's next cold boot is HiDPI.
+    ///
+    /// While the display is sized to the window the stored resolution is the
+    /// last boot's artifact and ``displayHiDPI`` decides; at a fixed size the
+    /// stored resolution is what boots and decides.
+    package var displayIsHiDPI: Bool {
+        displaySizesToWindow ? displayHiDPI : displayResolutionIsHiDPI
     }
 
     /// The "looks like" size the UI states — half the stored pixel count while

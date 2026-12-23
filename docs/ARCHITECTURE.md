@@ -90,6 +90,8 @@ file and repairs one no read can take.
 `VMDetailRouterViewController` on `DetailRoute`. A live display is
 `VMDisplayBackingView`, fed only through `VMDisplayHandle`; it moves files both
 ways through the `VMDisplayTransferHosting` its host resolves (`VMInstance`).
+It reports the backing scale of the view the guest's display follows to
+`VMInstance`, whose agent policy carries the scale a guest draws at.
 
 ## Guest agents
 

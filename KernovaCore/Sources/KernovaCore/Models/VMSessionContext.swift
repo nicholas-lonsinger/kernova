@@ -41,6 +41,12 @@ package final class VMSessionContext {
     /// handler; it only binds a socket while started.
     @ObservationIgnored var serialSocketRelay: SerialSocketRelay?
 
+    // MARK: - Display
+
+    /// The backing scale of the view the display was last sized to; `nil`
+    /// while it is at its boot resolution.
+    @ObservationIgnored var followedBackingScale: CGFloat?
+
     // MARK: - Agent Transport
 
     /// The VM's agent hub, whose transport this session's teardown detaches.

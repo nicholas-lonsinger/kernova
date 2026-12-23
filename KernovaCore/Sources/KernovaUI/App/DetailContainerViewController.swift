@@ -199,6 +199,9 @@ final class DetailContainerViewController: NSViewController {
         backing.transferHost = { [weak viewModel] in
             viewModel?.instances.first(where: { $0.id == instanceID })
         }
+        backing.onDisplayFollowsView = { [weak viewModel] backingScale in
+            viewModel?.instances.first(where: { $0.id == instanceID })?.displayFollowsView(at: backingScale)
+        }
 
         backing.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(backing)

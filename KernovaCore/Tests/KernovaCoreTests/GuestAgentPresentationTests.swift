@@ -45,7 +45,7 @@ struct GuestAgentPresentationTests {
                 Self.peer(
                     3, role: .systemPeer, version: "0.8",
                     standing: .outdated(offeredVersionLabel: "1.0", update: update)),
-            ]))
+            ]), guestOS: .linux)
         #expect(presentation.status == .agent(.reinstallNeeded(installed: "0.8", bundled: "1.0", reason: reason)))
         #expect(presentation.status.kind == .agent(.reinstallNeeded))
         #expect(

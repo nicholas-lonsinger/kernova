@@ -42,7 +42,8 @@ Kernova is a native Mac app for fast, disposable macOS and Linux VMs — no thir
 | **Drag-and-drop** files into the guest | ✅ | ✅ |
 | **Drag-and-drop** files out of the guest | ✅ | ✅ (GNOME) |
 | **Guest agent** with log forwarding to Console.app | ✅ | ✅ |
-| **HiDPI** display, **Recovery Mode** boot | ✅ | — |
+| **HiDPI** display | ✅ | ✅ (GNOME scales to match) |
+| **Recovery Mode** boot | ✅ | — |
 | **CLI**, **Shortcuts**, **AppleScript**, **`kernova:` links** | ✅ | ✅ |
 
 ## Features
