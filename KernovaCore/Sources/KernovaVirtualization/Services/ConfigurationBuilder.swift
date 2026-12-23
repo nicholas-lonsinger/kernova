@@ -173,7 +173,7 @@ struct ConfigurationBuilder: Sendable {
             VZMacGraphicsDisplayConfiguration(
                 widthInPixels: config.displayWidth,
                 heightInPixels: config.displayHeight,
-                pixelsPerInch: config.displayPPI
+                pixelsPerInch: config.displayDensity.pixelsPerInch
             )
         ]
         vzConfig.graphicsDevices = [graphics]

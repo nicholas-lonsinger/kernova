@@ -374,7 +374,7 @@ struct VMLibraryViewModelTests {
             $0.displayAutoResizes = true
             $0.displaySizesToWindow = sizesToWindow
             $0.displayResolution = DisplayBootSizing.Resolution(
-                width: 1920, height: 1200, ppi: DisplayBootSizing.standardPixelsPerInch)
+                width: 1920, height: 1200, density: .standard)
         }
 
         await viewModel.start(instance)

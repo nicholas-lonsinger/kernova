@@ -99,16 +99,17 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
 
     package var displayWidth: Int
     package var displayHeight: Int
-    package var displayPPI: Int
+    /// Stored as `displayPPI`, the density's pixels-per-inch number.
+    package var displayDensity: DisplayDensity
 
-    /// When `true`, a cold boot rewrites `displayWidth`/`displayHeight`/`displayPPI`
+    /// When `true`, a cold boot rewrites `displayWidth`/`displayHeight`/`displayDensity`
     /// to fit the window or screen the display is about to appear in.
     ///
     /// Ignored when a save file exists.
     package var displaySizesToWindow: Bool
 
-    /// The density the next window-sized boot takes: `true` for HiDPI (double
-    /// the pixels at `DisplayBootSizing.hiDPIPixelsPerInch`), `false` for 1×.
+    /// The density the next window-sized boot takes: `true` for HiDPI, `false`
+    /// for standard.
     ///
     /// Consulted only while `displaySizesToWindow` is on and the display does not
     /// follow its window (``displayFollowsWindow``); read ``displayIsHiDPI``.
@@ -401,7 +402,7 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
         memorySizeInGB: VMMemorySize,
         displayWidth: Int = 1920,
         displayHeight: Int = 1200,
-        displayPPI: Int = 144,
+        displayDensity: DisplayDensity = .standard,
         displaySizesToWindow: Bool = Defaults.displaySizesToWindow,
         displayHiDPI: Bool = Defaults.displayHiDPI,
         displayAutoResizes: Bool = Defaults.displayAutoResizes,
@@ -450,7 +451,7 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
         self.memorySizeInGB = memorySizeInGB
         self.displayWidth = displayWidth
         self.displayHeight = displayHeight
-        self.displayPPI = displayPPI
+        self.displayDensity = displayDensity
         self.displaySizesToWindow = displaySizesToWindow
         self.displayHiDPI = displayHiDPI
         self.displayAutoResizes = displayAutoResizes
@@ -496,7 +497,8 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, guestOS, bootMode, cpuCount, memorySizeInGB
-        case displayWidth, displayHeight, displayPPI, displaySizesToWindow, displayHiDPI, displayAutoResizes
+        case displayWidth, displayHeight, displaySizesToWindow, displayHiDPI, displayAutoResizes
+        case displayDensity = "displayPPI"
         case networkEnabled, networkMode, bridgedInterfaceIdentifier, networkMembership, macAddress
         case clipboardSharingEnabled, clipboardPassthroughEnabled, dropFilesEnabled, serialSocketRelayEnabled
         case audioInputEnabled, audioOutputEnabled, inputDeviceMode, systemKeyForwarding, agentLogForwardingEnabled
@@ -527,7 +529,7 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
         self.memorySizeInGB = try c.decode(VMMemorySize.self, forKey: .memorySizeInGB)
         self.displayWidth = try c.decode(Int.self, forKey: .displayWidth)
         self.displayHeight = try c.decode(Int.self, forKey: .displayHeight)
-        self.displayPPI = try c.decode(Int.self, forKey: .displayPPI)
+        self.displayDensity = try c.decode(DisplayDensity.self, forKey: .displayDensity)
         self.displaySizesToWindow = try c.decode(
             Bool.self, forKey: .displaySizesToWindow, default: Defaults.displaySizesToWindow, in: decoder)
         self.displayHiDPI = try c.decode(
@@ -756,22 +758,17 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
         return nil
     }
 
-    /// The stored `displayWidth`/`displayHeight`/`displayPPI` trio as one value.
+    /// The stored `displayWidth`/`displayHeight`/`displayDensity` trio as one value.
     var displayResolution: DisplayBootSizing.Resolution {
         get {
             DisplayBootSizing.Resolution(
-                width: displayWidth, height: displayHeight, ppi: displayPPI)
+                width: displayWidth, height: displayHeight, density: displayDensity)
         }
         set {
             displayWidth = newValue.width
             displayHeight = newValue.height
-            displayPPI = newValue.ppi
+            displayDensity = newValue.density
         }
-    }
-
-    /// Whether the stored resolution — what the VM boots at — reads as HiDPI.
-    var displayResolutionIsHiDPI: Bool {
-        DisplayBootSizing.isHiDPI(ppi: displayPPI)
     }
 
     /// The HiDPI setting: whether a cold boot of a display that keeps its size is HiDPI.
@@ -780,14 +777,14 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
     /// last boot's artifact and ``displayHiDPI`` decides; at a fixed size the
     /// stored resolution is what boots and decides.
     package var displayIsHiDPI: Bool {
-        displaySizesToWindow ? displayHiDPI : displayResolutionIsHiDPI
+        displaySizesToWindow ? displayHiDPI : displayDensity == .hiDPI
     }
 
     /// The "looks like" size the UI states — half the stored pixel count while
     /// the stored resolution is HiDPI.
     package var displayBaseSize: (width: Int, height: Int) {
-        guard displayResolutionIsHiDPI else { return (displayWidth, displayHeight) }
-        return (displayWidth / 2, displayHeight / 2)
+        let pixelsPerPoint = displayDensity.pixelsPerPoint
+        return (displayWidth / pixelsPerPoint, displayHeight / pixelsPerPoint)
     }
 
     /// The stored trio a "looks like" size of `width` × `height` produces —
@@ -805,13 +802,13 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
     }
 
     private func displayResolution(base width: Int, height: Int) -> DisplayBootSizing.Resolution {
-        DisplayBootSizing.resolution(base: width, height: height, hiDPI: displayResolutionIsHiDPI)
+        DisplayBootSizing.resolution(base: width, height: height, density: displayDensity)
     }
 
     /// The "looks like" sizes this VM takes in either axis at its stored
     /// density.
     var displayBaseSizeBounds: InclusiveBounds<Int> {
-        DisplayBootSizing.baseBounds(hiDPI: displayResolutionIsHiDPI)
+        DisplayBootSizing.baseBounds(density: displayDensity)
     }
 
     // MARK: - Clipboard

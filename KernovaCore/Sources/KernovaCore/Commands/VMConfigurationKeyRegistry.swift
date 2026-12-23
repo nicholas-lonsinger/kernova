@@ -410,7 +410,7 @@ package enum VMConfigurationKeyRegistry {
             // change now.
             guard !config.displaySizesToWindow else { return }
             config.displayResolution = DisplayBootSizing.rescaled(
-                config.displayResolution, toHiDPI: hiDPI)
+                config.displayResolution, to: DisplayDensity(hiDPI: hiDPI))
         },
         refusalOnResult: { config, _ in
             guard config.displayFollowsWindow else { return nil }
@@ -434,9 +434,9 @@ package enum VMConfigurationKeyRegistry {
             let hiDPI = config.displayIsHiDPI
             config.displaySizesToWindow = sizesToWindow
             config.displayHiDPI = hiDPI
-            guard !sizesToWindow, hiDPI != config.displayResolutionIsHiDPI else { return }
+            guard !sizesToWindow, DisplayDensity(hiDPI: hiDPI) != config.displayDensity else { return }
             config.displayResolution = DisplayBootSizing.rescaled(
-                config.displayResolution, toHiDPI: hiDPI)
+                config.displayResolution, to: DisplayDensity(hiDPI: hiDPI))
         })
 
     package static let displayAutoResize = VMConfigurationKey(

@@ -301,7 +301,7 @@ struct VMConfigurationTests {
             memorySizeInGB: .gibibytes(24),
             displayWidth: 2560,
             displayHeight: 1440,
-            displayPPI: 192,
+            displayDensity: .hiDPI,
             displaySizesToWindow: false,
             displayHiDPI: false,
             displayAutoResizes: false,

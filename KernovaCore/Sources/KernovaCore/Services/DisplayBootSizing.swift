@@ -19,11 +19,11 @@ package struct DisplayBootSurface: Equatable, Sendable {
 /// Pure and stateless; the values it returns are exactly what
 /// `ConfigurationBuilder` hands to VZ.
 struct DisplayBootSizing: Sendable {
-    /// A boot resolution in pixels, with the density VZ reports to a macOS guest.
+    /// A boot resolution in pixels, at one of the two densities.
     struct Resolution: Equatable, Sendable {
         var width: Int
         var height: Int
-        var ppi: Int
+        var density: DisplayDensity
     }
 
     /// Smallest size in either axis — 1×1 validates for both VZ display types
@@ -33,20 +33,10 @@ struct DisplayBootSizing: Sendable {
     /// VM starts.
     static let minimumDimension = 1
 
-    /// Density reported for a HiDPI ("Retina") guest display.
-    static let hiDPIPixelsPerInch = 220
-    /// Density reported for a 1× guest display.
-    static let standardPixelsPerInch = 144
-    /// Density at or above which a guest treats the display as HiDPI.
-    static let hiDPIThreshold = 200
-
-    static func isHiDPI(ppi: Int) -> Bool { ppi >= hiDPIThreshold }
-
-    /// The "looks like" sizes a display at the density `hiDPI` names takes in
-    /// either axis: from ``minimumDimension`` up to the largest whose pixel
-    /// count an `Int` holds.
-    static func baseBounds(hiDPI: Bool) -> InclusiveBounds<Int> {
-        InclusiveBounds(lower: minimumDimension, upper: Int.max / scale(hiDPI: hiDPI))
+    /// The "looks like" sizes a display at `density` takes in either axis: from
+    /// ``minimumDimension`` up to the largest whose pixel count an `Int` holds.
+    static func baseBounds(density: DisplayDensity) -> InclusiveBounds<Int> {
+        InclusiveBounds(lower: minimumDimension, upper: Int.max / density.pixelsPerPoint)
     }
 
     /// The boot resolution filling `points` on a screen of `scale`.
@@ -56,49 +46,38 @@ struct DisplayBootSizing: Sendable {
     static func resolution(
         fittingPoints points: CGSize, backingScaleFactor scale: CGFloat
     ) -> Resolution {
-        let hiDPI = scale >= 2
-        let factor = self.scale(hiDPI: hiDPI)
+        let density = DisplayDensity(hiDPI: scale >= 2)
         return resolution(
-            base: pixelCount(points.width, scale: scale) / factor,
-            height: pixelCount(points.height, scale: scale) / factor,
-            hiDPI: hiDPI)
+            base: pixelCount(points.width, scale: scale) / density.pixelsPerPoint,
+            height: pixelCount(points.height, scale: scale) / density.pixelsPerPoint,
+            density: density)
     }
 
     /// The boot resolution a "looks like" size of `width` × `height` produces
-    /// at the density `hiDPI` names.
+    /// at `density`.
     ///
     /// The one place a chosen size becomes a stored trio: it holds each axis
-    /// within ``baseBounds(hiDPI:)`` and doubles a HiDPI base from there, so a
+    /// within ``baseBounds(density:)`` and multiplies a base from there, so a
     /// HiDPI trio's pixels are always even and halving them gives the base back
     /// exactly.
-    static func resolution(base width: Int, height: Int, hiDPI: Bool) -> Resolution {
-        let bounds = baseBounds(hiDPI: hiDPI)
-        let factor = scale(hiDPI: hiDPI)
+    static func resolution(base width: Int, height: Int, density: DisplayDensity) -> Resolution {
+        let bounds = baseBounds(density: density)
         return Resolution(
-            width: bounds.clamp(width) * factor, height: bounds.clamp(height) * factor,
-            ppi: hiDPI ? hiDPIPixelsPerInch : standardPixelsPerInch)
+            width: bounds.clamp(width) * density.pixelsPerPoint,
+            height: bounds.clamp(height) * density.pixelsPerPoint,
+            density: density)
     }
 
-    /// `resolution` at twice the pixel count and HiDPI density — the rewrite
-    /// that turns a "looks like" size into a Retina one.
-    static func doubled(_ resolution: Resolution) -> Resolution {
-        self.resolution(base: resolution.width, height: resolution.height, hiDPI: true)
-    }
-
-    /// `resolution` rewritten at the density `hiDPI` asks for, keeping the size
-    /// it "looks like" unchanged.
-    static func rescaled(_ resolution: Resolution, toHiDPI hiDPI: Bool) -> Resolution {
-        hiDPI ? doubled(resolution) : halved(resolution)
-    }
-
-    /// `resolution` at half the pixel count and standard density.
-    static func halved(_ resolution: Resolution) -> Resolution {
-        self.resolution(base: resolution.width / 2, height: resolution.height / 2, hiDPI: false)
+    /// `resolution` rewritten at `density`, keeping the size it "looks like"
+    /// unchanged.
+    static func rescaled(_ resolution: Resolution, to density: DisplayDensity) -> Resolution {
+        self.resolution(
+            base: resolution.width / resolution.density.pixelsPerPoint,
+            height: resolution.height / resolution.density.pixelsPerPoint,
+            density: density)
     }
 
     // MARK: - Private
-
-    private static func scale(hiDPI: Bool) -> Int { hiDPI ? 2 : 1 }
 
     private static func pixelCount(_ points: CGFloat, scale: CGFloat) -> Int {
         let pixels = (points * scale).rounded(.down)

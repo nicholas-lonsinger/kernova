@@ -94,7 +94,7 @@ extension VMConfiguration {
         .field("memorySizeInGB", \.memorySizeInGB, .machineKeys),
         .field("displayWidth", \.displayWidth, .machineKeys),
         .field("displayHeight", \.displayHeight, .machineKeys),
-        .field("displayPPI", \.displayPPI, .machineKeys),
+        .field("displayDensity", \.displayDensity, .machineKeys),
         .field("displaySizesToWindow", \.displaySizesToWindow, .machineKeys),
         .field("displayHiDPI", \.displayHiDPI, .machineKeys),
         .field("audioInputEnabled", \.audioInputEnabled, .machineKeys),

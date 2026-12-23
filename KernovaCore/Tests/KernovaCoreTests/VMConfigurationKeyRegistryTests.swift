@@ -21,8 +21,7 @@ struct VMConfigurationKeyRegistryTests {
             cpuCount: guestOS.defaultCPUCount(within: FakeVirtualizationHost.resourceLimits),
             memorySizeInGB: guestOS.defaultMemorySize(within: FakeVirtualizationHost.resourceLimits),
             displayWidth: 3840, displayHeight: 2400,
-            displayPPI: guestOS == .macOS
-                ? DisplayBootSizing.hiDPIPixelsPerInch : DisplayBootSizing.standardPixelsPerInch,
+            displayDensity: guestOS == .macOS ? .hiDPI : .standard,
             displaySizesToWindow: false, displayHiDPI: guestOS == .macOS,
             networkEnabled: true, networkMode: .nat, macAddress: "aa:bb:cc:dd:ee:ff")
     }
