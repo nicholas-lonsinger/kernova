@@ -189,7 +189,6 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
 
     private func buildDisplaySection() -> NSView {
         let isMacOS = instance.configuration.guestOS == .macOS
-        let supportsDensity = instance.configuration.guestOS.supportsDisplayDensity
         displayMatchWindowSwitch = makeGroupedFormSwitch(target: self, action: #selector(displayMatchWindowToggled))
         displayResolutionPopUp = makeDisplayResolutionPopUp()
         displayWidthField = makeDisplaySizeField()
@@ -197,7 +196,7 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
         displayHiDPISwitch = makeGroupedFormSwitch(target: self, action: #selector(displayHiDPIToggled))
         displayAutoResizeSwitch = makeGroupedFormSwitch(target: self, action: #selector(displayAutoResizeToggled))
 
-        var rows: [NSView] = [
+        let rows: [NSView] = [
             // Not `lockable`: the flag lives on the display view, so
             // it is legal to flip while the VM runs.
             makeGroupedFormCardRow(
@@ -219,21 +218,11 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
                 displayResolutionPopUp),
             lockRegistry.lockable(makeGroupedFormCardRow("Width", control: displayWidthField), displayWidthField),
             lockRegistry.lockable(makeGroupedFormCardRow("Height", control: displayHeightField), displayHeightField),
+            lockRegistry.lockable(
+                makeGroupedFormCardRow(
+                    "HiDPI (Retina)", control: displayHiDPISwitch,
+                    info: Self.displayHiDPIInfo(isMacOS: isMacOS)), displayHiDPISwitch),
         ]
-        if supportsDensity {
-            rows.append(
-                lockRegistry.lockable(
-                    makeGroupedFormCardRow(
-                        "HiDPI (Retina)", control: displayHiDPISwitch,
-                        info: [
-                            .body(
-                                "Doubles the pixel count and raises the reported pixel density, so the guest renders Retina-sharp at the size above: it boots at twice the width and height shown."
-                            ),
-                            .body(
-                                "While the display is sized to fit the window, it fills the window at your screen's Retina scale instead of 1×."
-                            ),
-                        ]), displayHiDPISwitch))
-        }
         // A save file keeps the next start a resume at the saved size
         // (`applyMatchWindowBootResolution` leaves it alone), so the note
         // speaks only while the next start is a cold one.
@@ -267,8 +256,29 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
         }
         return [
             .body(
-                "Lets the guest change its own resolution to match the window as you resize it. Some guests may reset certain display settings (such as the scaling factor) whenever the resolution changes."
+                "Lets the guest change its own resolution to match the window as you resize it. A scale chosen in GNOME\u{2019}s display settings can be lost when that happens; with the Kernova guest agent, HiDPI sets the scale instead."
             )
+        ]
+    }
+
+    private static func displayHiDPIInfo(isMacOS: Bool) -> [InfoPopoverParagraph] {
+        let fittedToWindow = InfoPopoverParagraph.body(
+            "While the display is sized to fit the window, it fills the window at your screen's Retina scale instead of 1×."
+        )
+        if isMacOS {
+            return [
+                .body(
+                    "Doubles the pixel count and raises the reported pixel density, so the guest renders Retina-sharp at the size above: it boots at twice the width and height shown."
+                ),
+                fittedToWindow,
+            ]
+        }
+        return [
+            .body("Doubles the pixel count: the guest boots at twice the width and height shown."),
+            fittedToWindow,
+            .body(
+                "With this on, a guest running GNOME with the Kernova guest agent scales its interface to match the next time the display changes size or the guest starts; with it off, the agent sets the scale to 1×. In any other guest, set the scale in the guest."
+            ),
         ]
     }
 
@@ -453,13 +463,6 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
         memoryField.show(instance.configuration.memorySizeInGB.gibibytesText)
     }
 
-    /// The density the user asked for, which a match-window boot applies to the
-    /// size it computes.
-    private var displayHiDPIIntent: Bool {
-        instance.configuration.guestOS.supportsDisplayDensity
-            && instance.configuration.displayHiDPI
-    }
-
     /// The "looks like" size shown in the Width/Height fields.
     private var displayBaseSize: (width: Int, height: Int) {
         instance.configuration.displayBaseSize
@@ -469,9 +472,7 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
         let config = instance.configuration
         let base = displayBaseSize
         displayMatchWindowSwitch.state = config.displaySizesToWindow ? .on : .off
-        // Intent, not the stored density: in match mode the two legitimately
-        // differ until the next boot materializes the trio.
-        displayHiDPISwitch.state = displayHiDPIIntent ? .on : .off
+        displayHiDPISwitch.state = config.displayIsHiDPI ? .on : .off
         displayAutoResizeSwitch.state = config.displayAutoResizes ? .on : .off
         applyGroupedFormRowEnabled(
             isAvailable(Keys.displayAutoResize, writing: String(!config.displayAutoResizes)),

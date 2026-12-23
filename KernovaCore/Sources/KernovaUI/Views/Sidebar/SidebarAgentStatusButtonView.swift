@@ -25,7 +25,7 @@ final class SidebarAgentStatusButtonView: NSView {
     private let popoverPresenter = PopoverPresenter()
     private let contentVC = GuestAgentStatusViewController()
 
-    private(set) var presentation = GuestAgentPresentation(hub: .empty)
+    private(set) var presentation = GuestAgentPresentation(hub: .empty, guestOS: .macOS)
     var status: AgentStatus { presentation.status }
     private(set) var diskControl: GuestAgentDiskControl.Model?
     private(set) var hasDismissAction: Bool = false

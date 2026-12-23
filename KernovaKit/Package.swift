@@ -140,7 +140,7 @@ var targets: [Target] = [
             "KernovaAgentInstall", "KernovaPlatformLinux", "KernovaAgentRuntime", "KernovaAgentCore", "KernovaDBus",
             "KernovaDigest", "KernovaLogging", "KernovaSynchronization", "KernovaWire", "KernovaConsole",
             "KernovaItemTransfer", "KernovaFileTree", "KernovaX11Clipboard", "KernovaClipboardItems", "KernovaStaging",
-            "KernovaFUSE", "CKernovaAgentVersion",
+            "KernovaFUSE", "KernovaPlatformPOSIX", "CKernovaAgentVersion",
         ],
         swiftSettings: sharedSwiftSettings
     ),

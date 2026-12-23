@@ -27,6 +27,11 @@ final class VMDisplayBackingView: NSView {
     /// Called when the user taps the resume button on the pause overlay.
     var onResume: (() -> Void)?
 
+    /// Called with the window's backing scale factor whenever this view, in a
+    /// window and set to reconfigure the display, takes on a VM, that setting,
+    /// a window or a backing scale.
+    var onDisplayFollowsView: ((CGFloat) -> Void)?
+
     /// The VM this display moves files to and from, or `nil` when it has none.
     ///
     /// Resolved at every drag event rather than cached, so a drag that outlives
@@ -172,10 +177,14 @@ final class VMDisplayBackingView: NSView {
         display: VMDisplayHandle?, isPaused: Bool, transitionText: String?,
         processEnd: VMProcessEndInstruction?
     ) {
+        let shown = machineView.virtualMachine
         if let display {
             display.attach(to: machineView)
-        } else if machineView.virtualMachine != nil {
+        } else if shown != nil {
             VMDisplayHandle.detach(machineView)
+        }
+        if machineView.virtualMachine !== shown {
+            reportFollowing()
         }
         setOverlay(pauseOverlay, visible: isPaused, flag: &pauseVisible)
         setOverlay(transitionOverlay, visible: transitionText != nil, flag: &transitionVisible)
@@ -189,9 +198,10 @@ final class VMDisplayBackingView: NSView {
     /// showing no VM.
     func apply(_ settings: VMDisplayViewSettings) {
         guard settings != appliedSettings else { return }
-        if settings.automaticallyReconfiguresDisplay
+        let reconfiguringChanged =
+            settings.automaticallyReconfiguresDisplay
             != appliedSettings?.automaticallyReconfiguresDisplay
-        {
+        if reconfiguringChanged {
             machineView.automaticallyReconfiguresDisplay =
                 settings.automaticallyReconfiguresDisplay
         }
@@ -199,6 +209,28 @@ final class VMDisplayBackingView: NSView {
             machineView.capturesSystemKeys = settings.capturesSystemKeys
         }
         appliedSettings = settings
+        if reconfiguringChanged {
+            reportFollowing()
+        }
+    }
+
+    // MARK: - Followed View
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        reportFollowing()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        reportFollowing()
+    }
+
+    private func reportFollowing() {
+        guard machineView.virtualMachine != nil, let window,
+            appliedSettings?.automaticallyReconfiguresDisplay == true
+        else { return }
+        onDisplayFollowsView?(window.backingScaleFactor)
     }
 
     // MARK: - File Drop

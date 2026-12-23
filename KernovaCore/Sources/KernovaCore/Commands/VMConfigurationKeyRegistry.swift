@@ -397,13 +397,12 @@ package enum VMConfigurationKeyRegistry {
 
     package static let displayHiDPI = VMConfigurationKey(
         name: "display.hidpi",
-        summary: "Boot the guest display Retina-sharp: true or false.",
+        summary: "Boot the display at twice the pixels, for a Retina-sharp guest: true or false.",
         gate: .atRest,
-        applies: { $0.supportsDisplayDensity },
         codec: .boolean,
-        read: { $0.guestOS.supportsDisplayDensity && $0.displayHiDPI },
+        read: \.displayIsHiDPI,
         write: { hiDPI, config, _ in
-            guard hiDPI != config.displayHiDPI else { return }
+            guard hiDPI != config.displayIsHiDPI else { return }
             config.displayHiDPI = hiDPI
             // While the display is sized to the window the stored trio is
             // the last boot's artifact and the next boot recomputes it at
@@ -422,13 +421,13 @@ package enum VMConfigurationKeyRegistry {
         read: \.displaySizesToWindow,
         write: { sizesToWindow, config, _ in
             guard sizesToWindow != config.displaySizesToWindow else { return }
+            // Writing this key leaves the density the VM answers unchanged:
+            // entering the mode the flag takes over from the stored trio,
+            // and leaving it the trio takes over from the flag.
+            let hiDPI = config.displayIsHiDPI
             config.displaySizesToWindow = sizesToWindow
-            // Leaving the mode promotes the trio from the last boot's
-            // artifact to the resolution the VM boots at, so it has to
-            // carry the density set while nothing was reconciling it.
-            let hiDPI = config.guestOS.supportsDisplayDensity && config.displayHiDPI
-            guard !sizesToWindow, hiDPI != DisplayBootSizing.isHiDPI(ppi: config.displayPPI)
-            else { return }
+            config.displayHiDPI = hiDPI
+            guard !sizesToWindow, hiDPI != config.displayResolutionIsHiDPI else { return }
             config.displayResolution = DisplayBootSizing.rescaled(
                 config.displayResolution, toHiDPI: hiDPI)
         })

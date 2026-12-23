@@ -69,6 +69,7 @@ final class VMDisplayWindowController: NSWindowController, NSWindowDelegate {
         let backing = VMDisplayBackingView()
         backing.onResume = onResume
         backing.transferHost = { [weak instance] in instance }
+        backing.onDisplayFollowsView = { [weak instance] in instance?.displayFollowsView(at: $0) }
         let overlays = instance.displayOverlays
         backing.update(
             display: instance.session?.virtualMachineSession?.displayHandle,

@@ -101,8 +101,8 @@ package struct GuestAgentPresentation: Equatable, Sendable {
     /// session disconnected, whatever it was doing as it left. The status is
     /// the connected agents' (``status(of:)``); with none connected, the one
     /// that left most recently, disconnected; and waiting while none has
-    /// connected this session.
-    package init(hub snapshot: AgentHubSnapshot) {
+    /// connected this session. The capabilities are those of a `guestOS` guest.
+    package init(hub snapshot: AgentHubSnapshot, guestOS: VMGuestOS) {
         status = Self.status(of: snapshot.peers)
         if status == .waiting, let departed = snapshot.away.first {
             status = .agent(.disconnected(last: departed.versionLabel))
@@ -110,11 +110,17 @@ package struct GuestAgentPresentation: Equatable, Sendable {
         agents =
             snapshot.peers.map { AgentLine($0, standing: .connected($0.standing)) }
             + snapshot.away.map { AgentLine($0, standing: .disconnected) }
-        capabilities = [
+        var capabilities = [
             snapshot.peers.isEmpty
                 ? CapabilityRow(title: "Status", isAvailable: false, detail: Self.reason(.noAgent))
                 : CapabilityRow(title: "Status", isAvailable: true, detail: "Connected"),
             Self.row("Guest logs in Console", snapshot.features[.logs], availableDetail: "On"),
+        ]
+        // A macOS guest takes its density from its display device.
+        if guestOS == .linux {
+            capabilities.append(Self.displayScaleRow(snapshot.features[.displayScale]))
+        }
+        capabilities += [
             snapshot.inBandUpdatesWithheld
                 ? CapabilityRow(
                     title: "Automatic agent updates", isAvailable: false,
@@ -123,6 +129,19 @@ package struct GuestAgentPresentation: Equatable, Sendable {
             Self.powerRow(ignoringApps: false, snapshot),
             Self.powerRow(ignoringApps: true, snapshot),
         ]
+        self.capabilities = capabilities
+    }
+
+    /// The row of the display scale.
+    private static func displayScaleRow(_ status: Availability<Data>) -> CapabilityRow {
+        let detail =
+            switch status {
+            case .available: "On"
+            case .absent(.missingOsComponent, _): "Needs a GNOME desktop in the guest."
+            case .absent(let reason, _): consoleReason(reason)
+            }
+        let isAvailable = if case .available = status { true } else { false }
+        return CapabilityRow(title: "Display scale", isAvailable: isAvailable, detail: detail)
     }
 
     /// The row of Stop and Restart, or of Stop Anyway and Restart Anyway when

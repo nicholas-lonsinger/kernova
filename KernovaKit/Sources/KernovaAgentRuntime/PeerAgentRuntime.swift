@@ -307,6 +307,11 @@ public final class PeerAgentRuntime: Sendable {
             configuration.powerLedger = ledger
             configuration.items = ItemAdapters.availability(registry.items)
             for entry in itemFeatures.values { configuration.items.set(entry) }
+            switch registry.displayScale {
+            case .served: configuration.displayScale = .available(NoParams())
+            case .absent(let reason, let detail):
+                configuration.displayScale = .absent(reason, debugDetail: detail)
+            }
             let driver = ConnectionDriver(
                 endpoint: PeerEndpoint(configuration, generation: generation, now: scheduler.now), stream: stream,
                 scheduler: scheduler, logger: logger, handlers: driverHandlers(generation))
@@ -352,6 +357,8 @@ public final class PeerAgentRuntime: Sendable {
                 case .itemSink(let effect):
                     registry.items?.sink.handle(
                         effect, reporter: ItemSinkReporter(itemConnection) { driver.handle(.items(.sink($0))) })
+                case .role(.applyDisplayScale(let scale)):
+                    if case .served(let apply) = registry.displayScale { apply(scale) }
                 case .role(.logs): break
                 }
             },

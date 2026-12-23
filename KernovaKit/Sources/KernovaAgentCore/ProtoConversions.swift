@@ -254,6 +254,34 @@ public struct ClipboardPolicyValue: Sendable, Equatable {
     }
 }
 
+/// DISPLAY_SCALE's policy params, as the host's `DisplayScalePolicy` carries them.
+public struct DisplayScalePolicyValue: Sendable, Equatable {
+    /// How many display pixels the guest draws per point of its UI, 1 or more.
+    public var scale: UInt32
+
+    /// Creates the params.
+    public init(scale: UInt32) {
+        self.scale = scale
+    }
+
+    /// The params of `policy`'s DISPLAY_SCALE entry; nil when it has none, or one encoded for another version of the
+    /// feature, or params that do not decode or state no scale.
+    public init?(_ policy: PolicySnapshot) {
+        guard let entry = policy.entries.first(where: { $0.feature == .displayScale }),
+            entry.version == FeatureDescriptor.displayScale.version,
+            let decoded = try? Kernova_V2_DisplayScalePolicy(serializedBytes: entry.params), decoded.scale >= 1
+        else { return nil }
+        self.init(scale: decoded.scale)
+    }
+
+    /// DISPLAY_SCALE's entry in a policy: enabled, carrying `scale`.
+    public var policy: FeaturePolicyValue {
+        var params = Kernova_V2_DisplayScalePolicy()
+        params.scale = scale
+        return FeaturePolicyValue(feature: .displayScale, enabled: true, params: params.encoded)
+    }
+}
+
 /// Something a side's clipboard did not do that no pull's ending carries — what a peer tells the host on
 /// `CLIPBOARD_REFUSAL`, and what the host's own clipboard end raises. Each is told from the raising side: "its offer"
 /// is the clipboard it read, "the far side's offer" the one it published.

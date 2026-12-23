@@ -49,8 +49,8 @@ package protocol EndpointConfiguration: Sendable {
     #endif
 }
 
-/// What a role adds to the endpoint every role shares: its power, logs and update machines, its inputs, and what
-/// its owner hears.
+/// What a role adds to the endpoint every role shares: its power, logs, update and display-scale machines, its
+/// inputs, and what its owner hears.
 package protocol RoleMachines: Sendable {
     associatedtype Configuration: EndpointConfiguration
     associatedtype Input: Sendable
@@ -60,6 +60,7 @@ package protocol RoleMachines: Sendable {
     associatedtype Power: FeatureMachine where Power.Event == Event, Power.Effect == Effect
     associatedtype Logs: FeatureMachine where Logs.Event == Event, Logs.Effect == Effect
     associatedtype Update: FeatureMachine where Update.Event == Event, Update.Effect == Effect
+    associatedtype DisplayScale: FeatureMachine where DisplayScale.Event == Event, DisplayScale.Effect == Effect
 
     /// POWER's machine.
     var power: Power { get set }
@@ -67,6 +68,8 @@ package protocol RoleMachines: Sendable {
     var logs: Logs { get set }
     /// UPDATE's machine.
     var update: Update { get set }
+    /// DISPLAY_SCALE's machine.
+    var displayScale: DisplayScale { get set }
 
     /// The machines of a connection just made from `configuration`.
     init(_ configuration: Configuration, generation: ConnectionGeneration)
@@ -157,6 +160,7 @@ package struct Endpoint<Role: RoleMachines>: Sendable {
         let clock = connection.clock
         let machines = [
             role.power.nextDeadline(on: clock), role.logs.nextDeadline(on: clock), role.update.nextDeadline(on: clock),
+            role.displayScale.nextDeadline(on: clock),
         ]
         return ([connection.nextDeadline] + machines.map(clock.external)).compactMap { $0 }.min()
     }
@@ -308,8 +312,10 @@ package struct Endpoint<Role: RoleMachines>: Sendable {
     }
 
     private static func adverts(_ role: Role, _ items: ItemMachines) -> [(FeatureID, LocalAdvert)] {
-        [(.power, role.power.localAdvert), (.update, role.update.localAdvert), (.logs, role.logs.localAdvert)]
-            + items.adverts
+        [
+            (.power, role.power.localAdvert), (.update, role.update.localAdvert), (.logs, role.logs.localAdvert),
+            (.displayScale, role.displayScale.localAdvert),
+        ] + items.adverts
     }
 
     /// Gives the connection the machines' adverts; true when that changed the adverts of an established connection.
@@ -323,6 +329,7 @@ package struct Endpoint<Role: RoleMachines>: Sendable {
         role.power.handle(event, connection: &connection)
         role.logs.handle(event, connection: &connection)
         role.update.handle(event, connection: &connection)
+        role.displayScale.handle(event, connection: &connection)
         items.notify(event, connection: &connection)
     }
 
@@ -406,7 +413,8 @@ package struct Endpoint<Role: RoleMachines>: Sendable {
         let power = role.power.takeOutputs()
         let logs = role.logs.takeOutputs()
         let update = role.update.takeOutputs()
-        let machines = [power, logs, update]
+        let displayScale = role.displayScale.takeOutputs()
+        let machines = [power, logs, update, displayScale]
         // Closures, not key paths: in an unoptimized build the runtime instantiates a key path to a member of this
         // generic type's outputs (`swift_getKeyPath`) each time it is evaluated, and this runs on every pass of
         // `route()`.
@@ -423,6 +431,7 @@ package struct Endpoint<Role: RoleMachines>: Sendable {
         for event in outputs.drag { events.append(.dragTake(event)) }
         for event in machines.flatMap({ $0.events }) { emit(event) }
         for diagnostic in outputs.diagnostics + machines.flatMap({ $0.diagnostics }) { connection.diagnose(diagnostic) }
-        return power.advertChanged || logs.advertChanged || update.advertChanged || outputs.advertChanged
+        return power.advertChanged || logs.advertChanged || update.advertChanged || displayScale.advertChanged
+            || outputs.advertChanged
     }
 }

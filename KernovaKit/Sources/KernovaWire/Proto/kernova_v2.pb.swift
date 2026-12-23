@@ -117,6 +117,9 @@ public nonisolated enum Kernova_V2_FeatureId: SwiftProtobuf.Enum, Swift.CaseIter
 
   /// current-only. Pulls of offered items.
   case itemTransfer // = 13
+
+  /// current-only. The display's scale, host -> peer.
+  case displayScale // = 20
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -133,6 +136,7 @@ public nonisolated enum Kernova_V2_FeatureId: SwiftProtobuf.Enum, Swift.CaseIter
     case 11: self = .drop
     case 12: self = .drag
     case 13: self = .itemTransfer
+    case 20: self = .displayScale
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -147,6 +151,7 @@ public nonisolated enum Kernova_V2_FeatureId: SwiftProtobuf.Enum, Swift.CaseIter
     case .drop: return 11
     case .drag: return 12
     case .itemTransfer: return 13
+    case .displayScale: return 20
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -161,6 +166,7 @@ public nonisolated enum Kernova_V2_FeatureId: SwiftProtobuf.Enum, Swift.CaseIter
     .drop,
     .drag,
     .itemTransfer,
+    .displayScale,
   ]
 
 }
@@ -3133,12 +3139,37 @@ public nonisolated struct Kernova_V2_DragTakeOutcome: Sendable {
   fileprivate var _error: Kernova_V2_Error? = nil
 }
 
+/// FeatureAdvert.params for DISPLAY_SCALE, both sides.
+public nonisolated struct Kernova_V2_DisplayScaleCapability: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// FeaturePolicy.params for DISPLAY_SCALE, host -> peer.
+public nonisolated struct Kernova_V2_DisplayScalePolicy: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// How many display pixels the guest draws per point of its UI, 1 or more.
+  public var scale: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "kernova.v2"
 
 nonisolated extension Kernova_V2_FeatureId: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0FEATURE_ID_UNSPECIFIED\0\u{1}FEATURE_ID_POWER\0\u{1}FEATURE_ID_UPDATE\0\u{1}FEATURE_ID_LOGS\0\u{2}\u{7}FEATURE_ID_CLIPBOARD\0\u{1}FEATURE_ID_DROP\0\u{1}FEATURE_ID_DRAG\0\u{1}FEATURE_ID_ITEM_TRANSFER\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0FEATURE_ID_UNSPECIFIED\0\u{1}FEATURE_ID_POWER\0\u{1}FEATURE_ID_UPDATE\0\u{1}FEATURE_ID_LOGS\0\u{2}\u{7}FEATURE_ID_CLIPBOARD\0\u{1}FEATURE_ID_DROP\0\u{1}FEATURE_ID_DRAG\0\u{1}FEATURE_ID_ITEM_TRANSFER\0\u{2}\u{7}FEATURE_ID_DISPLAY_SCALE\0")
 }
 
 nonisolated extension Kernova_V2_StreamKind: SwiftProtobuf._ProtoNameProviding {
@@ -5638,4 +5669,53 @@ nonisolated extension Kernova_V2_DragTakeOutcome: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Kernova_V2_DragTakeOutcome.Kind: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0KIND_UNSPECIFIED\0\u{1}KIND_CAUGHT\0\u{1}KIND_REFUSED\0\u{1}KIND_RETURNED\0")
+}
+
+nonisolated extension Kernova_V2_DisplayScaleCapability: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DisplayScaleCapability"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    // Load everything into unknown fields
+    while try decoder.nextFieldNumber() != nil {}
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kernova_V2_DisplayScaleCapability, rhs: Kernova_V2_DisplayScaleCapability) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kernova_V2_DisplayScalePolicy: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DisplayScalePolicy"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}scale\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.scale) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.scale != 0 {
+      try visitor.visitSingularUInt32Field(value: self.scale, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kernova_V2_DisplayScalePolicy, rhs: Kernova_V2_DisplayScalePolicy) -> Bool {
+    if lhs.scale != rhs.scale {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
 }

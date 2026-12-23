@@ -38,19 +38,6 @@ extension VMGuestOS {
         500, 750, 1000, 1500, 2000, 2500, 5000, 7500, 10000,
     ]
 
-    /// Whether the guest's display scanout carries a pixel density, so a HiDPI
-    /// resolution reads as Retina rather than as twice as many pixels.
-    ///
-    /// A virtio scanout has no density channel, so a Linux guest renders 2×
-    /// pixels at half the size with nothing to compensate: its resolution must
-    /// never be rewritten for HiDPI, and it is offered no HiDPI control.
-    package var supportsDisplayDensity: Bool {
-        switch self {
-        case .macOS: true
-        case .linux: false
-        }
-    }
-
     /// Whether every shared directory rides one directory-sharing device — a
     /// macOS guest's automount device — rather than a device each, so the
     /// shares can change while at least one remains without changing the

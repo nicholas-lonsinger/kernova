@@ -87,8 +87,9 @@ enum FeatureId {
   FEATURE_ID_DRAG = 12;       // current-only. Items dragged out of the guest, peer -> host.
   FEATURE_ID_ITEM_TRANSFER = 13;  // current-only. Pulls of offered items.
   reserved 14 to 19;
+  FEATURE_ID_DISPLAY_SCALE = 20;  // current-only. The display's scale, host -> peer.
   // Exec, file browsing, and other later features.
-  reserved 20 to 49;
+  reserved 21 to 49;
 }
 
 // FROZEN. What an OPEN asks for. Each kind belongs to exactly one feature and
@@ -1136,4 +1137,18 @@ message DragTakeOutcome {
   Error error = 2;
   reserved 3, 4;
   reserved "reoffer", "sizes";
+}
+
+// ============================================================================
+// Display scale (current-only)
+// ============================================================================
+
+// FeatureAdvert.params for DISPLAY_SCALE, both sides.
+message DisplayScaleCapability {
+}
+
+// FeaturePolicy.params for DISPLAY_SCALE, host -> peer.
+message DisplayScalePolicy {
+  // How many display pixels the guest draws per point of its UI, 1 or more.
+  uint32 scale = 1;
 }

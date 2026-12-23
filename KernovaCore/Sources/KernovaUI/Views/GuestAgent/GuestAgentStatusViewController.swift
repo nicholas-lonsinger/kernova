@@ -46,7 +46,7 @@ final class GuestAgentStatusViewController: NSViewController {
     var onDismiss: (() -> Void)?
 
     /// Current presentation driving the panel's title, body and rows.
-    private(set) var presentation = GuestAgentPresentation(hub: .empty)
+    private(set) var presentation = GuestAgentPresentation(hub: .empty, guestOS: .macOS)
     /// The presentation's status.
     var status: AgentStatus { presentation.status }
     /// The trailing button, resolved from the guest-agent disk control.

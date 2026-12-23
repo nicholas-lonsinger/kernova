@@ -88,7 +88,7 @@ struct VMSettingScriptingTests {
             ScriptEvent.get(ScriptEvent.property("pnam", of: ScriptEvent.every("KvCf", of: Self.vm(named: "Tux")))),
             to: gateway)
         let lacked = try await host.send(
-            ScriptEvent.get(ScriptEvent.property("valL", of: Self.setting("display.hidpi", of: "Tux"))), to: gateway)
+            ScriptEvent.get(ScriptEvent.property("valL", of: Self.setting("input.devices", of: "Tux"))), to: gateway)
 
         #expect(mac.errorNumber == 0)
         let rows = mac.items.map(SettingRow.init)
@@ -104,9 +104,8 @@ struct VMSettingScriptingTests {
         let tuxNames = tux.items.compactMap(\.stringValue)
         #expect(tuxNames.contains("cpus"))
         #expect(!tuxNames.contains("input.devices"))
-        #expect(!tuxNames.contains("display.hidpi"))
         #expect(lacked.errorNumber == Int(errAEEventFailed))
-        #expect(lacked.errorString?.contains("display.hidpi") == true)
+        #expect(lacked.errorString?.contains("input.devices") == true)
     }
 
     // MARK: - Writes

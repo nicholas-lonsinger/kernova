@@ -111,6 +111,9 @@ package final class SimPeerProcess {
             }
         case .role(.update(let update)):
             handleUpdate(update, link: link, world: world)
+        case .role(.applyDisplayScale):
+            // The simulated peer serves no display scale, so its host is never sent one.
+            break
         case .itemSource(let effect):
             world.itemOutput(.source(effect), link: link, side: .peer)
         case .itemSink(let effect):
