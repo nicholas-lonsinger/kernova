@@ -20,7 +20,7 @@ public struct DBusSignature: Sendable, Hashable, CustomStringConvertible {
     static let empty = DBusSignature(validated: [], bytes: [])
 
     /// The types, in order.
-    let types: [DBusType]
+    package let types: [DBusType]
     /// The signature's bytes, all ASCII.
     let bytes: [UInt8]
 
