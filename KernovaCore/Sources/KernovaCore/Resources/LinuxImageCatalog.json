@@ -1,5 +1,5 @@
 {
-  "generatedAt" : "2026-12-22",
+  "generatedAt" : "2026-12-23",
   "images" : [
     {
       "approxSizeBytes" : 4154798080,
@@ -76,14 +76,14 @@
       "version" : "44"
     },
     {
-      "approxSizeBytes" : 4051513344,
+      "approxSizeBytes" : 3782553600,
       "checksumManifest" : "SHA256SUMS",
-      "directoryURL" : "https://cdimage.kali.org/kali-2026.3/",
+      "directoryURL" : "https://cdimage.kali.org/kali-2026.4/",
       "distribution" : "Kali Linux",
       "id" : "kali-current",
-      "isoPattern" : "kali-linux-2026.3*-installer-arm64.iso",
-      "manifestDirectoryURL" : "https://kali.download/base-images/kali-2026.3/",
-      "version" : "2026.3"
+      "isoPattern" : "kali-linux-2026.4*-installer-arm64.iso",
+      "manifestDirectoryURL" : "https://kali.download/base-images/kali-2026.4/",
+      "version" : "2026.4"
     }
   ]
 }
