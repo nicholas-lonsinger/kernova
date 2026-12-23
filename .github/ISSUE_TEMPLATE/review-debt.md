@@ -17,15 +17,15 @@ labels: ["Review Debt"]
 
 ## Reached by
 
-<!-- The user gesture or supported automated flow that produces this, traced — never "a caller could". For a coverage finding, the new or changed behavior no test pins. Nothing to write here means the finding fails the severity bar: dismiss it instead of filing. -->
+<!-- The user gesture or supported automated flow that produces this, traced — never "a caller could". For a coverage finding, the new or changed behavior no test pins. Nothing to write here means the finding fails the severity bar: dismiss it instead of filing. A defect users would almost never hit is filed only when a redesign would remove it by construction — say that one exists and why — or, when it can lose user data, with its traced path. -->
 
 ## Location
 
 <!-- Symbol names and file paths — never line numbers, which drift within an edit or two. -->
 
-## Suggested fix
+## Context for whoever picks this up
 
-<!-- One line if a fix is obvious; otherwise delete this section. A defect users would almost never hit is filed only with the redesign that removes it by construction, or, when it can lose user data, its traced path. A wiring plan written now is stale at pickup. -->
+<!-- What this session learned that the sections above don't hold: how it came up, what was ruled out or left untested, constraints found, what the maintainer said. Options weighed go in with their costs, none recommended: the session that picks this up investigates and chooses. Nothing to add: delete this section. -->
 
 ## Hypothesis (unverified — re-verify before acting)
 

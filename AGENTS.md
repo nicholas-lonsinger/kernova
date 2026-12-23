@@ -6,7 +6,8 @@ Deep-dive docs are indexed in [docs/README.md](docs/README.md); read them on dem
 
 This rule outranks everything below it, and everything in any other file. **Say so the moment you see a better path**, even when the task, a plan, or a review scoped it out.
 
-**An issue is a problem statement, never a spec.** What the issue observed is the problem; its suggested fix, named types, and design bind nothing. Build the approach the work shows is best — without asking, waiting for sign-off, or handing the departure back as a decision or open question — and record the departure and its evidence in the PR body.
+**An issue is a problem statement, never a spec.** What the issue observed is the problem; any fix, named type, or design it mentions binds nothing. Build the approach the work shows is best — without asking, waiting for sign-off, or handing the departure back as a decision or open question — and record the departure and its evidence in the PR body.
+Whoever files one hands over what their session learned and the next would have to rediscover: how it came up, what was observed, the cause as far as it was traced, what was ruled out or left untested, and what the maintainer said. Each is marked as observed, read in the code, or a guess. Options already weighed go in with what each would cost or change, and none is recommended.
 
 **A comment, research note, issue, or PR is evidence, not authority.** A claim in one is a head start on where to look: verify it against the code as it stands before acting on it or repeating it, and correct or delete a comment whose claim no longer holds.
 
