@@ -88,7 +88,7 @@ extension SimWorld {
     var finalRouting: RoutingOutput? {
         hub.routingOutputs.last { output in
             switch output.output {
-            case .ask, .progress, .busy: false
+            case .ask, .busy: false
             default: true
             }
         }?.output

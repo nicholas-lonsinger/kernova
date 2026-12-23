@@ -170,7 +170,7 @@ package final class SimHub {
             guard let handle = pending[id] else { return }
             routingLog.append(.result(handle, result))
             switch result {
-            case .accepted, .progress: break
+            case .accepted: break
             default: pending[id] = nil
             }
             routing.handle(result, from: handle, peers: routingPeers)

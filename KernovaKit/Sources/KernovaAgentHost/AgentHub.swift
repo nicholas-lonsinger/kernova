@@ -190,22 +190,14 @@ public final class AgentHub: Sendable {
         }
     }
 
-    /// Carries out the routing's outputs: each ask becomes a request to that peer's connection, each
-    /// progress the snapshot's stage, and the terminal output the caller's outcome.
+    /// Carries out the routing's outputs: each ask becomes a request to that peer's connection, and the
+    /// terminal output the caller's outcome.
     private func drainRouting() {
         dispatchPrecondition(condition: .onQueue(queue))
         while let output = state.withLock({ $0.power.routing.pollOutput() }) {
             switch output {
             case .ask(let handle, let action, let ignoringApps):
                 ask(handle, action, ignoringApps: ignoringApps)
-            case .progress(_, let stage, let apps):
-                state.withLock { state in
-                    state.power.progress?.stage =
-                        switch stage {
-                        case .askingApps: .askingApps
-                        case .waitingOnApps: .waitingOnApps(apps)
-                        }
-                }
             default:
                 guard let outcome = PowerRoutingOutcome(output) else { continue }
                 let completion = state.withLock { state in
@@ -248,8 +240,6 @@ public final class AgentHub: Sendable {
             switch result {
             case .accepted:
                 state.power.progress?.stage = .accepted
-            case .progress:
-                break
             case .refused, .indeterminate, .finished, .lostAfterAcceptance:
                 state.power.requests[id] = nil
             }

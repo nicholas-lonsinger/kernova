@@ -12,4 +12,4 @@ t=1000   h>p     00000002 01 00 00000009 08641205080210904e
 t=1000   h>p     00000002 02 00 00000000
 t=1001   ev      peer power perform id=2 action=2
 t=1100   in      peer power refused id=2 code=100
-t=1100   expect  p>h s=2 END outcome.kind=1 outcome.code=100 outcome.apps=[]
+t=1100   expect  p>h s=2 END outcome.kind=1 outcome.code=100

@@ -649,7 +649,7 @@ package final class PropertyChecker {
                         violations.append("property 8: untaken after \(refusals.count) of \(asked.count) refusals")
                     }
                     concluded = true
-                case .busy, .progress:
+                case .busy:
                     break
                 default:
                     concluded = true

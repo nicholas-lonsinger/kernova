@@ -7,9 +7,9 @@ import Foundation
 import KernovaWire
 
 /// What a peer's power adapter reports. Every `.perform` ends in exactly one
-/// terminal report: `.refused`, `.cancelled`, `.unconfirmed`, `.handedOff`,
-/// `.blocked`, `.cancelledInGuest` or `.failed`; until then the process's
-/// `PowerLedger` holds the request and no other is performed.
+/// terminal report: `.refused`, `.cancelled`, `.unconfirmed`, `.handedOff`
+/// or `.failed`; until then the process's `PowerLedger` holds the request and
+/// no other is performed.
 public enum PowerInput: Sendable, Equatable {
     /// What the adapter can do now.
     case availability(Availability<PowerOffer>)
@@ -22,16 +22,8 @@ public enum PowerInput: Sendable, Equatable {
     /// The adapter cannot tell whether the request started (a cancel it could
     /// not confirm, an OS call that timed out) and no longer tracks it.
     case unconfirmed(PowerRequestID)
-    /// Apps are being asked to quit.
-    case askingApps(PowerRequestID)
-    /// These apps are holding it up.
-    case waitingOnApps(PowerRequestID, [AppValue])
     /// The OS is going down.
     case handedOff(PowerRequestID)
-    /// These apps stopped it.
-    case blocked(PowerRequestID, [AppValue])
-    /// A user in the guest cancelled it.
-    case cancelledInGuest(PowerRequestID)
     /// The OS gave up after accepting.
     case failed(PowerRequestID, WireError)
 }
@@ -46,22 +38,10 @@ public enum PowerEffect: Sendable, Equatable {
     case cancel(PowerRequestID)
 }
 
-/// A progress stage after acceptance.
-public enum PowerStage: Sendable, Equatable {
-    /// Apps are being asked to quit.
-    case askingApps
-    /// Apps are holding it up.
-    case waitingOnApps
-}
-
 /// How an accepted power request ended.
 public enum PowerFinish: Sendable, Equatable {
     /// The OS is going down.
     case handedOff
-    /// These apps stopped it.
-    case blocked([AppValue])
-    /// A user in the guest cancelled it.
-    case cancelledInGuest
     /// The OS gave up after accepting, or the outcome made no sense.
     case failed(WireError)
 }
@@ -70,8 +50,6 @@ public enum PowerFinish: Sendable, Equatable {
 public enum PowerRequestResult: Sendable, Equatable {
     /// The peer's OS took it; no other provider may be asked.
     case accepted
-    /// Progress after acceptance.
-    case progress(PowerStage, [AppValue])
     /// Nothing happened, known for certain; routing may ask the next provider.
     case refused(WireError)
     /// The host cannot know what happened; routing ends.
@@ -126,8 +104,6 @@ package struct PowerResponder: FeatureMachine {
         var phase: Phase
         var deadline: JudgedDeadline?
         var streamOpen = true
-        /// The one progress message not yet sendable, a newer one replacing it.
-        var pending: Data?
     }
 
     /// What the advert carries; every write to it is reported by `takeOutputs()`.
@@ -175,8 +151,6 @@ package struct PowerResponder: FeatureMachine {
         switch event {
         case .opened(let stream, .powerRequest(let powerRequest)):
             opened(stream, powerRequest, connection: &connection)
-        case .writable(let stream):
-            if request?.stream == stream { flushPending(&connection) }
         case .streamClosed(let stream, _):
             streamClosed(stream)
         case .deadline:
@@ -190,7 +164,7 @@ package struct PowerResponder: FeatureMachine {
             }
             request = current
         case .sessionEstablished, .usabilityChanged, .policyChanged, .opened, .message, .data, .remoteEnded,
-            .slotFreed:
+            .writable, .slotFreed:
             break
         }
     }
@@ -216,9 +190,7 @@ package struct PowerResponder: FeatureMachine {
             current.phase = .accepted
             current.deadline = nil
             request = current
-            var progress = Kernova_V2_PowerProgress()
-            progress.stage = .accepted
-            sendProgress(progress.encoded, connection: &connection)
+            sendAccepted(current, connection: &connection)
         case (.asked, .refused(_, let error)), (.cancelling, .refused(_, let error)):
             finish(.refused, error: error, connection: &connection)
         case (.cancelling, .cancelled):
@@ -226,21 +198,8 @@ package struct PowerResponder: FeatureMachine {
         case (.asked, .unconfirmed), (.cancelling, .unconfirmed):
             // UNSPECIFIED before ACCEPTED is the host's "cannot know": .indeterminate, never .refused.
             finish(.unspecified, connection: &connection)
-        case (.accepted, .askingApps):
-            var progress = Kernova_V2_PowerProgress()
-            progress.stage = .askingApps
-            sendProgress(progress.encoded, connection: &connection)
-        case (.accepted, .waitingOnApps(_, let apps)):
-            var progress = Kernova_V2_PowerProgress()
-            progress.stage = .waitingOnApps
-            progress.apps = AppValue.wire(apps)
-            sendProgress(progress.encoded, connection: &connection)
         case (.accepted, .handedOff):
             finish(.handedOff, connection: &connection)
-        case (.accepted, .blocked(_, let apps)):
-            finish(.blocked, apps: apps, connection: &connection)
-        case (.accepted, .cancelledInGuest):
-            finish(.cancelledInGuest, connection: &connection)
         case (.accepted, .failed(_, let error)):
             finish(.failed, error: error, connection: &connection)
         default:
@@ -290,7 +249,6 @@ package struct PowerResponder: FeatureMachine {
     private mutating func streamClosed(_ stream: StreamID) {
         guard var current = request, current.stream == stream else { return }
         current.streamOpen = false
-        current.pending = nil
         if current.phase == .asked {
             current.phase = .cancelling
             current.deadline = nil
@@ -299,28 +257,18 @@ package struct PowerResponder: FeatureMachine {
         request = current
     }
 
-    private mutating func sendProgress(_ message: Data, connection: inout Connection) {
-        guard var current = request, current.streamOpen, connection.canQueue(on: current.stream) else { return }
-        if current.pending == nil, connection.canSendMessage(message.count, on: current.stream) {
-            connection.send(message: message, on: current.stream)
-        } else {
-            current.pending = message
-        }
-        request = current
-    }
-
-    private mutating func flushPending(_ connection: inout Connection) {
-        guard var current = request, let pending = current.pending,
-            connection.canSendMessage(pending.count, on: current.stream)
-        else { return }
-        connection.send(message: pending, on: current.stream)
-        current.pending = nil
-        request = current
+    /// Sends ACCEPTED, the only message the peer puts on the stream before its END, so the stream's
+    /// window always has room for it.
+    private func sendAccepted(_ accepted: Request, connection: inout Connection) {
+        var progress = Kernova_V2_PowerProgress()
+        progress.stage = .accepted
+        let message = progress.encoded
+        guard accepted.streamOpen, connection.canSendMessage(message.count, on: accepted.stream) else { return }
+        connection.send(message: message, on: accepted.stream)
     }
 
     private mutating func finish(
-        _ kind: Kernova_V2_PowerOutcome.Kind, error: WireError? = nil, apps: [AppValue] = [],
-        connection: inout Connection
+        _ kind: Kernova_V2_PowerOutcome.Kind, error: WireError? = nil, connection: inout Connection
     ) {
         guard let current = request else { return }
         request = nil
@@ -328,7 +276,6 @@ package struct PowerResponder: FeatureMachine {
         var outcome = Kernova_V2_PowerOutcome()
         outcome.kind = kind
         if let error { outcome.error = error.proto }
-        outcome.apps = AppValue.wire(apps)
         connection.end(current.stream, body: outcome.encoded)
     }
 }
@@ -337,8 +284,7 @@ extension PowerInput {
     var requestID: PowerRequestID? {
         switch self {
         case .availability: nil
-        case .accepted(let id), .refused(let id, _), .cancelled(let id), .unconfirmed(let id), .askingApps(let id),
-            .waitingOnApps(let id, _), .handedOff(let id), .blocked(let id, _), .cancelledInGuest(let id),
+        case .accepted(let id), .refused(let id, _), .cancelled(let id), .unconfirmed(let id), .handedOff(let id),
             .failed(let id, _):
             id
         }
@@ -347,8 +293,8 @@ extension PowerInput {
     /// The adapter no longer holds the request after this report.
     var isTerminal: Bool {
         switch self {
-        case .refused, .cancelled, .unconfirmed, .handedOff, .blocked, .cancelledInGuest, .failed: true
-        case .availability, .accepted, .askingApps, .waitingOnApps: false
+        case .refused, .cancelled, .unconfirmed, .handedOff, .failed: true
+        case .availability, .accepted: false
         }
     }
 }
@@ -462,12 +408,8 @@ package struct PowerRequester: FeatureMachine {
             entries[index].phase = .accepted
             entries[index].deadline = nil
             outbox.append(.power(id, .accepted))
-        case (.waiting, .askingApps), (.waiting, .waitingOnApps), (.accepted, .accepted):
+        case (.accepted, .accepted):
             conclude(index, .indeterminate, reset: .streamProtocolError, connection: &connection)
-        case (.accepted, .askingApps):
-            outbox.append(.power(id, .progress(.askingApps, [])))
-        case (.accepted, .waitingOnApps):
-            outbox.append(.power(id, .progress(.waitingOnApps, AppValue.received(message.apps))))
         case (_, .unspecified), (_, .UNRECOGNIZED):
             break
         }
@@ -484,10 +426,6 @@ package struct PowerRequester: FeatureMachine {
             result = .indeterminate
         case (.accepted, .handedOff):
             result = .finished(.handedOff)
-        case (.accepted, .blocked):
-            result = .finished(.blocked(AppValue.received(outcome.apps)))
-        case (.accepted, .cancelledInGuest):
-            result = .finished(.cancelledInGuest)
         case (.accepted, _):
             result = .finished(.failed(error))
         }

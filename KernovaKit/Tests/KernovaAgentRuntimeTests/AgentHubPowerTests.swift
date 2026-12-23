@@ -16,7 +16,6 @@ import Testing
 @Suite("Agent hub power routing")
 struct AgentHubPowerTests {
     static let systemClaim = PeerClaim(role: .systemPeer, scope: .system, os: .linux, architecture: .arm64)
-    static let blocking = [AppValue(displayName: "Text Editor", identifier: "org.gnome.TextEditor")]
 
     /// A started runtime with `power`, and the snapshot that shows it.
     private func connect(
@@ -36,8 +35,8 @@ struct AgentHubPowerTests {
         harness.hub.close()
     }
 
-    @Test("Apps blocking an accepted shutdown end the routing, and the snapshot shows it while it runs")
-    func blockedEndsRouting() async throws {
+    @Test("An accepted shutdown the OS gives up on ends the routing, and the snapshot shows it while it runs")
+    func failedEndsRouting() async throws {
         let harness = HubHarness()
         try await harness.attached()
         let power = FakePowerAdapter(handsOff: false)
@@ -54,11 +53,9 @@ struct AgentHubPowerTests {
 
         var performed = power.performed.waiter()
         let id = try await performed.next { _ in true }
-        power.report(.waitingOnApps(id, Self.blocking))
-        _ = try await harness.snapshot { $0.routing?.stage == .waitingOnApps(Self.blocking) }
-        power.report(.blocked(id, Self.blocking))
+        power.report(.failed(id, WireError(.powerOsFailed)))
 
-        #expect(try await outcome == .blocked(Self.blocking))
+        #expect(try await outcome == .failed(WireError(.powerOsFailed)))
         _ = try await harness.snapshot { $0.routing == nil }
         try await close([session], harness)
     }

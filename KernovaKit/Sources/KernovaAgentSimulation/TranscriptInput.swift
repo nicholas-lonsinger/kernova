@@ -53,12 +53,7 @@ package enum TranscriptInput: Sendable, Equatable {
                     return "peer power refused id=\(id.rawValue) code=\(error.code.rawValue)"
                 case .cancelled(let id): return "peer power cancelled id=\(id.rawValue)"
                 case .unconfirmed(let id): return "peer power unconfirmed id=\(id.rawValue)"
-                case .askingApps(let id): return "peer power askingApps id=\(id.rawValue)"
-                case .waitingOnApps(let id, let apps):
-                    return "peer power waitingOnApps id=\(id.rawValue) apps=\(Self.names(apps))"
                 case .handedOff(let id): return "peer power handedOff id=\(id.rawValue)"
-                case .blocked(let id, let apps): return "peer power blocked id=\(id.rawValue) apps=\(Self.names(apps))"
-                case .cancelledInGuest(let id): return "peer power cancelledInGuest id=\(id.rawValue)"
                 case .failed(let id, let error):
                     return "peer power failed id=\(id.rawValue) code=\(error.code.rawValue)"
                 case .availability(.absent(let reason, _)): return "peer power absent reason=\(reason.rawValue)"
@@ -76,10 +71,6 @@ package enum TranscriptInput: Sendable, Equatable {
         }
     }
 
-    static func names(_ apps: [AppValue]) -> String {
-        apps.map(\.displayName).joined(separator: ",")
-    }
-
     /// Parses an `in` line's text.
     package init?(text: String) {
         let words = text.split(separator: " ")
@@ -92,7 +83,6 @@ package enum TranscriptInput: Sendable, Equatable {
         func number(_ key: String) -> Int { fields[key].flatMap(Int.init) ?? 0 }
         func code(_ key: String) -> ErrorCode { ErrorCode(rawValue: number(key)) ?? .UNRECOGNIZED(number(key)) }
         let powerID = PowerRequestID(generation: Self.generation, rawValue: UInt64(number("id")))
-        let apps = (fields["apps"] ?? "").split(separator: ",").map { AppValue(displayName: String($0)) }
         switch (words[0], words[1]) {
         case ("host", "requestPower"):
             self = .host(
@@ -113,11 +103,7 @@ package enum TranscriptInput: Sendable, Equatable {
             case "refused": input = .refused(powerID, WireError(code("code")))
             case "cancelled": input = .cancelled(powerID)
             case "unconfirmed": input = .unconfirmed(powerID)
-            case "askingApps": input = .askingApps(powerID)
-            case "waitingOnApps": input = .waitingOnApps(powerID, apps)
             case "handedOff": input = .handedOff(powerID)
-            case "blocked": input = .blocked(powerID, apps)
-            case "cancelledInGuest": input = .cancelledInGuest(powerID)
             case "failed": input = .failed(powerID, WireError(code("code")))
             case "absent":
                 input = .availability(
@@ -186,13 +172,9 @@ package enum TranscriptEvents {
     static func describe(_ result: PowerRequestResult) -> String {
         switch result {
         case .accepted: "accepted"
-        case .progress(let stage, let apps):
-            "progress stage=\(stage == .askingApps ? 2 : 3) apps=\(TranscriptInput.names(apps))"
         case .refused(let error): "refused code=\(error.code.rawValue)"
         case .indeterminate: "indeterminate"
         case .finished(.handedOff): "finished handedOff"
-        case .finished(.blocked(let apps)): "finished blocked apps=\(TranscriptInput.names(apps))"
-        case .finished(.cancelledInGuest): "finished cancelledInGuest"
         case .finished(.failed(let error)): "finished failed code=\(error.code.rawValue)"
         case .lostAfterAcceptance: "lostAfterAcceptance"
         }

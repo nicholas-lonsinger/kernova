@@ -155,9 +155,6 @@ package struct GuestAgentPresentation: Equatable, Sendable {
                 case .asking where routing.role == .systemPeer: "Asking the system service\u{2026}"
                 case .asking: "Asking the session agent\u{2026}"
                 case .accepted: "Shutting down\u{2026}"
-                case .askingApps: "Asking apps to quit\u{2026}"
-                case .waitingOnApps(let apps):
-                    "Waiting on \(ListFormatter.localizedString(byJoining: apps.map(\.displayName)))"
                 }
             return CapabilityRow(title: title, isAvailable: true, detail: detail)
         }

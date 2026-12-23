@@ -211,11 +211,7 @@ package final class SimPeerProcess {
         switch report {
         case .accepted: .accepted(id)
         case .refused(let code): .refused(id, WireError(code))
-        case .askingApps: .askingApps(id)
-        case .waitingOnApps(let apps): .waitingOnApps(id, apps)
         case .handedOff: .handedOff(id)
-        case .blocked(let apps): .blocked(id, apps)
-        case .cancelledInGuest: .cancelledInGuest(id)
         case .failed(let code): .failed(id, WireError(code))
         }
     }

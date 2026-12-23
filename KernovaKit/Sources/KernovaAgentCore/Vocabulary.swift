@@ -426,23 +426,6 @@ public struct BundledPayload: Sendable, Equatable {
     public var offered: UpdateManifestValue? { updatesInBand ? manifest : nil }
 }
 
-/// An app the guest reports as holding a power request.
-public struct AppValue: Sendable, Equatable {
-    /// The app's display name.
-    public var displayName: String
-    /// Its bundle identifier, desktop-file id or executable name.
-    public var identifier: String
-    /// Its process id.
-    var processID: Int32
-
-    /// Creates an app.
-    public init(displayName: String, identifier: String = "", processID: Int32 = 0) {
-        self.displayName = displayName
-        self.identifier = identifier
-        self.processID = processID
-    }
-}
-
 /// What a peer's power adapter can do now: the `PowerCapability` it advertises.
 public struct PowerOffer: Sendable, Equatable {
     /// The actions it can perform now.

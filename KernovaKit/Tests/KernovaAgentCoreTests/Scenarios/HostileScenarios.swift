@@ -88,12 +88,6 @@ struct HostileRow: Sendable, CustomTestStringConvertible {
 }
 
 enum HostileRows {
-    static func power(_ stream: UInt32, _ stage: Kernova_V2_PowerProgress.Stage) -> Frame {
-        var progress = Kernova_V2_PowerProgress()
-        progress.stage = stage
-        return WireFrames.message(stream, progress)
-    }
-
     static let fatalRows: [HostileRow] = [
         HostileRow(name: "bad preamble", local: .host, outcome: .notThisProtocol) { run in
             run.feed(Data([0, 0, 0, 40]) + WireFrames.bytes([HostileRow.peerHello], preamble: false))
@@ -383,17 +377,6 @@ enum HostileRows {
                     HostileRow.hostHello, WireFrames.open(2, .powerRequest, body: request),
                     WireFrames.message(2, Kernova_V2_PowerProgress()),
                 ]))
-        },
-        HostileRow(name: "progress out of order", local: .host, outcome: .streamReset(.streamProtocolError)) {
-            run in
-            run.feed(WireFrames.bytes([HostileRow.peerHello]))
-            run.command(
-                .requestPower(PowerRequestID(generation: ConnectionGeneration(rawValue: 1), rawValue: 1), .shutdown))
-            run.feed(WireFrames.bytes([power(2, .askingApps)], preamble: false))
-        } expect: { run in
-            let id = PowerRequestID(generation: ConnectionGeneration(rawValue: 1), rawValue: 1)
-            let indeterminate = run.hostEvents.contains { $0 == .role(.power(id, .indeterminate)) }
-            return indeterminate ? [] : ["the request did not end indeterminate"]
         },
         HostileRow(
             name: "DATA after the far side's END", local: .peer, outcome: .streamReset(.streamProtocolError)
