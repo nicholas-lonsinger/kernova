@@ -277,7 +277,7 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
             .body("Doubles the pixel count: the guest boots at twice the width and height shown."),
             fittedToWindow,
             .body(
-                "With this on, a guest running GNOME with the Kernova guest agent scales its interface to match the next time the display changes size; with it off, the agent sets the scale to 1×. In any other guest, set the scale in the guest."
+                "With this on, a guest running GNOME with the Kernova guest agent scales its interface to match the next time the display changes size or the guest starts; with it off, the agent sets the scale to 1×. In any other guest, set the scale in the guest."
             ),
         ]
     }
