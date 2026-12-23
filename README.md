@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/macOS-26%20or%20later-000000?logo=apple&logoColor=white" alt="Requires macOS 26 or later">
-  <img src="https://img.shields.io/badge/Mac-Apple%20silicon-000000" alt="Requires a Mac with Apple silicon">
+  <img src="https://img.shields.io/badge/macOS-26%20or%20later-0A84FF?logo=apple&logoColor=white" alt="Requires macOS 26 or later">
+  <img src="https://img.shields.io/badge/Mac-Apple%20silicon-0A84FF" alt="Requires a Mac with Apple silicon">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-FSL--1.1--ALv2-blue" alt="License: FSL-1.1-ALv2"></a>
 </p>
 
@@ -23,14 +23,14 @@
   <a href="#help-and-feedback">Help</a>
 </p>
 
+Kernova creates, runs and organizes virtual machines with Apple's [Virtualization framework](https://developer.apple.com/documentation/virtualization). It suits anyone who tests software across macOS versions, needs a Linux desktop or server beside their Mac, or wants a machine to break and throw away.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
     <img src="docs/images/hero-light.png" alt="Kernova's main window: a sidebar of macOS and Linux virtual machines with color tags, a folder and a smart group, beside the desktop of a running macOS guest" width="900">
   </picture>
 </p>
-
-Kernova creates, runs and organizes virtual machines with Apple's [Virtualization framework](https://developer.apple.com/documentation/virtualization). It suits anyone who tests software across macOS versions, needs a Linux desktop or server beside their Mac, or wants a machine to break and throw away.
 
 - **Install without hunting for images.** Pick a macOS version from 12.0.1 on, or Ubuntu, Debian, Fedora or Kali, and Kernova downloads it.
 - **Undo what went wrong.** Snapshots capture a VM running, suspended or stopped. Ephemeral Mode returns one to a clean baseline at every shutdown.
@@ -278,11 +278,9 @@ To sign with your own team, copy [`Config/Local.xcconfig.example`](Config/Local.
 <details>
 <summary><b>The entitlements</b></summary>
 
-| Entitlement | Enables | How to get it |
-|---|---|---|
-| `com.apple.vm.networking` | Bridged, Host Only, isolated and named networks, and the guest's IP address | Apple grants it |
-| `com.apple.developer.networking.topology-observation` | The guest's IP address on macOS 27 or later | Enable **Network Topology Observation** in Xcode |
-| `com.apple.developer.accessory-access.usb` | USB accessories | Enable **Claim USB Accessory** in Xcode |
+- `com.apple.vm.networking`, which Apple grants, enables Bridged, Host Only, isolated and named networks, and the guest's IP address.
+- `com.apple.developer.networking.topology-observation` is also needed for the guest's IP address on macOS 27 or later. In Xcode it is **Network Topology Observation**.
+- `com.apple.developer.accessory-access.usb` enables USB accessories. In Xcode it is **Claim USB Accessory**.
 
 A build without one of these doesn't offer what it enables. Everything else works unchanged.
 
