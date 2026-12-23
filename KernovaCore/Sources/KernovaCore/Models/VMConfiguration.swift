@@ -110,14 +110,15 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
     /// The density the next window-sized boot takes: `true` for HiDPI (double
     /// the pixels at `DisplayBootSizing.hiDPIPixelsPerInch`), `false` for 1×.
     ///
-    /// Consulted only while `displaySizesToWindow` is on; read
-    /// ``displayIsHiDPI``.
+    /// Consulted only while `displaySizesToWindow` is on and the display does not
+    /// follow its window (``displayFollowsWindow``); read ``displayIsHiDPI``.
     package var displayHiDPI: Bool
 
     /// Backs `VZVirtualMachineView.automaticallyReconfiguresDisplay`, letting the
     /// guest reconfigure its display to follow the window as it is resized.
     ///
-    /// A macOS guest honors it from macOS 14 on; earlier ones scale instead.
+    /// A macOS guest honors it from macOS 14 on; earlier ones scale instead
+    /// (``displayFollowsWindow``).
     package var displayAutoResizes: Bool
 
     // MARK: - Network
@@ -773,7 +774,7 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
         DisplayBootSizing.isHiDPI(ppi: displayPPI)
     }
 
-    /// Whether the VM's next cold boot is HiDPI.
+    /// The HiDPI setting: whether a cold boot of a display that keeps its size is HiDPI.
     ///
     /// While the display is sized to the window the stored resolution is the
     /// last boot's artifact and ``displayHiDPI`` decides; at a fixed size the

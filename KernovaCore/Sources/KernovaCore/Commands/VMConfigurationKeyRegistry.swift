@@ -397,7 +397,7 @@ package enum VMConfigurationKeyRegistry {
 
     package static let displayHiDPI = VMConfigurationKey(
         name: "display.hidpi",
-        summary: "Boot the display at twice the pixels, for a Retina-sharp guest: true or false.",
+        summary: "Boot a display that doesn\u{2019}t resize with its window at twice the pixels: true or false.",
         gate: .atRest,
         codec: .boolean,
         read: \.displayIsHiDPI,
@@ -405,12 +405,19 @@ package enum VMConfigurationKeyRegistry {
             guard hiDPI != config.displayIsHiDPI else { return }
             config.displayHiDPI = hiDPI
             // While the display is sized to the window the stored trio is
-            // the last boot's artifact and the next boot recomputes it at
-            // this density; outside that it is the resolution the VM boots
-            // at, so it carries the change now.
+            // the last boot's artifact and the next boot recomputes it; outside
+            // that it is the resolution the VM boots at, so it carries the
+            // change now.
             guard !config.displaySizesToWindow else { return }
             config.displayResolution = DisplayBootSizing.rescaled(
                 config.displayResolution, toHiDPI: hiDPI)
+        },
+        refusalOnResult: { config, _ in
+            guard config.displayFollowsWindow else { return nil }
+            return
+                "display.hidpi doesn\u{2019}t apply while display.autoResize is on: the display takes the "
+                + "screen\u{2019}s pixel density as it follows its window. Set display.autoResize=false to choose "
+                + "the density."
         })
 
     package static let displaySizeToWindow = VMConfigurationKey(

@@ -375,11 +375,13 @@ package final class VMInstance {
     /// paste ceiling `maxPasteBytes` and whether passthrough runs, DROP and
     /// DRAG exactly when files move by drag and drop, and DISPLAY SCALE always,
     /// its scale following `followedBackingScale`
-    /// (``GuestDisplayScale/scale(for:followingViewAt:)``).
+    /// (``VMConfiguration/displayScale(sizedBy:)``).
     static func agentHubPolicy(
         for configuration: VMConfiguration, maxPasteBytes: Int, followedBackingScale: CGFloat?
     ) -> PolicySnapshot {
-        PolicySnapshot([
+        let displayScale = configuration.displayScale(
+            sizedBy: followedBackingScale.map { .followedView(backingScale: $0) } ?? .storedResolution)
+        return PolicySnapshot([
             FeaturePolicyValue(feature: .logs, enabled: configuration.agentLogForwardingEnabled),
             ClipboardPolicyValue(
                 maxPasteBytes: UInt64(clamping: maxPasteBytes),
@@ -389,7 +391,7 @@ package final class VMInstance {
             FeaturePolicyValue(feature: .drop, enabled: configuration.dropFilesEnabled),
             FeaturePolicyValue(feature: .drag, enabled: configuration.dropFilesEnabled),
             DisplayScalePolicyValue(
-                scale: GuestDisplayScale.scale(for: configuration, followingViewAt: followedBackingScale)
+                scale: UInt32(exactly: max(1, displayScale.rounded())) ?? 1
             )
             .policy,
         ])
