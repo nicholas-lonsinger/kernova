@@ -1287,6 +1287,7 @@ extension VMCommandCore {
         let instance = try resolve(selector)
         do {
             try instance.activity.reconnectNetwork()
+            logger.log(.notice, "Network reconnect asked for '\(instance.name, privacy: .public)'")
         } catch let refusal as VMAdmissionRefusal {
             throw admissionRefusal(refusal.refusal, on: instance, verb: .reconnectNetwork)
         }
