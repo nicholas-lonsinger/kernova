@@ -59,22 +59,30 @@ extension VMLibrary {
         onUnreadableFilesFound?()
     }
 
+    /// Whether the library has not read the bundle at `bundleURL` yet: its
+    /// row is still a ``PendingBundle``.
+    func isBeingRead(_ bundleURL: URL) -> Bool {
+        let key = VMBundleIdentity.nameKey(bundleURL)
+        return entries.contains { entry in
+            entry.pending.map { VMBundleIdentity.nameKey($0.bundleURL) == key } ?? false
+        }
+    }
+
     /// Every config file in the library that a read refuses — each VM's state
     /// files, the `config.json` of each snapshot its manifest lists,
     /// `Networks.json` and `Organization.json` — read fresh from disk, through
     /// the decode the library's own reads take, each bundle in a read of its
     /// own that holds no thread while it waits (``VMBundleFiles/survey()``).
     ///
-    /// A bundle the library has not read yet (``PendingBundle``) is not read
+    /// A bundle the library has not read yet (``isBeingRead(_:)``) is not read
     /// here: whatever holds its read back would hold this one back too. It is
     /// answered apart, as one the check could not look at.
     func checkConfigFiles() async throws -> ConfigFileCheck {
         let storage = storageService
         let listed = try await Task.detached(priority: .userInitiated) { try storage.listVMBundles() }.value
             .sorted(by: Self.bundleNameOrder)
-        let pending = Set(entries.compactMap { $0.pending.map { VMBundleIdentity.nameKey($0.bundleURL) } })
-        let beingRead = listed.filter { pending.contains(VMBundleIdentity.nameKey($0)) }
-        let checked = listed.filter { !pending.contains(VMBundleIdentity.nameKey($0)) }
+        let beingRead = listed.filter { isBeingRead($0) }
+        let checked = listed.filter { !isBeingRead($0) }
         let reader = bundleReader
         let found = await withTaskGroup(of: (Int, [UnreadableConfigFile]).self) { group in
             for (index, url) in checked.enumerated() {

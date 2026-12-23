@@ -6,6 +6,9 @@ import KernovaLogging
 @MainActor
 package protocol ConfigCheckSource: AnyObject {
     func checkConfigFiles() async throws -> ConfigFileCheck
+    /// Whether the bundle at `bundleURL` is one a check leaves unread for now.
+    /// Observable, so a read landing wakes whoever asked.
+    func isBeingRead(_ bundleURL: URL) -> Bool
     func useDefaults(in files: [UnreadableConfigFile]) async -> [VMLibrary.ConfigFileRepairFailure]
     /// The folder the report writes paths relative to, `nil` when it cannot
     /// be resolved.
@@ -19,6 +22,9 @@ extension VMLibraryViewModel: ConfigCheckSource {}
 ///
 /// The work is one state, so a check or a repair that ends after another has
 /// begun changes nothing it did not begin.
+///
+/// A report naming a bundle as not read holds only while the source still
+/// reads that bundle: once it doesn't, the session checks again.
 @MainActor
 @Observable
 package final class ConfigCheckSession {
@@ -41,6 +47,7 @@ package final class ConfigCheckSession {
 
     @ObservationIgnored private let source: any ConfigCheckSource
     @ObservationIgnored private var lastToken = 0
+    @ObservationIgnored private var reportObservation: ObservationLoop?
 
     /// Told the files a Use Defaults left as they were, as the report it
     /// started from names them.
@@ -48,6 +55,20 @@ package final class ConfigCheckSession {
 
     package init(source: any ConfigCheckSource) {
         self.source = source
+        reportObservation = observeRecurring(
+            track: { [weak self] in
+                _ = self?.work
+                _ = self?.isReportOvertaken
+            },
+            apply: { [weak self] in
+                guard let self, self.work == .idle, self.isReportOvertaken else { return }
+                self.check()
+            })
+    }
+
+    /// Whether the report leaves out a bundle the source has since read.
+    private var isReportOvertaken: Bool {
+        report?.beingRead.contains { !source.isBeingRead($0) } ?? false
     }
 
     /// Reads every config file again; a check already under way is

@@ -619,6 +619,10 @@ package final class VMLibraryViewModel {
         try await library.checkConfigFiles()
     }
 
+    package func isBeingRead(_ bundleURL: URL) -> Bool {
+        library.isBeingRead(bundleURL)
+    }
+
     package func useDefaults(in files: [UnreadableConfigFile]) async -> [VMLibrary.ConfigFileRepairFailure] {
         await library.useDefaults(in: files)
     }
