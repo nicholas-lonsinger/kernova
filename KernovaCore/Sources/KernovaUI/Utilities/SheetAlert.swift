@@ -1,6 +1,5 @@
 import AppKit
 import KernovaCore
-import KernovaLogging
 
 /// An ``AlertConfiguration`` with the view drawn between its message and its
 /// buttons.
@@ -53,14 +52,16 @@ struct SheetAlert {
 /// action, or an action that puts up its own alert is refused by the flag its
 /// own dismissal is about to drop. `completion` runs last, once the action has
 /// had its turn — which is what lets a queue drain into the slot the action did
-/// not take.
+/// not take. `unanswered` runs in the action's place, as
+/// ``dispatchAction(for:buttons:unanswered:)`` states.
 @MainActor
 func makeSheetAlertDismissal(
-    buttons: [AlertButton], didDismiss: (() -> Void)?, completion: (() -> Void)?
+    buttons: [AlertButton], didDismiss: (() -> Void)?, unanswered: (() -> Void)?,
+    completion: (() -> Void)?
 ) -> @MainActor (NSApplication.ModalResponse) -> Void {
     { response in
         didDismiss?()
-        dispatchAction(for: response, buttons: buttons)
+        dispatchAction(for: response, buttons: buttons, unanswered: unanswered)
         completion?()
     }
 }
@@ -69,14 +70,15 @@ func makeSheetAlertDismissal(
 /// the alert it put up — what a caller ending the sheet itself passes to
 /// `endSheet(_:returnCode:)`.
 ///
-/// The two hooks fire either side of the chosen button's action — see
-/// ``makeSheetAlertDismissal(buttons:didDismiss:completion:)``.
+/// The hooks fire around the chosen button's action — see
+/// ``makeSheetAlertDismissal(buttons:didDismiss:unanswered:completion:)``.
 @MainActor
 @discardableResult
 func presentSheetAlert(
     _ sheet: SheetAlert,
     in window: NSWindow,
     didDismiss: (() -> Void)? = nil,
+    unanswered: (() -> Void)? = nil,
     completion: (() -> Void)? = nil
 ) -> NSAlert {
     assert(
@@ -102,9 +104,13 @@ func presentSheetAlert(
     if let responder = sheet.initialFirstResponder {
         alert.window.initialFirstResponder = responder
     }
+    // AppKit turns a quit away, without asking the app, while a sheet prevents
+    // termination.
+    alert.window.preventsApplicationTerminationWhenModal = false
 
     let dismissal = makeSheetAlertDismissal(
-        buttons: sheet.buttons, didDismiss: didDismiss, completion: completion)
+        buttons: sheet.buttons, didDismiss: didDismiss, unanswered: unanswered,
+        completion: completion)
     alert.beginSheetModal(for: window) { [suppression = sheet.suppression] response in
         suppression?.ended(alert.suppressionButton?.state == .on)
         dismissal(response)
@@ -112,16 +118,12 @@ func presentSheetAlert(
     return alert
 }
 
-/// ``presentSheetAlert(_:in:didDismiss:completion:)`` for an alert with no
-/// accessory view.
+/// ``presentSheetAlert(_:in:didDismiss:unanswered:completion:)`` for an alert with no
+/// accessory view and nothing to run as it is dismissed.
 @MainActor
 @discardableResult
-func presentSheetAlert(
-    _ config: AlertConfiguration,
-    in window: NSWindow,
-    completion: (() -> Void)? = nil
-) -> NSAlert {
-    presentSheetAlert(SheetAlert(config), in: window, completion: completion)
+func presentSheetAlert(_ config: AlertConfiguration, in window: NSWindow) -> NSAlert {
+    presentSheetAlert(SheetAlert(config), in: window)
 }
 
 /// Applies the key-equivalent and destructive tint for a role to an
@@ -147,43 +149,47 @@ func configureNSAlertButton(_ button: NSButton, role: AlertButtonRole) {
 /// Responses are zero-indexed from `.alertFirstButtonReturn` (1000), so
 /// `response.rawValue - 1000` is the index of the button the user picked.
 ///
-/// A response naming no button ran no action, because nothing was chosen. An
-/// alert whose answer something is waiting on gets that answer from whatever
-/// ended the sheet — `AppAlertPresenter` for a window going away —
-/// rather than from a guess made here about what a framework response meant.
+/// A response naming no button means the alert was not answered, whoever ended
+/// it: `unanswered` runs, or, with none given, the `.cancel` button's action
+/// where the alert has one.
 @MainActor
-func dispatchAction(for response: NSApplication.ModalResponse, buttons: [AlertButton]) {
+func dispatchAction(
+    for response: NSApplication.ModalResponse, buttons: [AlertButton], unanswered: (() -> Void)? = nil
+) {
     let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-    guard index >= 0, index < buttons.count else { return }
-    buttons[index].action()
+    if buttons.indices.contains(index) {
+        buttons[index].action()
+    } else if let unanswered {
+        unanswered()
+    } else {
+        buttons.first { $0.role == .cancel }?.action()
+    }
 }
 
 /// Runs `change`, one a pane makes from its own controls — such as a rename
 /// typed in place — showing what it was refused with as a sheet on `window`
-/// under `title`, such as "Couldn’t Rename the Folder", then `retry` once that
-/// sheet is dismissed: for a rename, opening the edit again holding the text
-/// it was committed with.
+/// under `title`, such as "Couldn’t Rename the Folder", then `retry` once a
+/// button of that sheet is chosen: for a rename, opening the edit again holding
+/// the text it was committed with.
 ///
 /// The sheet offers the steps the refusal names
 /// (``VMLibraryViewModel/steps(offeredBy:)``) through `viewModel`; a pane
 /// showing those steps itself passes none.
 @MainActor
 func showingRefusal(
-    _ title: String, in window: NSWindow?, logger: KernovaLogger,
+    _ title: String, in window: NSWindow?,
     offeringStepsThrough viewModel: VMLibraryViewModel?, retry: (() -> Void)? = nil,
     _ change: () throws -> Void
 ) {
     do {
         try change()
     } catch {
-        let message = error.localizedDescription
-        logger.log(.notice, "\(title, privacy: .public): \(message, privacy: .public)")
+        let raised = RaisedMessage.raise(title: title, message: error.localizedDescription)
         guard let window else { return }
-        presentSheetAlert(
+        let alert =
             viewModel.map {
-                AppAlertConfigurations(viewModel: $0).errorConfig(
-                    title: title, message: message, offering: $0.steps(offeredBy: error))
-            } ?? .acknowledgement(title: title, message: message),
-            in: window, completion: retry)
+                AppAlertConfigurations(viewModel: $0).errorConfig(raised, offering: $0.steps(offeredBy: error))
+            } ?? .acknowledgement(raised)
+        presentSheetAlert(retry.map { alert.following($0) } ?? alert, in: window)
     }
 }

@@ -34,23 +34,22 @@ final class MockVMLibraryPresenting: VMLibraryPresenting, LibraryWindowPresentin
     var confirmationAnswer: PresenterAnswer<ConfirmationAnswer> = .answered(.decline)
 
     func presentError(
-        _ message: String, title: String, failing action: FailedAction?, about subject: AlertSubject,
+        _ raised: RaisedMessage, failing action: FailedAction?, about subject: AlertSubject,
         offering steps: [ErrorAlertStep]
     ) {
-        errors.append(message)
-        errorTitles.append(title)
+        errors.append(raised.message)
+        errorTitles.append(raised.title)
         errorSubjects.append(subject)
         errorSteps.append(steps)
     }
     func presentStartFailedAttachment(
-        _ failure: StartFailedAttachment, title: String, for instance: VMInstance
+        _ failure: StartFailedAttachment, _ raised: RaisedMessage, for instance: VMInstance
     ) {
         startFailedAttachments.append(failure)
     }
     /// Recorded as the error alert it is drawn as.
-    func presentStartSummary(title: String, undone: [VMGroupActionResult]) {
-        presentError(
-            undone.undoneMessage(for: .start, in: .app), title: title, failing: nil, about: .library, offering: [])
+    func presentStartSummary(_ raised: RaisedMessage, undone: [VMGroupActionResult]) {
+        presentError(raised, failing: nil, about: .library, offering: [])
     }
     func presentDeleteSheet(for instance: VMInstance, permanently: Bool) {}
     func presentTakeSnapshotSheet(for instance: VMInstance, purpose: TakeSnapshotPurpose) {}

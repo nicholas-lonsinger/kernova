@@ -5,8 +5,8 @@ import KernovaKit
 import KernovaLogging
 
 /// A ``GuestAccountPasswordRequest`` whose answer fires at most once, whichever
-/// of the prompt's endings arrives first — a button, or the window going away
-/// under it.
+/// of the prompt's endings arrives first — a button, or the alert ending
+/// without one.
 ///
 /// The start that raised the request is suspended on a `withCheckedContinuation`
 /// until it is answered, and a continuation resumed twice traps while one never
@@ -33,7 +33,7 @@ private final class OneShotGuestAccountAnswer {
 }
 
 /// A question a suspended verb waits on whose answer fires at most once — a
-/// button, or the window going away under the alert — for the reason
+/// button, or the alert ending without one — for the reason
 /// ``OneShotGuestAccountAnswer`` exists.
 @MainActor
 private final class OneShotQuestion<Answer> {
@@ -87,11 +87,9 @@ final class AppAlertPresenter {
     private enum Request {
         /// `action` is what the alert reports failed, `nil` for one reporting
         /// something that happened; `steps` are what the buttons beside OK do.
-        case error(
-            title: String, message: String, subject: AlertSubject, action: FailedAction?,
-            steps: [ErrorAlertStep])
-        case startFailedAttachment(StartFailedAttachment, title: String, VMInstance)
-        case startSummary(title: String, undone: [VMGroupActionResult])
+        case error(RaisedMessage, subject: AlertSubject, action: FailedAction?, steps: [ErrorAlertStep])
+        case startFailedAttachment(StartFailedAttachment, RaisedMessage, VMInstance)
+        case startSummary(RaisedMessage, undone: [VMGroupActionResult])
         case deleteSheet(DeleteRequest)
         case takeSnapshot(VMInstance, TakeSnapshotPurpose)
         case revertSnapshot(VMSnapshot, VMInstance)
@@ -102,7 +100,7 @@ final class AppAlertPresenter {
         case cancelPreparing(ConfirmationPrompt, VMArrival)
         case cancelRestart(ConfirmationPrompt, VMInstance)
         /// `session` is the live session the disk was put in front of.
-        case installerMounted(VMInstance, GuestAgentInstallerPurpose, GuestAgentDiskDelivery, session: UUID?)
+        case installerMounted(VMInstance, RaisedMessage, GuestAgentDiskDelivery, session: UUID?)
         case linuxAgentInstallChoice(VMInstance, LinuxAgentInstallChoice)
     }
 
@@ -135,24 +133,23 @@ final class AppAlertPresenter {
         }
     }
 
-    /// What closing a window under an alert does with it.
-    private enum WindowCloseDisposition {
+    /// What an alert ended without a button does with what it was asking or
+    /// saying: the window closed under it, AppKit ended it, or its premise
+    /// lapsed.
+    private enum Unanswered {
         /// The alert asks nothing: it goes back to the queue, to be routed
         /// again.
         case requeue(AlertQueue<Request, NSWindow>.Entry)
-        /// The alert asks something: it is dismissed as a cancel, so nothing
-        /// runs without the user saying yes.
+        /// The alert asks something: its Cancel action runs, so nothing runs
+        /// without the user saying yes.
         case cancel
-        /// A suspended verb waits on the alert: it is answered unasked, then
-        /// dismissed.
+        /// A suspended verb waits on the alert: it is answered unasked.
         case unask(@MainActor () -> Void)
     }
 
     /// One alert on screen.
     private final class ShownAlert {
         var alert: NSAlert?
-        let buttons: [AlertButton]
-        let onWindowClose: WindowCloseDisposition
         /// The guest-account question this alert asks, so a second start of the
         /// same VM finds it.
         let guestAccount: OneShotGuestAccountAnswer?
@@ -163,12 +160,7 @@ final class AppAlertPresenter {
         /// cancelled once it is dismissed.
         var premiseWatch: ObservationLoop?
 
-        init(
-            buttons: [AlertButton], onWindowClose: WindowCloseDisposition,
-            guestAccount: OneShotGuestAccountAnswer?
-        ) {
-            self.buttons = buttons
-            self.onWindowClose = onWindowClose
+        init(guestAccount: OneShotGuestAccountAnswer?) {
             self.guestAccount = guestAccount
         }
     }
@@ -252,8 +244,8 @@ final class AppAlertPresenter {
     /// The VM `request` is about, or `nil` for one about no VM.
     private func vm(of request: Request) -> VMInstance? {
         switch request {
-        case .error(_, _, .vm(let instance), _, _), .error(_, _, .session(let instance, _), _, _): instance
-        case .error(_, _, .library, _, _), .startSummary, .cancelPreparing: nil
+        case .error(_, .vm(let instance), _, _), .error(_, .session(let instance, _), _, _): instance
+        case .error(_, .library, _, _), .startSummary, .cancelPreparing: nil
         case .deleteSheet(let delete): delete.instance
         case .startFailedAttachment(_, _, let instance),
             .takeSnapshot(let instance, _), .revertSnapshot(_, let instance),
@@ -296,8 +288,8 @@ final class AppAlertPresenter {
     /// acts on its VM keeps it, and ``stillHolds(_:)`` drops it.
     private func settled(_ request: Request) -> Request {
         switch request {
-        case .error(let title, let message, .vm(let instance), let action, let steps) where !lists(instance):
-            .error(title: title, message: message, subject: .library, action: action, steps: steps)
+        case .error(let raised, .vm(let instance), let action, let steps) where !lists(instance):
+            .error(raised, subject: .library, action: action, steps: steps)
         default:
             request
         }
@@ -337,7 +329,7 @@ final class AppAlertPresenter {
             return vm.lifecycle.guestIsPaused
         case .cancelRestart(_, let vm):
             return capabilities.isApplicable(.cancelRestart, to: vm)
-        case .installerMounted, .error(_, _, .session, _, _):
+        case .installerMounted, .error(_, .session, _, _):
             return premise(of: request)?() ?? true
         case .linuxAgentInstallChoice(let vm, _):
             return capabilities.isApplicable(.toggleGuestAgentDisk, to: vm) && !vm.hasGuestAgentInstallerMounted
@@ -360,7 +352,7 @@ final class AppAlertPresenter {
         switch request {
         case .startFailedAttachment(_, _, let instance):
             .startReport(vmIDs: [instance.id])
-        case .error(_, _, .vm(let instance), let action?, _) where action.isStart:
+        case .error(_, .vm(let instance), let action?, _) where action.isStart:
             .startReport(vmIDs: [instance.id])
         case .startSummary(_, let undone):
             .startReport(vmIDs: undone.map(\.vm.id))
@@ -387,7 +379,7 @@ final class AppAlertPresenter {
                 stillHolds: stillHolds,
                 drop: { request in
                     discard(request)
-                    Self.logger.log(.notice, "Dropped an alert whose premise lapsed while it waited")
+                    Self.logger.log(.notice, "Dropped an alert whose premise lapsed")
                 })
         {
             show(entry, on: window)
@@ -429,52 +421,51 @@ final class AppAlertPresenter {
 
     private func show(_ entry: AlertQueue<Request, NSWindow>.Entry, on window: NSWindow) {
         switch entry.request {
-        case .error(let title, let message, let subject, _, let steps):
+        case .error(let raised, let subject, _, let steps):
             let shown = showAlert(
-                configurations.errorConfig(title: title, message: message, offering: listed(steps)),
-                on: window, onWindowClose: .requeue(entry))
+                configurations.errorConfig(raised, offering: listed(steps)),
+                on: window, ifUnanswered: .requeue(entry))
             if case .session = subject, let premise = premise(of: entry.request) {
                 watch(shown, on: window, while: premise)
             }
-        case .startFailedAttachment(let failure, let title, let instance):
+        case .startFailedAttachment(let failure, let raised, let instance):
             showAlert(
-                configurations.startFailedAttachmentConfig(failure, title: title, instance), on: window,
-                onWindowClose: .requeue(entry))
-        case .startSummary(let title, let undone):
+                configurations.startFailedAttachmentConfig(failure, raised, instance), on: window,
+                ifUnanswered: .requeue(entry))
+        case .startSummary(let raised, let undone):
             showAlert(
-                .acknowledgement(title: title, message: listed(undone).undoneMessage(for: .start, in: .app)),
-                on: window, onWindowClose: .requeue(entry))
-        case .installerMounted(let instance, let purpose, let delivery, _):
+                .acknowledgement(raised.saying(listed(undone).undoneMessage(for: .start, in: .app))),
+                on: window, ifUnanswered: .requeue(entry))
+        case .installerMounted(let instance, let raised, _, _):
             let shown = showAlert(
                 configurations.installerMountedConfig(
-                    instance.name, guestOS: instance.configuration.guestOS, purpose: purpose, delivery: delivery,
-                    copy: { copyToPasteboard($0) }),
-                on: window, onWindowClose: .requeue(entry))
+                    raised, guestOS: instance.configuration.guestOS, copy: { copyToPasteboard($0) }),
+                on: window, ifUnanswered: .requeue(entry))
             if let premise = premise(of: entry.request) { watch(shown, on: window, while: premise) }
         case .linuxAgentInstallChoice(let instance, let initial):
             showAlert(
                 LinuxAgentInstallChoiceAlert.configuration(
                     for: instance, initial: initial, configurations: configurations,
                     copy: { copyToPasteboard($0) }),
-                on: window, onWindowClose: .cancel)
+                on: window, ifUnanswered: .cancel)
         case .deleteSheet(let delete):
             showDeleteSheet(delete, on: window)
         case .takeSnapshot(let instance, let purpose):
             showTakeSnapshotSheet(for: instance, purpose: purpose, on: window)
         case .revertSnapshot(let snapshot, let instance):
-            showAlert(configurations.revertSnapshotConfig(snapshot, instance), on: window, onWindowClose: .cancel)
+            showAlert(configurations.revertSnapshotConfig(snapshot, instance), on: window, ifUnanswered: .cancel)
         case .deleteSnapshot(let snapshot, let instance):
-            showAlert(configurations.deleteSnapshotConfig(snapshot, instance), on: window, onWindowClose: .cancel)
+            showAlert(configurations.deleteSnapshotConfig(snapshot, instance), on: window, ifUnanswered: .cancel)
         case .forceStop(let instance):
-            showAlert(configurations.forceStopConfig(instance), on: window, onWindowClose: .cancel)
+            showAlert(configurations.forceStopConfig(instance), on: window, ifUnanswered: .cancel)
         case .recoveryBoot(let instance):
-            showAlert(configurations.recoveryBootConfig(instance), on: window, onWindowClose: .cancel)
+            showAlert(configurations.recoveryBootConfig(instance), on: window, ifUnanswered: .cancel)
         case .stopPaused(let instance):
-            showAlert(configurations.pausedStopConfig(instance), on: window, onWindowClose: .cancel)
+            showAlert(configurations.pausedStopConfig(instance), on: window, ifUnanswered: .cancel)
         case .cancelPreparing(let prompt, let arrival):
-            showAlert(configurations.cancelPreparingConfig(prompt, arrival), on: window, onWindowClose: .cancel)
+            showAlert(configurations.cancelPreparingConfig(prompt, arrival), on: window, ifUnanswered: .cancel)
         case .cancelRestart(let prompt, let instance):
-            showAlert(configurations.cancelRestartConfig(prompt, instance), on: window, onWindowClose: .cancel)
+            showAlert(configurations.cancelRestartConfig(prompt, instance), on: window, ifUnanswered: .cancel)
         }
     }
 
@@ -487,22 +478,21 @@ final class AppAlertPresenter {
     @discardableResult
     private func showAlert(
         _ config: AlertConfiguration, on window: NSWindow,
-        onWindowClose: WindowCloseDisposition
+        ifUnanswered: Unanswered
     ) -> ShownAlert {
-        showAlert(SheetAlert(config), on: window, onWindowClose: onWindowClose)
+        showAlert(SheetAlert(config), on: window, ifUnanswered: ifUnanswered)
     }
 
-    /// ``showAlert(_:on:onWindowClose:)`` for an alert drawn with an accessory
+    /// ``showAlert(_:on:ifUnanswered:)`` for an alert drawn with an accessory
     /// view.
     @discardableResult
     private func showAlert(
         _ config: SheetAlert, on window: NSWindow,
-        onWindowClose: WindowCloseDisposition,
+        ifUnanswered: Unanswered,
         guestAccount: OneShotGuestAccountAnswer? = nil
     ) -> ShownAlert {
         let slot = slot(for: window)
-        let shown = ShownAlert(
-            buttons: config.buttons, onWindowClose: onWindowClose, guestAccount: guestAccount)
+        let shown = ShownAlert(guestAccount: guestAccount)
         // Held before the sheet goes up, so a routing pass the sheet's own
         // window events start finds the window taken.
         slot.occupant = .alert(shown)
@@ -513,6 +503,16 @@ final class AppAlertPresenter {
                 guard let slot, slot.occupant?.alert === shown else { return }
                 slot.occupant = nil
                 slot.leavingSheet = shown.alert?.window
+            },
+            unanswered: { [weak self] in
+                switch ifUnanswered {
+                case .requeue(let entry):
+                    self?.queue.requeue(entry)
+                case .cancel:
+                    config.buttons.first { $0.role == .cancel }?.action()
+                case .unask(let unask):
+                    unask()
+                }
             },
             completion: { [weak self] in
                 if let followUp = shown.followUp {
@@ -531,7 +531,7 @@ final class AppAlertPresenter {
     /// for the whole session, on USB while the VM's installer entry stands.
     private func premise(of request: Request) -> (@MainActor () -> Bool)? {
         switch request {
-        case .error(_, _, .session(let vm, let session), _, _):
+        case .error(_, .session(let vm, let session), _, _):
             return { [weak vm] in vm?.liveSessionID == session }
         case .installerMounted(let vm, _, let delivery, let session):
             return { [weak vm] in
@@ -544,8 +544,7 @@ final class AppAlertPresenter {
     }
 
     /// Takes `shown`, on `window`, down once `premise` no longer holds: an
-    /// alert whose premise lapsed says nothing true. It ends as a window
-    /// closing under it would, naming no button.
+    /// alert whose premise lapsed says nothing true.
     private func watch(_ shown: ShownAlert, on window: NSWindow, while premise: @escaping @MainActor () -> Bool) {
         shown.premiseWatch = observeRecurring(
             track: { _ = premise() },
@@ -559,16 +558,14 @@ final class AppAlertPresenter {
 
     /// Takes everything off a window that is closing.
     ///
-    /// A suspended verb's question is answered unasked and any other
-    /// question dismissed as a cancel; an alert that asks nothing goes back to
-    /// the queue. Everything waiting is routed again with the window out of
-    /// the running.
+    /// An alert ends unanswered, and everything waiting is routed again with
+    /// the window out of the running.
     private func windowWillClose(_ window: NSWindow) {
         if let slot = slots.removeValue(forKey: ObjectIdentifier(window)), let occupant = slot.occupant {
             slot.occupant = nil
             switch occupant {
             case .alert(let shown):
-                takeDown(shown, from: window)
+                if let sheet = shown.alert?.window { window.endSheet(sheet, returnCode: .cancel) }
             case .deleteSheet(let delete):
                 end(delete)
                 delete.presenter.close()
@@ -579,42 +576,24 @@ final class AppAlertPresenter {
         pump()
     }
 
-    /// Takes `shown` off `window`, which is closing, by its disposition.
-    ///
-    /// The sheet ends as `.cancel`, which names no button, so the handler
-    /// AppKit runs afterwards fires none of them a second time.
-    private func takeDown(_ shown: ShownAlert, from window: NSWindow) {
-        switch shown.onWindowClose {
-        case .requeue(let entry):
-            queue.requeue(entry)
-        case .cancel:
-            break
-        case .unask(let unask):
-            unask()
-        }
-        if let sheet = shown.alert?.window { window.endSheet(sheet, returnCode: .cancel) }
-        if case .requeue = shown.onWindowClose { return }
-        shown.buttons.first { $0.role == .cancel }?.action()
-    }
-
     // MARK: - Imperative presentation
 
     func presentError(
-        _ message: String, title: String, failing action: FailedAction?, about subject: AlertSubject,
+        _ raised: RaisedMessage, failing action: FailedAction?, about subject: AlertSubject,
         offering steps: [ErrorAlertStep]
     ) {
-        enqueue(.error(title: title, message: message, subject: subject, action: action, steps: steps))
+        enqueue(.error(raised, subject: subject, action: action, steps: steps))
     }
 
     func presentStartFailedAttachment(
-        _ failure: StartFailedAttachment, title: String, for instance: VMInstance
+        _ failure: StartFailedAttachment, _ raised: RaisedMessage, for instance: VMInstance
     ) {
-        enqueue(.startFailedAttachment(failure, title: title, instance))
+        enqueue(.startFailedAttachment(failure, raised, instance))
     }
 
-    func presentStartSummary(title: String, undone: [VMGroupActionResult]) {
+    func presentStartSummary(_ raised: RaisedMessage, undone: [VMGroupActionResult]) {
         guard !undone.isEmpty else { return }
-        enqueue(.startSummary(title: title, undone: undone))
+        enqueue(.startSummary(raised, undone: undone))
     }
 
     func presentDeleteSheet(for instance: VMInstance, permanently: Bool = false) {
@@ -766,7 +745,10 @@ final class AppAlertPresenter {
         for instance: VMInstance, purpose: GuestAgentInstallerPurpose,
         delivery: GuestAgentDiskDelivery
     ) {
-        enqueue(.installerMounted(instance, purpose, delivery, session: instance.liveSessionID))
+        let text = AppAlertConfigurations.installerMountedText(
+            instance.name, guestOS: instance.configuration.guestOS, purpose: purpose, delivery: delivery)
+        let raised = RaisedMessage.raise(title: text.title, message: text.message)
+        enqueue(.installerMounted(instance, raised, delivery, session: instance.liveSessionID))
     }
 
     func presentLinuxAgentInstallChoice(for instance: VMInstance, initial: LinuxAgentInstallChoice) {
@@ -779,8 +761,8 @@ final class AppAlertPresenter {
     /// Answered ``PresenterAnswer/unasked`` rather than queued when its window
     /// is taken or there is none: the verb is suspended on the answer, and a
     /// queue waits on a window that may not come back. The verb's refusal then
-    /// takes the error path, which does queue. A window closing under it
-    /// answers it the same way.
+    /// takes the error path, which does queue. One ended without a button is
+    /// answered the same way.
     func presentConfirmationRequest(_ request: ConfirmationRequest) {
         let confirmation = OneShotQuestion(request.answer)
         guard let window = askableWindow(about: request.instance.id) else {
@@ -801,7 +783,7 @@ final class AppAlertPresenter {
                 suppression: request.offersDontAskAgain
                     ? SheetAlert.Suppression(title: Self.dontAskAgainTitle, ended: { dontAskAgain = $0 })
                     : nil),
-            on: window, onWindowClose: .unask { confirmation(.unasked) })
+            on: window, ifUnanswered: .unask { confirmation(.unasked) })
     }
 
     /// The title of a question's Don't ask again checkbox.
@@ -821,7 +803,7 @@ final class AppAlertPresenter {
         showAlert(
             configurations.stepRoutesConfig(
                 request, choose: { choice(.answered($0)) }, dismiss: { choice(.answered(nil)) }),
-            on: window, onWindowClose: .unask { choice(.unasked) })
+            on: window, ifUnanswered: .unask { choice(.unasked) })
     }
 
     /// Asks which guest a newly assigned USB accessory goes to.
@@ -842,7 +824,7 @@ final class AppAlertPresenter {
             return
         }
         showAlert(
-            USBAccessoryPairingAlert.configuration(for: request), on: window, onWindowClose: .cancel)
+            USBAccessoryPairingAlert.configuration(for: request), on: window, ifUnanswered: .cancel)
     }
 
     /// Asks for the password the account a macOS guest was set up with still
@@ -920,7 +902,7 @@ final class AppAlertPresenter {
                             answer, fields: fields, refusal: message, on: window)
                     }
                 }),
-            on: window, onWindowClose: .unask { answer(.unasked) }, guestAccount: answer)
+            on: window, ifUnanswered: .unask { answer(.unasked) }, guestAccount: answer)
     }
 
     // MARK: - Delete sheet

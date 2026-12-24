@@ -125,10 +125,10 @@ package struct AppAlertConfigurations {
 
     /// An error alert with a button beside OK for each of `steps`.
     package func errorConfig(
-        title: String, message: String, offering steps: [ErrorAlertStep]
+        _ raised: RaisedMessage, offering steps: [ErrorAlertStep]
     ) -> AlertConfiguration {
         AlertConfiguration(
-            title: title, message: message,
+            title: raised.title, message: raised.message,
             buttons: [AlertButton("OK", role: .default)] + steps.map { stepButton($0) })
     }
 
@@ -212,9 +212,9 @@ package struct AppAlertConfigurations {
             ])
     }
 
-    /// The start-failed alert for `failure`, headed `title`.
+    /// The start-failed alert for `failure`, headed as `raised` is.
     package func startFailedAttachmentConfig(
-        _ failure: StartFailedAttachment, title: String, _ vm: VMInstance
+        _ failure: StartFailedAttachment, _ raised: RaisedMessage, _ vm: VMInstance
     ) -> AlertConfiguration {
         // The button names what the recovery does: a resume where the saved
         // state survives the removal, and otherwise a start — a resume's saved
@@ -226,7 +226,7 @@ package struct AppAlertConfigurations {
         // configuration and, taking a storage disk or a shared folder from a VM
         // holding one, destroys a saved state — so no keystroke performs it.
         AlertConfiguration(
-            title: title,
+            title: raised.title,
             message: Self.startFailedAttachmentMessage(
                 failure, holdsSavedState: vm.hasSaveFile),
             buttons: [
@@ -352,18 +352,14 @@ package struct AppAlertConfigurations {
     }
 
     /// What the user does with the disk just put in front of `vmName`, a
-    /// `guestOS` guest: open it in Finder for macOS; run its command in a
-    /// terminal for Linux, which `copy` puts on the host pasteboard.
-    ///
-    /// A Linux install asks what to install before the disk is attached and
-    /// gives its command there (``linuxAgentInstallChoiceConfig(_:choice:copy:)``),
-    /// so a Linux disk is attached with this alert only to manage the agent.
-    package func installerMountedConfig(
+    /// `guestOS` guest, under the title of the alert saying it: open it in
+    /// Finder for macOS; run its command in a terminal for Linux.
+    package static func installerMountedText(
         _ vmName: String, guestOS: VMGuestOS, purpose: GuestAgentInstallerPurpose,
-        delivery: GuestAgentDiskDelivery, copy: @escaping (String) -> Void
-    ) -> AlertConfiguration {
+        delivery: GuestAgentDiskDelivery
+    ) -> (title: String, message: String) {
         if guestOS == .linux {
-            return linuxInstallerMountedConfig(vmName, copy: copy)
+            return linuxInstallerMountedText(vmName)
         }
         let nextStep: String
         switch purpose {
@@ -387,35 +383,48 @@ package struct AppAlertConfigurations {
             lead = "The Kernova guest agent disk stays attached to \(vmName) whenever it runs."
         }
 
-        return .acknowledgement(
-            title: title,
-            message:
-                "\(lead) Inside the VM, open the “\(BundledGuestAgents.macOSDiskLabel)” disk in Finder and \(nextStep)"
+        return (
+            title,
+            "\(lead) Inside the VM, open the “\(BundledGuestAgents.macOSDiskLabel)” disk in Finder and \(nextStep)"
         )
     }
 
-    /// The Linux disk's alert after a manage attach: the commands that mount
-    /// the disk where the desktop has not and install or remove the agent from
-    /// it, each with a button that copies it, and the lines that mount it on a
-    /// guest with no desktop.
-    private func linuxInstallerMountedConfig(
-        _ vmName: String, copy: @escaping (String) -> Void
+    /// The alert saying `raised`, ``installerMountedText(_:guestOS:purpose:delivery:)``'s
+    /// text; a Linux guest's offers its commands, which `copy` puts on the host
+    /// pasteboard.
+    ///
+    /// A Linux install asks what to install before the disk is attached and
+    /// gives its command there (``linuxAgentInstallChoiceConfig(_:choice:copy:)``),
+    /// so a Linux disk is attached with this alert only to manage the agent.
+    package func installerMountedConfig(
+        _ raised: RaisedMessage, guestOS: VMGuestOS, copy: @escaping (String) -> Void
     ) -> AlertConfiguration {
+        guard guestOS == .linux else { return .acknowledgement(raised) }
+        let install = LinuxAgentDisk.installCommand(for: .sessionAgent)
+        let uninstall = LinuxAgentDisk.uninstallCommand
+        return AlertConfiguration(
+            title: raised.title, message: raised.message,
+            buttons: [
+                AlertButton("Copy Install Command", role: .default) { copy(install) },
+                AlertButton("Done", role: .cancel),
+                AlertButton("Copy Uninstall Command") { copy(uninstall) },
+            ])
+    }
+
+    /// The Linux disk's text after a manage attach: the commands that mount
+    /// the disk where the desktop has not and install or remove the agent from
+    /// it, and the lines that mount it on a guest with no desktop.
+    private static func linuxInstallerMountedText(_ vmName: String) -> (title: String, message: String) {
         let lead = "The Kernova guest agent disk has been attached to \(vmName) as a USB disk."
         let install = LinuxAgentDisk.installCommand(for: .sessionAgent)
         let uninstall = LinuxAgentDisk.uninstallCommand
         let headless =
             "A guest with no desktop does not mount the disk. There, mount it and install the system service:\n\n"
             + LinuxAgentDisk.mountAndInstallCommands(for: .both).joined(separator: "\n")
-        return AlertConfiguration(
-            title: "Guest Agent Disk Attached",
-            message:
-                "\(lead) Open a terminal in the guest. To reinstall the agent, run:\n\n\(install)\n\nTo remove it, run:\n\n\(uninstall)\n\nAdding --system to either also installs or removes the system service.\n\n\(headless)",
-            buttons: [
-                AlertButton("Copy Install Command", role: .default) { copy(install) },
-                AlertButton("Done", role: .cancel),
-                AlertButton("Copy Uninstall Command") { copy(uninstall) },
-            ])
+        return (
+            "Guest Agent Disk Attached",
+            "\(lead) Open a terminal in the guest. To reinstall the agent, run:\n\n\(install)\n\nTo remove it, run:\n\n\(uninstall)\n\nAdding --system to either also installs or removes the system service.\n\n\(headless)"
+        )
     }
 
     /// The question an install on `vm`, a Linux guest, asks before anything is

@@ -22,12 +22,10 @@ final class ConfigCheckViewController: NSViewController {
         super.init(nibName: nil, bundle: nil)
         title = "Check Config Files"
         session.onRepairFailures = { [weak self] lines in
+            let raised = RaisedMessage.raise(
+                title: "Some Files Weren\u{2019}t Rewritten", message: lines.joined(separator: "\n"))
             guard let window = self?.view.window else { return }
-            presentSheetAlert(
-                .acknowledgement(
-                    title: "Some Files Weren\u{2019}t Rewritten",
-                    message: lines.joined(separator: "\n")),
-                in: window)
+            presentSheetAlert(.acknowledgement(raised), in: window)
         }
     }
 

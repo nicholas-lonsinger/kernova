@@ -6,13 +6,14 @@ import Testing
 @testable import KernovaCoreTestSupport
 
 /// Covers ``AppTerminationController/handleTerminationRequest()`` — which quits
-/// terminate the agent and which downgrade to a GUI close — and the save pass
-/// it shares with ``AppTerminationController/requestFullQuit()``.
+/// terminate the agent and which downgrade to a GUI close — its save pass,
+/// ``AppTerminationController/requestFullQuit()``, and which `terminate:` calls
+/// ``AppTerminationController/admitsTerminateCall()`` lets reach AppKit.
 ///
-/// Every controller here ends its termination into an ``EndingSpy`` and reads
-/// its quit event and that event's sender from the case.
+/// Every controller here asks an ``AppKitFake`` to terminate and reads its quit
+/// event and that event's sender from the case.
 ///
-/// The `.closeGUI` branch is exercised against a spy rather than a real
+/// The soft quit is exercised against a spy rather than a real
 /// ``AppResidencyController``, whose `closeGUIForSoftQuit()` reaches
 /// `syncActivationPolicy()` and can terminate.
 @Suite("AppTerminationController gate", .serialized, .caseScoped)
@@ -23,96 +24,61 @@ struct AppTerminationGateTests {
     /// Records the GUI close a downgraded quit asks the residency cluster for.
     @MainActor
     private final class SoftQuitSpy: SoftQuitHosting {
-        let closed = AsyncGate()
         private(set) var closeCount = 0
 
         func closeGUIForSoftQuit() {
             closeCount += 1
-            closed.notify()
         }
     }
 
-    /// A controller whose terminations end into `endings`, and whose pending
-    /// quit was delivered by `quitEvent`.
+    /// AppKit as the controller sees it: a `terminate:` the controller admits
+    /// reaches it, which asks the gate from inside the call unless ``refuses``,
+    /// and each answer to a deferred reply is counted.
+    @MainActor
+    private final class AppKitFake {
+        let replied = AsyncGate()
+        var refuses = false
+        /// The `terminate:` calls that reached AppKit.
+        private(set) var terminateCount = 0
+        private(set) var replyCount = 0
+        weak var controller: AppTerminationController?
+
+        func terminate() {
+            guard let controller, controller.admitsTerminateCall() else { return }
+            terminateCount += 1
+            guard !refuses else { return }
+            _ = controller.handleTerminationRequest()
+        }
+
+        func replyToTermination() {
+            replyCount += 1
+            replied.notify()
+        }
+
+        func waitForReply() async throws {
+            try await replied.wait { replyCount > 0 }
+        }
+    }
+
+    /// A controller over `appKit`, with *Continue running in the menu bar* on,
+    /// and whose pending quit was delivered by `quitEvent`.
     private func makeController(
         residency: any SoftQuitHosting = SoftQuitSpy(),
-        diskImages: MockDiskImageService = MockDiskImageService(),
-        endings: EndingSpy = EndingSpy(),
         quitEvent: AppTerminationController.QuitEvent? = nil
-    ) -> (AppTerminationController, VMLibraryViewModel) {
-        let viewModel = makeLibraryViewModel(preferences: preferences, diskImageService: diskImages)
+    ) -> (AppTerminationController, VMLibraryViewModel, AppKitFake) {
+        let viewModel = makeLibraryViewModel(preferences: preferences)
+        viewModel.preferences.keepInMenuBarOnQuit = true
+        let appKit = AppKitFake()
         let controller = AppTerminationController(
             viewModel: viewModel, residency: residency,
             pendingQuitEvent: { quitEvent },
             // Every sender is alive and no application: the shape of
             // `osascript`'s quit.
             senderProbe: .init(isProcessAlive: { _ in true }, bundleID: { _ in nil }),
-            endTermination: { ending in endings.record(ending) })
-        return (controller, viewModel)
-    }
-
-    /// Records how each finished save pass ended, and what the gate would
-    /// answer at that moment.
-    @MainActor
-    private final class EndingSpy {
-        let ended = AsyncGate()
-        private(set) var endings: [AppTerminationController.TerminationEnding] = []
-        /// The controller whose gate is asked from inside each ending, if any.
-        weak var gate: AppTerminationController?
-        /// The gate's reply, read from inside the ending the pass performs.
-        private(set) var replyWhenEnded: AppTerminationController.TerminationReply?
-
-        func record(_ ending: AppTerminationController.TerminationEnding) {
-            endings.append(ending)
-            replyWhenEnded = gate?.handleTerminationRequest()
-            ended.notify()
-        }
-    }
-
-    @Test("A second full quit joins the pass already running rather than starting another")
-    func secondFullQuitJoinsTheFirst() async throws {
-        let spy = EndingSpy()
-        let (controller, viewModel) = makeController(endings: spy)
-        viewModel.preferences.keepInMenuBarOnQuit = true
-
-        controller.requestFullQuit()
-        controller.requestFullQuit()
-
-        try await spy.ended.wait { spy.endings.count == 1 }
-        // A second pass's save would be refused as busy on the VM the first
-        // one holds, and force-stop it mid-write, so exactly one pass runs and
-        // ends.
-        #expect(spy.endings == [.terminate])
-    }
-
-    @Test("A quit AppKit begins while the pass runs is answered by the pass, not left waiting")
-    func deferredQuitIsAnsweredByThePass() async throws {
-        let spy = EndingSpy()
-        let (controller, viewModel) = makeController(endings: spy)
-        viewModel.preferences.keepInMenuBarOnQuit = true
-
-        controller.requestFullQuit()
-        // A quit Apple Event, a logout, or a TCC revocation landing while the
-        // pass is still queued: deferred rather than vetoed, because a
-        // `.cancel` reaches loginwindow as a refusal to shut down.
-        #expect(controller.handleTerminationRequest() == .later)
-
-        try await spy.ended.wait { spy.endings.count == 1 }
-        // AppKit is waiting on that reply, so the pass answers it rather than
-        // asking for a second termination.
-        #expect(spy.endings == [.deferredReply])
-    }
-
-    // MARK: - What a Quit Waits Out
-
-    /// A full quit whose pass records how it ended.
-    private func makeFullQuit(
-        diskImages: MockDiskImageService = MockDiskImageService()
-    ) -> (AppTerminationController, VMLibraryViewModel, EndingSpy) {
-        let spy = EndingSpy()
-        let (controller, viewModel) = makeController(diskImages: diskImages, endings: spy)
-        viewModel.preferences.keepInMenuBarOnQuit = true
-        return (controller, viewModel, spy)
+            terminate: { appKit.terminate() },
+            replyToTermination: { appKit.replyToTermination() })
+        appKit.controller = controller
+        return (controller, viewModel, appKit)
     }
 
     /// A VM named `name` in `viewModel`'s library, with the library as its
@@ -123,18 +89,102 @@ struct AppTerminationGateTests {
         return instance
     }
 
-    /// Asks for a full quit and lets its pass run as far as it gets without
-    /// anything else happening: the pass is a main-actor task enqueued by the
-    /// request, so once the main queue has drained it has either ended or is
-    /// parked on what it waits out.
-    private func requestFullQuitAndLetItRun(_ controller: AppTerminationController) async throws {
-        controller.requestFullQuit()
-        try await drainMainQueue()
+    /// Asks for a full quit and answers what it was told.
+    private func requestFullQuit(
+        _ controller: AppTerminationController
+    ) async throws -> AppTerminationController.FullQuitAnswer {
+        try await Task { await controller.requestFullQuit() }.joined()
     }
+
+    @Test("A quit AppKit refuses changes nothing, and the next one is a fresh attempt")
+    func refusedQuitChangesNothing() async throws {
+        let (controller, viewModel, appKit) = makeController()
+        let live = admitPeer(named: "Live", to: viewModel)
+        live.activity.placeForTesting(.running(sessionID: UUID()))
+        let running = live.lifecycle
+        let gate = GatedStep()
+        let arrival = viewModel.library.beginGatedArrival(named: "Arriving", gate: gate)
+        try await gate.waitUntilEntered()
+        appKit.refuses = true
+        // A ⌘Q, which only closes the GUI.
+        #expect(!controller.admitsTerminateCall())
+        #expect(!viewModel.library.isTerminating)
+
+        #expect(try await requestFullQuit(controller) == .refused)
+        try await drainMainQueue()
+        #expect(!viewModel.library.isTerminating)
+        #expect(live.lifecycle == running)
+        #expect(viewModel.arrivals.map(\.id) == [arrival.id])
+        #expect(appKit.replyCount == 0)
+
+        appKit.refuses = false
+        #expect(try await requestFullQuit(controller) == .accepted)
+        try await appKit.waitForReply()
+        #expect(live.lifecycle == .suspended)
+        #expect(appKit.replyCount == 1)
+
+        gate.release()
+        try await arrival.settle()
+    }
+
+    @Test("A second full quit joins the pass already running rather than starting another")
+    func secondFullQuitJoinsTheFirst() async throws {
+        let (controller, viewModel, appKit) = makeController()
+        let stuck = admitPeer(named: "Stuck", to: viewModel)
+        stuck.activity.placeForTesting(.running(sessionID: UUID()))
+        let gate = GatedStep()
+        let save = try stuck.activity.launch(.saving) { _ in
+            try await gate.pass()
+            return .rest(.asStarted, ())
+        }
+        try await gate.waitUntilEntered()
+
+        #expect(try await requestFullQuit(controller) == .accepted)
+        #expect(try await requestFullQuit(controller) == .accepted)
+        #expect(appKit.terminateCount == 1)
+
+        gate.release()
+        try await save.resolved()
+        try await appKit.waitForReply()
+        try await drainMainQueue()
+        #expect(appKit.replyCount == 1)
+    }
+
+    @Test("A quit AppKit begins while the pass runs is deferred to it, not downgraded")
+    func quitDuringThePassIsDeferred() async throws {
+        let softQuit = SoftQuitSpy()
+        let (controller, viewModel, appKit) = makeController(residency: softQuit)
+        let stuck = admitPeer(named: "Stuck", to: viewModel)
+        stuck.activity.placeForTesting(.running(sessionID: UUID()))
+        let gate = GatedStep()
+        let save = try stuck.activity.launch(.saving) { _ in
+            try await gate.pass()
+            return .rest(.asStarted, ())
+        }
+        try await gate.waitUntilEntered()
+
+        #expect(try await requestFullQuit(controller) == .accepted)
+        // A ⌘Q, a logout, or a TCC revocation landing during the pass:
+        // deferred rather than vetoed, because a `.cancel` reaches loginwindow
+        // as a refusal to shut down.
+        #expect(controller.handleTerminationRequest() == .later)
+        #expect(!controller.admitsTerminateCall())
+
+        gate.release()
+        try await save.resolved()
+        try await appKit.waitForReply()
+        try await drainMainQueue()
+        #expect(softQuit.closeCount == 0)
+        #expect(appKit.replyCount == 1)
+        // The call AppKit makes to finish a quit Apple Event's termination.
+        #expect(controller.admitsTerminateCall())
+    }
+
+    // MARK: - What a Quit Waits Out
 
     @Test("A quit waits out a snapshot trash")
     func quitWaitsOutASnapshotTrash() async throws {
-        let (controller, viewModel, spy) = makeFullQuit()
+        let (controller, viewModel, appKit) = makeController()
         let instance = admitPeer(named: "Trashing", to: viewModel)
         instance.activity.placeForTesting(.stopped)
         let gate = GatedStep()
@@ -144,19 +194,20 @@ struct AppTerminationGateTests {
         }
         try await gate.waitUntilEntered()
 
-        try await requestFullQuitAndLetItRun(controller)
+        #expect(try await requestFullQuit(controller) == .accepted)
+        try await drainMainQueue()
         #expect(viewModel.library.isTerminating)
-        #expect(spy.endings.isEmpty)
+        #expect(appKit.replyCount == 0)
 
         gate.release()
         try await trash.resolved()
-        try await spy.ended.wait { spy.endings.count == 1 }
-        #expect(spy.endings == [.terminate])
+        try await appKit.waitForReply()
+        #expect(appKit.replyCount == 1)
     }
 
     @Test("A quit saves every other live VM while one VM's save is still running")
     func quitSavesOtherVMsBeforeWaiting() async throws {
-        let (controller, viewModel, spy) = makeFullQuit()
+        let (controller, viewModel, appKit) = makeController()
         let stuck = admitPeer(named: "Stuck", to: viewModel)
         stuck.activity.placeForTesting(.running(sessionID: UUID()))
         let gate = GatedStep()
@@ -168,25 +219,25 @@ struct AppTerminationGateTests {
         let live = admitPeer(named: "Live", to: viewModel)
         live.activity.placeForTesting(.running(sessionID: UUID()))
 
-        controller.requestFullQuit()
+        #expect(try await requestFullQuit(controller) == .accepted)
         try await waitForChange { live.lifecycle == .suspended }
         #expect(stuck.lifecycle.operation?.kind == .saving)
-        #expect(spy.endings.isEmpty)
+        #expect(appKit.replyCount == 0)
 
         gate.release()
         try await save.resolved()
-        try await spy.ended.wait { spy.endings.count == 1 }
+        try await appKit.waitForReply()
         #expect(stuck.lifecycle == .suspended)
     }
 
     @Test("A quit a script sent terminates and saves, whichever handler delivered it")
-    func scriptedQuitTerminates() {
-        let spy = SoftQuitSpy()
-        let (controller, viewModel) = makeController(
-            residency: spy, quitEvent: .init(senderPID: 1))
-        viewModel.preferences.keepInMenuBarOnQuit = true
+    func scriptedQuitTerminates() async throws {
+        let softQuit = SoftQuitSpy()
+        let (controller, _, appKit) = makeController(residency: softQuit, quitEvent: .init(senderPID: 1))
 
-        #expect(controller.handleTerminationRequest() == .now)
-        #expect(spy.closeCount == 0)
+        #expect(controller.handleTerminationRequest() == .later)
+
+        try await appKit.waitForReply()
+        #expect(softQuit.closeCount == 0)
     }
 }

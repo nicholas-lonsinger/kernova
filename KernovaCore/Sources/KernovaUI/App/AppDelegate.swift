@@ -22,10 +22,8 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
     /// The one owner of what the process is when no window is on screen, and of
     /// what a launch, a reopen and a summon do to it.
     private let lifecycle: AppResidencyController
-    /// The one owner of what a quit does: the classification latches, the
-    /// termination gate, the save pass, and the TCC relaunch. Strongly held:
-    /// `NSAppleEventManager` does not retain the quit-event handler this
-    /// installs.
+    /// The one owner of what a quit does: the classification, the termination
+    /// gate, the save pass, and the TCC relaunch.
     private let termination: AppTerminationController
     private let viewModel: VMLibraryViewModel
     /// The one owner of where every alert the view model raises is shown,
@@ -87,7 +85,7 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
         // The status item's own Quit path, so the command core's quit verb and
         // the affordance a person clicks take the app down the same way.
         viewModel.onRequestQuit = { [weak self] in
-            self?.termination.requestFullQuit()
+            await self?.termination.requestFullQuit() ?? .refused
         }
         viewModel.onOpenDisplayWindow = { [weak self] instance in
             self?.windows.displayPlacement.showDisplayWindow(for: instance)
@@ -224,6 +222,11 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
         lifecycle.summonUserInterface()
     }
 
+    /// What ``KernovaApplication`` asks before AppKit takes a `terminate:`.
+    func admitsTerminateCall() -> Bool {
+        termination.admitsTerminateCall()
+    }
+
     package func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         NSApplication.TerminateReply(termination.handleTerminationRequest())
     }
@@ -236,7 +239,7 @@ package final class AppDelegate: VMScriptingRoot, NSMenuItemValidation {
     /// The app menu's honest "Quit Kernova" — an unconditional full quit,
     /// identical to the status item's Quit.
     @objc func quitCompletely(_ sender: Any?) {
-        termination.requestFullQuit()
+        requestFullQuit()
     }
 
     // MARK: - Open URLs (Finder double-click / dock icon drop / kernova link)
@@ -356,7 +359,9 @@ extension AppDelegate: AppLaunchHosting {
     /// still in flight resolves against a landed library.
     func awaitLibraryReady() async { _ = await libraryLoad?.value }
 
-    func requestFullQuit() { termination.requestFullQuit() }
+    func requestFullQuit() {
+        Task { await termination.requestFullQuit() }
+    }
 }
 
 // MARK: - Display Boot Geometry

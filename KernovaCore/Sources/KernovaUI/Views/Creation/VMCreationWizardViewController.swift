@@ -339,12 +339,10 @@ final class VMCreationWizardViewController: NSViewController {
         // Nothing was written, so the wizard is live again for the retry.
         didRequestCreate = false
         apply()
+        let raised = RaisedMessage.raise(
+            title: "Couldn't Create Virtual Machine",
+            message: message ?? "An unknown error occurred while creating the virtual machine.")
         guard let window = view.window else { return }
-        presentSheetAlert(
-            .acknowledgement(
-                title: "Couldn't Create Virtual Machine",
-                message: message
-                    ?? "An unknown error occurred while creating the virtual machine."),
-            in: window)
+        presentSheetAlert(.acknowledgement(raised), in: window)
     }
 }

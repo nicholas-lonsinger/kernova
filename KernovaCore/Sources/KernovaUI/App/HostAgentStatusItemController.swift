@@ -216,11 +216,12 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
     /// would interrupt for something the user has moved past.
     private func presentPendingNotices() {
         for instance in viewModel.instances {
-            guard let refusal = instance.clipboardTransferReport.refusal,
-                noticeLedger.route(refusal.date, for: instance.instanceID, dropdownIsOpen: isMenuOpen)
-                    == .notice
-            else { continue }
+            guard let refusal = instance.clipboardTransferReport.refusal else { continue }
+            let route = noticeLedger.route(refusal.date, for: instance.instanceID, dropdownIsOpen: isMenuOpen)
+            guard route != .presented else { continue }
             let wording = ClipboardTransferWording.wording(for: refusal, vmName: instance.name)
+            RaisedMessage.raise(title: wording.headline, message: wording.message)
+            guard route == .notice else { continue }
             let content = ClipboardNoticeViewController(wording: wording)
             let lifetime = CalloutLifetime.error(
                 announcement: "\(wording.headline) \(wording.message)",
@@ -230,11 +231,7 @@ final class HostAgentStatusItemController: NSObject, NSMenuDelegate {
                     .info,
                     "Clipboard notice for '\(instance.name, privacy: .public)' skipped — \(String(describing: reason), privacy: .public)"
                 )
-                continue
             }
-            Self.logger.log(
-                .notice,
-                "Showing a clipboard notice for '\(instance.name, privacy: .public)'")
         }
     }
 

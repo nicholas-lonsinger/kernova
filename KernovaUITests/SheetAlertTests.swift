@@ -4,11 +4,11 @@ import Testing
 @testable import KernovaCore
 @testable import KernovaUI
 
-/// `presentSheetAlert(_:in:didDismiss:completion:)` can't be unit-tested directly.
+/// `presentSheetAlert(_:in:didDismiss:unanswered:completion:)` can't be unit-tested directly.
 ///
 /// `NSAlert.beginSheetModal(for:)` requires a real window + run loop. The
 /// two pure helpers it delegates to (`configureNSAlertButton` and
-/// `dispatchAction(for:buttons:)`) are testable in isolation and carry
+/// `dispatchAction(for:buttons:unanswered:)`) are testable in isolation and carry
 /// the logic worth verifying.
 @Suite("SheetAlert Tests", .caseScoped)
 @MainActor
@@ -25,20 +25,18 @@ struct SheetAlertTests {
 
     // MARK: - dispatchAction
 
-    @Test("a response naming no button runs no action, cancel included")
-    func outOfRangeResponseRunsNothing() {
+    @Test("a response naming no button runs Cancel's action and no other")
+    func unansweredAlertRunsCancel() {
         var fired: [String] = []
         let buttons = [
             AlertButton("Go", role: .default, action: { fired.append("go") }),
             AlertButton("Stop", role: .cancel, action: { fired.append("stop") }),
+            AlertButton("Erase", role: .destructive, action: { fired.append("erase") }),
         ]
 
-        // Nothing was chosen, so nothing the user chose runs. An alert whose
-        // answer something is waiting on gets it from whatever ended the sheet
-        // — `AppAlertPresenter` for a closing window — not from a reading of a response
-        // code this has no way to check.
-        dispatchAction(for: .stop, buttons: buttons)
+        // What AppKit ends an alert sheet with as a quit goes through.
+        dispatchAction(for: .abort, buttons: buttons)
 
-        #expect(fired.isEmpty)
+        #expect(fired == ["stop"])
     }
 }

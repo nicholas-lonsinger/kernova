@@ -38,10 +38,11 @@ final class AppWindowRegistry {
     /// ``alertScene()``.
     var onWindowWillClose: (@MainActor (NSWindow) -> Void)?
 
-    /// The windows that began closing and that this registry has not shown
-    /// since. A window still reads as visible for the whole of its close —
-    /// sheets ending under it post their own events meanwhile — so this, not
-    /// `isVisible`, is what keeps a closing window from taking an alert.
+    /// The windows that began closing, or that ``closeAll()`` is about to
+    /// close, and that this registry has not shown since. A window still reads
+    /// as visible for the whole of its close — sheets ending under it post
+    /// their own events meanwhile — so this, not `isVisible`, is what keeps a
+    /// closing window from taking an alert.
     private let closedWindows = NSHashTable<NSWindow>.weakObjects()
     private var willCloseObserver: (any NSObjectProtocol)?
 
@@ -75,6 +76,17 @@ final class AppWindowRegistry {
     private func windowWillClose(_ window: NSWindow) {
         closedWindows.add(window)
         onWindowWillClose?(window)
+        // A closed window keeps its attached sheet, and this registry shows
+        // the library and Settings windows again after a close.
+        Self.endSheets(on: window)
+    }
+
+    /// Ends every sheet on `window`, each sheet's own sheets first.
+    private static func endSheets(on window: NSWindow) {
+        while let sheet = window.attachedSheet {
+            endSheets(on: sheet)
+            window.endSheet(sheet, returnCode: .cancel)
+        }
     }
 
     /// Reports that this registry put `window` on screen, making it an alert
@@ -348,6 +360,14 @@ final class AppWindowRegistry {
     /// `displayPreference` intact. Collections are snapshotted because closing
     /// mutates them.
     func closeAll() {
+        // All of them are out of the alert scene before the first closes, so an
+        // alert taken off one, or waiting for one, is held rather than shown on
+        // another about to close.
+        let closing =
+            Array(displayPlacement.windowsByVM.values)
+            + guestAgentStatusWindows.values.compactMap(\.window)
+            + [settingsWindow, configCheckWindow, libraryWindow].compactMap { $0 }
+        for window in closing { closedWindows.add(window) }
         displayPlacement.closeAllForAppDismissal()
         for controller in Array(guestAgentStatusWindows.values) { controller.window?.close() }
         settingsWindow?.close()

@@ -696,10 +696,6 @@ extension VMCommandCore {
             try library.add(members.map(\.id), toFolder: folder)
             return .folder(folder)
         } catch {
-            logger.log(
-                .error,
-                "Couldn't put \(members.count, privacy: .public) import(s) in a folder: \(error.localizedDescription, privacy: .public)"
-            )
             library.presentError(error, failing: .addToFolder, about: .library)
             return nil
         }

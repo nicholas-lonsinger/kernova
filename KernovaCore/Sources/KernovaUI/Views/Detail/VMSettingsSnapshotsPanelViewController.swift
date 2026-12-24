@@ -1,7 +1,6 @@
 import AppKit
 import KernovaAppKitShared
 import KernovaCore
-import KernovaLogging
 
 /// The Snapshots category: the snapshot list, its inline edits, and the on-disk
 /// size read behind them.
@@ -10,9 +9,6 @@ import KernovaLogging
 /// hands its info affordance and size readout to the panel header.
 @MainActor
 final class VMSettingsSnapshotsPanelViewController: NSViewController, VMSettingsPanel {
-    private static let logger = KernovaLogger(
-        subsystem: "app.kernova", category: "VMSettingsSnapshotsPanel")
-
     let context: VMSettingsPanelContext
     let category = VMSettingsCategory.snapshots
     private(set) var chrome = VMSettingsPanelChrome()
@@ -152,7 +148,7 @@ extension VMSettingsSnapshotsPanelViewController {
             guard let self else { return }
             let instance = self.instance
             showingRefusal(
-                "Couldn\u{2019}t Rename the Snapshot", in: self.view.window, logger: Self.logger,
+                "Couldn\u{2019}t Rename the Snapshot", in: self.view.window,
                 offeringStepsThrough: self.viewModel,
                 retry: { [weak self] in
                     guard let self, self.instance === instance else { return }

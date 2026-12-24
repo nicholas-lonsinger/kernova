@@ -1472,18 +1472,25 @@ extension VMCommandCore {
     /// Presents nothing and asks nothing: the caller typed the quit, so there
     /// is no consent left to gather.
     ///
-    /// Fires the quit from a later main-actor turn, so a transport waiting on
-    /// this verb has its answer encoded and handed over before the app starts
-    /// going down — a client left reading a socket that simply closed cannot
-    /// tell success from a crash.
-    func quit() {
+    /// Answers once macOS has taken the quit, before anything is saved, and
+    /// refuses when macOS turns it away.
+    func quit() async throws {
         logger.log(.notice, "Quit requested from a command front door")
-        guard let requestQuit else {
+        let answer: AppTerminationController.FullQuitAnswer
+        if let requestQuit {
+            answer = await requestQuit()
+        } else {
             logger.log(.fault, "No adapter is wired to take the app down")
             assertionFailure("No adapter is wired to take the app down")
-            return
+            answer = .refused
         }
-        Task { @MainActor in requestQuit() }
+        guard answer == .accepted else {
+            throw CommandError.operationFailed(
+                verb: .quit,
+                message:
+                    "macOS did not let Kernova quit. Kernova is still running, and its virtual machines are as they were."
+            )
+        }
     }
 
     // MARK: - Storage Disk Lookup

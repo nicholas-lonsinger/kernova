@@ -207,7 +207,7 @@ final class AdvancedSettingsViewController: SettingsPaneViewController {
         panel.showsHiddenFiles = true
 
         guard let window = view.window else { return }
-        panel.beginSheetModal(for: window) { [weak self] response in
+        panel.beginSheet(on: window) { [weak self] response in
             guard response == .OK, let destination = panel.url else { return }
             self?.install(at: destination)
         }
@@ -302,7 +302,7 @@ final class AdvancedSettingsViewController: SettingsPaneViewController {
         panel.showsHiddenFiles = true
 
         guard let window = view.window else { return }
-        panel.beginSheetModal(for: window) { [weak self] response in
+        panel.beginSheet(on: window) { [weak self] response in
             guard response == .OK, let destination = panel.url else { return }
             self?.installCompletions(shell, at: destination)
         }
@@ -333,11 +333,9 @@ final class AdvancedSettingsViewController: SettingsPaneViewController {
         hint.spacing = Spacing.tight
         hint.setFrameSize(hint.fittingSize)
 
+        let raised = RaisedMessage.raise(title: title, message: Self.reason(for: failure))
         guard let window = view.window else { return }
-        presentSheetAlert(
-            SheetAlert(
-                .acknowledgement(title: title, message: Self.reason(for: failure)), accessoryView: hint),
-            in: window)
+        presentSheetAlert(SheetAlert(.acknowledgement(raised), accessoryView: hint), in: window)
     }
 
     /// What an install failure says on screen.

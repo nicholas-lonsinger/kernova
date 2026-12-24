@@ -85,8 +85,7 @@ final class BootConfigContentViewController: NSViewController, NSTextFieldDelega
 
     override func viewWillDisappear() {
         super.viewWillDisappear()
-        // The step is swapped out on navigation; a picker left attached to a
-        // window that is going away would wedge the presenter as shown.
+        // The step is swapped out on navigation, and its picker goes with it.
         catalogSheetPresenter.reset()
     }
 
@@ -373,7 +372,7 @@ final class BootConfigContentViewController: NSViewController, NSTextFieldDelega
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         guard let window = view.window else { return }
-        panel.beginSheetModal(for: window) { response in
+        panel.beginSheet(on: window) { response in
             guard response == .OK, let url = panel.url else { return }
             onPick(url)
         }

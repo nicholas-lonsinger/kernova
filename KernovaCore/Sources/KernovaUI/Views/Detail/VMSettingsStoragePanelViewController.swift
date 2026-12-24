@@ -2,7 +2,6 @@ import AppKit
 import KernovaAppKitShared
 import KernovaCommandModel
 import KernovaCore
-import KernovaLogging
 import UniformTypeIdentifiers
 
 /// The Storage category: the VM's disks and its hot-pluggable removable media.
@@ -12,9 +11,6 @@ import UniformTypeIdentifiers
 /// `AttachmentRef(kind:id:)`, never a second implementation per list.
 @MainActor
 final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPanel {
-    private static let logger = KernovaLogger(
-        subsystem: "app.kernova", category: "VMSettingsStoragePanel")
-
     let context: VMSettingsPanelContext
     let category = VMSettingsCategory.storage
     /// The Storage Disks section's locked rows — what only a VM whose hardware
@@ -377,7 +373,7 @@ final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPa
                 case .removable: "Removable Disk"
                 }
             showingRefusal(
-                "Couldn\u{2019}t Rename the \(item)", in: self.view.window, logger: Self.logger,
+                "Couldn\u{2019}t Rename the \(item)", in: self.view.window,
                 offeringStepsThrough: self.viewModel,
                 retry: { [weak self] in
                     guard let self, self.instance === instance else { return }

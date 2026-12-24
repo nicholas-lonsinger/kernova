@@ -154,7 +154,20 @@ package struct AlertConfiguration {
     ///
     /// Return is the standard key for acknowledging one, so its lone button
     /// takes `.default`.
-    package static func acknowledgement(title: String, message: String) -> AlertConfiguration {
-        AlertConfiguration(title: title, message: message, buttons: [AlertButton("OK", role: .default)])
+    package static func acknowledgement(_ raised: RaisedMessage) -> AlertConfiguration {
+        AlertConfiguration(
+            title: raised.title, message: raised.message, buttons: [AlertButton("OK", role: .default)])
+    }
+
+    /// A copy whose every button runs its action and then `next`.
+    package func following(_ next: @escaping () -> Void) -> AlertConfiguration {
+        AlertConfiguration(
+            title: title, message: message,
+            buttons: buttons.map { button in
+                AlertButton(button.title, role: button.role) {
+                    button.action()
+                    next()
+                }
+            })
     }
 }
