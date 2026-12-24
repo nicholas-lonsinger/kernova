@@ -163,8 +163,13 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
 
     // MARK: - First keyboard focus
 
-    override var virtualMachine: VZVirtualMachine? {
-        didSet { keyboardStateChanged() }
+    /// Called by whoever gives this view its machine or takes it away.
+    ///
+    /// An observer on `virtualMachine` would run inside
+    /// `-[VZVirtualMachineView dealloc]`, which sets the property (crash
+    /// report, macOS 27.3.1, 2026-12-24).
+    func machineChanged() {
+        keyboardStateChanged()
     }
 
     override func viewDidUnhide() {

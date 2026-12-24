@@ -184,6 +184,7 @@ final class VMDisplayBackingView: NSView {
             VMDisplayHandle.detach(machineView)
         }
         if machineView.virtualMachine !== shown {
+            machineView.machineChanged()
             reportFollowing()
         }
         setOverlay(pauseOverlay, visible: isPaused, flag: &pauseVisible)
