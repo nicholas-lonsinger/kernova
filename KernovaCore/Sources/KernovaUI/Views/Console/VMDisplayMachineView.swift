@@ -71,6 +71,12 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
     /// guest with no catcher loses the drag once it is taken.
     private static let departureMargin: CGFloat = 24
 
+    /// The machine this view has had the keyboard for.
+    private weak var machineGivenKeyboard: VZVirtualMachine?
+
+    private var firstResponderObservation: NSKeyValueObservation?
+    private var keyWindowObservation: HostNotification.Observation?
+
     private static let logger = KernovaLogger(
         subsystem: "app.kernova", category: "VMDisplayMachineView")
 
@@ -129,6 +135,7 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        followKeyboard()
         guard window == nil else { return }
         switch press {
         case .taking(let take), .carried(let take):
@@ -152,6 +159,63 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
     private func isClearOfDisplay(_ event: NSEvent) -> Bool {
         let point = convert(event.locationInWindow, from: nil)
         return !bounds.insetBy(dx: -Self.departureMargin, dy: -Self.departureMargin).contains(point)
+    }
+
+    // MARK: - First keyboard focus
+
+    override var virtualMachine: VZVirtualMachine? {
+        didSet { keyboardStateChanged() }
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        keyboardStateChanged()
+    }
+
+    /// Follows the first responder of the window this view is in, and which
+    /// window is key.
+    private func followKeyboard() {
+        firstResponderObservation = window?.observe(\.firstResponder, options: [.initial]) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.keyboardStateChanged() }
+        }
+        keyWindowObservation =
+            window == nil
+            ? nil
+            : HostNotification(center: .default, name: NSWindow.didBecomeKeyNotification)
+                .observe { [weak self] in self?.keyboardStateChanged() }
+    }
+
+    /// Records the machine as given the keyboard while this view holds it, by
+    /// whatever route, and otherwise sees to it that it is.
+    private func keyboardStateChanged() {
+        if window?.firstResponder === self {
+            machineGivenKeyboard = virtualMachine
+        } else if virtualMachine !== machineGivenKeyboard {
+            // A turn later: this runs inside other code's own change of first
+            // responder, and ahead of a focus the code attaching the machine
+            // goes on to give it.
+            Task { [weak self] in self?.giveMachineFirstKeyboard() }
+        }
+    }
+
+    /// Makes this view first responder and hands the keyboard straight back,
+    /// once for each machine it shows, while it is visible in the key window
+    /// and no text is being edited there.
+    private func giveMachineFirstKeyboard() {
+        // A macOS 27.3 or 27.3.1 guest loses its display mode, and is drawn too
+        // large, when a real click is what first makes its view first
+        // responder; after a `makeFirstResponder` handed back in the same turn,
+        // the later click leaves the mode alone. Observed 2026-12-23 and -24 on
+        // a macOS 27.3.1 host with a bare `VZVirtualMachineView`; not
+        // documented. Upstream record: issue #2355.
+        guard let virtualMachine, virtualMachine !== machineGivenKeyboard,
+            let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor,
+            !(window.firstResponder is NSText)
+        else { return }
+        let holder = window.firstResponder
+        guard window.makeFirstResponder(self) else { return }
+        window.makeFirstResponder(holder)
+        Self.logger.log(.notice, "Gave the machine its first keyboard focus and handed it back")
     }
 
     // MARK: - GuestDragDisplay
