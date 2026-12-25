@@ -460,6 +460,20 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
         return nil
     }
 
+    func localHostState(ofVM id: UUID, inBundleAt bundleURL: URL) -> VMLocalHostState {
+        if let target { return target.localHostState(ofVM: id, inBundleAt: bundleURL) }
+        guard holds(bundleURL) else { return disk.localHostState(ofVM: id, inBundleAt: bundleURL) }
+        return state.withLock { $0.localHostStates[Self.key(bundleURL)] ?? VMLocalHostState() }
+    }
+
+    func keepLocalHostState(_ state: VMLocalHostState, ofVM id: UUID, inBundleAt bundleURL: URL) throws {
+        if let target { return try target.keepLocalHostState(state, ofVM: id, inBundleAt: bundleURL) }
+        guard holds(bundleURL) else {
+            return try disk.keepLocalHostState(state, ofVM: id, inBundleAt: bundleURL)
+        }
+        setLocalHostState(state, at: bundleURL)
+    }
+
     func reading<T>(_ bundleURL: URL, _ body: (any VMBundleFileReading) throws -> T) throws -> T {
         if let target { return try target.reading(bundleURL, body) }
         guard holds(bundleURL) else { return try disk.reading(bundleURL, body) }
@@ -506,14 +520,6 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
 
         func replace(atRelativePath relativePath: String, with data: Data) throws {
             try store.state.withLock { try $0.replace(relativePath, in: bundle, with: data) }
-        }
-
-        func localHostState() -> VMLocalHostState {
-            store.state.withLock { $0.localHostStates[bundle] ?? VMLocalHostState() }
-        }
-
-        func setLocalHostState(_ state: VMLocalHostState) {
-            store.state.withLock { $0.localHostStates[bundle] = state }
         }
     }
 }

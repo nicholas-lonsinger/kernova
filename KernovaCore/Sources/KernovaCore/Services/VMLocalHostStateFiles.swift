@@ -47,8 +47,7 @@ package struct VMLocalHostStateFiles: Sendable {
         let data: Data
         do {
             data = try Data(contentsOf: entryURL(ofVM: id))
-        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError
-        {
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return VMLocalHostState()
         } catch {
             Self.logger.log(
@@ -73,12 +72,16 @@ package struct VMLocalHostStateFiles: Sendable {
     }
 
     /// Keeps `state` as ``state(ofVM:inDirectory:)`` answers it for VM `id`
-    /// in the directory `fileNumber` numbers. A new VM's is kept as no entry.
+    /// in the directory `fileNumber` numbers, in place of whatever was kept
+    /// for the VM. A new VM's is kept as no entry.
     func keep(_ state: VMLocalHostState, ofVM id: UUID, inDirectory fileNumber: UInt64) throws {
-        guard state != self.state(ofVM: id, inDirectory: fileNumber) else { return }
         let url = entryURL(ofVM: id)
         guard state != VMLocalHostState() else {
-            try FileManager.default.removeItem(at: url)
+            do {
+                try FileManager.default.removeItem(at: url)
+            } catch let error as CocoaError where error.code == .fileNoSuchFile {
+                // Nothing was kept.
+            }
             return
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

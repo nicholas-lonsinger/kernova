@@ -39,13 +39,21 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
     }
 
     func fileNumber(ofBundleAt bundleURL: URL) -> UInt64? {
-        Self.fileNumber(ofDirectoryAt: bundleURL)
+        // A fresh URL, so no value an earlier read cached on it answers.
+        let url = URL(fileURLWithPath: bundleURL.path(percentEncoded: false), isDirectory: true)
+        return (try? url.resourceValues(forKeys: [.fileIdentifierKey]))?.fileIdentifier
     }
 
-    fileprivate static func fileNumber(ofDirectoryAt directoryURL: URL) -> UInt64? {
-        // A fresh URL, so no value an earlier read cached on it answers.
-        let url = URL(fileURLWithPath: directoryURL.path(percentEncoded: false), isDirectory: true)
-        return (try? url.resourceValues(forKeys: [.fileIdentifierKey]))?.fileIdentifier
+    func localHostState(ofVM id: UUID, inBundleAt bundleURL: URL) -> VMLocalHostState {
+        guard let fileNumber = fileNumber(ofBundleAt: bundleURL) else { return VMLocalHostState() }
+        return localHostStates.state(ofVM: id, inDirectory: fileNumber)
+    }
+
+    func keepLocalHostState(_ state: VMLocalHostState, ofVM id: UUID, inBundleAt bundleURL: URL) throws {
+        guard let fileNumber = fileNumber(ofBundleAt: bundleURL) else {
+            throw VMLocalHostStateNotKept(bundleURL: bundleURL)
+        }
+        try localHostStates.keep(state, ofVM: id, inDirectory: fileNumber)
     }
 
     func reading<T>(_ bundleURL: URL, _ body: (any VMBundleFileReading) throws -> T) throws -> T {
@@ -54,7 +62,7 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
         NSFileCoordinator(filePresenter: nil).coordinate(
             readingItemAt: bundleURL, options: [], error: &coordinationError
         ) { url in
-            result = Result { try body(DiskBundleFiles(root: url, localHostStates: localHostStates)) }
+            result = Result { try body(DiskBundleFiles(root: url)) }
         }
         return try Self.outcome(result, coordinationError)
     }
@@ -66,7 +74,6 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
         _ bundleURL: URL, _ body: @escaping @Sendable (any VMBundleFileReading) throws -> T
     ) async throws -> T {
         let coordinator = PendingCoordination()
-        let localHostStates = localHostStates
         let intent = NSFileAccessIntent.readingIntent(with: bundleURL, options: [])
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -75,8 +82,7 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
                         continuation.resume(throwing: error)
                         return
                     }
-                    let files = DiskBundleFiles(root: intent.url, localHostStates: localHostStates)
-                    continuation.resume(with: Result { try body(files) })
+                    continuation.resume(with: Result { try body(DiskBundleFiles(root: intent.url)) })
                 }
                 // `NSFileCoordinator.h` has `cancel` end "any active file
                 // coordination calls", so a cancel taken before this request
@@ -111,7 +117,7 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
         NSFileCoordinator(filePresenter: nil).coordinate(
             writingItemAt: bundleURL, options: [], error: &coordinationError
         ) { url in
-            result = Result { try body(DiskBundleFiles(root: url, localHostStates: localHostStates)) }
+            result = Result { try body(DiskBundleFiles(root: url)) }
         }
         return try Self.outcome(result, coordinationError)
     }
@@ -128,7 +134,6 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
 /// One bundle's files on disk, as handed to a coordinated accessor.
 private struct DiskBundleFiles: VMBundleFileWriting {
     let root: URL
-    let localHostStates: VMLocalHostStateFiles
 
     func data(atRelativePath relativePath: String) throws -> Data? {
         do {
@@ -152,46 +157,5 @@ private struct DiskBundleFiles: VMBundleFileWriting {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
         }
         try data.write(to: url, options: .atomic)
-    }
-
-    func localHostState() throws -> VMLocalHostState {
-        guard let kept = try keptAs() else { return VMLocalHostState() }
-        return localHostStates.state(ofVM: kept.id, inDirectory: kept.fileNumber)
-    }
-
-    func setLocalHostState(_ state: VMLocalHostState) throws {
-        guard let kept = try keptAs() else {
-            guard state == VMLocalHostState() else { throw VMLocalHostStateNotKept(bundleURL: root) }
-            return
-        }
-        try localHostStates.keep(state, ofVM: kept.id, inDirectory: kept.fileNumber)
-    }
-
-    /// What this Mac keeps the bundle's local host state under: the VM its
-    /// `config.json` identifies, in the directory it is. `nil` for a bundle
-    /// with no `config.json`, or on a volume that numbers no directory; throws
-    /// when a `config.json` that is there cannot be read for its identifier.
-    ///
-    /// Both, so neither a copy of the bundle nor another VM's files put in
-    /// this directory answers to what was kept for this one.
-    private func keptAs() throws -> (id: UUID, fileNumber: UInt64)? {
-        struct Identified: Decodable {
-            let id: UUID
-        }
-        guard let configuration = try data(atRelativePath: VMBundleLayout.configRelativePath) else { return nil }
-        let id = try JSONDecoder().decode(Identified.self, from: configuration).id
-        guard let fileNumber = CoordinatedBundleFileAccess.fileNumber(ofDirectoryAt: root) else { return nil }
-        return (id, fileNumber)
-    }
-}
-
-/// A write of local host state other than a new VM's refused because this Mac
-/// can keep none for the bundle: it has no `config.json` to say which VM it
-/// is, or its volume numbers no directory.
-struct VMLocalHostStateNotKept: LocalizedError {
-    let bundleURL: URL
-
-    var errorDescription: String? {
-        "Kernova couldn\u{2019}t keep this Mac\u{2019}s settings for \u{201C}\(bundleURL.lastPathComponent)\u{201D}."
     }
 }

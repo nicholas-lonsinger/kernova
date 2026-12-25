@@ -257,31 +257,6 @@ struct VMBundleTests {
         }
     }
 
-    /// This Mac keeps the local part for the VM `config.json` identifies, so
-    /// a write that cannot learn which VM that is must not land as though
-    /// the part were a new VM's: passthrough would read off while kept on.
-    @Test("A host state write is refused while the configuration no longer says which VM the bundle is")
-    func anUndecodableConfigurationRefusesAHostStateWrite() throws {
-        try withBundle { url in
-            try writer(url).update(.hostState) {
-                $0.clipboardSharingEnabled = true
-                $0.clipboardPassthroughEnabled = true
-            }
-            let configURL = VMBundleLayout(bundleURL: url).configURL
-            let intact = try Data(contentsOf: configURL)
-            try Data("{ not json".utf8).write(to: configURL)
-
-            #expect(throws: (any Error).self) {
-                try writer(url).update(.hostState) { $0.displayPreference = .fullscreen }
-            }
-
-            try intact.write(to: configURL)
-            let read = try onDisk(url).hostState
-            #expect(read.clipboardPassthroughEnabled)
-            #expect(read.displayPreference == .inline)
-        }
-    }
-
     // MARK: - Reading
 
     /// Only absence means "nothing recorded": a file that is there but cannot
