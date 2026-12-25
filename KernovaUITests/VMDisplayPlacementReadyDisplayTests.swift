@@ -41,6 +41,10 @@ struct VMDisplayPlacementReadyDisplayTests {
             name: "Pop Out", hostState: VMHostState(displayPreference: .popOut))
         let fullscreen = viewModel.library.admitFixture(
             name: "Fullscreen", hostState: VMHostState(displayPreference: .fullscreen))
+        // The view model's machine files write into the bundles on disk.
+        for instance in [popOut, fullscreen] {
+            try FileManager.default.createDirectory(at: instance.bundleURL, withIntermediateDirectories: true)
+        }
         let folder = try viewModel.library.createFolder(named: "Lab", members: [popOut.id, fullscreen.id])
         var presences: [VMBringUpPresence] = []
         viewModel.onReadyDisplay = {
