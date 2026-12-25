@@ -243,9 +243,7 @@ struct VMBundleMachineFilesTests {
         try store.captureDisks(
             bundleURL: fixture.bundleURL, snapshotID: snapshotID,
             relativePaths: prepared.relativePaths)
-        let edited = VMHostState(
-            startsAutomaticallyOnLaunch: true, displayPreference: .fullscreen,
-            agentInstallNudgeDismissed: true)
+        let edited = VMHostState(displayPreference: .fullscreen, agentInstallNudgeDismissed: true)
         try files.update(.hostState) { $0 = edited }
 
         let plan = try store.planRestore(

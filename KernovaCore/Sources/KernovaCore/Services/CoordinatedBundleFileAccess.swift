@@ -14,6 +14,10 @@ import KernovaStaging
 /// coordinated access to it wait about half a second, and one that never
 /// answers stalls other processes' writes (same note).
 struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
+    /// Where this Mac keeps what of a bundle's host state its files do not
+    /// hold (``VMLocalHostState``).
+    let preferences: AppPreferences
+
     func lockBundle(at bundleURL: URL) throws -> (any VMBundleLockHolder)? {
         try ExclusiveFileLock.tryAcquire(at: bundleURL)
     }
@@ -35,8 +39,12 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
     }
 
     func fileNumber(ofBundleAt bundleURL: URL) -> UInt64? {
+        Self.fileNumber(ofDirectoryAt: bundleURL)
+    }
+
+    fileprivate static func fileNumber(ofDirectoryAt directoryURL: URL) -> UInt64? {
         // A fresh URL, so no value an earlier read cached on it answers.
-        let url = URL(fileURLWithPath: bundleURL.path(percentEncoded: false), isDirectory: true)
+        let url = URL(fileURLWithPath: directoryURL.path(percentEncoded: false), isDirectory: true)
         return (try? url.resourceValues(forKeys: [.fileIdentifierKey]))?.fileIdentifier
     }
 
@@ -46,7 +54,7 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
         NSFileCoordinator(filePresenter: nil).coordinate(
             readingItemAt: bundleURL, options: [], error: &coordinationError
         ) { url in
-            result = Result { try body(DiskBundleFiles(root: url)) }
+            result = Result { try body(DiskBundleFiles(root: url, preferences: preferences)) }
         }
         return try Self.outcome(result, coordinationError)
     }
@@ -58,6 +66,7 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
         _ bundleURL: URL, _ body: @escaping @Sendable (any VMBundleFileReading) throws -> T
     ) async throws -> T {
         let coordinator = PendingCoordination()
+        let preferences = preferences
         let intent = NSFileAccessIntent.readingIntent(with: bundleURL, options: [])
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -66,7 +75,8 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
                         continuation.resume(throwing: error)
                         return
                     }
-                    continuation.resume(with: Result { try body(DiskBundleFiles(root: intent.url)) })
+                    let files = DiskBundleFiles(root: intent.url, preferences: preferences)
+                    continuation.resume(with: Result { try body(files) })
                 }
                 // `NSFileCoordinator.h` has `cancel` end "any active file
                 // coordination calls", so a cancel taken before this request
@@ -101,7 +111,7 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
         NSFileCoordinator(filePresenter: nil).coordinate(
             writingItemAt: bundleURL, options: [], error: &coordinationError
         ) { url in
-            result = Result { try body(DiskBundleFiles(root: url)) }
+            result = Result { try body(DiskBundleFiles(root: url, preferences: preferences)) }
         }
         return try Self.outcome(result, coordinationError)
     }
@@ -118,6 +128,7 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
 /// One bundle's files on disk, as handed to a coordinated accessor.
 private struct DiskBundleFiles: VMBundleFileWriting {
     let root: URL
+    let preferences: AppPreferences
 
     func data(atRelativePath relativePath: String) throws -> Data? {
         do {
@@ -141,5 +152,34 @@ private struct DiskBundleFiles: VMBundleFileWriting {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
         }
         try data.write(to: url, options: .atomic)
+    }
+
+    func localHostState() -> VMLocalHostState {
+        guard let kept = keptAs else { return VMLocalHostState() }
+        return preferences.localHostState(ofVM: kept.id, inDirectory: kept.fileNumber)
+    }
+
+    /// Keeps nothing for a directory ``keptAs`` cannot name, so the read that
+    /// follows a write answers a new VM's.
+    func setLocalHostState(_ state: VMLocalHostState) {
+        guard let kept = keptAs else { return }
+        preferences.setLocalHostState(state, ofVM: kept.id, inDirectory: kept.fileNumber)
+    }
+
+    /// What this Mac keeps the bundle's local host state under: the VM its
+    /// `config.json` identifies, in the directory it is. `nil` where the
+    /// volume numbers no directory or no identifier reads.
+    ///
+    /// Both, so neither a copy of the bundle nor another VM's files put in
+    /// this directory answers to what was kept for this one.
+    private var keptAs: (id: UUID, fileNumber: UInt64)? {
+        struct Identified: Decodable {
+            let id: UUID
+        }
+        guard let fileNumber = CoordinatedBundleFileAccess.fileNumber(ofDirectoryAt: root),
+            let configuration = try? data(atRelativePath: VMBundleLayout.configRelativePath),
+            let id = try? JSONDecoder().decode(Identified.self, from: configuration).id
+        else { return nil }
+        return (id, fileNumber)
     }
 }

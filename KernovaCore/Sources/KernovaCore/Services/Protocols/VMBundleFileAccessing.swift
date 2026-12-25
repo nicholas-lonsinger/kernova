@@ -86,6 +86,11 @@ package protocol VMBundleFileReading {
     /// The bytes at `relativePath` inside the bundle, or `nil` when no file is
     /// there; throws when one is there and cannot be read.
     func data(atRelativePath relativePath: String) throws -> Data?
+
+    /// The part of the bundle's host state this Mac keeps for the bundle's
+    /// directory, apart from the files in it (``VMLocalHostState``); a new
+    /// VM's where this Mac keeps none for that directory.
+    func localHostState() -> VMLocalHostState
 }
 
 /// ``VMBundleFileReading`` plus the one write a state file takes.
@@ -94,4 +99,7 @@ package protocol VMBundleFileWriting: VMBundleFileReading {
     /// creating the directory it sits in when that is missing inside the
     /// bundle; a bundle that is not there fails the write.
     func replace(atRelativePath relativePath: String, with data: Data) throws
+
+    /// Keeps `state` as ``localHostState()`` answers it from now on.
+    func setLocalHostState(_ state: VMLocalHostState)
 }

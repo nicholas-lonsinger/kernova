@@ -35,11 +35,16 @@ package struct VMStorageService: Sendable {
     /// under a root it holds locked.
     let stagingRoot: ProcessStagingRoot
 
+    /// Where this Mac keeps what of a bundle's host state its files do not
+    /// hold (``VMLocalHostState``).
+    private let preferences: AppPreferences
+
     /// A service over the library at `libraryDirectory`; touches no disk.
     ///
     /// - Parameter libraryDirectory: ``productionLibraryDirectory`` in production.
-    package init(libraryDirectory: URL) {
+    package init(libraryDirectory: URL, preferences: AppPreferences) {
         self.libraryDirectory = libraryDirectory
+        self.preferences = preferences
         stagingRoot = ProcessStagingRoot(
             parent: libraryDirectory.appendingPathComponent(".Staging", isDirectory: true))
     }
@@ -57,7 +62,7 @@ package struct VMStorageService: Sendable {
         }
     }
 
-    package var bundleFiles: any VMBundleFileAccessing { CoordinatedBundleFileAccess() }
+    package var bundleFiles: any VMBundleFileAccessing { CoordinatedBundleFileAccess(preferences: preferences) }
 
     package func bundleURL(for configuration: VMConfiguration) throws -> URL {
         try vmsDirectory.appendingPathComponent(

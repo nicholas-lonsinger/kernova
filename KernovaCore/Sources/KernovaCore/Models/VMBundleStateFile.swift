@@ -35,6 +35,10 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
     /// more than one file.
     private let decode: @Sendable (_ data: Data?, _ files: any VMBundleFileReading) throws -> Value
     fileprivate let encode: @Sendable (Value) throws -> Data
+    /// Keeps what of the value the file's bytes do not hold, through the
+    /// access that replaced them; nothing, for a file that holds the whole
+    /// value.
+    fileprivate let keepApart: @Sendable (Value, any VMBundleFileWriting) -> Void
     /// Decodes bytes the strict decode refused again, recording every problem.
     fileprivate let diagnose: @Sendable (Data) -> ConfigFileDiagnosis
 
@@ -42,11 +46,13 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
         id: VMBundleStateFileID,
         decode: @escaping @Sendable (Data?, any VMBundleFileReading) throws -> Value,
         encode: @escaping @Sendable (Value) throws -> Data,
+        keepApart: @escaping @Sendable (Value, any VMBundleFileWriting) -> Void,
         diagnose: @escaping @Sendable (Data) -> ConfigFileDiagnosis
     ) {
         self.id = id
         self.decode = decode
         self.encode = encode
+        self.keepApart = keepApart
         self.diagnose = diagnose
     }
 
@@ -150,24 +156,27 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
     }
 
     /// A file in the `config.json` coding whose bytes decode as `Record`,
-    /// which `assemble` turns into the value; absence reads as `empty()`, or
-    /// as no file at all when `empty` is `nil`.
+    /// which `assemble` turns into the value; absence reads as `empty()`
+    /// assembled, or as no file at all when `empty` is `nil`. `keepApart`
+    /// keeps what of the value `encode` leaves out of the record.
     private static func coded<Record: Codable & Sendable>(
-        _ id: VMBundleStateFileID, empty: (@Sendable () -> Value)?,
+        _ id: VMBundleStateFileID, empty: (@Sendable () -> Record)?,
         assemble: @escaping @Sendable (Record, any VMBundleFileReading) -> Value,
-        encode: @escaping @Sendable (Value) -> Record
+        encode: @escaping @Sendable (Value) -> Record,
+        keepApart: @escaping @Sendable (Value, any VMBundleFileWriting) -> Void = { _, _ in }
     ) -> Self {
         Self(
             id: id,
             decode: { data, files in
                 guard let data else {
                     guard let empty else { throw CocoaError(.fileReadNoSuchFile) }
-                    return empty()
+                    return assemble(empty(), files)
                 }
                 return assemble(
                     try VMConfiguration.makeJSONDecoder().decode(Record.self, from: data), files)
             },
             encode: { try VMConfiguration.makeJSONEncoder().encode(encode($0)) },
+            keepApart: keepApart,
             diagnose: {
                 ConfigFileDiagnosis(
                     decoding: Record.self, from: $0, decoder: VMConfiguration.makeJSONDecoder(),
@@ -270,7 +279,20 @@ private struct VMSnapshotConfigurationRead {
 }
 
 extension VMBundleStateFile where Value == VMHostState {
-    static var hostState: Self { coded(.hostState) { VMHostState() } }
+    /// The host state: what `host-state.json` records, with the part this Mac
+    /// keeps for the bundle's directory apart from it
+    /// (``VMHostState/local``), read and kept through the same access.
+    static var hostState: Self {
+        coded(
+            .hostState, empty: { VMHostState() },
+            assemble: { (recorded: VMHostState, files) in
+                var hostState = recorded
+                hostState.local = files.localHostState()
+                return hostState
+            },
+            encode: { $0 },
+            keepApart: { hostState, files in files.setLocalHostState(hostState.local) })
+    }
 }
 
 extension VMBundleStateFile where Value == USBAccessoryPairingSet {
@@ -291,7 +313,7 @@ extension VMBundleStateFile where Value == VMSnapshotManifest {
     /// manifest does not repeat it.
     static var snapshotManifest: Self {
         coded(
-            .snapshotManifest, empty: { VMSnapshotManifest() },
+            .snapshotManifest, empty: { VMSnapshotManifestRecord(snapshots: [], currentID: nil) },
             assemble: { record, files in
                 assembled(record, reads: record.snapshots.map { VMSnapshotConfigurationRead(of: $0.id, in: files) })
             },
@@ -716,6 +738,7 @@ struct VMBundleFiles: Sendable {
             }
             let encoded = try file.encode(new)
             try files.replace(atRelativePath: file.relativePath, with: encoded)
+            file.keepApart(new, files)
             // What the file holds, not `new`: the encoding keeps dates to the
             // second, so the two can differ.
             return (try file.value(of: encoded, in: files, bundleURL: url), refusal)

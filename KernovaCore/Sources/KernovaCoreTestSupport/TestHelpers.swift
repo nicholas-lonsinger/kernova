@@ -28,6 +28,25 @@ func makeTestPreferences() -> AppPreferences {
     AppPreferences(defaults: makeTestDefaults())
 }
 
+/// Where every test's on-disk bundle access keeps what a Mac keeps of a
+/// bundle's host state apart from its files (``VMLocalHostState``): one store
+/// for the process, as a Mac has one, so a fixture written through one access
+/// reads back through another. Each entry is one VM's in one directory, so no
+/// test's bundle answers to another's.
+private let testLocalHostStatePreferences = makeTestPreferences()
+
+extension CoordinatedBundleFileAccess {
+    init() {
+        self.init(preferences: testLocalHostStatePreferences)
+    }
+}
+
+extension VMStorageService {
+    init(libraryDirectory: URL) {
+        self.init(libraryDirectory: libraryDirectory, preferences: testLocalHostStatePreferences)
+    }
+}
+
 // MARK: - Library construction
 
 /// A `VMLifecycleCoordinator` over mocks — the test target's one construction

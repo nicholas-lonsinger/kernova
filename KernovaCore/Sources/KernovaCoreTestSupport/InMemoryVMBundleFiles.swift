@@ -32,6 +32,10 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
 
     private struct State {
         var bundles: [URL: [String: Data]] = [:]
+        /// What a Mac keeps of each bundle's host state apart from its files
+        /// (``VMLocalHostState``), which goes where the bundle goes and into
+        /// no copy of its files.
+        var localHostStates: [URL: VMLocalHostState] = [:]
         var replaceCounts: [String: Int] = [:]
         var readCounts: [String: Int] = [:]
         var replaceErrors: [String: any Error] = [:]
@@ -137,9 +141,12 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
     /// hold, so reads from it never see a seed or a write part-way.
     func snapshot() -> InMemoryVMBundleFiles {
         if let target { return target.snapshot() }
-        let bundles = state.withLock { $0.bundles }
+        let (bundles, localHostStates) = state.withLock { ($0.bundles, $0.localHostStates) }
         let copy = InMemoryVMBundleFiles()
-        copy.state.withLock { $0.bundles = bundles }
+        copy.state.withLock {
+            $0.bundles = bundles
+            $0.localHostStates = localHostStates
+        }
         return copy
     }
 
@@ -181,6 +188,9 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
             }
             if let added = $0.datesAdded.removeValue(forKey: Self.key(source)) {
                 $0.datesAdded[Self.key(destination)] = added
+            }
+            if let local = $0.localHostStates.removeValue(forKey: Self.key(source)) {
+                $0.localHostStates[Self.key(destination)] = local
             }
             guard let files = $0.bundles.removeValue(forKey: Self.key(source)) else { return }
             $0.bundles[Self.key(destination)] = files
@@ -277,6 +287,7 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
         if let target { return target.removeBundle(at: url) }
         state.withLock {
             $0.bundles.removeValue(forKey: Self.key(url))
+            $0.localHostStates.removeValue(forKey: Self.key(url))
             $0.datesAdded.removeValue(forKey: Self.key(url))
         }
     }
@@ -290,7 +301,9 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
                 for (path, data) in files { other.setData(data, atRelativePath: path, in: url) }
             }
             for (url, date) in state.datesAdded { other.setDateAdded(date, at: url) }
+            for (url, local) in state.localHostStates { other.setLocalHostState(local, at: url) }
             state.bundles.removeAll()
+            state.localHostStates.removeAll()
             state.datesAdded.removeAll()
             state.target = other
         }
@@ -319,6 +332,12 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
 
     func setHostState(_ hostState: VMHostState, at url: URL) {
         setData(Self.encode(hostState), atRelativePath: VMBundleLayout.hostStateRelativePath, in: url)
+        setLocalHostState(hostState.local, at: url)
+    }
+
+    private func setLocalHostState(_ local: VMLocalHostState, at url: URL) {
+        if let target { return target.setLocalHostState(local, at: url) }
+        state.withLock { $0.localHostStates[Self.key(url)] = local }
     }
 
     func setPairings(_ pairings: USBAccessoryPairingSet, at url: URL) {
@@ -487,6 +506,14 @@ final class InMemoryVMBundleFiles: VMBundleFileAccessing {
 
         func replace(atRelativePath relativePath: String, with data: Data) throws {
             try store.state.withLock { try $0.replace(relativePath, in: bundle, with: data) }
+        }
+
+        func localHostState() -> VMLocalHostState {
+            store.state.withLock { $0.localHostStates[bundle] ?? VMLocalHostState() }
+        }
+
+        func setLocalHostState(_ state: VMLocalHostState) {
+            store.state.withLock { $0.localHostStates[bundle] = state }
         }
     }
 }
