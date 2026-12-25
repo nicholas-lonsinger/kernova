@@ -111,7 +111,7 @@ struct VMLibraryViewModelEphemeralTests {
         let instance = harness.instance
         let capturedAutoResizes = instance.configuration.displayAutoResizes
         try harness.viewModel.library.updateSettings(
-            of: instance, as: [.liveKeys, .hostPresentation, .observations],
+            of: instance, as: [.liveKeys, .hostPresentation, .observations, .clipboardPassthroughGrant],
             configuration: { $0.displayAutoResizes = !capturedAutoResizes },
             hostState: {
                 $0.startsAutomaticallyOnLaunch = true
@@ -121,7 +121,10 @@ struct VMLibraryViewModelEphemeralTests {
                 $0.lastFullscreenDisplayID = 4_280_803_137
                 $0.agentInstallNudgeDismissed = true
                 $0.tags = [UUID()]
-            })
+            }
+        )
+        .get()
+        #expect(instance.hostState.clipboardPassthroughIsEffective)
         // The revert settles the session it ends, and takes back no other
         // host state.
         var editedHostState = instance.hostState

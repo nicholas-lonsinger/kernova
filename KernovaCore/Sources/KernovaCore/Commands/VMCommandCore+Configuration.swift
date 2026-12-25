@@ -101,7 +101,10 @@ extension VMCommandCore {
     /// either file is touched, on the host state the batch makes of what the
     /// VM holds, and only when its value moves — so turning clipboard sharing
     /// on in the same call as passthrough works whichever order they arrive
-    /// in. A key whose write derives
+    /// in. The consent is judged again on what `host-state.json` holds, by
+    /// that file's commit, which follows the configuration's: where the file
+    /// holds a clipboard flag this copy has not read, a batch is refused for
+    /// consent with its configuration assignments landed. A key whose write derives
     /// another key's value — `network.mode` minting a MAC address — sees the
     /// batch in the order given.
     @discardableResult
