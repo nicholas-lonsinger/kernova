@@ -35,6 +35,11 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
     /// more than one file.
     private let decode: @Sendable (_ data: Data?, _ files: any VMBundleFileReading) throws -> Value
     fileprivate let encode: @Sendable (Value) throws -> Data
+    /// The part of the value the file's bytes do not hold, which this Mac
+    /// keeps for the bundle's directory (``VMLocalHostState``) and
+    /// ``VMBundleFiles`` reads and keeps beside the file; `nil` for a file
+    /// that holds the whole value.
+    fileprivate let local: (WritableKeyPath<Value, VMLocalHostState> & Sendable)?
     /// Decodes bytes the strict decode refused again, recording every problem.
     fileprivate let diagnose: @Sendable (Data) -> ConfigFileDiagnosis
 
@@ -42,11 +47,13 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
         id: VMBundleStateFileID,
         decode: @escaping @Sendable (Data?, any VMBundleFileReading) throws -> Value,
         encode: @escaping @Sendable (Value) throws -> Data,
+        local: (WritableKeyPath<Value, VMLocalHostState> & Sendable)?,
         diagnose: @escaping @Sendable (Data) -> ConfigFileDiagnosis
     ) {
         self.id = id
         self.decode = decode
         self.encode = encode
+        self.local = local
         self.diagnose = diagnose
     }
 
@@ -151,11 +158,13 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
 
     /// A file in the `config.json` coding whose bytes decode as `Record`,
     /// which `assemble` turns into the value; absence reads as `empty()`, or
-    /// as no file at all when `empty` is `nil`.
+    /// as no file at all when `empty` is `nil`. `local` is the part of the
+    /// value the record leaves out.
     private static func coded<Record: Codable & Sendable>(
         _ id: VMBundleStateFileID, empty: (@Sendable () -> Value)?,
         assemble: @escaping @Sendable (Record, any VMBundleFileReading) -> Value,
-        encode: @escaping @Sendable (Value) -> Record
+        encode: @escaping @Sendable (Value) -> Record,
+        local: (WritableKeyPath<Value, VMLocalHostState> & Sendable)? = nil
     ) -> Self {
         Self(
             id: id,
@@ -168,6 +177,7 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
                     try VMConfiguration.makeJSONDecoder().decode(Record.self, from: data), files)
             },
             encode: { try VMConfiguration.makeJSONEncoder().encode(encode($0)) },
+            local: local,
             diagnose: {
                 ConfigFileDiagnosis(
                     decoding: Record.self, from: $0, decoder: VMConfiguration.makeJSONDecoder(),
@@ -175,11 +185,12 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
             })
     }
 
-    /// A file whose bytes decode as the value itself.
+    /// A file whose bytes decode as the value itself, all but `local`.
     private static func coded(
-        _ id: VMBundleStateFileID, empty: (@Sendable () -> Value)?
+        _ id: VMBundleStateFileID, empty: (@Sendable () -> Value)?,
+        local: (WritableKeyPath<Value, VMLocalHostState> & Sendable)? = nil
     ) -> Self where Value: Codable {
-        coded(id, empty: empty, assemble: { record, _ in record }, encode: { $0 })
+        coded(id, empty: empty, assemble: { record, _ in record }, encode: { $0 }, local: local)
     }
 }
 
@@ -270,7 +281,9 @@ private struct VMSnapshotConfigurationRead {
 }
 
 extension VMBundleStateFile where Value == VMHostState {
-    static var hostState: Self { coded(.hostState) { VMHostState() } }
+    /// `host-state.json`, which records all of the host state but
+    /// ``VMHostState/local``.
+    static var hostState: Self { coded(.hostState, empty: { VMHostState() }, local: \VMHostState.local) }
 }
 
 extension VMBundleStateFile where Value == USBAccessoryPairingSet {
@@ -333,15 +346,21 @@ struct VMBundleFiles: Sendable {
     /// (``bound(toFileNumber:)``); `nil` for files no VM is bound to, which a
     /// write takes wherever they are.
     let boundFileNumber: UInt64?
+    /// The VM the bundle's `config.json` identified when these files were
+    /// read (``VMBundleRead/files``), which the local part of its host state
+    /// is kept for whatever becomes of that file; `nil` for files not read
+    /// yet, whose writes ask `config.json`.
+    private let vmID: UUID?
 
     init(url: URL, access: any VMBundleFileAccessing) {
-        self.init(url: url, access: access, boundFileNumber: nil)
+        self.init(url: url, access: access, boundFileNumber: nil, vmID: nil)
     }
 
-    private init(url: URL, access: any VMBundleFileAccessing, boundFileNumber: UInt64?) {
+    private init(url: URL, access: any VMBundleFileAccessing, boundFileNumber: UInt64?, vmID: UUID?) {
         self.url = url
         self.access = access
         self.boundFileNumber = boundFileNumber
+        self.vmID = vmID
     }
 
     /// These files, whose every write addresses the directory `fileNumber`
@@ -349,7 +368,12 @@ struct VMBundleFiles: Sendable {
     /// bound to for life — and refuses whatever other directory is at
     /// ``url`` (``VMBundleNotAtItsPath``). `nil` binds nothing.
     func bound(toFileNumber fileNumber: UInt64?) -> VMBundleFiles {
-        VMBundleFiles(url: url, access: access, boundFileNumber: fileNumber)
+        VMBundleFiles(url: url, access: access, boundFileNumber: fileNumber, vmID: vmID)
+    }
+
+    /// These files, as the bundle of VM `id`.
+    private func identified(as id: UUID) -> VMBundleFiles {
+        VMBundleFiles(url: url, access: access, boundFileNumber: boundFileNumber, vmID: id)
     }
 
     /// Whether the directory at ``url`` is the one these files are bound to;
@@ -375,7 +399,7 @@ struct VMBundleFiles: Sendable {
     /// These files where the bundle is at `url`, after a rename or a move
     /// within its volume.
     func relocated(to url: URL) -> VMBundleFiles {
-        VMBundleFiles(url: url, access: access, boundFileNumber: boundFileNumber)
+        VMBundleFiles(url: url, access: access, boundFileNumber: boundFileNumber, vmID: vmID)
     }
 
     /// Reads every state file, and every `config.json` a snapshot the
@@ -390,7 +414,7 @@ struct VMBundleFiles: Sendable {
     func read() throws(UnreadableConfigFile) -> VMBundleRead {
         let dateAdded = dateAdded()
         return try reading { files throws(UnreadableConfigFile) in
-            try ReadPass(bundleURL: url, files: files).read(of: self, dateAdded: dateAdded).get()
+            try ReadPass(of: self, files: files).read(dateAdded: dateAdded).get()
         }
     }
 
@@ -422,8 +446,8 @@ struct VMBundleFiles: Sendable {
         let bundle = self
         do {
             return try await access.readingWhenGranted(url) { files in
-                let pass = ReadPass(bundleURL: bundle.url, files: files)
-                switch pass.read(of: bundle, dateAdded: dateAdded) {
+                let pass = ReadPass(of: bundle, files: files)
+                switch pass.read(dateAdded: dateAdded) {
                 case .success(let read):
                     return .read(read)
                 case .failure(let refusal):
@@ -458,14 +482,16 @@ struct VMBundleFiles: Sendable {
     @concurrent
     func readAdmission() async throws -> VMBundleAdmission {
         let url = self.url
+        let access = access
         let outcome: Result<VMBundleAdmission, UnreadableConfigFile>
         do {
             outcome = try await access.readingWhenGranted(url) { files in
                 Result { () throws(UnreadableConfigFile) in
                     let configuration = try VMBundleStateFile.configuration.admitted(from: files, in: url).value
                     let owner = UnreadableConfigFile.Owner.virtualMachine(configuration.name)
-                    let hostState = try VMBundleStateFile.hostState.admitted(from: files, in: url, owner: owner)
+                    var hostState = try VMBundleStateFile.hostState.admitted(from: files, in: url, owner: owner)
                         .value
+                    hostState.local = access.localHostState(ofVM: configuration.id, inBundleAt: url)
                     let manifest = try VMBundleStateFile.snapshotManifestRecord.admitted(
                         from: files, in: url, owner: owner
                     ).value
@@ -485,7 +511,7 @@ struct VMBundleFiles: Sendable {
     /// read fresh, each through the decode the library's own read takes.
     func unreadableFiles() -> [UnreadableConfigFile] {
         do throws(UnreadableConfigFile) {
-            return try reading { files in ReadPass(bundleURL: url, files: files).unreadable }
+            return try reading { files in ReadPass(of: self, files: files).unreadable }
         } catch {
             return [error]
         }
@@ -504,7 +530,7 @@ struct VMBundleFiles: Sendable {
             throw ConfigFileRepairRefusal.changedSinceCheck
         }
         try access.reading(url) { files in
-            if case .success = ReadPass(bundleURL: url, files: files).core {
+            if case .success = ReadPass(of: self, files: files).core {
                 throw ConfigFileRepairRefusal.readsNow
             }
             let current = (try? files.data(atRelativePath: id.relativePath)).flatMap { $0 }
@@ -527,8 +553,11 @@ struct VMBundleFiles: Sendable {
         let usbPairings: USBAccessoryPairingSet?
         /// Every file a read refused, in the order it met them.
         let unreadable: [UnreadableConfigFile]
+        private let bundle: VMBundleFiles
 
-        init(bundleURL: URL, files: any VMBundleFileReading) {
+        init(of bundle: VMBundleFiles, files: any VMBundleFileReading) {
+            self.bundle = bundle
+            let bundleURL = bundle.url
             var found: [UnreadableConfigFile] = []
             func attempt<Value>(
                 _ file: VMBundleStateFile<Value>, owner: UnreadableConfigFile.Owner?
@@ -544,7 +573,14 @@ struct VMBundleFiles: Sendable {
             let vmName =
                 (try? configuration.get().name) ?? found.first?.owner.title ?? bundleURL.lastPathComponent
             let owner = UnreadableConfigFile.Owner.virtualMachine(vmName)
-            let hostState = attempt(.hostState, owner: owner)
+            // The local part is kept for the VM the configuration identifies,
+            // so it is read only once that has read.
+            let hostState = attempt(.hostState, owner: owner).map { recorded in
+                guard let id = try? configuration.get().id else { return recorded }
+                var hostState = recorded
+                hostState.local = bundle.access.localHostState(ofVM: id, inBundleAt: bundleURL)
+                return hostState
+            }
             let manifestRecord = attempt(.snapshotManifestRecord, owner: owner)
             usbPairings = try? attempt(.usbPairings, owner: owner).get()
             // Each snapshot's `config.json` is read once, for what the manifest
@@ -569,12 +605,13 @@ struct VMBundleFiles: Sendable {
             unreadable = found
         }
 
-        /// What ``VMBundleFiles/read()`` answers for `bundle` from this pass,
-        /// or the first core file it refused.
-        func read(of bundle: VMBundleFiles, dateAdded: Date?) -> Result<VMBundleRead, UnreadableConfigFile> {
+        /// What ``VMBundleFiles/read()`` answers from this pass, or the first
+        /// core file it refused.
+        func read(dateAdded: Date?) -> Result<VMBundleRead, UnreadableConfigFile> {
             core.map { core in
                 VMBundleRead(
-                    files: bundle, configuration: core.configuration, hostState: core.hostState,
+                    files: bundle.identified(as: core.configuration.id), configuration: core.configuration,
+                    hostState: core.hostState,
                     snapshotManifest: core.snapshotManifest, usbPairings: usbPairings ?? USBAccessoryPairingSet(),
                     unreadableFiles: unreadable, dateAdded: dateAdded)
             }
@@ -702,8 +739,12 @@ struct VMBundleFiles: Sendable {
             // Inside the coordinated write, so no other coordinated writer
             // can put another directory here between the check and the write.
             guard isAtItsPath else { throw VMBundleNotAtItsPath(url: url) }
-            let (current, refusal) =
+            var (current, refusal) =
                 repairing ? try file.admitted(from: files, in: url) : (try file.read(from: files, in: url), nil)
+            let vm = file.local == nil ? nil : identifiedVM(in: files)
+            if let local = file.local, let vm {
+                current[keyPath: local] = access.localHostState(ofVM: vm, inBundleAt: url)
+            }
             var new = current
             try change(&new)
             guard new != current || refusal != nil else { return (current, nil) }
@@ -715,11 +756,44 @@ struct VMBundleFiles: Sendable {
                 throw VMAdmissionRefusal(refusal: .heldByAnotherCopy)
             }
             let encoded = try file.encode(new)
-            try files.replace(atRelativePath: file.relativePath, with: encoded)
+            // The local part first, and put back should the file not land,
+            // so a write that throws has left both as they were.
+            let movedLocal = file.local.flatMap { local in
+                new[keyPath: local] == current[keyPath: local]
+                    ? nil : (from: current[keyPath: local], to: new[keyPath: local])
+            }
+            if let movedLocal {
+                guard let vm else { throw VMLocalHostStateNotKept(bundleURL: url) }
+                try access.keepLocalHostState(movedLocal.to, ofVM: vm, inBundleAt: url)
+            }
+            do {
+                try files.replace(atRelativePath: file.relativePath, with: encoded)
+            } catch {
+                if let movedLocal, let vm {
+                    try? access.keepLocalHostState(movedLocal.from, ofVM: vm, inBundleAt: url)
+                }
+                throw error
+            }
             // What the file holds, not `new`: the encoding keeps dates to the
             // second, so the two can differ.
-            return (try file.value(of: encoded, in: files, bundleURL: url), refusal)
+            var held = try file.value(of: encoded, in: files, bundleURL: url)
+            if let local = file.local { held[keyPath: local] = new[keyPath: local] }
+            return (held, refusal)
         }
+    }
+
+    /// The VM these files are the bundle of: the one they were read as or,
+    /// for files not read yet, the one `config.json` identifies as `files`
+    /// holds it — `nil` when it identifies none.
+    private func identifiedVM(in files: any VMBundleFileReading) -> UUID? {
+        struct Identified: Decodable {
+            let id: UUID
+        }
+        if let vmID { return vmID }
+        guard let configuration = try? files.data(atRelativePath: VMBundleLayout.configRelativePath) else {
+            return nil
+        }
+        return try? VMConfiguration.makeJSONDecoder().decode(Identified.self, from: configuration).id
     }
 
     /// Makes each repair the check listed for the state file `id` names —
@@ -766,6 +840,18 @@ struct VMBundleFiles: Sendable {
             try files.replace(atRelativePath: file.relativePath, with: replacement.repaired)
             return .repaired
         }
+    }
+}
+
+/// A write of local host state (``VMLocalHostState``) refused because this
+/// Mac can keep none for the bundle: no `config.json` says which VM it is, or
+/// its volume numbers no directory.
+struct VMLocalHostStateNotKept: LocalizedError {
+    let bundleURL: URL
+
+    var errorDescription: String? {
+        "Kernova couldn\u{2019}t keep this Mac\u{2019}s settings for "
+            + "\u{201C}\(bundleURL.lastPathComponent)\u{201D}."
     }
 }
 

@@ -12,8 +12,9 @@ import KernovaCommandModel
 /// write of either flag, and the commit holds it: a write that starts
 /// passthrough in `host-state.json` lands only under the grant consent gives
 /// (``VMEditClasses/clipboardPassthroughGrant``). Both flags live in the host
-/// state, which no snapshot holds and an import or a clone brings in with
-/// passthrough off (``VMHostState/arriveAsCopy()``).
+/// state, which no snapshot holds, and the passthrough flag in the part of it
+/// this Mac keeps apart from the bundle (``VMLocalHostState``), which no copy
+/// of a bundle brings in.
 ///
 /// Headless: it holds the prompt's words but presents nothing — the pane raises
 /// an alert with them, and a wire client receives them as a

@@ -85,6 +85,49 @@ struct VMBundleTests {
         return (library, instance)
     }
 
+    // MARK: - What a Copy of the Bundle Carries
+
+    /// Start at launch runs a guest with no user action, and passthrough
+    /// hands a guest everything copied on this Mac, so a bundle put in the
+    /// VMs folder from elsewhere must bring neither.
+    @Test("A copy of a bundle's directory carries neither start at launch nor clipboard passthrough")
+    func copyOfTheDirectoryCarriesNoLocalHostState() throws {
+        try withBundle { url in
+            try writer(url).update(.hostState) {
+                $0.startsAutomaticallyOnLaunch = true
+                $0.clipboardSharingEnabled = true
+                $0.clipboardPassthroughEnabled = true
+            }
+            let copy = scratch.url.appendingPathComponent("copied-in.kernova", isDirectory: true)
+            try FileManager.default.copyItem(at: url, to: copy)
+
+            let carried = try onDisk(copy).hostState
+            #expect(!carried.startsAutomaticallyOnLaunch)
+            #expect(!carried.clipboardPassthroughEnabled)
+            // What `host-state.json` records goes with the files.
+            #expect(carried.clipboardSharingEnabled)
+        }
+    }
+
+    /// The library follows a VM's bundle through a rename, so what this Mac
+    /// keeps for it has to as well.
+    @Test("A renamed bundle keeps start at launch and clipboard passthrough")
+    func renamedBundleKeepsLocalHostState() throws {
+        try withBundle { url in
+            try writer(url).update(.hostState) {
+                $0.startsAutomaticallyOnLaunch = true
+                $0.clipboardSharingEnabled = true
+                $0.clipboardPassthroughEnabled = true
+            }
+            let renamed = scratch.url.appendingPathComponent("renamed.kernova", isDirectory: true)
+            try FileManager.default.moveItem(at: url, to: renamed)
+
+            let kept = try onDisk(renamed).hostState
+            #expect(kept.startsAutomaticallyOnLaunch)
+            #expect(kept.clipboardPassthroughEnabled)
+        }
+    }
+
     private func pairing(_ key: String) -> USBAccessoryPairing {
         USBAccessoryPairing(
             key: key, form: .serialNumber, displayName: "Drive \(key)", receptacleLabel: nil,
@@ -183,13 +226,13 @@ struct VMBundleTests {
         try withBundle { url in
             let bundle = makeBundle(try onDisk(url))
             // The copy that was still arriving when the bundle was read.
-            try Data(#"{"startsAutomaticallyOnLaunch":true}"#.utf8).write(
+            try Data(#"{"agentInstallNudgeDismissed":true}"#.utf8).write(
                 to: url.appendingPathComponent("host-state.json"))
 
             try bundle.commitHostState { $0.displayPreference = .fullscreen }
 
             let read = try onDisk(url)
-            #expect(read.hostState.startsAutomaticallyOnLaunch)
+            #expect(read.hostState.agentInstallNudgeDismissed)
             #expect(read.hostState.displayPreference == .fullscreen)
             #expect(bundle.hostState == read.hostState)
         }

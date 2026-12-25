@@ -53,6 +53,14 @@ struct VMOtherCopyHoldTests {
             store.fileNumber(ofBundleAt: bundleURL)
         }
 
+        func localHostState(ofVM id: UUID, inBundleAt bundleURL: URL) -> VMLocalHostState {
+            store.localHostState(ofVM: id, inBundleAt: bundleURL)
+        }
+
+        func keepLocalHostState(_ state: VMLocalHostState, ofVM id: UUID, inBundleAt bundleURL: URL) throws {
+            try store.keepLocalHostState(state, ofVM: id, inBundleAt: bundleURL)
+        }
+
         func reading<T>(_ bundleURL: URL, _ body: (any VMBundleFileReading) throws -> T) throws -> T {
             try store.reading(bundleURL, body)
         }

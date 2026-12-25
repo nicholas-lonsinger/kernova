@@ -14,6 +14,10 @@ import KernovaStaging
 /// coordinated access to it wait about half a second, and one that never
 /// answers stalls other processes' writes (same note).
 struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
+    /// Where this Mac keeps what of a bundle's host state its files do not
+    /// hold (``VMLocalHostState``).
+    let localHostStates: VMLocalHostStateFiles
+
     func lockBundle(at bundleURL: URL) throws -> (any VMBundleLockHolder)? {
         try ExclusiveFileLock.tryAcquire(at: bundleURL)
     }
@@ -38,6 +42,18 @@ struct CoordinatedBundleFileAccess: VMBundleFileAccessing {
         // A fresh URL, so no value an earlier read cached on it answers.
         let url = URL(fileURLWithPath: bundleURL.path(percentEncoded: false), isDirectory: true)
         return (try? url.resourceValues(forKeys: [.fileIdentifierKey]))?.fileIdentifier
+    }
+
+    func localHostState(ofVM id: UUID, inBundleAt bundleURL: URL) -> VMLocalHostState {
+        guard let fileNumber = fileNumber(ofBundleAt: bundleURL) else { return VMLocalHostState() }
+        return localHostStates.state(ofVM: id, inDirectory: fileNumber)
+    }
+
+    func keepLocalHostState(_ state: VMLocalHostState, ofVM id: UUID, inBundleAt bundleURL: URL) throws {
+        guard let fileNumber = fileNumber(ofBundleAt: bundleURL) else {
+            throw VMLocalHostStateNotKept(bundleURL: bundleURL)
+        }
+        try localHostStates.keep(state, ofVM: id, inDirectory: fileNumber)
     }
 
     func reading<T>(_ bundleURL: URL, _ body: (any VMBundleFileReading) throws -> T) throws -> T {

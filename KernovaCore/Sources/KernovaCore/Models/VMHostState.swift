@@ -19,10 +19,30 @@ package enum VMSystemKeyForwarding: String, Codable, Sendable, Equatable, CaseIt
     case always
 }
 
+/// The part of a VM's host state this Mac keeps for the bundle's directory,
+/// apart from the files in it (``VMLocalHostStateFiles``): the settings that
+/// act on this Mac with no further user action.
+///
+/// A copy of the bundle's files is another directory, so it brings none of
+/// this with it, wherever it was made and however it reaches the VMs folder.
+package struct VMLocalHostState: Sendable, Equatable {
+    /// ``VMHostState/startsAutomaticallyOnLaunch``.
+    package var startsAutomaticallyOnLaunch: Bool
+    /// ``VMHostState/clipboardPassthroughEnabled``.
+    package var clipboardPassthroughEnabled: Bool
+
+    package init(startsAutomaticallyOnLaunch: Bool = false, clipboardPassthroughEnabled: Bool = false) {
+        self.startsAutomaticallyOnLaunch = startsAutomaticallyOnLaunch
+        self.clipboardPassthroughEnabled = clipboardPassthroughEnabled
+    }
+}
+
 /// Kernova's own state for one VM — how it starts, reverts and presents it,
-/// and what passes between its guest and this Mac — serialized to
-/// `host-state.json` inside the VM bundle, apart from the
+/// and what passes between its guest and this Mac — apart from the
 /// ``VMConfiguration`` a snapshot captures.
+///
+/// Serialized to `host-state.json` inside the VM bundle, all but ``local``,
+/// which this Mac keeps for the bundle's directory.
 ///
 /// A snapshot revert restores the configuration and never this, so a per-VM
 /// value that the guest's state does not decide belongs here.
@@ -34,6 +54,8 @@ package struct VMHostState: Codable, Sendable, Equatable {
     ///
     /// A VM still awaiting its initial boot is left alone: its start runs an
     /// install or an image download, which never begins unattended.
+    ///
+    /// Part of ``local``: it runs a guest with no user action.
     package var startsAutomaticallyOnLaunch: Bool
 
     /// When `true`, the end of every session returns this VM to the snapshot
@@ -90,6 +112,8 @@ package struct VMHostState: Codable, Sendable, Equatable {
     /// Runs only while ``clipboardSharingEnabled`` carries it
     /// (``clipboardPassthroughIsEffective``), and turns on only with the
     /// user's consent for this VM (``ClipboardPassthroughConsent``).
+    ///
+    /// Part of ``local``: the consent was given on this Mac.
     package var clipboardPassthroughEnabled: Bool
 
     /// When `true`, files dragged onto this VM's display are sent to the guest
@@ -125,6 +149,19 @@ package struct VMHostState: Codable, Sendable, Equatable {
     /// because it rides on the clipboard sharing that carries it.
     var clipboardPassthroughIsEffective: Bool {
         clipboardSharingEnabled && clipboardPassthroughEnabled
+    }
+
+    /// The fields `host-state.json` does not hold (``VMLocalHostState``).
+    var local: VMLocalHostState {
+        get {
+            VMLocalHostState(
+                startsAutomaticallyOnLaunch: startsAutomaticallyOnLaunch,
+                clipboardPassthroughEnabled: clipboardPassthroughEnabled)
+        }
+        set {
+            startsAutomaticallyOnLaunch = newValue.startsAutomaticallyOnLaunch
+            clipboardPassthroughEnabled = newValue.clipboardPassthroughEnabled
+        }
     }
 
     // MARK: - Organization
@@ -174,15 +211,22 @@ package struct VMHostState: Codable, Sendable, Equatable {
         self.lastRunAt = lastRunAt
     }
 
+    /// Every stored field `host-state.json` holds: all but ``local``'s.
+    private enum CodingKeys: String, CodingKey {
+        case ephemeralModeEnabled, ephemeralBaselineSnapshotID, hasUnsettledSession
+        case displayPreference, lastFullscreenDisplayID, agentInstallNudgeDismissed
+        case clipboardSharingEnabled, dropFilesEnabled, serialSocketRelayEnabled
+        case systemKeyForwarding, agentLogForwardingEnabled, tags, lastRunAt
+    }
+
     // Custom `init(from:)` so a key absent from the file takes the value a new
     // VM gets, where synthesized `Codable` would fail the whole decode on any
     // missing non-optional field.
     package init(from decoder: Decoder) throws {
         let defaults = VMHostState()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.startsAutomaticallyOnLaunch = try c.decode(
-            Bool.self, forKey: .startsAutomaticallyOnLaunch,
-            default: defaults.startsAutomaticallyOnLaunch, in: decoder)
+        self.startsAutomaticallyOnLaunch = defaults.startsAutomaticallyOnLaunch
+        self.clipboardPassthroughEnabled = defaults.clipboardPassthroughEnabled
         self.ephemeralModeEnabled = try c.decode(
             Bool.self, forKey: .ephemeralModeEnabled, default: defaults.ephemeralModeEnabled,
             in: decoder)
@@ -203,9 +247,6 @@ package struct VMHostState: Codable, Sendable, Equatable {
         self.clipboardSharingEnabled = try c.decode(
             Bool.self, forKey: .clipboardSharingEnabled, default: defaults.clipboardSharingEnabled,
             in: decoder)
-        self.clipboardPassthroughEnabled = try c.decode(
-            Bool.self, forKey: .clipboardPassthroughEnabled,
-            default: defaults.clipboardPassthroughEnabled, in: decoder)
         self.dropFilesEnabled = try c.decode(
             Bool.self, forKey: .dropFilesEnabled, default: defaults.dropFilesEnabled, in: decoder)
         self.serialSocketRelayEnabled = try c.decode(
@@ -227,8 +268,9 @@ package struct VMHostState: Codable, Sendable, Equatable {
 
     // MARK: - Arrival
 
-    /// Readies host state a copy brings in from another bundle — an import or
-    /// an Exact Copy clone.
+    /// Readies host state Kernova itself carries from one bundle into a copy
+    /// of it — an import or a clone, which write the copy's host state from
+    /// what the source's read held.
     ///
     /// Start at launch is the one setting that runs a guest with no user
     /// action, so it is local intent rather than something a copy carries in:

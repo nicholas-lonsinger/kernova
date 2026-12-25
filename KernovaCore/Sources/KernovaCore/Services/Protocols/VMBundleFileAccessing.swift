@@ -61,6 +61,16 @@ package protocol VMBundleFileAccessing: Sendable {
     /// volume reports none.
     func fileNumber(ofBundleAt bundleURL: URL) -> UInt64?
 
+    /// The part of VM `id`'s host state this Mac keeps for the bundle
+    /// directory at `bundleURL`, apart from the files in it
+    /// (``VMLocalHostState``); a new VM's where none is kept for that VM in
+    /// that directory. Asked under a coordinated access to the bundle.
+    func localHostState(ofVM id: UUID, inBundleAt bundleURL: URL) -> VMLocalHostState
+
+    /// Keeps `state` as ``localHostState(ofVM:inBundleAt:)`` answers it from
+    /// now on, under a coordinated write of the bundle.
+    func keepLocalHostState(_ state: VMLocalHostState, ofVM id: UUID, inBundleAt bundleURL: URL) throws
+
     /// Runs `body` under a coordinated read of the bundle at `bundleURL`.
     func reading<T>(_ bundleURL: URL, _ body: (any VMBundleFileReading) throws -> T) throws -> T
 

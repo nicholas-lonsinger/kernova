@@ -60,7 +60,9 @@ enum KernovaApp {
         let hostNotifications = HostNotifications.appKit()
         let guestAgents = products.guestAgents
         return VMLibraryViewModel(
-            storageService: VMStorageService(libraryDirectory: VMStorageService.productionLibraryDirectory),
+            storageService: VMStorageService(
+                libraryDirectory: VMStorageService.productionLibraryDirectory,
+                localHostStates: VMLocalHostStateFiles(directory: VMLocalHostStateFiles.productionDirectory)),
             diskImageService: DiskImageService(products: products),
             machineFiles: VMBundleMachineFiles(
                 fileSystem: FileManager.default, platform: VirtualizationPlatformFiles()),

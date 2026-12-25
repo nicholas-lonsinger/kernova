@@ -28,6 +28,28 @@ func makeTestPreferences() -> AppPreferences {
     AppPreferences(defaults: makeTestDefaults())
 }
 
+extension VMLocalHostStateFiles {
+    /// Where the running test case's on-disk bundle access keeps what a Mac
+    /// keeps of a bundle's host state apart from its files: one directory
+    /// for the case, as a Mac has one, so a fixture written through one
+    /// access reads back through another.
+    static func forCase() -> VMLocalHostStateFiles {
+        VMLocalHostStateFiles(directory: TestScratchDirectory.forCase(prefix: "LocalHostState").url)
+    }
+}
+
+extension CoordinatedBundleFileAccess {
+    init() {
+        self.init(localHostStates: .forCase())
+    }
+}
+
+extension VMStorageService {
+    init(libraryDirectory: URL) {
+        self.init(libraryDirectory: libraryDirectory, localHostStates: .forCase())
+    }
+}
+
 // MARK: - Library construction
 
 /// A `VMLifecycleCoordinator` over mocks — the test target's one construction
