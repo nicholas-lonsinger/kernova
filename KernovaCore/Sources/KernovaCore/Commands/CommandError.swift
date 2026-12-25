@@ -122,6 +122,12 @@ package enum CommandError: Error, Sendable, Equatable {
 }
 
 extension CommandError {
+    /// macOS turned a quit away without asking Kernova.
+    static let quitRefused = CommandError.operationFailed(
+        verb: .quit,
+        message:
+            "macOS did not let Kernova quit. Kernova is still running, and its virtual machines are as they were.")
+
     /// `error` as a verb that ran and did not complete, told by its
     /// description, offering the steps that names.
     static func failed(

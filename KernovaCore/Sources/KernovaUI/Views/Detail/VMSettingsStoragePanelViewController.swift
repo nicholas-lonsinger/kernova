@@ -423,10 +423,13 @@ final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPa
     // MARK: Storage
 
     @objc private func attachStorageTapped() {
-        let urls = NSOpenPanel.browseDiskImages(
-            message: "Select disk images to attach to the VM", allowsMultipleSelection: true)
-        guard !urls.isEmpty else { return }
-        viewModel.attachStorageDisks(urls.map(PickedFile.init(picking:)), to: instance)
+        guard let window = view.window else { return }
+        let instance = instance
+        NSOpenPanel.browseDiskImages(
+            on: window, message: "Select disk images to attach to the VM", allowsMultipleSelection: true
+        ) { [viewModel] urls in
+            viewModel.attachStorageDisks(urls.map(PickedFile.init(picking:)), to: instance)
+        }
     }
 
     @objc private func createStorageTapped() {
@@ -746,10 +749,13 @@ final class VMSettingsStoragePanelViewController: NSViewController, VMSettingsPa
     // MARK: Removable
 
     @objc private func attachRemovableTapped() {
-        let urls = NSOpenPanel.browseDiskImages(
-            message: "Select disk images to attach to the VM", allowsMultipleSelection: true)
-        guard !urls.isEmpty else { return }
-        viewModel.attachRemovableMedia(urls.map(PickedFile.init(picking:)), to: instance)
+        guard let window = view.window else { return }
+        let instance = instance
+        NSOpenPanel.browseDiskImages(
+            on: window, message: "Select disk images to attach to the VM", allowsMultipleSelection: true
+        ) { [viewModel] urls in
+            viewModel.attachRemovableMedia(urls.map(PickedFile.init(picking:)), to: instance)
+        }
     }
 
     @objc private func createRemovableTapped() {

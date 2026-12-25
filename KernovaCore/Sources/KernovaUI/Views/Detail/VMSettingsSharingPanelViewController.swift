@@ -585,8 +585,12 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         panel.allowsMultipleSelection = true
         panel.message = "Select directories to share with the VM"
         panel.prompt = "Share"
-        guard panel.runModal() == .OK else { return }
-        viewModel.addSharedDirectories(panel.urls.map(PickedFile.init(picking:)), to: instance)
+        guard let window = view.window else { return }
+        let instance = instance
+        panel.beginSheet(on: window) { [viewModel] response in
+            guard response == .OK else { return }
+            viewModel.addSharedDirectories(panel.urls.map(PickedFile.init(picking:)), to: instance)
+        }
     }
 
     // MARK: - Mirrored toggles

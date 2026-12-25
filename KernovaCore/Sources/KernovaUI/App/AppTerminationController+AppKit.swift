@@ -1,18 +1,27 @@
 import Cocoa
 import KernovaAppRegistry
 import KernovaCore
+import KernovaLogging
 
 /// What ``AppTerminationController`` reads from and asks of AppKit: the quit
 /// Apple Event being handled, the running application that sent it, and the
 /// termination it asks for and answers.
 extension AppTerminationController {
+    private static let adapterLogger = KernovaLogger(subsystem: "app.kernova", category: "AppTermination")
+
     /// A controller wired to the process's own Apple Event manager, running
     /// applications and `NSApp`.
     convenience init(viewModel: VMLibraryViewModel, residency: any QuitHosting) {
         self.init(
             viewModel: viewModel, residency: residency, pendingQuitEvent: Self.currentQuitEvent,
-            senderProbe: .runningProcesses,
-            terminate: { NSApp.terminate(nil) },
+            terminate: {
+                guard let application = NSApp as? KernovaApplication else {
+                    Self.adapterLogger.log(.fault, "The shared application is not a KernovaApplication")
+                    assertionFailure("The shared application is not a KernovaApplication")
+                    return
+                }
+                application.beginTermination()
+            },
             replyToTermination: { NSApp.reply(toApplicationShouldTerminate: $0) })
     }
 
@@ -30,20 +39,10 @@ extension AppTerminationController {
     static func currentQuitEvent() -> QuitEvent? {
         guard let event = NSAppleEventManager.shared().currentAppleEvent, isQuitEvent(event)
         else { return nil }
-        return QuitEvent(senderPID: event.attributeDescriptor(forKeyword: keySenderPIDAttr)?.int32Value)
-    }
-}
-
-extension AppTerminationController.QuitSenderProbe {
-    /// The processes running on this Mac.
-    ///
-    /// Two probes, not one: `NSRunningApplication` alone reads a live non-GUI
-    /// sender like `osascript` as dead, and the Dock's stay-resident outcome
-    /// depends on being seen as alive *and* identifiable.
-    static var runningProcesses: Self {
-        Self(
-            isProcessAlive: processIsRunning,
-            bundleID: { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier })
+        let senderPID = event.attributeDescriptor(forKeyword: keySenderPIDAttr)?.int32Value
+        return QuitEvent(
+            senderPID: senderPID,
+            senderBundleID: senderPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier })
     }
 }
 

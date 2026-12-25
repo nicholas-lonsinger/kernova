@@ -121,19 +121,6 @@ package final class VMLibraryViewModel {
 
     package var quitMustWaitOut: Bool { library.quitMustWaitOut }
 
-    @discardableResult
-    func beginTermination(relaunches: Bool) -> VMLibrary.TerminationAttempt {
-        library.beginTermination(relaunches: relaunches)
-    }
-
-    func joinTermination(relaunches: Bool) { library.joinTermination(relaunches: relaunches) }
-
-    func finishTerminationSaves() { library.finishTerminationSaves() }
-
-    func callOffTermination(_ failure: any Error) { library.callOffTermination(failure) }
-
-    func settleCalledOffTermination() { library.settleCalledOffTermination() }
-
     /// ``VMLibrary/startLibrary()``, answering the VMs its read found marked
     /// to start automatically.
     @discardableResult
@@ -588,7 +575,7 @@ package final class VMLibraryViewModel {
     /// Asks for the app to be taken down, for the quit verb an automation door
     /// carries. The app delegate answers it with the same full quit the status
     /// item's Quit performs.
-    @ObservationIgnored package var onRequestQuit: (@MainActor () async -> AppTerminationController.FullQuitAnswer)?
+    @ObservationIgnored package var onRequestQuit: (@MainActor () async throws -> VMOutcome)?
 
     /// Asks for a VM's bundle to be selected in the Finder, for the verb that
     /// puts it there. The app delegate answers it with the Workspace call.
@@ -815,7 +802,8 @@ package final class VMLibraryViewModel {
             self?.onRevealInFinder?(instance)
         }
         commands.requestQuit = { [weak self] in
-            await self?.onRequestQuit?() ?? .refused
+            guard let onRequestQuit = self?.onRequestQuit else { throw CommandError.quitRefused }
+            return try await onRequestQuit()
         }
         commands.displayBootSurface = { [weak self] instance in
             self?.displayBootSurface?(instance)
