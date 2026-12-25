@@ -544,8 +544,8 @@ extension AppMenuQuitItem {
     /// The selector the built item carries. Both dispatch nil-target:
     /// `terminate:` so the responder chain resolves it to `NSApp`, and
     /// `quitCompletely:` so it resolves to the app delegate at the chain's
-    /// tail. A ``Action/quitCommand`` item carries `terminate:` itself, which
-    /// is what macOS draws its symbol from.
+    /// tail. macOS gives an item whose action is `terminate:` its symbol, as
+    /// observed on macOS 27.3.1.
     @MainActor var selector: Selector {
         switch action {
         case .quitCommand: #selector(NSApplication.terminate(_:))

@@ -142,7 +142,7 @@ package final class AppTerminationController {
     /// Apple documents that the deferred reply's wait runs the run loop in
     /// `NSModalPanelRunLoopMode` (`NSApplication.terminate(_:)`,
     /// `NSApplication.TerminateReply.terminateLater`), so a default-mode block
-    /// cannot run inside that wait, whoever's quit started it. As observed on
+    /// cannot run inside that wait, whichever quit started it. As observed on
     /// macOS 27.3.1, and not documented, a `terminate:` made inside the wait
     /// ends the process without asking the delegate.
     private func ask(for request: QuitRequest) -> VMLibrary.TerminationAttempt {
@@ -166,7 +166,7 @@ package final class AppTerminationController {
             viewModel.library.dropTerminationAsk(CommandError.quitRefused)
             return
         }
-        Self.logger.log(.notice, "Asking AppKit to terminate")
+        Self.logger.log(.notice, "Asking AppKit to terminate, for \(String(describing: request), privacy: .public)")
         terminate()
         if case .asking(let pending, _) = viewModel.library.termination, pending == attempt {
             Self.logger.log(.error, "macOS refused the quit without asking Kernova; nothing changed")

@@ -1,5 +1,4 @@
 import Cocoa
-import KernovaAppRegistry
 import KernovaCore
 import KernovaLogging
 
