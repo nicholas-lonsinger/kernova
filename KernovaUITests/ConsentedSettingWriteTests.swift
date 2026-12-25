@@ -14,11 +14,11 @@ struct ConsentedSettingWriteTests {
     private let preferences = makeTestPreferences()
 
     private func makeSetting(
-        _ mutate: (inout VMConfiguration) -> Void
+        _ hostState: VMHostState
     ) -> (setting: ConsentedSettingWrite, instance: VMInstance, refreshes: () -> Int) {
         let viewModel = makeSettingsViewModel(preferences: preferences)
         let instance = viewModel.library.registerFixture(
-            name: "Clipboard VM", guestOS: .macOS, mutate: mutate)
+            name: "Clipboard VM", guestOS: .macOS, hostState: hostState)
         var refreshes = 0
         let setting = ConsentedSettingWrite(
             instance: instance, viewModel: viewModel, refresh: { refreshes += 1 })
@@ -27,25 +27,25 @@ struct ConsentedSettingWriteTests {
 
     @Test("Confirming sharing over a passthrough flag already set starts passthrough")
     func confirmSharingOverAStalePassthroughFlag() {
-        let (setting, instance, _) = makeSetting { $0.clipboardPassthroughEnabled = true }
-        #expect(!instance.configuration.clipboardPassthroughIsEffective)
+        let (setting, instance, _) = makeSetting(VMHostState(clipboardPassthroughEnabled: true))
+        #expect(!instance.hostState.clipboardPassthroughIsEffective)
 
         setting.write(
             VMConfigurationKeyRegistry.clipboardSharing.assigning(true), confirmingIn: nil,
             consent: Consent([.enableClipboardPassthrough]))
 
-        #expect(instance.configuration.clipboardSharingEnabled)
-        #expect(instance.configuration.clipboardPassthroughIsEffective)
+        #expect(instance.hostState.clipboardSharingEnabled)
+        #expect(instance.hostState.clipboardPassthroughIsEffective)
     }
 
     @Test("A write asking for consent with no window to ask in writes nothing and re-renders every surface")
     func unconfirmableWriteWritesNothingAndRefreshes() {
-        let (setting, instance, refreshes) = makeSetting { $0.clipboardSharingEnabled = true }
+        let (setting, instance, refreshes) = makeSetting(VMHostState(clipboardSharingEnabled: true))
 
         setting.write(
             VMConfigurationKeyRegistry.clipboardPassthrough.assigning(true), confirmingIn: nil)
 
-        #expect(!instance.configuration.clipboardPassthroughEnabled)
+        #expect(!instance.hostState.clipboardPassthroughEnabled)
         #expect(refreshes() == 1)
     }
 }

@@ -109,17 +109,22 @@ struct VMLibraryViewModelEphemeralTests {
     func revertKeepsTheHostState() async throws {
         let harness = try await makeHarness()
         let instance = harness.instance
-        let capturedSharing = instance.configuration.clipboardSharingEnabled
+        let capturedAutoResizes = instance.configuration.displayAutoResizes
         try harness.viewModel.library.updateSettings(
-            of: instance, as: [.liveKeys, .hostPresentation, .observations],
-            configuration: { $0.clipboardSharingEnabled = !capturedSharing },
+            of: instance, as: [.liveKeys, .hostPresentation, .observations, .clipboardPassthroughGrant],
+            configuration: { $0.displayAutoResizes = !capturedAutoResizes },
             hostState: {
                 $0.startsAutomaticallyOnLaunch = true
+                $0.clipboardSharingEnabled = true
+                $0.clipboardPassthroughEnabled = true
                 $0.displayPreference = .fullscreen
                 $0.lastFullscreenDisplayID = 4_280_803_137
                 $0.agentInstallNudgeDismissed = true
                 $0.tags = [UUID()]
-            })
+            }
+        )
+        .get()
+        #expect(instance.hostState.clipboardPassthroughIsEffective)
         // The revert settles the session it ends, and takes back no other
         // host state.
         var editedHostState = instance.hostState
@@ -129,7 +134,7 @@ struct VMLibraryViewModelEphemeralTests {
         try await settleEphemeralRevert(harness)
 
         #expect(harness.virtualization.revertedSnapshots == [harness.baseline])
-        #expect(instance.configuration.clipboardSharingEnabled == capturedSharing)
+        #expect(instance.configuration.displayAutoResizes == capturedAutoResizes)
         #expect(instance.hostState == editedHostState)
         #expect(harness.storage.hostStates[instance.bundleURL] == editedHostState)
     }

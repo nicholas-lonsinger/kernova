@@ -259,7 +259,7 @@ package enum VMOverviewSummary {
                 }
             // Turning sharing off leaves the stored flag set, so the line
             // states what is running, as the panel dims the switch that isn't.
-            let passthrough = config.clipboardPassthroughIsEffective ? "on" : "off"
+            let passthrough = instance.hostState.clipboardPassthroughIsEffective ? "on" : "off"
             return "Passthrough \(passthrough) \u{00B7} \(folders)"
         case .snapshots:
             return unreadableSnapshotsNote(instance)

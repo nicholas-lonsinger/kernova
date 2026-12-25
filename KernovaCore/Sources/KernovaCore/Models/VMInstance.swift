@@ -370,26 +370,27 @@ package final class VMInstance {
     }
     #endif
 
-    /// The policy the hub sends `configuration`'s agents: LOGS exactly when it
-    /// forwards guest logs, CLIPBOARD exactly when it shares the clipboard, its
-    /// paste ceiling `maxPasteBytes` and whether passthrough runs, DROP and
-    /// DRAG exactly when files move by drag and drop, and DISPLAY SCALE always,
-    /// its scale following `followedBackingScale`
-    /// (``VMConfiguration/displayScale(sizedBy:)``).
+    /// The policy the hub sends the agents of a VM holding `settings`: LOGS
+    /// exactly when it forwards guest logs, CLIPBOARD exactly when it shares
+    /// the clipboard, its paste ceiling `maxPasteBytes` and whether
+    /// passthrough runs, DROP and DRAG exactly when files move by drag and
+    /// drop, and DISPLAY SCALE always, its scale following
+    /// `followedBackingScale` (``VMConfiguration/displayScale(sizedBy:)``).
     static func agentHubPolicy(
-        for configuration: VMConfiguration, maxPasteBytes: Int, followedBackingScale: CGFloat?
+        for settings: VMSettings, maxPasteBytes: Int, followedBackingScale: CGFloat?
     ) -> PolicySnapshot {
-        let displayScale = configuration.displayScale(
+        let hostState = settings.hostState
+        let displayScale = settings.configuration.displayScale(
             sizedBy: followedBackingScale.map { .followedView(backingScale: $0) } ?? .storedResolution)
         return PolicySnapshot([
-            FeaturePolicyValue(feature: .logs, enabled: configuration.agentLogForwardingEnabled),
+            FeaturePolicyValue(feature: .logs, enabled: hostState.agentLogForwardingEnabled),
             ClipboardPolicyValue(
                 maxPasteBytes: UInt64(clamping: maxPasteBytes),
-                passthrough: configuration.clipboardPassthroughIsEffective
+                passthrough: hostState.clipboardPassthroughIsEffective
             )
-            .policy(enabled: configuration.clipboardSharingEnabled),
-            FeaturePolicyValue(feature: .drop, enabled: configuration.dropFilesEnabled),
-            FeaturePolicyValue(feature: .drag, enabled: configuration.dropFilesEnabled),
+            .policy(enabled: hostState.clipboardSharingEnabled),
+            FeaturePolicyValue(feature: .drop, enabled: hostState.dropFilesEnabled),
+            FeaturePolicyValue(feature: .drag, enabled: hostState.dropFilesEnabled),
             DisplayScalePolicyValue(
                 scale: UInt32(exactly: max(1, displayScale.rounded())) ?? 1
             )
@@ -397,11 +398,11 @@ package final class VMInstance {
         ])
     }
 
-    /// The policy the hub sends this VM's agents under `configuration`, with the
+    /// The policy the hub sends this VM's agents under `settings`, with the
     /// app-wide paste ceiling and the view the session's display follows.
-    func agentHubPolicy(for configuration: VMConfiguration) -> PolicySnapshot {
+    func agentHubPolicy(for settings: VMSettings) -> PolicySnapshot {
         Self.agentHubPolicy(
-            for: configuration, maxPasteBytes: preferences.clipboardMaxPasteBytes,
+            for: settings, maxPasteBytes: preferences.clipboardMaxPasteBytes,
             followedBackingScale: sessionContext?.followedBackingScale)
     }
 
@@ -501,7 +502,7 @@ package final class VMInstance {
         let clipboardTransfers = ClipboardTransferReporter()
         self.clipboardTransfers = clipboardTransfers
         let hubClipboard = HubClipboardService(
-            pasteboard: hostPasteboard, gate: Self.clipboardOfferGate(for: bundle.configuration), sink: itemSink,
+            pasteboard: hostPasteboard, gate: Self.clipboardOfferGate(for: bundle.hostState), sink: itemSink,
             stagingRoot: stagingRoot, stagingKey: bundle.configuration.id.uuidString,
             maxPasteBytes: { preferences.clipboardMaxPasteBytes }, reporter: clipboardTransfers
         ) { [snapshots] in snapshots.instance?.name ?? "VM" }
@@ -526,8 +527,8 @@ package final class VMInstance {
                     claim: PeerClaim(role: .host, versionLabel: bundleProducts.hostVersion),
                     scheduler: SystemScheduler(), payloadSource: payloads, items: items, logger: hubLogger),
             policy: Self.agentHubPolicy(
-                for: bundle.configuration, maxPasteBytes: preferences.clipboardMaxPasteBytes,
-                followedBackingScale: nil),
+                for: VMSettings(configuration: bundle.configuration, hostState: bundle.hostState),
+                maxPasteBytes: preferences.clipboardMaxPasteBytes, followedBackingScale: nil),
             payloads: payloads, logger: hubLogger,
             itemEvents: { itemRouter.deliver($0) }, publishingOn: .main
         ) { snapshot in
@@ -1079,7 +1080,7 @@ package final class VMInstance {
             label: name
         )
         context.serialSocketRelay = relay
-        if configuration.serialSocketRelayEnabled {
+        if hostState.serialSocketRelayEnabled {
             relay.start()
         }
         return relay
@@ -1097,12 +1098,12 @@ package final class VMInstance {
 
     // MARK: - Clipboard
 
-    /// When `configuration` has the Mac's clipboard offered to the guest: at
+    /// When `hostState` has the Mac's clipboard offered to the guest: at
     /// every copy while passthrough is effective, and otherwise only by the
     /// clipboard commands. The guest agent hears the same setting in
     /// CLIPBOARD's policy (``agentHubPolicy(for:maxPasteBytes:followedBackingScale:)``).
-    static func clipboardOfferGate(for configuration: VMConfiguration) -> ClipboardOfferGate {
-        configuration.clipboardPassthroughIsEffective ? .everyCopy : .onCommand
+    static func clipboardOfferGate(for hostState: VMHostState) -> ClipboardOfferGate {
+        hostState.clipboardPassthroughIsEffective ? .everyCopy : .onCommand
     }
 
     /// Copy Guest Clipboard to Mac: asks the guest to offer its clipboard as
@@ -1138,7 +1139,7 @@ package final class VMInstance {
     func attachAgentTransport(_ transport: any GuestStreamTransport) {
         guard let context = sessionContext else { return }
         agentHub.attach(
-            transport, policy: agentHubPolicy(for: configuration),
+            transport, policy: agentHubPolicy(for: settings),
             republisher: GuestLogRepublisher(vmLabel: name), tag: context.agentAttachment)
         context.hasAgentTransport = true
     }
@@ -1163,12 +1164,12 @@ package final class VMInstance {
 
     /// Re-pushes the current policy to the guest agents.
     ///
-    /// For app-wide settings that reach the guest but produce no `VMConfiguration`
-    /// diff for `applyLivePolicy` to notice, and for what the session's display
+    /// For app-wide settings that reach the guest but move none of this VM's
+    /// settings for `applyLivePolicy` to notice, and for what the session's display
     /// follows. A later session derives its own as it attaches
     /// (``attachAgentTransport(_:)``).
     func resendAgentPolicy() {
-        agentHub.setPolicy(agentHubPolicy(for: configuration))
+        agentHub.setPolicy(agentHubPolicy(for: settings))
     }
 
     // MARK: - Observations
@@ -1198,27 +1199,28 @@ package final class VMInstance {
         }
     }
 
-    /// Reacts to a configuration change: pushes the agent hub its new policy
-    /// and the clipboard its gate, and applies what a running VM takes live.
+    /// Reacts to a commit that moved either half of this VM's settings:
+    /// pushes the agent hub its new policy and the clipboard its gate, and
+    /// applies what a running VM takes live.
     ///
     /// The policy pushed here is the current session's: a later one derives its
     /// own as it attaches (``attachAgentTransport(_:)``).
-    func applyLivePolicy(oldConfig: VMConfiguration, newConfig: VMConfiguration) {
-        if agentHubPolicy(for: oldConfig) != agentHubPolicy(for: newConfig) {
-            agentHub.setPolicy(agentHubPolicy(for: newConfig))
+    func applyLivePolicy(old: VMSettings, new: VMSettings) {
+        if agentHubPolicy(for: old) != agentHubPolicy(for: new) {
+            agentHub.setPolicy(agentHubPolicy(for: new))
         }
-        hubClipboard.setGate(Self.clipboardOfferGate(for: newConfig))
+        hubClipboard.setGate(Self.clipboardOfferGate(for: new.hostState))
 
         guard hasLiveVirtualMachine else { return }
 
         // The coordinator exists exactly while the session has a network
         // device, and acts only while it is eligible.
-        if oldConfig.networkChoice != newConfig.networkChoice {
+        if old.configuration.networkChoice != new.configuration.networkChoice {
             networkAttachmentCoordinator?.configurationChanged()
         }
 
-        if oldConfig.serialSocketRelayEnabled != newConfig.serialSocketRelayEnabled {
-            applyLiveSerialRelayPolicy(enabled: newConfig.serialSocketRelayEnabled)
+        if old.hostState.serialSocketRelayEnabled != new.hostState.serialSocketRelayEnabled {
+            applyLiveSerialRelayPolicy(enabled: new.hostState.serialSocketRelayEnabled)
         }
     }
 

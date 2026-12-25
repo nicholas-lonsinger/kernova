@@ -78,7 +78,7 @@ struct VMStateFieldClassesTests {
             VMHostState(
                 startsAutomaticallyOnLaunch: true, ephemeralModeEnabled: true,
                 ephemeralBaselineSnapshotID: snapshot.id, displayPreference: .fullscreen,
-                agentInstallNudgeDismissed: true),
+                agentInstallNudgeDismissed: true, clipboardPassthroughEnabled: true),
         ]
 
         for key in VMConfigurationKeyRegistry.keys {
@@ -87,7 +87,7 @@ struct VMStateFieldClassesTests {
                 case .configuration(let field):
                     for base in [networked, unaddressed, offline] where key.applies(base) {
                         let authority = VMEditPermit.Authority.edit(
-                            key.editClasses(writing: value))
+                            key.editClasses(writing: value, consent: .all))
                         var written = base
                         guard (try? field.write(value, &written, context)) != nil else { continue }
                         #expect(
@@ -98,7 +98,7 @@ struct VMStateFieldClassesTests {
                 case .hostState(let field):
                     guard let change = try? field.change(value, context) else { continue }
                     let authority = VMEditPermit.Authority.edit(
-                        key.editClasses(writing: value))
+                        key.editClasses(writing: value, consent: .all))
                     for base in hostStates {
                         var written = base
                         change(&written)

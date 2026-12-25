@@ -100,7 +100,7 @@ struct VMOtherCopyHoldTests {
             try instance.activity.edit(.liveKeys) { permit in
                 // Past admission: only the check inside the write can see it.
                 access.store.holdElsewhere(url)
-                try permit.bundle.commitConfiguration { $0.serialSocketRelayEnabled.toggle() }
+                try permit.bundle.commitConfiguration { $0.displayAutoResizes.toggle() }
             }
         }
 

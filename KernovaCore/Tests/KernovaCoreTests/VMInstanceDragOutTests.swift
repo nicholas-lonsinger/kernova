@@ -51,10 +51,9 @@ struct VMInstanceDragOutTests {
     private let token = Data(repeating: 0x5A, count: 16)
 
     private func makeInstance(dropFilesEnabled: Bool = true) async throws -> VMInstance {
-        let instance = VMInstanceFixture.make(name: "Drag VM", guestOS: .macOS, lifecycle: .running(sessionID: UUID()))
-        {
-            $0.dropFilesEnabled = dropFilesEnabled
-        }
+        let instance = VMInstanceFixture.make(
+            name: "Drag VM", guestOS: .macOS, lifecycle: .running(sessionID: UUID()),
+            hostState: VMHostState(dropFilesEnabled: dropFilesEnabled))
         instance.dragOut.hub = hub
         instance.dragOut.consolePeerChanged(peer)
         instance.dragOut.offerReceived(token, from: peer)

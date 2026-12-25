@@ -78,9 +78,11 @@ struct VMCommandEnvelopeRouterTests {
     @discardableResult
     private func makeInstance(
         in harness: Harness, name: String = "Wired", lifecycle: VMLifecycle = .stopped,
-        guestOS: VMGuestOS = .linux, mutate: (inout VMConfiguration) -> Void = { _ in }
+        guestOS: VMGuestOS = .linux, hostState: VMHostState = VMHostState(),
+        mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
-        harness.wired.register(name: name, lifecycle: lifecycle, guestOS: guestOS, mutate: mutate)
+        harness.wired.register(
+            name: name, lifecycle: lifecycle, guestOS: guestOS, hostState: hostState, mutate: mutate)
     }
 
     private func externalPath(_ suffix: String) -> String {
@@ -180,9 +182,10 @@ struct VMCommandEnvelopeRouterTests {
     @Test("The keyspace, a read and a write each cross the wire as their own payload")
     func configurationVerbsCrossTheWire() async throws {
         let harness = makeHarness()
-        let instance = makeInstance(in: harness, name: "Alpha", guestOS: .macOS) {
+        let instance = makeInstance(
+            in: harness, name: "Alpha", guestOS: .macOS, hostState: VMHostState(clipboardSharingEnabled: true)
+        ) {
             $0.cpuCount = 4
-            $0.clipboardSharingEnabled = true
         }
 
         #expect(
@@ -213,7 +216,7 @@ struct VMCommandEnvelopeRouterTests {
                 .setConfiguration(.name("Alpha"), assignments: assignments, consent: .all)
             ).result == .configuration(assignments))
         #expect(instance.configuration.cpuCount == 3)
-        #expect(instance.configuration.clipboardPassthroughEnabled)
+        #expect(instance.hostState.clipboardPassthroughEnabled)
     }
 
     @Test("A share add crosses the wire as the path the client named and its flag")

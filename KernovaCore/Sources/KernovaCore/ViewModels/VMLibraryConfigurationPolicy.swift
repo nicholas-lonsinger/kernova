@@ -2,8 +2,9 @@ import Foundation
 
 /// The configuration policy every bundle a ``VMLibrary`` builds answers to:
 /// the MAC-address and disk-image refusals across the library's VMs, the
-/// live policy, the removable-media reconcile and the guest-address watch a
-/// moved configuration starts, and the names the library gives its VMs.
+/// live policy a moved configuration or host state starts, the
+/// removable-media reconcile and the guest-address watch a moved
+/// configuration starts, and the names the library gives its VMs.
 @MainActor
 final class VMLibraryConfigurationPolicy {
     private let macAddresses: VMMACAddressRegistry
@@ -57,7 +58,7 @@ final class VMLibraryConfigurationPolicy {
     }
 
     /// Pushes the change to a running VM: the hot-toggleable fields through
-    /// ``VMInstance/applyLivePolicy(oldConfig:newConfig:)``, an edit's
+    /// ``VMInstance/applyLivePolicy(old:new:)``, an edit's
     /// `removableMedia` change through the reconcile it owes a live session;
     /// everything else waits for the next start. A dropped installer entry's
     /// copy goes with it.
@@ -66,10 +67,22 @@ final class VMLibraryConfigurationPolicy {
         under authority: VMEditPermit.Authority
     ) {
         GuestAgentDiskCopies.removeCopies(droppedFrom: old, to: new, in: instance.bundleLayout)
-        instance.applyLivePolicy(oldConfig: old, newConfig: new)
+        let hostState = instance.hostState
+        instance.applyLivePolicy(
+            old: VMSettings(configuration: old, hostState: hostState),
+            new: VMSettings(configuration: new, hostState: hostState))
         removableMedia.apply(for: instance, old: old, new: new, under: authority)
         // A live switch onto an app-managed network starts a guest worth
         // watching without starting a session.
         guestAddresses.watch()
+    }
+
+    /// Pushes a host-state change to the VM's agents, clipboard and live
+    /// session (``VMInstance/applyLivePolicy(old:new:)``).
+    func committed(on instance: VMInstance, from old: VMHostState, to new: VMHostState) {
+        let configuration = instance.configuration
+        instance.applyLivePolicy(
+            old: VMSettings(configuration: configuration, hostState: old),
+            new: VMSettings(configuration: configuration, hostState: new))
     }
 }

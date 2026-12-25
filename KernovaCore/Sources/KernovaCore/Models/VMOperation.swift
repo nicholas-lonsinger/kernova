@@ -433,11 +433,16 @@ package struct VMEditClasses: OptionSet, Sendable, Hashable {
     /// session, and the activity settling a session's end
     /// (``VMEditPermit/Authority/settlement``).
     static let sessionSettlement = VMEditClasses(rawValue: 1 << 12)
+    /// Starting automatic clipboard passthrough
+    /// (``ClipboardPassthroughConsent``): an edit holds it only when its
+    /// caller gave the user's consent for that VM, so no other write of the
+    /// host state can start passthrough.
+    static let clipboardPassthroughGrant = VMEditClasses(rawValue: 1 << 13)
 
     static let all: VMEditClasses = [
         .machineKeys, .liveKeys, .hotPlugMedia, .networkAttachment, .hostPresentation,
         .snapshotMetadata, .pairingRules, .rename, .observations, .liveShares, .networkMembership,
-        .removableMediaRemoval,
+        .removableMediaRemoval, .clipboardPassthroughGrant,
     ]
 
     /// The classes a bring-up, save, capture or Force Stop leaves open.

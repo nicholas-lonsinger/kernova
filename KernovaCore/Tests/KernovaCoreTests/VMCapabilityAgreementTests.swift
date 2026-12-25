@@ -121,7 +121,7 @@ struct VMCapabilityAgreementTests {
                 assignments: [
                     ConfigurationEntry(
                         key: "serial.socket",
-                        value: String(!instance.configuration.serialSocketRelayEnabled))
+                        value: String(!instance.hostState.serialSocketRelayEnabled))
                 ],
                 consent: .all)
         case .switchNetworkMode:

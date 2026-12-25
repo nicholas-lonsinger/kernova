@@ -135,6 +135,9 @@ package struct VMConfigurationKey: Sendable {
     /// Whether the key means anything for a guest of each OS at all. A key
     /// that does not apply is left out of a whole-VM read and refused when named.
     private let appliesToGuest: @Sendable (VMGuestOS) -> Bool
+    /// The edit classes a write of this key holds beyond its gate's, for the
+    /// consent its caller gave.
+    private let classesGranted: @Sendable (Consent) -> VMEditClasses
     let field: Field
 
     /// A key over the VM's configuration, taken under `gate`, whose value is
@@ -158,6 +161,7 @@ package struct VMConfigurationKey: Sendable {
         kind = codec.kind
         self.gate = gate
         self.appliesToGuest = applies
+        classesGranted = { _ in [] }
         field = .configuration(
             ConfigurationField(
                 read: { codec.text(read($0)) },
@@ -174,6 +178,9 @@ package struct VMConfigurationKey: Sendable {
     /// refusal would leave the configuration landed without it. So an
     /// assignment that leaves the value where it is is refused wherever the
     /// gate is, an operation holding the VM among them.
+    ///
+    /// `classesGranted` names what the caller's consent lets a write of this
+    /// key move beyond its gate's classes.
     init<Value>(
         name: String,
         summary: String,
@@ -186,13 +193,15 @@ package struct VMConfigurationKey: Sendable {
             -> (inout VMHostState) -> Void,
         refusalOnResult: @escaping @Sendable (VMHostState, VMConfigurationWriteContext) -> String? = {
             _, _ in nil
-        }
+        },
+        classesGranted: @escaping @Sendable (Consent) -> VMEditClasses = { _ in [] }
     ) {
         self.name = name
         self.summary = summary
         kind = codec.kind
         self.gate = gate
         self.appliesToGuest = applies
+        self.classesGranted = classesGranted
         field = .hostState(
             HostStateField(
                 read: { codec.text(readHostState($0)) },
@@ -285,15 +294,16 @@ package struct VMConfigurationKey: Sendable {
                 }))
     }
 
-    /// What a write of `value` touches — the edit classes the permit for it is
-    /// minted for, read off ``capability(writing:)``.
-    func editClasses(writing value: String) -> VMEditClasses {
+    /// What a write of `value` under `consent` touches — the edit classes the
+    /// permit for it is minted for: those of ``capability(writing:)``, and
+    /// what `consent` grants this key.
+    func editClasses(writing value: String, consent: Consent) -> VMEditClasses {
         let capability = capability(writing: value)
         guard let classes = capability.editClasses else {
             assertionFailure("The gate capability \(capability) names no edit class")
             return .all
         }
-        return classes
+        return classes.union(classesGranted(consent))
     }
 
     /// The capability a write of `value` has to pass.
@@ -485,18 +495,16 @@ package enum VMConfigurationKeyRegistry {
     package static let inputSystemKeys = VMConfigurationKey(
         name: "input.systemKeys",
         summary: "When system hot keys go to the guest: never, fullscreenOnly or always.",
-        gate: .live,
         codec: .choice(of: VMSystemKeyForwarding.self),
-        read: \.systemKeyForwarding,
-        write: { forwarding, config, _ in config.systemKeyForwarding = forwarding })
+        readHostState: \.systemKeyForwarding,
+        changeHostState: { forwarding, _ in { $0.systemKeyForwarding = forwarding } })
 
     package static let serialSocket = VMConfigurationKey(
         name: "serial.socket",
         summary: "Expose the serial port over a local UNIX socket: true or false.",
-        gate: .live,
         codec: .boolean,
-        read: \.serialSocketRelayEnabled,
-        write: { enabled, config, _ in config.serialSocketRelayEnabled = enabled })
+        readHostState: \.serialSocketRelayEnabled,
+        changeHostState: { enabled, _ in { $0.serialSocketRelayEnabled = enabled } })
 
     // MARK: - Network
 
@@ -711,43 +719,48 @@ package enum VMConfigurationKeyRegistry {
     package static let clipboardSharing = VMConfigurationKey(
         name: "clipboard.sharing",
         summary: "Share the clipboard with the guest: true or false.",
-        gate: .live,
         codec: .boolean,
-        read: \.clipboardSharingEnabled,
-        write: { enabled, config, _ in config.clipboardSharingEnabled = enabled })
+        readHostState: \.clipboardSharingEnabled,
+        changeHostState: { enabled, _ in { $0.clipboardSharingEnabled = enabled } },
+        classesGranted: clipboardPassthroughGrant)
 
     package static let clipboardPassthrough = VMConfigurationKey(
         name: "clipboard.passthrough",
         summary:
             "Share one clipboard both ways, with no copy command, which needs sharing on.",
-        gate: .live,
         codec: .boolean,
-        read: \.clipboardPassthroughEnabled,
-        write: { enabled, config, _ in config.clipboardPassthroughEnabled = enabled },
-        refusalOnResult: { config, _ in
-            guard config.clipboardPassthroughEnabled, !config.clipboardSharingEnabled
+        readHostState: \.clipboardPassthroughEnabled,
+        changeHostState: { enabled, _ in { $0.clipboardPassthroughEnabled = enabled } },
+        refusalOnResult: { hostState, _ in
+            guard hostState.clipboardPassthroughEnabled, !hostState.clipboardSharingEnabled
             else { return nil }
             return
                 "Automatic clipboard passthrough rides on clipboard sharing, which is off. "
                 + "Set clipboard.sharing=true as well."
-        })
+        },
+        classesGranted: clipboardPassthroughGrant)
+
+    /// What the consent to automatic clipboard passthrough grants a write of
+    /// either clipboard flag: the class that starts it
+    /// (``VMEditClasses/clipboardPassthroughGrant``).
+    private static let clipboardPassthroughGrant: @Sendable (Consent) -> VMEditClasses = {
+        $0.covers(.enableClipboardPassthrough) ? .clipboardPassthroughGrant : []
+    }
 
     package static let dropFiles = VMConfigurationKey(
         name: "dropFiles",
         summary:
             "Drag files onto the display into the guest, and out of a macOS or GNOME Linux guest onto this Mac: true or false.",
-        gate: .live,
         codec: .boolean,
-        read: \.dropFilesEnabled,
-        write: { enabled, config, _ in config.dropFilesEnabled = enabled })
+        readHostState: \.dropFilesEnabled,
+        changeHostState: { enabled, _ in { $0.dropFilesEnabled = enabled } })
 
     package static let agentLogForwarding = VMConfigurationKey(
         name: "agent.logForwarding",
         summary: "Forward the guest agent's log records to this Mac: true or false.",
-        gate: .live,
         codec: .boolean,
-        read: \.agentLogForwardingEnabled,
-        write: { enabled, config, _ in config.agentLogForwardingEnabled = enabled })
+        readHostState: \.agentLogForwardingEnabled,
+        changeHostState: { enabled, _ in { $0.agentLogForwardingEnabled = enabled } })
 
     package static let agentInstallReminder = VMConfigurationKey(
         name: "agent.installReminder",

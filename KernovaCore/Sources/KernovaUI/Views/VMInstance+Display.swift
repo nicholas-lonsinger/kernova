@@ -12,7 +12,7 @@ extension VMInstance {
     /// closure registers exactly what it depends on, `displayMode` included.
     var displayViewSettings: VMDisplayViewSettings {
         let capturesSystemKeys =
-            switch configuration.systemKeyForwarding {
+            switch hostState.systemKeyForwarding {
             case .never: false
             case .fullscreenOnly: isInFullscreen
             case .always: true

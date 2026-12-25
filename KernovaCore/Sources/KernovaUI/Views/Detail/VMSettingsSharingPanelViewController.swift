@@ -21,13 +21,13 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
         instance.configuration.sharedDirectories ?? []
     }
 
-    private static let installReminderTitle = "Show install reminder"
+    private static let guestAgentTitle = "Guest Agent"
     private static let usbPairingsTitle = "Remembered USB Accessories"
 
-    /// The install reminder lives in host state and the remembered accessories
+    /// Every Guest Agent row lives in host state and the remembered accessories
     /// in `usb-accessories.json`, neither of which a snapshot holds.
     var keptThroughEphemeralRevert: [String] {
-        var kept = [Self.installReminderTitle]
+        var kept = [Self.guestAgentTitle]
         if case .success(let pairings) = pairingsRead, !pairings.isEmpty { kept.append(Self.usbPairingsTitle) }
         return kept
     }
@@ -393,7 +393,7 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
                 "Drag and drop files", control: dropFilesSwitch, info: Self.dropFilesInfo(for: guestOS)),
             GroupedFormNotedRow(
                 makeGroupedFormCardRow(
-                    Self.installReminderTitle, control: installReminderSwitch,
+                    "Show install reminder", control: installReminderSwitch,
                     info: [
                         .body(
                             "Surfaces the install icon in the sidebar while no guest agent has connected. Turn off to suppress the nudge for this VM. The agent\u{2019}s other indicators (Guest agent update available, Guest agent can\u{2019}t update in place, Guest agent disconnected) are not affected."
@@ -402,30 +402,30 @@ final class VMSettingsSharingPanelViewController: NSViewController, VMSettingsPa
                 notes: [overrideCaption]),
         ]
         return makeGroupedFormSection([
-            lockRegistry.makeHeader("Guest Agent", paragraphs: Self.agentDependencyInfo(for: guestOS)),
+            lockRegistry.makeHeader(Self.guestAgentTitle, paragraphs: Self.agentDependencyInfo(for: guestOS)),
             makeGroupedFormCard(rows: rows),
         ])
     }
 
     /// Refreshes the agent rows on screen.
     private func refreshGuestAgent() {
-        let forwardsLogs = instance.configuration.agentLogForwardingEnabled
+        let forwardsLogs = instance.hostState.agentLogForwardingEnabled
         logForwardingSwitch.state = forwardsLogs ? .on : .off
         applyGroupedFormRowEnabled(
             isAvailable(VMConfigurationKeyRegistry.agentLogForwarding, writing: String(!forwardsLogs)),
             control: logForwardingSwitch)
-        let shares = instance.configuration.clipboardSharingEnabled
+        let shares = instance.hostState.clipboardSharingEnabled
         clipboardSwitch.state = shares ? .on : .off
         applyGroupedFormRowEnabled(
             isAvailable(VMConfigurationKeyRegistry.clipboardSharing, writing: String(!shares)),
             control: clipboardSwitch)
-        let passthroughOn = instance.configuration.clipboardPassthroughEnabled
+        let passthroughOn = instance.hostState.clipboardPassthroughEnabled
         clipboardFilesNote?.refresh()
         clipboardPassthroughSwitch.state = passthroughOn ? .on : .off
         applyGroupedFormRowEnabled(
             isAvailable(VMConfigurationKeyRegistry.clipboardPassthrough, writing: String(!passthroughOn)),
             control: clipboardPassthroughSwitch)
-        let dropsFiles = instance.configuration.dropFilesEnabled
+        let dropsFiles = instance.hostState.dropFilesEnabled
         dropFilesSwitch.state = dropsFiles ? .on : .off
         applyGroupedFormRowEnabled(
             isAvailable(VMConfigurationKeyRegistry.dropFiles, writing: String(!dropsFiles)),

@@ -30,17 +30,6 @@ package enum VMInputDeviceMode: String, Codable, Sendable, Equatable, CaseIterab
     case usb
 }
 
-/// When the VM display sends system hot keys to the guest instead of letting
-/// the host act on them.
-package enum VMSystemKeyForwarding: String, Codable, Sendable, Equatable, CaseIterable {
-    /// The host keeps every system hot key.
-    case never
-    /// The guest takes them only while its display fills a screen of its own.
-    case fullscreenOnly
-    /// The guest takes them whenever the display has keyboard focus.
-    case always
-}
-
 /// A network a VM's device can join.
 package enum VMJoinedNetwork: Hashable, Sendable {
     /// The host's LAN through a bridged interface — any interface, since
@@ -141,42 +130,6 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
 
     package var macAddress: String?
 
-    // MARK: - Clipboard Sharing
-
-    /// When `true`, the guest's clipboard can be shared with the Mac's: the
-    /// clipboard commands, and passthrough when that is on too.
-    package var clipboardSharingEnabled: Bool
-
-    /// When `true`, the host clipboard is polled and forwarded to the guest
-    /// automatically, and inbound guest clipboard content is written straight to
-    /// the host clipboard — one clipboard, where the clipboard commands copy
-    /// one side's to the other.
-    ///
-    /// Gated on `clipboardSharingEnabled`; because the guest gains continuous
-    /// read of whatever is copied on the host, enabling it requires explicit
-    /// confirmation. Off by default.
-    package var clipboardPassthroughEnabled: Bool
-
-    // MARK: - Drag and Drop
-
-    /// When `true`, files dragged onto this VM's display are sent to the guest
-    /// agent, which writes them into the guest user's Downloads folder (on
-    /// Linux, the XDG download directory), and files
-    /// dragged out of the display in the guest, where its agent offers them, are
-    /// copied where they are dropped on the Mac.
-    ///
-    /// Independent of `clipboardSharingEnabled` — a drag never touches either
-    /// pasteboard — and honored at runtime, so the display stops being a drag
-    /// destination, and stops taking the guest's drags over, the moment it is
-    /// switched off.
-    package var dropFilesEnabled: Bool
-
-    // MARK: - Serial Console
-
-    /// When `true`, the running VM exposes its serial port over a host-side
-    /// AF_UNIX socket so an external terminal (e.g. `socat`/`nc -U`) can attach.
-    package var serialSocketRelayEnabled: Bool
-
     // MARK: - Audio
 
     /// When `true`, the host's audio input is passed through to the guest as a
@@ -201,22 +154,7 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
     /// next boot, like the rest of the device configuration.
     package var inputDeviceMode: VMInputDeviceMode
 
-    /// When the display hands system hot keys to the guest, backing
-    /// `VZVirtualMachineView.capturesSystemKeys`.
-    ///
-    /// Which keys those are is the framework's to decide; this only says when
-    /// it is asked to take them. Read on every observation pass rather than at
-    /// boot, so both a change here and a fullscreen transition under
-    /// ``VMSystemKeyForwarding/fullscreenOnly`` reach a running VM.
-    package var systemKeyForwarding: VMSystemKeyForwarding
-
     // MARK: - Guest Agent
-
-    /// When `true`, the guest agents forward their log records to the host so
-    /// they appear in Console.app under `app.kernova.guest`.
-    ///
-    /// Opt-in.
-    package var agentLogForwardingEnabled: Bool
 
     /// The version the guest agent that runs in a user's session — the agent
     /// hub's session peer — last reported, or `nil` until the host has seen
@@ -380,14 +318,9 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
         static let networkMode: VMNetworkMode = .nat
         static let bridgedInterfaceIdentifier: String? = nil
         static let networkMembership: VMNetworkMembership = .common
-        static let clipboardPassthroughEnabled: Bool = false
-        static let dropFilesEnabled: Bool = true
-        static let serialSocketRelayEnabled: Bool = false
         static let audioInputEnabled: Bool = false
         static let audioOutputEnabled: Bool = true
         static let inputDeviceMode: VMInputDeviceMode = .automatic
-        static let systemKeyForwarding: VMSystemKeyForwarding = .always
-        static let agentLogForwardingEnabled: Bool = false
         static let kernelCommandLine: String? = nil
     }
 
@@ -411,15 +344,9 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
         bridgedInterfaceIdentifier: String? = Defaults.bridgedInterfaceIdentifier,
         networkMembership: VMNetworkMembership = Defaults.networkMembership,
         macAddress: String? = nil,
-        clipboardSharingEnabled: Bool = false,
-        clipboardPassthroughEnabled: Bool = Defaults.clipboardPassthroughEnabled,
-        dropFilesEnabled: Bool = Defaults.dropFilesEnabled,
-        serialSocketRelayEnabled: Bool = Defaults.serialSocketRelayEnabled,
         audioInputEnabled: Bool = Defaults.audioInputEnabled,
         audioOutputEnabled: Bool = Defaults.audioOutputEnabled,
         inputDeviceMode: VMInputDeviceMode = Defaults.inputDeviceMode,
-        systemKeyForwarding: VMSystemKeyForwarding = Defaults.systemKeyForwarding,
-        agentLogForwardingEnabled: Bool = Defaults.agentLogForwardingEnabled,
         lastSeenAgentVersion: String? = nil,
         lastSeenSystemAgentVersion: String? = nil,
         lastSeenAgentPayloadHash: Data? = nil,
@@ -460,15 +387,9 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
         self.bridgedInterfaceIdentifier = bridgedInterfaceIdentifier
         self.networkMembership = networkMembership
         self.macAddress = macAddress
-        self.clipboardSharingEnabled = clipboardSharingEnabled
-        self.clipboardPassthroughEnabled = clipboardPassthroughEnabled
-        self.dropFilesEnabled = dropFilesEnabled
-        self.serialSocketRelayEnabled = serialSocketRelayEnabled
         self.audioInputEnabled = audioInputEnabled
         self.audioOutputEnabled = audioOutputEnabled
         self.inputDeviceMode = inputDeviceMode
-        self.systemKeyForwarding = systemKeyForwarding
-        self.agentLogForwardingEnabled = agentLogForwardingEnabled
         self.lastSeenAgentVersion = lastSeenAgentVersion
         self.lastSeenSystemAgentVersion = lastSeenSystemAgentVersion
         self.lastSeenAgentPayloadHash = lastSeenAgentPayloadHash
@@ -500,8 +421,7 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
         case displayWidth, displayHeight, displaySizesToWindow, displayHiDPI, displayAutoResizes
         case displayDensity = "displayPPI"
         case networkEnabled, networkMode, bridgedInterfaceIdentifier, networkMembership, macAddress
-        case clipboardSharingEnabled, clipboardPassthroughEnabled, dropFilesEnabled, serialSocketRelayEnabled
-        case audioInputEnabled, audioOutputEnabled, inputDeviceMode, systemKeyForwarding, agentLogForwardingEnabled
+        case audioInputEnabled, audioOutputEnabled, inputDeviceMode
         case lastSeenAgentVersion, lastSeenSystemAgentVersion, lastSeenAgentPayloadHash
         case lastSeenSystemAgentPayloadHash, lastSeenGuestOSVersion
         case hardwareModelData, machineIdentifierData, genericMachineIdentifierData, deviceShape
@@ -546,15 +466,6 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
             VMNetworkMembership.self, forKey: .networkMembership, default: Defaults.networkMembership,
             in: decoder)
         self.macAddress = try c.decodeIfPresent(String.self, forKey: .macAddress)
-        self.clipboardSharingEnabled = try c.decode(Bool.self, forKey: .clipboardSharingEnabled)
-        self.clipboardPassthroughEnabled = try c.decode(
-            Bool.self, forKey: .clipboardPassthroughEnabled,
-            default: Defaults.clipboardPassthroughEnabled, in: decoder)
-        self.dropFilesEnabled = try c.decode(
-            Bool.self, forKey: .dropFilesEnabled, default: Defaults.dropFilesEnabled, in: decoder)
-        self.serialSocketRelayEnabled = try c.decode(
-            Bool.self, forKey: .serialSocketRelayEnabled, default: Defaults.serialSocketRelayEnabled,
-            in: decoder)
         self.audioInputEnabled = try c.decode(
             Bool.self, forKey: .audioInputEnabled, default: Defaults.audioInputEnabled, in: decoder)
         self.audioOutputEnabled = try c.decode(
@@ -562,12 +473,6 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
         self.inputDeviceMode = try c.decode(
             VMInputDeviceMode.self, forKey: .inputDeviceMode, default: Defaults.inputDeviceMode,
             in: decoder)
-        self.systemKeyForwarding = try c.decode(
-            VMSystemKeyForwarding.self, forKey: .systemKeyForwarding,
-            default: Defaults.systemKeyForwarding, in: decoder)
-        self.agentLogForwardingEnabled = try c.decode(
-            Bool.self, forKey: .agentLogForwardingEnabled,
-            default: Defaults.agentLogForwardingEnabled, in: decoder)
         self.lastSeenAgentVersion = try c.decodeIfPresent(String.self, forKey: .lastSeenAgentVersion)
         self.lastSeenSystemAgentVersion = try c.decodeIfPresent(String.self, forKey: .lastSeenSystemAgentVersion)
         self.lastSeenAgentPayloadHash = try c.decodeIfPresent(Data.self, forKey: .lastSeenAgentPayloadHash)
@@ -809,14 +714,6 @@ package struct VMConfiguration: Codable, Sendable, Equatable {
     /// density.
     var displayBaseSizeBounds: InclusiveBounds<Int> {
         DisplayBootSizing.baseBounds(density: displayDensity)
-    }
-
-    // MARK: - Clipboard
-
-    /// Whether passthrough actually runs: the flag alone leaves it inert,
-    /// because it rides on the clipboard sharing that carries it.
-    var clipboardPassthroughIsEffective: Bool {
-        clipboardSharingEnabled && clipboardPassthroughEnabled
     }
 
     // MARK: - Removable Media

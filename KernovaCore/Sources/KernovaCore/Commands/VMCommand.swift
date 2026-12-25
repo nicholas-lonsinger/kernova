@@ -244,7 +244,7 @@ extension VMCommand {
         case .copyMacClipboardToGuest:
             return r.clipboardCommand(ReservedShortcut.copyMacClipboardToGuest.commandTitle, .copyMacClipboardToGuest)
         case .toggleClipboardPassthrough:
-            let isOn = r.instance?.configuration.clipboardPassthroughEnabled ?? false
+            let isOn = r.instance?.hostState.clipboardPassthroughEnabled ?? false
             return VMCommandPresentation(
                 title: "Automatic Clipboard Passthrough",
                 isEnabled: r.instance.map {

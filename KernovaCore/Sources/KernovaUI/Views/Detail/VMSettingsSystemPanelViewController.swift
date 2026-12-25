@@ -23,6 +23,12 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
         context.viewModel.library.virtualizationHost.resourceLimits
     }
 
+    private static let systemKeysTitle = "Send system keys to guest"
+    private static let serialConsoleTitle = "Serial Console"
+
+    /// Both live in host state, which no snapshot holds.
+    var keptThroughEphemeralRevert: [String] { [Self.systemKeysTitle, Self.serialConsoleTitle] }
+
     init(context: VMSettingsPanelContext) {
         self.context = context
         super.init(nibName: nil, bundle: nil)
@@ -421,7 +427,7 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
         // is legal to flip while the VM runs.
         var rows: [NSView] = [
             makeGroupedFormCardRow(
-                "Send system keys to guest", control: systemKeysPopUp,
+                Self.systemKeysTitle, control: systemKeysPopUp,
                 info: Self.systemKeysInfoParagraphs)
         ]
         if isMacOS {
@@ -481,7 +487,7 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
                 ]),
             makeGroupedFormButtonRow([revealSerialLogButton]),
         ])
-        return makeGroupedFormSection([lockRegistry.makeHeader("Serial Console"), card])
+        return makeGroupedFormSection([lockRegistry.makeHeader(Self.serialConsoleTitle), card])
     }
     private func refreshResources() {
         cpuStepper.integerValue = instance.configuration.cpuCount
@@ -559,7 +565,7 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
     }
 
     private func refreshInput() {
-        let forwarding = instance.configuration.systemKeyForwarding
+        let forwarding = instance.hostState.systemKeyForwarding
         select(forwarding, in: systemKeysPopUp, named: "system keys")
         applyGroupedFormRowEnabled(
             isAvailable(Keys.inputSystemKeys, writing: forwarding.rawValue), control: systemKeysPopUp)
@@ -584,7 +590,7 @@ final class VMSettingsSystemPanelViewController: NSViewController, VMSettingsPan
     }
 
     private func refreshSerialRelay() {
-        let relays = instance.configuration.serialSocketRelayEnabled
+        let relays = instance.hostState.serialSocketRelayEnabled
         serialRelaySwitch.state = relays ? .on : .off
         applyGroupedFormRowEnabled(
             isAvailable(Keys.serialSocket, writing: String(!relays)), control: serialRelaySwitch)

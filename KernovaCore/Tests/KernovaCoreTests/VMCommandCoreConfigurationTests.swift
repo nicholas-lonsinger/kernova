@@ -21,12 +21,12 @@ struct VMCommandCoreConfigurationTests {
     @discardableResult
     private func makeInstance(
         in harness: WiredCommandCore, name: String = "Alpha", lifecycle: VMLifecycle = .stopped,
-        guestOS: VMGuestOS = .linux, snapshots: [VMSnapshot] = [],
+        guestOS: VMGuestOS = .linux, snapshots: [VMSnapshot] = [], hostState: VMHostState = VMHostState(),
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
         RegisteredVMInstanceFixture.register(
             name: name, lifecycle: lifecycle, guestOS: guestOS, snapshots: snapshots,
-            library: harness.library, preferences: preferences,
+            library: harness.library, preferences: preferences, hostState: hostState,
             mutate: mutate)
     }
 
@@ -133,7 +133,8 @@ struct VMCommandCoreConfigurationTests {
         let harness = makeHarness()
         // Reachable from both surfaces: passthrough is left set when sharing
         // goes off, and turning sharing back on starts it running again.
-        let instance = makeInstance(in: harness, guestOS: .macOS) { $0.clipboardPassthroughEnabled = true }
+        let instance = makeInstance(
+            in: harness, guestOS: .macOS, hostState: VMHostState(clipboardPassthroughEnabled: true))
 
         let error = try #require(throws: CommandError.self) {
             _ = try harness.core.setConfiguration(
@@ -142,13 +143,33 @@ struct VMCommandCoreConfigurationTests {
                 consent: .none)
         }
         #expect(error.confirmationPrompt?.kind == .enableClipboardPassthrough)
-        #expect(!instance.configuration.clipboardSharingEnabled)
+        #expect(!instance.hostState.clipboardSharingEnabled)
 
         try harness.core.setConfiguration(
             .name("Alpha"),
             assignments: [ConfigurationEntry(key: "clipboard.sharing", value: "true")],
             consent: .all)
-        #expect(instance.configuration.clipboardPassthroughIsEffective)
+        #expect(instance.hostState.clipboardPassthroughIsEffective)
+    }
+
+    @Test("Turning sharing on over a passthrough flag this copy has not read asks for consent")
+    func sharingEnableOverAnUnreadPassthroughFlagAsksForConsent() throws {
+        let harness = makeHarness()
+        let instance = makeInstance(in: harness, guestOS: .macOS)
+        // What another copy of Kernova wrote since this one read the bundle.
+        harness.storage.setHostState(
+            VMHostState(clipboardPassthroughEnabled: true), at: instance.bundleURL)
+        #expect(!instance.hostState.clipboardPassthroughEnabled)
+        let sharingOn = [ConfigurationEntry(key: "clipboard.sharing", value: "true")]
+
+        let error = try #require(throws: CommandError.self) {
+            _ = try harness.core.setConfiguration(.name("Alpha"), assignments: sharingOn, consent: .none)
+        }
+        #expect(error.confirmationPrompt?.kind == .enableClipboardPassthrough)
+        #expect(harness.storage.hostStates[instance.bundleURL]?.clipboardSharingEnabled == false)
+
+        try harness.core.setConfiguration(.name("Alpha"), assignments: sharingOn, consent: .all)
+        #expect(harness.storage.hostStates[instance.bundleURL]?.clipboardPassthroughIsEffective == true)
     }
 
     // MARK: - Install reminder

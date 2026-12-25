@@ -36,11 +36,9 @@ struct HubClipboardServiceTests {
         let pasteboard = FakePasteboard(pollsOnlyWhenTold: true)
         if let macText { #expect(pasteboard.setString(macText, forType: .string)) }
         let instance = VMInstanceFixture.make(
-            guestOS: .macOS, lifecycle: .running(sessionID: UUID()), agentConnector: probe, hostPasteboard: pasteboard
-        ) {
-            $0.clipboardSharingEnabled = true
-            $0.clipboardPassthroughEnabled = passthrough
-        }
+            guestOS: .macOS, lifecycle: .running(sessionID: UUID()),
+            hostState: VMHostState(clipboardSharingEnabled: true, clipboardPassthroughEnabled: passthrough),
+            agentConnector: probe, hostPasteboard: pasteboard)
         instance.beginSessionContextForTesting()
         instance.attachAgentTransport(probe)
         try await probe.changed.wait { probe.isStarted }
@@ -53,9 +51,9 @@ struct HubClipboardServiceTests {
 
     /// Turns passthrough on or off the way a settings write does, once the hub sent what that asks of it.
     private func setPassthrough(_ on: Bool, _ instance: VMInstance, _ probe: AgentHubProbe) async throws {
-        var changed = instance.configuration
-        changed.clipboardPassthroughEnabled = on
-        instance.applyLivePolicy(oldConfig: instance.configuration, newConfig: changed)
+        var changed = instance.settings
+        changed.hostState.clipboardPassthroughEnabled = on
+        instance.applyLivePolicy(old: instance.settings, new: changed)
         try await probe.settle()
     }
 

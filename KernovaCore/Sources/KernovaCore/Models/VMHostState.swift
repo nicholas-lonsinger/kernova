@@ -8,8 +8,20 @@ package enum VMDisplayPreference: String, Codable, Sendable, Equatable, CaseIter
     case fullscreen
 }
 
-/// Kernova's own state for one VM — how it starts, reverts and presents it —
-/// serialized to `host-state.json` inside the VM bundle, apart from the
+/// When the VM display sends system hot keys to the guest instead of letting
+/// the host act on them.
+package enum VMSystemKeyForwarding: String, Codable, Sendable, Equatable, CaseIterable {
+    /// The host keeps every system hot key.
+    case never
+    /// The guest takes them only while its display fills a screen of its own.
+    case fullscreenOnly
+    /// The guest takes them whenever the display has keyboard focus.
+    case always
+}
+
+/// Kernova's own state for one VM — how it starts, reverts and presents it,
+/// and what passes between its guest and this Mac — serialized to
+/// `host-state.json` inside the VM bundle, apart from the
 /// ``VMConfiguration`` a snapshot captures.
 ///
 /// A snapshot revert restores the configuration and never this, so a per-VM
@@ -64,6 +76,57 @@ package struct VMHostState: Codable, Sendable, Equatable {
     /// shows still surfaces.
     package var agentInstallNudgeDismissed: Bool
 
+    // MARK: - Between the guest and this Mac
+
+    /// When `true`, the guest's clipboard can be shared with the Mac's: the
+    /// clipboard commands, and passthrough when that is on too.
+    package var clipboardSharingEnabled: Bool
+
+    /// When `true`, the host clipboard is polled and forwarded to the guest
+    /// automatically, and inbound guest clipboard content is written straight to
+    /// the host clipboard — one clipboard, where the clipboard commands copy
+    /// one side's to the other.
+    ///
+    /// Runs only while ``clipboardSharingEnabled`` carries it
+    /// (``clipboardPassthroughIsEffective``), and turns on only with the
+    /// user's consent for this VM (``ClipboardPassthroughConsent``).
+    package var clipboardPassthroughEnabled: Bool
+
+    /// When `true`, files dragged onto this VM's display are sent to the guest
+    /// agent, which writes them into the guest user's Downloads folder (on
+    /// Linux, the XDG download directory), and files
+    /// dragged out of the display in the guest, where its agent offers them, are
+    /// copied where they are dropped on the Mac.
+    ///
+    /// Independent of `clipboardSharingEnabled` — a drag never touches either
+    /// pasteboard — and honored at runtime, so the display stops being a drag
+    /// destination, and stops taking the guest's drags over, the moment it is
+    /// switched off.
+    package var dropFilesEnabled: Bool
+
+    /// When `true`, the running VM exposes its serial port over a host-side
+    /// AF_UNIX socket so an external terminal (e.g. `socat`/`nc -U`) can attach.
+    package var serialSocketRelayEnabled: Bool
+
+    /// When the display hands system hot keys to the guest, backing
+    /// `VZVirtualMachineView.capturesSystemKeys`.
+    ///
+    /// Which keys those are is the framework's to decide; this only says when
+    /// it is asked to take them. Read on every observation pass rather than at
+    /// boot, so both a change here and a fullscreen transition under
+    /// ``VMSystemKeyForwarding/fullscreenOnly`` reach a running VM.
+    package var systemKeyForwarding: VMSystemKeyForwarding
+
+    /// When `true`, the guest agents forward their log records to the host so
+    /// they appear in Console.app under `app.kernova.guest`.
+    package var agentLogForwardingEnabled: Bool
+
+    /// Whether passthrough actually runs: the flag alone leaves it inert,
+    /// because it rides on the clipboard sharing that carries it.
+    var clipboardPassthroughIsEffective: Bool {
+        clipboardSharingEnabled && clipboardPassthroughEnabled
+    }
+
     // MARK: - Organization
 
     /// The library tags this VM carries, by ``VMTag/id``; the library's
@@ -85,6 +148,12 @@ package struct VMHostState: Codable, Sendable, Equatable {
         displayPreference: VMDisplayPreference = .inline,
         lastFullscreenDisplayID: UInt32? = nil,
         agentInstallNudgeDismissed: Bool = false,
+        clipboardSharingEnabled: Bool = false,
+        clipboardPassthroughEnabled: Bool = false,
+        dropFilesEnabled: Bool = true,
+        serialSocketRelayEnabled: Bool = false,
+        systemKeyForwarding: VMSystemKeyForwarding = .always,
+        agentLogForwardingEnabled: Bool = false,
         tags: Set<UUID> = [],
         lastRunAt: Date? = nil
     ) {
@@ -95,6 +164,12 @@ package struct VMHostState: Codable, Sendable, Equatable {
         self.displayPreference = displayPreference
         self.lastFullscreenDisplayID = lastFullscreenDisplayID
         self.agentInstallNudgeDismissed = agentInstallNudgeDismissed
+        self.clipboardSharingEnabled = clipboardSharingEnabled
+        self.clipboardPassthroughEnabled = clipboardPassthroughEnabled
+        self.dropFilesEnabled = dropFilesEnabled
+        self.serialSocketRelayEnabled = serialSocketRelayEnabled
+        self.systemKeyForwarding = systemKeyForwarding
+        self.agentLogForwardingEnabled = agentLogForwardingEnabled
         self.tags = tags
         self.lastRunAt = lastRunAt
     }
@@ -125,6 +200,23 @@ package struct VMHostState: Codable, Sendable, Equatable {
         self.agentInstallNudgeDismissed = try c.decode(
             Bool.self, forKey: .agentInstallNudgeDismissed,
             default: defaults.agentInstallNudgeDismissed, in: decoder)
+        self.clipboardSharingEnabled = try c.decode(
+            Bool.self, forKey: .clipboardSharingEnabled, default: defaults.clipboardSharingEnabled,
+            in: decoder)
+        self.clipboardPassthroughEnabled = try c.decode(
+            Bool.self, forKey: .clipboardPassthroughEnabled,
+            default: defaults.clipboardPassthroughEnabled, in: decoder)
+        self.dropFilesEnabled = try c.decode(
+            Bool.self, forKey: .dropFilesEnabled, default: defaults.dropFilesEnabled, in: decoder)
+        self.serialSocketRelayEnabled = try c.decode(
+            Bool.self, forKey: .serialSocketRelayEnabled, default: defaults.serialSocketRelayEnabled,
+            in: decoder)
+        self.systemKeyForwarding = try c.decode(
+            VMSystemKeyForwarding.self, forKey: .systemKeyForwarding,
+            default: defaults.systemKeyForwarding, in: decoder)
+        self.agentLogForwardingEnabled = try c.decode(
+            Bool.self, forKey: .agentLogForwardingEnabled,
+            default: defaults.agentLogForwardingEnabled, in: decoder)
         // A list, so an identifier that doesn't decode is removed alone and
         // the VM keeps every other tag.
         self.tags = try c.decode(Set<UUID>.self, forKey: .tags, default: defaults.tags, in: decoder)
@@ -142,17 +234,32 @@ package struct VMHostState: Codable, Sendable, Equatable {
     /// action, so it is local intent rather than something a copy carries in:
     /// a VM arriving pre-marked would boot on the next launch without ever
     /// being asked for, and an Exact Copy would start beside its source.
+    /// Automatic clipboard passthrough hands the guest everything copied on
+    /// this Mac, on the consent the user gave for one VM
+    /// (``ClipboardPassthroughConsent``); a copy is another VM, so it arrives
+    /// with passthrough off.
     /// The last run is the source's history, not the copy's, so a copy
     /// arrives with `nil`: `nil` means no run is recorded.
     mutating func arriveAsCopy() {
         startsAutomaticallyOnLaunch = false
+        clipboardPassthroughEnabled = false
         lastRunAt = nil
     }
 
     /// The host state a New Machine clone of a VM holding `source` starts
-    /// from: a new VM's, carrying the source's tags.
+    /// from: a new VM's, carrying the source's tags and what passes between
+    /// its guest and this Mac as a copy arrives with it (``arriveAsCopy()``).
     static func newMachine(cloning source: VMHostState) -> VMHostState {
-        VMHostState(tags: source.tags)
+        var arrived = source
+        arrived.arriveAsCopy()
+        return VMHostState(
+            clipboardSharingEnabled: arrived.clipboardSharingEnabled,
+            clipboardPassthroughEnabled: arrived.clipboardPassthroughEnabled,
+            dropFilesEnabled: arrived.dropFilesEnabled,
+            serialSocketRelayEnabled: arrived.serialSocketRelayEnabled,
+            systemKeyForwarding: arrived.systemKeyForwarding,
+            agentLogForwardingEnabled: arrived.agentLogForwardingEnabled,
+            tags: arrived.tags)
     }
 
     // MARK: - Ephemeral mode

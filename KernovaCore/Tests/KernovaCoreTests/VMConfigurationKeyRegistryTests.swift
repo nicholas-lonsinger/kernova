@@ -87,14 +87,13 @@ struct VMConfigurationKeyRegistryTests {
     func everyKeyRoundTripsWithEveryFlagOn() throws {
         let manifest = makeManifest()
         var original = makeConfiguration()
-        original.clipboardSharingEnabled = true
-        original.clipboardPassthroughEnabled = true
         original.displaySizesToWindow = true
         original.displayAutoResizes = false
-        original.systemKeyForwarding = .fullscreenOnly
         original.networkMode = .bridged
         original.bridgedInterfaceIdentifier = "en1"
-        var hostState = VMHostState(displayPreference: .fullscreen)
+        var hostState = VMHostState(
+            displayPreference: .fullscreen, clipboardSharingEnabled: true, clipboardPassthroughEnabled: true,
+            systemKeyForwarding: .fullscreenOnly)
         hostState.applyEphemeralMode(
             enabled: true, baseline: manifest.defaultEphemeralBaseline(preferring: nil))
 
