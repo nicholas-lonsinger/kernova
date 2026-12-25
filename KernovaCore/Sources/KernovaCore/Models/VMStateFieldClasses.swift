@@ -142,14 +142,8 @@ extension VMConfiguration {
         .field("macAddress", \.macAddress) { old, _ in
             old == nil ? [.machineKeys, .networkAttachment] : .machineKeys
         },
-        // Settings read at moments other than boot.
+        // A setting read at moments other than boot.
         .field("displayAutoResizes", \.displayAutoResizes, .liveKeys),
-        .field("clipboardSharingEnabled", \.clipboardSharingEnabled, .liveKeys),
-        .field("clipboardPassthroughEnabled", \.clipboardPassthroughEnabled, .liveKeys),
-        .field("dropFilesEnabled", \.dropFilesEnabled, .liveKeys),
-        .field("serialSocketRelayEnabled", \.serialSocketRelayEnabled, .liveKeys),
-        .field("systemKeyForwarding", \.systemKeyForwarding, .liveKeys),
-        .field("agentLogForwardingEnabled", \.agentLogForwardingEnabled, .liveKeys),
         // An observation retracts the account once the boot that delivers it
         // has run; only the user's own choice skips it otherwise.
         .field("pendingGuestAccount", \.pendingGuestAccount) { _, account in
@@ -173,6 +167,12 @@ extension VMHostState {
         .field("displayPreference", \.displayPreference, .hostPresentation),
         .field("lastFullscreenDisplayID", \.lastFullscreenDisplayID, .hostPresentation),
         .field("agentInstallNudgeDismissed", \.agentInstallNudgeDismissed, .liveKeys),
+        .field("clipboardSharingEnabled", \.clipboardSharingEnabled, .liveKeys),
+        .field("clipboardPassthroughEnabled", \.clipboardPassthroughEnabled, .liveKeys),
+        .field("dropFilesEnabled", \.dropFilesEnabled, .liveKeys),
+        .field("serialSocketRelayEnabled", \.serialSocketRelayEnabled, .liveKeys),
+        .field("systemKeyForwarding", \.systemKeyForwarding, .liveKeys),
+        .field("agentLogForwardingEnabled", \.agentLogForwardingEnabled, .liveKeys),
         .field("tags", \.tags, .hostPresentation),
         .field("lastRunAt", \.lastRunAt, .observations),
         // Only the operation beginning or settling a session moves it, and the

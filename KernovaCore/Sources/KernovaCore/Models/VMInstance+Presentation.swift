@@ -75,7 +75,7 @@ extension VMInstance {
     /// through ``VMCapabilityCatalog/clipboardCommandsGap(on:)``, which leaves
     /// out the VM's state.
     package var clipboardCommandsGap: ClipboardCommandsGap? {
-        guard configuration.clipboardSharingEnabled else { return .notCarried(.disabledByPolicy) }
+        guard hostState.clipboardSharingEnabled else { return .notCarried(.disabledByPolicy) }
         guard hubClipboard.isConnected else {
             return .notCarried(agentHubSnapshot.features.consoleAbsence(of: .clipboard))
         }
@@ -86,7 +86,7 @@ extension VMInstance {
     /// Why files copied on this Mac can't be pasted in the guest, as the agent that is CLIPBOARD's console peer says;
     /// nil while sharing is off, no agent is that peer, or they can be.
     package var clipboardFilesAbsence: ClipboardFilesAbsence? {
-        guard configuration.clipboardSharingEnabled else { return nil }
+        guard hostState.clipboardSharingEnabled else { return nil }
         return agentHubSnapshot.clipboardFilesAbsence
     }
 
@@ -103,7 +103,7 @@ extension VMInstance {
     /// pausing ends no connection, so the hub keeps DROP's console peer while
     /// the guest is frozen and cannot answer.
     package var displayDropAvailability: DisplayDropAvailability {
-        guard configuration.dropFilesEnabled, lastSeenAgentVersion != nil else { return .none }
+        guard hostState.dropFilesEnabled, lastSeenAgentVersion != nil else { return .none }
         guard lifecycle.guestRuns, agentHubSnapshot.consolePeers[.drop] != nil else { return .disconnected }
         return .available
     }
@@ -129,7 +129,7 @@ extension VMInstance {
     /// stop offering, and only a guest that runs (``VMLifecycle/guestRuns``)
     /// can answer the take.
     package var displayGuestDrag: GuestDragOffer? {
-        guard configuration.dropFilesEnabled, lifecycle.guestRuns else { return nil }
+        guard hostState.dropFilesEnabled, lifecycle.guestRuns else { return nil }
         return dragOut.offer
     }
 

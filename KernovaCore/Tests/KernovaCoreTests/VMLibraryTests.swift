@@ -238,15 +238,15 @@ struct VMLibraryTests {
         #expect(instance.bundleURL.lastPathComponent == "B Copy.kernova")
         // The user acts on the VM, which writes into the bundle it was built
         // from.
-        library.editConfiguration(of: instance) { $0.clipboardSharingEnabled.toggle() }
-        let edited = instance.configuration.clipboardSharingEnabled
+        library.editConfiguration(of: instance) { $0.displayAutoResizes.toggle() }
+        let edited = instance.configuration.displayAutoResizes
         claim.release()
         _ = try await load.joined()
 
         #expect(library.instances.count == 1)
         #expect(library.instances.first === instance)
         #expect(instance.bundleURL.lastPathComponent == "B Copy.kernova")
-        #expect(instance.configuration.clipboardSharingEnabled == edited)
+        #expect(instance.configuration.displayAutoResizes == edited)
         #expect(failures.errorTitles == ["Duplicate Virtual Machine"])
         #expect(failures.errorMessage?.hasPrefix("\u{201C}A Original.kernova\u{201D}") == true)
     }
@@ -327,7 +327,7 @@ struct VMLibraryTests {
         let caughtUp = Task { await library.catchUp(instance) }
         try await hold.awaitHeld()
 
-        library.editConfiguration(of: instance) { $0.clipboardSharingEnabled.toggle() }
+        library.editConfiguration(of: instance) { $0.displayAutoResizes.toggle() }
         let committed = instance.configuration
         hold.release()
         _ = try await caughtUp.joined()

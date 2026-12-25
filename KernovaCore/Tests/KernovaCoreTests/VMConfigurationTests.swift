@@ -34,25 +34,10 @@ struct VMConfigurationTests {
                 "displayWidth": 1920,
                 "displayHeight": 1200,
                 "displayPPI": 144,
-                "networkEnabled": true,
-                "clipboardSharingEnabled": false,\(shape)
+                "networkEnabled": true,\(shape)
                 "createdAt": "2025-01-01T00:00:00Z"\(extra)
             }
             """
-    }
-
-    @Test("A config written before the drag-and-drop toggle decodes with it on")
-    func missingDropFilesFlagDecodesEnabled() throws {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let config = try decoder.decode(VMConfiguration.self, from: Data(Self.makeBaseJSON().utf8))
-
-        #expect(config.dropFilesEnabled)
-        #expect(
-            VMConfiguration(
-                name: "New VM", guestOS: .macOS, bootMode: .macOS, cpuCount: VMGuestOS.macOS.hostCPUCount,
-                memorySizeInGB: VMGuestOS.macOS.hostMemorySize
-            ).dropFilesEnabled)
     }
 
     // MARK: - SharedDirectory Tests
@@ -309,12 +294,8 @@ struct VMConfigurationTests {
             networkMode: .bridged,
             bridgedInterfaceIdentifier: "en1",
             macAddress: "aa:bb:cc:dd:ee:ff",
-            clipboardSharingEnabled: true,
-            clipboardPassthroughEnabled: true,
-            serialSocketRelayEnabled: true,
             audioInputEnabled: true,
             audioOutputEnabled: false,
-            agentLogForwardingEnabled: true,
             lastSeenAgentVersion: "1.2.3",
             hardwareModelData: Data([0x01, 0x02, 0x03]),
             machineIdentifierData: Data([0x04, 0x05]),

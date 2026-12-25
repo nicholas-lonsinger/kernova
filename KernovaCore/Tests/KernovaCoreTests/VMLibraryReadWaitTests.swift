@@ -234,7 +234,7 @@ struct VMLibraryReadWaitTests {
         let layout = VMBundleLayout(bundleURL: bundleURL)
         let configuration = try Data(contentsOf: layout.configURL)
 
-        _ = try? library.updateConfiguration(of: instance, as: .liveKeys) { $0.clipboardSharingEnabled.toggle() }
+        _ = try? library.updateConfiguration(of: instance, as: .liveKeys) { $0.displayAutoResizes.toggle() }
         _ = try? await core.suspend(.id(instance.id))
 
         #expect(try Data(contentsOf: layout.configURL) == configuration)

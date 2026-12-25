@@ -485,18 +485,16 @@ package enum VMConfigurationKeyRegistry {
     package static let inputSystemKeys = VMConfigurationKey(
         name: "input.systemKeys",
         summary: "When system hot keys go to the guest: never, fullscreenOnly or always.",
-        gate: .live,
         codec: .choice(of: VMSystemKeyForwarding.self),
-        read: \.systemKeyForwarding,
-        write: { forwarding, config, _ in config.systemKeyForwarding = forwarding })
+        readHostState: \.systemKeyForwarding,
+        changeHostState: { forwarding, _ in { $0.systemKeyForwarding = forwarding } })
 
     package static let serialSocket = VMConfigurationKey(
         name: "serial.socket",
         summary: "Expose the serial port over a local UNIX socket: true or false.",
-        gate: .live,
         codec: .boolean,
-        read: \.serialSocketRelayEnabled,
-        write: { enabled, config, _ in config.serialSocketRelayEnabled = enabled })
+        readHostState: \.serialSocketRelayEnabled,
+        changeHostState: { enabled, _ in { $0.serialSocketRelayEnabled = enabled } })
 
     // MARK: - Network
 
@@ -711,21 +709,19 @@ package enum VMConfigurationKeyRegistry {
     package static let clipboardSharing = VMConfigurationKey(
         name: "clipboard.sharing",
         summary: "Share the clipboard with the guest: true or false.",
-        gate: .live,
         codec: .boolean,
-        read: \.clipboardSharingEnabled,
-        write: { enabled, config, _ in config.clipboardSharingEnabled = enabled })
+        readHostState: \.clipboardSharingEnabled,
+        changeHostState: { enabled, _ in { $0.clipboardSharingEnabled = enabled } })
 
     package static let clipboardPassthrough = VMConfigurationKey(
         name: "clipboard.passthrough",
         summary:
             "Share one clipboard both ways, with no copy command, which needs sharing on.",
-        gate: .live,
         codec: .boolean,
-        read: \.clipboardPassthroughEnabled,
-        write: { enabled, config, _ in config.clipboardPassthroughEnabled = enabled },
-        refusalOnResult: { config, _ in
-            guard config.clipboardPassthroughEnabled, !config.clipboardSharingEnabled
+        readHostState: \.clipboardPassthroughEnabled,
+        changeHostState: { enabled, _ in { $0.clipboardPassthroughEnabled = enabled } },
+        refusalOnResult: { hostState, _ in
+            guard hostState.clipboardPassthroughEnabled, !hostState.clipboardSharingEnabled
             else { return nil }
             return
                 "Automatic clipboard passthrough rides on clipboard sharing, which is off. "
@@ -736,18 +732,16 @@ package enum VMConfigurationKeyRegistry {
         name: "dropFiles",
         summary:
             "Drag files onto the display into the guest, and out of a macOS or GNOME Linux guest onto this Mac: true or false.",
-        gate: .live,
         codec: .boolean,
-        read: \.dropFilesEnabled,
-        write: { enabled, config, _ in config.dropFilesEnabled = enabled })
+        readHostState: \.dropFilesEnabled,
+        changeHostState: { enabled, _ in { $0.dropFilesEnabled = enabled } })
 
     package static let agentLogForwarding = VMConfigurationKey(
         name: "agent.logForwarding",
         summary: "Forward the guest agent's log records to this Mac: true or false.",
-        gate: .live,
         codec: .boolean,
-        read: \.agentLogForwardingEnabled,
-        write: { enabled, config, _ in config.agentLogForwardingEnabled = enabled })
+        readHostState: \.agentLogForwardingEnabled,
+        changeHostState: { enabled, _ in { $0.agentLogForwardingEnabled = enabled } })
 
     package static let agentInstallReminder = VMConfigurationKey(
         name: "agent.installReminder",

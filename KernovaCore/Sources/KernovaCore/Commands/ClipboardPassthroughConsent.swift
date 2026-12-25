@@ -5,11 +5,13 @@ import KernovaCommandModel
 /// what the user is being asked for.
 ///
 /// Passthrough runs only while clipboard sharing carries it
-/// (``VMConfiguration/clipboardPassthroughIsEffective``), so the passthrough
+/// (``VMHostState/clipboardPassthroughIsEffective``), so the passthrough
 /// flag alone is not the question — turning sharing on over a flag already set
 /// grants the guest the same continuous read of this Mac's clipboard that an
 /// explicit passthrough enable does. The configuration verb asks this of every
-/// write of either flag, so no surface can grant it silently.
+/// write of either flag, and both live in the host state, which no snapshot
+/// holds and a copy brings in with passthrough off
+/// (``VMHostState/arriveAsCopy()``), so no surface can grant it silently.
 ///
 /// Headless: it holds the prompt's words but presents nothing — the pane raises
 /// an alert with them, and a wire client receives them as a
@@ -18,7 +20,7 @@ package enum ClipboardPassthroughConsent {
     /// Whether moving from `current` to `candidate` turns effective passthrough
     /// on — the whole of what consent is owed for.
     static func isNewlyEffective(
-        from current: VMConfiguration, to candidate: VMConfiguration
+        from current: VMHostState, to candidate: VMHostState
     ) -> Bool {
         candidate.clipboardPassthroughIsEffective && !current.clipboardPassthroughIsEffective
     }

@@ -445,11 +445,20 @@ extension VMBundle {
             }
         }
 
+        /// Commits `change` to `host-state.json`, refused by the field check,
+        /// and carried to the bundle's ``VMLibraryConfigurationPolicy`` once it
+        /// moved what memory holds.
         func commitHostState(_ change: (inout VMHostState) throws -> Void) throws {
+            let bundle = bundle
+            let old = bundle.hostState
             try commit(.hostState, to: \.hostState) { hostState in
                 let onDisk = hostState
                 try change(&hostState)
                 try requireWritable(VMHostState.fieldClasses, from: onDisk, to: hostState)
+            }
+            let new = bundle.hostState
+            if new != old {
+                bundle.configurationPolicy.committed(on: owner, from: old, to: new)
             }
         }
 

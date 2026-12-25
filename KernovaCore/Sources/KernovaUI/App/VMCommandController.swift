@@ -217,7 +217,7 @@ final class VMCommandController {
             // Turning passthrough off is immediate; turning it on confirms first, on the working window.
             ConsentedSettingWrite(instance: instance, viewModel: viewModel, refresh: {}).write(
                 VMConfigurationKeyRegistry.clipboardPassthrough.assigning(
-                    !instance.configuration.clipboardPassthroughEnabled),
+                    !instance.hostState.clipboardPassthroughEnabled),
                 confirmingIn: windows.workingWindow)
         case .showGuestAgentStatus:
             windows.showGuestAgentStatus(for: instance)

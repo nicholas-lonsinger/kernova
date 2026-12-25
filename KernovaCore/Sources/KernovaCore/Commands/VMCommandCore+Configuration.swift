@@ -96,11 +96,12 @@ extension VMCommandCore {
     /// Each file's assignments apply once, to what that file holds rather than
     /// to memory, so a field another process changed since this one last read
     /// survives — and whether an assignment moves a value is judged there too.
-    /// The configuration's refusals are judged on its result, so turning
-    /// clipboard sharing on in the same call as passthrough works whichever
-    /// order they arrive in; a host-state key's own refusal is judged before
+    /// The configuration's refusals are judged on its result; a host-state
+    /// key's own refusal, and the consent the batch owes, is judged before
     /// either file is touched, on the host state the batch makes of what the
-    /// VM holds, and only when its value moves. A key whose write derives
+    /// VM holds, and only when its value moves — so turning clipboard sharing
+    /// on in the same call as passthrough works whichever order they arrive
+    /// in. A key whose write derives
     /// another key's value — `network.mode` minting a MAC address — sees the
     /// batch in the order given.
     @discardableResult
@@ -160,6 +161,7 @@ extension VMCommandCore {
             guard let message = change.field.refusalOnResult(hostStateCandidate, context) else { continue }
             throw CommandError.invalidArgument(message)
         }
+        try requireClipboardPassthroughConsent(on: instance, becoming: hostStateCandidate, consent: consent)
         try requireEphemeralBaselineConsent(on: instance, becoming: hostStateCandidate, consent: consent)
         // The configuration's gates are judged on what `config.json` holds,
         // inside the write: the permit covers every key the VM takes now, and
@@ -181,7 +183,7 @@ extension VMCommandCore {
                     configuration: { config in
                         moved = try apply(
                             configurationWrites, to: &config, on: instance, within: permit.authority,
-                            admittedKeys: admittedKeys, context: context, consent: consent)
+                            admittedKeys: admittedKeys, context: context)
                     },
                     hostState: { hostState in
                         for change in hostStateChanges {
@@ -270,7 +272,7 @@ extension VMCommandCore {
     private func apply(
         _ writes: [ConfigurationWrite], to config: inout VMConfiguration, on instance: VMInstance,
         within authority: VMEditPermit.Authority, admittedKeys: Set<String>,
-        context: VMConfigurationWriteContext, consent: Consent
+        context: VMConfigurationWriteContext
     ) throws -> [VMConfigurationKey] {
         let held = config
         let (moved, valueRefusal) = Self.moved(
@@ -291,8 +293,6 @@ extension VMCommandCore {
             guard let message = write.field.refusalOnResult(config, context) else { continue }
             throw CommandError.invalidArgument(message)
         }
-        try requireClipboardPassthroughConsent(
-            on: instance, from: held, to: config, consent: consent)
         if let conflict = library.macAddresses.macAddressConflict(
             on: instance, movingFrom: held, to: config)
         {
@@ -331,18 +331,17 @@ extension VMCommandCore {
             vm: vm, standing: standing, allowed: allowed, settings: settings, processEnd: processEnd)
     }
 
-    /// Refuses a change that turns automatic clipboard passthrough on without
-    /// the user's consent.
+    /// Refuses a change that turns automatic clipboard passthrough on — the
+    /// host state becoming `candidate` — without the user's consent.
     ///
     /// The gate itself is ``ClipboardPassthroughConsent``, so a sharing enable
     /// over a passthrough flag already set confirms exactly as a passthrough
     /// enable does. A caller supplies the consent as a parameter; the settings
     /// pane gathers it in an alert.
     private func requireClipboardPassthroughConsent(
-        on instance: VMInstance, from current: VMConfiguration, to candidate: VMConfiguration,
-        consent: Consent
+        on instance: VMInstance, becoming candidate: VMHostState, consent: Consent
     ) throws {
-        guard ClipboardPassthroughConsent.isNewlyEffective(from: current, to: candidate),
+        guard ClipboardPassthroughConsent.isNewlyEffective(from: instance.hostState, to: candidate),
             !consent.covers(.enableClipboardPassthrough)
         else { return }
         throw CommandError.confirmationRequired(

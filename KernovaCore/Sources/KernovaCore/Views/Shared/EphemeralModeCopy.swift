@@ -32,7 +32,7 @@ package enum EphemeralModeCopy {
 
     package static let popoverParagraphs: [InfoPopoverParagraph] = [
         .body(
-            "Returns this virtual machine to its baseline snapshot every time it shuts down. The guest and the machine's settings go back to what the baseline captured, discarding every change made since. Its name and how Kernova handles it, like when it starts and where its display opens, stay as you left them."
+            "Returns this virtual machine to its baseline snapshot every time it shuts down. The guest and the machine's settings go back to what the baseline captured, discarding every change made since. Its name and how Kernova handles it, like when it starts, where its display opens and whether it shares the clipboard, stay as you left them."
         ),
         .body(
             "Suspending or restarting keeps the session — including when Kernova quits and suspends running VMs. The session still reverts at its next shutdown."

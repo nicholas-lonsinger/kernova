@@ -31,14 +31,13 @@ struct VMSettingsSharingPanelTests {
     /// Builds a controller over a config with the given clipboard-sharing state,
     /// so passthrough-enablement gating can be exercised.
     private func makeController(
-        guestOS: VMGuestOS, sharingEnabled: Bool,
-        mutate: (inout VMConfiguration) -> Void = { _ in }
+        guestOS: VMGuestOS, sharingEnabled: Bool, passthroughEnabled: Bool = false
     ) -> (VMSettingsViewController, VMInstance) {
         let viewModel = makeViewModel()
-        let instance = viewModel.library.registerFixture(guestOS: guestOS) {
-            $0.clipboardSharingEnabled = sharingEnabled
-            mutate(&$0)
-        }
+        let instance = viewModel.library.registerFixture(
+            guestOS: guestOS,
+            hostState: VMHostState(
+                clipboardSharingEnabled: sharingEnabled, clipboardPassthroughEnabled: passthroughEnabled))
         let vc = makeSettingsPane(instance: instance, viewModel: viewModel, isReadOnly: false)
         vc.loadViewIfNeeded()
         vc.viewDidAppear()
@@ -58,7 +57,7 @@ struct VMSettingsSharingPanelTests {
 
         // The verb refused for want of consent, so nothing landed; the sheet
         // asks in the words that refusal carried.
-        #expect(!instance.configuration.clipboardPassthroughEnabled)
+        #expect(!instance.hostState.clipboardPassthroughEnabled)
         let sheet = try #require(window.attachedSheet)
         let prompt = ClipboardPassthroughConsent.prompt(vmName: instance.name)
         #expect(findLabel(withText: prompt.title, in: try #require(sheet.contentView)) != nil)
@@ -69,9 +68,7 @@ struct VMSettingsSharingPanelTests {
         // Sharing off with the passthrough flag still set is what turning
         // sharing off leaves behind, and turning it back on starts passthrough
         // running — so it asks the same question the passthrough switch does.
-        let (vc, instance) = makeController(guestOS: .macOS, sharingEnabled: false) {
-            $0.clipboardPassthroughEnabled = true
-        }
+        let (vc, instance) = makeController(guestOS: .macOS, sharingEnabled: false, passthroughEnabled: true)
 
         let toggle = try #require(firstSwitch(action: "clipboardToggled", in: vc.view))
         toggle.state = .on
@@ -79,8 +76,8 @@ struct VMSettingsSharingPanelTests {
 
         // No window to host the sheet in, so the enable reverts rather than
         // granting the guest a continuous read without being asked.
-        #expect(instance.configuration.clipboardSharingEnabled == false)
-        #expect(!instance.configuration.clipboardPassthroughIsEffective)
+        #expect(instance.hostState.clipboardSharingEnabled == false)
+        #expect(!instance.hostState.clipboardPassthroughIsEffective)
     }
 
     @Test("The passthrough confirmation alert fires the right action per button")

@@ -385,7 +385,7 @@ struct VMLibraryViewModelTests {
 
         instance.beginSessionContextForTesting()
         instance.displayFollowsView(at: 2)
-        let policy = instance.agentHubPolicy(for: instance.configuration)
+        let policy = instance.agentHubPolicy(for: instance.settings)
         #expect(DisplayScalePolicyValue(policy)?.scale == 2)
     }
 
@@ -769,15 +769,18 @@ struct VMLibraryViewModelTests {
         return source
     }
 
-    /// Auto-start runs a guest with no user action, so it is local intent rather
+    /// Auto-start runs a guest with no user action, and passthrough hands a
+    /// guest everything copied on this Mac, so each is local intent rather
     /// than something a bundle carries in from elsewhere.
-    @Test("Importing a bundle pre-marked to start automatically clears the flag")
-    func importClearsAutoStartFlag() async throws {
+    @Test("Importing a bundle pre-marked to start automatically, with clipboard passthrough on, clears both")
+    func importClearsAutoStartAndPassthrough() async throws {
         let (viewModel, storage, _, _, _) = makeViewModel()
         let source = try makeImportSource(name: "Pre-marked VM", storage: storage)
         // A real file, since the import copies the source directory itself.
         try VMStagedBundle.fixtureForTesting(at: source.url, access: CoordinatedBundleFileAccess()).update(.hostState) {
-            $0 = VMHostState(startsAutomaticallyOnLaunch: true, displayPreference: .popOut)
+            $0 = VMHostState(
+                startsAutomaticallyOnLaunch: true, displayPreference: .popOut, clipboardSharingEnabled: true,
+                clipboardPassthroughEnabled: true)
         }
 
         _ = viewModel.importVMs(fromDroppedURLs: [source.url])
@@ -785,12 +788,16 @@ struct VMLibraryViewModelTests {
 
         let imported = try #require(viewModel.instances.first)
         #expect(imported.hostState.startsAutomaticallyOnLaunch == false)
-        // …and the cleared flag reached the imported bundle, not just the row.
+        #expect(imported.hostState.clipboardPassthroughEnabled == false)
+        // …and the cleared flags reached the imported bundle, not just the row.
         let importedFiles = VMBundleFiles(url: imported.bundleURL, access: CoordinatedBundleFileAccess())
-        #expect(try importedFiles.read().hostState.startsAutomaticallyOnLaunch == false)
+        let onDisk = try importedFiles.read().hostState
+        #expect(onDisk.startsAutomaticallyOnLaunch == false)
+        #expect(onDisk.clipboardPassthroughEnabled == false)
         // The rest of the host state arrives with the bundle: the row reads the
         // published bundle rather than keeping the defaults it was built with.
         #expect(imported.hostState.displayPreference == .popOut)
+        #expect(imported.hostState.clipboardSharingEnabled)
     }
 
     @Test("A dropped batch's imports hold the drop's grants until they have copied, then give each back once")
@@ -817,14 +824,16 @@ struct VMLibraryViewModelTests {
 
     // MARK: - Clone
 
-    @Test("An Exact Copy carries its source's snapshots and host state, but not start at launch")
+    @Test(
+        "An Exact Copy carries its source's snapshots and host state, but not start at launch or clipboard passthrough")
     func exactCopyCarriesSnapshotsAndHostState() async throws {
         let (viewModel, storage, _, _, _) = makeViewModel()
         let baseline = UUID()
         let later = UUID()
         var sourceHostState = VMHostState(
             startsAutomaticallyOnLaunch: true, displayPreference: .fullscreen,
-            lastFullscreenDisplayID: 4_280_803_137, agentInstallNudgeDismissed: true)
+            lastFullscreenDisplayID: 4_280_803_137, agentInstallNudgeDismissed: true,
+            clipboardSharingEnabled: true, clipboardPassthroughEnabled: true)
         sourceHostState.applyEphemeralMode(enabled: true, baseline: baseline)
         let manifest = VMSnapshotManifest(
             snapshots: [
@@ -857,6 +866,7 @@ struct VMLibraryViewModelTests {
 
         var expectedHostState = sourceHostState
         expectedHostState.startsAutomaticallyOnLaunch = false
+        expectedHostState.clipboardPassthroughEnabled = false
         #expect(clone.hostState == expectedHostState)
         #expect(clone.snapshotManifest.snapshots.map(\.id) == [baseline, later])
         #expect(clone.snapshotManifest.currentID == later)
@@ -874,6 +884,30 @@ struct VMLibraryViewModelTests {
         #expect(!fm.fileExists(atPath: cloneLayout.restoreStagingURL.path(percentEncoded: false)))
         #expect(storage.lastCloneRelativePaths?.contains(VMBundleLayout.usbPairingsRelativePath) == false)
         #expect(instance.hostState == sourceHostState)
+    }
+
+    @Test("A New Machine carries what passes between its source's guest and this Mac, but not clipboard passthrough")
+    func newMachineCarriesSharingButNotPassthrough() async throws {
+        let (viewModel, _, _, _, _) = makeViewModel()
+        let tags: Set<UUID> = [UUID()]
+        let instance = viewModel.library.registerFixture(
+            name: "Original",
+            hostState: VMHostState(
+                startsAutomaticallyOnLaunch: true, displayPreference: .fullscreen, clipboardSharingEnabled: true,
+                clipboardPassthroughEnabled: true, dropFilesEnabled: false, serialSocketRelayEnabled: true,
+                systemKeyForwarding: .never, agentLogForwardingEnabled: true, tags: tags))
+        instance.activity.placeForTesting(.stopped)
+
+        viewModel.cloneVM(instance, as: .newMachine)
+        try await viewModel.awaitArrivals()
+        let clone = try #require(viewModel.instances.first { $0.id != instance.id })
+
+        #expect(
+            clone.hostState
+                == VMHostState(
+                    clipboardSharingEnabled: true, clipboardPassthroughEnabled: false, dropFilesEnabled: false,
+                    serialSocketRelayEnabled: true, systemKeyForwarding: .never, agentLogForwardingEnabled: true,
+                    tags: tags))
     }
 
     // MARK: - Force Stop Confirmation
