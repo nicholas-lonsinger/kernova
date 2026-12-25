@@ -1477,22 +1477,12 @@ extension VMCommandCore {
     /// macOS turns it away.
     func quit() async throws -> VMOutcome {
         logger.log(.notice, "Quit requested from a command front door")
-        let answer: AppTerminationController.FullQuitAnswer
-        if let requestQuit {
-            answer = await requestQuit()
-        } else {
+        guard let requestQuit else {
             logger.log(.fault, "No adapter is wired to take the app down")
             assertionFailure("No adapter is wired to take the app down")
-            answer = .refused
+            throw CommandError.quitRefused
         }
-        guard case .accepted(let outcome) = answer else {
-            throw CommandError.operationFailed(
-                verb: .quit,
-                message:
-                    "macOS did not let Kernova quit. Kernova is still running, and its virtual machines are as they were."
-            )
-        }
-        return outcome
+        return try await requestQuit()
     }
 
     // MARK: - Storage Disk Lookup

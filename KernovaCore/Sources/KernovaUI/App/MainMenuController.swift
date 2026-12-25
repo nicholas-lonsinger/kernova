@@ -250,8 +250,7 @@ final class MainMenuController: NSObject, NSMenuDelegate {
             appMenu.removeItem(at: appMenu.numberOfItems - 1)
         }
         for quitItem in model {
-            // nil target throughout: `terminate:` resolves to NSApp, funneling
-            // through `applicationShouldTerminate`'s gate, and
+            // nil target throughout: `terminate:` resolves to NSApp, and
             // `quitCompletely:` to the app delegate at the responder chain's
             // tail.
             let item = NSMenuItem(
@@ -543,13 +542,14 @@ final class MainMenuController: NSObject, NSMenuDelegate {
 
 extension AppMenuQuitItem {
     /// The selector the built item carries. Both dispatch nil-target:
-    /// `terminate:` so the responder chain resolves it to `NSApp` and the
-    /// `applicationShouldTerminate` gate, `quitCompletely:` so it resolves
-    /// to the app delegate at the chain's tail.
+    /// `terminate:` so the responder chain resolves it to `NSApp`, and
+    /// `quitCompletely:` so it resolves to the app delegate at the chain's
+    /// tail. macOS gives an item whose action is `terminate:` its symbol, as
+    /// observed on macOS 27.3.1.
     @MainActor var selector: Selector {
         switch action {
-        case .terminateThroughGate: #selector(NSApplication.terminate(_:))
-        case .quitCompletely: #selector(AppDelegate.quitCompletely(_:))
+        case .quitCommand: #selector(NSApplication.terminate(_:))
+        case .fullQuit: #selector(AppDelegate.quitCompletely(_:))
         }
     }
 

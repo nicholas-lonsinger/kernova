@@ -510,37 +510,27 @@ package final class VMLibrary: VMAdmissionPeers {
             || instances.contains { $0.lifecycle.quit == .waitsOut }
     }
 
-    /// One termination, from the quit that committed it to the process's end
-    /// or the save that called it off.
+    /// One termination, from the quit that asked for it to the process's end
+    /// or what turned it back.
     struct TerminationAttempt: Equatable {
-        /// Whether the app is launched again after it exits: a TCC
-        /// revocation's quit, whose save pass outlasts macOS's own relaunch.
-        var relaunches: Bool
+        /// Resolves once the quit is taken: success when the gate commits, the
+        /// refusal when AppKit turns the quit away.
+        let taken = VMOutcome()
         /// Resolves when the termination is decided: success once every save
         /// landed, the failure that called the quit off otherwise.
-        let ended: VMOutcome
+        let ended = VMOutcome()
     }
 
-    /// Where the app's termination is: it ends the process, or is called off
-    /// by a save that failed.
+    /// Where the app's termination is.
     enum Termination: Equatable {
         case notBegun
-        /// The termination save pass runs.
-        case saving(TerminationAttempt)
+        /// AppKit has not asked the gate yet, so admission is still open.
+        case asking(TerminationAttempt, for: QuitRequest)
+        /// The termination save pass runs; `relaunches` is whether the app is
+        /// launched again after it exits.
+        case saving(TerminationAttempt, relaunches: Bool)
         /// Every VM to be saved was, and AppKit may end the process.
-        case leaving(TerminationAttempt)
-        /// A save failed and AppKit's deferred reply is answered `false`.
-        /// Admission is open, and no `terminate:` reaches AppKit until the
-        /// termination is `notBegun` again, which a default-mode run-loop
-        /// block makes it.
-        ///
-        /// Apple documents that the deferred reply's wait runs the run loop in
-        /// modal-panel mode (`NSApplication.terminate(_:)`), so such a block
-        /// runs only after the wait. As observed on macOS 27.3.1, and not
-        /// documented, a `terminate:` arriving after the `false` reply but
-        /// before that wait returns ends the process without asking the
-        /// delegate.
-        case callingOff(TerminationAttempt)
+        case leaving(TerminationAttempt, relaunches: Bool)
     }
 
     private(set) var termination = Termination.notBegun
@@ -550,56 +540,76 @@ package final class VMLibrary: VMAdmissionPeers {
     var isTerminating: Bool {
         switch termination {
         case .saving, .leaving: true
-        case .notBegun, .callingOff: false
+        case .notBegun, .asking: false
         }
     }
 
-    /// Begins the app's termination.
-    func beginTermination(relaunches: Bool) -> TerminationAttempt {
+    /// Records that AppKit is to be asked to terminate, for `request`.
+    func askForTermination(for request: QuitRequest) -> TerminationAttempt {
         assert(termination == .notBegun)
-        let attempt = TerminationAttempt(relaunches: relaunches, ended: VMOutcome())
-        termination = .saving(attempt)
+        let attempt = TerminationAttempt()
+        termination = .asking(attempt, for: request)
         return attempt
     }
 
-    /// Adds a later quit to the save pass under way: one that asks for a
-    /// relaunch gets it.
-    func joinTermination(relaunches: Bool) {
-        guard case .saving(var attempt) = termination else {
-            assertionFailure("No save pass to join")
+    /// Makes a pending ask `request`'s when only the last window closing asked,
+    /// so that it no longer depends on the windows.
+    func strengthenTerminationAsk(to request: QuitRequest) {
+        guard case .asking(let attempt, .lastWindowClosed) = termination else { return }
+        termination = .asking(attempt, for: request)
+    }
+
+    /// Begins the app's termination: the one asked for, or a new one.
+    func commitTermination(relaunches: Bool) {
+        let attempt: TerminationAttempt
+        switch termination {
+        case .notBegun: attempt = TerminationAttempt()
+        case .asking(let asked, _): attempt = asked
+        case .saving, .leaving:
+            assertionFailure("A termination is already under way")
             return
         }
-        attempt.relaunches = attempt.relaunches || relaunches
-        termination = .saving(attempt)
+        termination = .saving(attempt, relaunches: relaunches)
+        attempt.taken.resolve(.success(()))
+    }
+
+    /// Has the app launched again after the save pass under way.
+    func relaunchAfterTermination() {
+        guard case .saving(let attempt, _) = termination else {
+            assertionFailure("No save pass to relaunch after")
+            return
+        }
+        termination = .saving(attempt, relaunches: true)
+    }
+
+    /// Gives up a pending ask, for `failure`.
+    func dropTerminationAsk(_ failure: any Error) {
+        guard case .asking(let attempt, _) = termination else {
+            assertionFailure("No pending ask to drop")
+            return
+        }
+        termination = .notBegun
+        attempt.taken.resolve(.failure(failure))
     }
 
     /// Records that every VM the termination saves was saved.
     func finishTerminationSaves() {
-        guard case .saving(let attempt) = termination else {
+        guard case .saving(let attempt, let relaunches) = termination else {
             assertionFailure("No save pass to finish")
             return
         }
-        termination = .leaving(attempt)
+        termination = .leaving(attempt, relaunches: relaunches)
         attempt.ended.resolve(.success(()))
     }
 
     /// Calls the termination off for `failure`.
     func callOffTermination(_ failure: any Error) {
-        guard case .saving(let attempt) = termination else {
+        guard case .saving(let attempt, _) = termination else {
             assertionFailure("No save pass to call off")
             return
         }
-        termination = .callingOff(attempt)
-        attempt.ended.resolve(.failure(failure))
-    }
-
-    /// Records that AppKit is done with a called-off termination.
-    func settleCalledOffTermination() {
-        guard case .callingOff = termination else {
-            assertionFailure("No called-off termination to settle")
-            return
-        }
         termination = .notBegun
+        attempt.ended.resolve(.failure(failure))
     }
 
     /// What keeps this process from passing a host USB accessory through to a

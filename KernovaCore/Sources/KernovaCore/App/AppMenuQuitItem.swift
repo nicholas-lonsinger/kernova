@@ -5,12 +5,11 @@ import Foundation
 package struct AppMenuQuitItem: Equatable {
     /// What invoking the item does.
     package enum Action: Equatable {
-        /// Routes through `NSApplication.terminate(_:)` and thus the
-        /// `applicationShouldTerminate` gate.
-        case terminateThroughGate
-        /// Requests an unconditional full quit, bypassing the
+        /// Sends `terminate:`, a ``QuitRequest/quitCommand``.
+        case quitCommand
+        /// Asks for a ``QuitRequest/fullQuit``, bypassing the
         /// keep-in-menu-bar downgrade.
-        case quitCompletely
+        case fullQuit
     }
 
     package let title: String
@@ -31,16 +30,16 @@ package struct AppMenuQuitItem: Equatable {
             return [
                 AppMenuQuitItem(
                     title: "Close All Windows", keyEquivalent: "q",
-                    usesOptionModifier: false, action: .terminateThroughGate),
+                    usesOptionModifier: false, action: .quitCommand),
                 AppMenuQuitItem(
                     title: "Quit Kernova", keyEquivalent: "q",
-                    usesOptionModifier: true, action: .quitCompletely),
+                    usesOptionModifier: true, action: .fullQuit),
             ]
         }
         return [
             AppMenuQuitItem(
                 title: "Quit Kernova", keyEquivalent: "q",
-                usesOptionModifier: false, action: .terminateThroughGate)
+                usesOptionModifier: false, action: .quitCommand)
         ]
     }
 }
