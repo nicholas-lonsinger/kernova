@@ -61,7 +61,8 @@ enum KernovaApp {
         let guestAgents = products.guestAgents
         return VMLibraryViewModel(
             storageService: VMStorageService(
-                libraryDirectory: VMStorageService.productionLibraryDirectory, preferences: .shared),
+                libraryDirectory: VMStorageService.productionLibraryDirectory,
+                localHostStates: VMLocalHostStateFiles(directory: VMLocalHostStateFiles.productionDirectory)),
             diskImageService: DiskImageService(products: products),
             machineFiles: VMBundleMachineFiles(
                 fileSystem: FileManager.default, platform: VirtualizationPlatformFiles()),

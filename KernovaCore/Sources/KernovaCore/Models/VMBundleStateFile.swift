@@ -38,7 +38,7 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
     /// Keeps what of the value the file's bytes do not hold, through the
     /// access that replaced them; nothing, for a file that holds the whole
     /// value.
-    fileprivate let keepApart: @Sendable (Value, any VMBundleFileWriting) -> Void
+    fileprivate let keepApart: @Sendable (Value, any VMBundleFileWriting) throws -> Void
     /// Decodes bytes the strict decode refused again, recording every problem.
     fileprivate let diagnose: @Sendable (Data) -> ConfigFileDiagnosis
 
@@ -46,7 +46,7 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
         id: VMBundleStateFileID,
         decode: @escaping @Sendable (Data?, any VMBundleFileReading) throws -> Value,
         encode: @escaping @Sendable (Value) throws -> Data,
-        keepApart: @escaping @Sendable (Value, any VMBundleFileWriting) -> Void,
+        keepApart: @escaping @Sendable (Value, any VMBundleFileWriting) throws -> Void,
         diagnose: @escaping @Sendable (Data) -> ConfigFileDiagnosis
     ) {
         self.id = id
@@ -161,18 +161,18 @@ struct VMBundleStateFile<Value: Equatable & Sendable>: Sendable {
     /// keeps what of the value `encode` leaves out of the record.
     private static func coded<Record: Codable & Sendable>(
         _ id: VMBundleStateFileID, empty: (@Sendable () -> Record)?,
-        assemble: @escaping @Sendable (Record, any VMBundleFileReading) -> Value,
+        assemble: @escaping @Sendable (Record, any VMBundleFileReading) throws -> Value,
         encode: @escaping @Sendable (Value) -> Record,
-        keepApart: @escaping @Sendable (Value, any VMBundleFileWriting) -> Void = { _, _ in }
+        keepApart: @escaping @Sendable (Value, any VMBundleFileWriting) throws -> Void = { _, _ in }
     ) -> Self {
         Self(
             id: id,
             decode: { data, files in
                 guard let data else {
                     guard let empty else { throw CocoaError(.fileReadNoSuchFile) }
-                    return assemble(empty(), files)
+                    return try assemble(empty(), files)
                 }
-                return assemble(
+                return try assemble(
                     try VMConfiguration.makeJSONDecoder().decode(Record.self, from: data), files)
             },
             encode: { try VMConfiguration.makeJSONEncoder().encode(encode($0)) },
@@ -287,11 +287,11 @@ extension VMBundleStateFile where Value == VMHostState {
             .hostState, empty: { VMHostState() },
             assemble: { (recorded: VMHostState, files) in
                 var hostState = recorded
-                hostState.local = files.localHostState()
+                hostState.local = try files.localHostState()
                 return hostState
             },
             encode: { $0 },
-            keepApart: { hostState, files in files.setLocalHostState(hostState.local) })
+            keepApart: { hostState, files in try files.setLocalHostState(hostState.local) })
     }
 }
 
@@ -738,7 +738,7 @@ struct VMBundleFiles: Sendable {
             }
             let encoded = try file.encode(new)
             try files.replace(atRelativePath: file.relativePath, with: encoded)
-            file.keepApart(new, files)
+            try file.keepApart(new, files)
             // What the file holds, not `new`: the encoding keeps dates to the
             // second, so the two can differ.
             return (try file.value(of: encoded, in: files, bundleURL: url), refusal)

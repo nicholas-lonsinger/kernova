@@ -45,8 +45,6 @@ package final class AppPreferences: @unchecked Sendable {
         static let sidebarSelection = "KernovaSidebarSelection"
         static let vmOrder = "vmOrder"
         static let vmBundleFileNumbers = "KernovaVMBundleFileNumbers"
-        /// Followed by the VM's identifier.
-        static let vmLocalHostStatePrefix = "KernovaVMLocalHostState."
         static let quitTerminatesApp = "quitTerminatesApp"
         static let menuBarQuitReminderDismissed = "menuBarQuitReminderDismissed"
         static let agentInstallPromptDisabled = "agentInstallPromptDisabled"
@@ -216,50 +214,6 @@ package final class AppPreferences: @unchecked Sendable {
                     forKey: Keys.vmBundleFileNumbers)
             }
         }
-    }
-
-    /// The part of VM `id`'s host state this Mac keeps apart from its bundle
-    /// (``VMLocalHostState``), while that bundle is the directory `fileNumber`
-    /// numbers (``VMBundleIdentity/fileNumber``) — a new VM's for any other
-    /// directory.
-    ///
-    /// Read only as a bundle's host state is (``VMBundleStateFile/hostState``),
-    /// which is what publishes it, so it reports nothing to `Observation`.
-    func localHostState(ofVM id: UUID, inDirectory fileNumber: UInt64) -> VMLocalHostState {
-        guard let kept = defaults.dictionary(forKey: Keys.vmLocalHostStatePrefix + id.uuidString),
-            kept[LocalHostStateKeys.directory] as? String == String(fileNumber)
-        else { return VMLocalHostState() }
-        return VMLocalHostState(
-            startsAutomaticallyOnLaunch: kept[LocalHostStateKeys.startsAutomaticallyOnLaunch] as? Bool ?? false,
-            clipboardPassthroughEnabled: kept[LocalHostStateKeys.clipboardPassthroughEnabled] as? Bool ?? false)
-    }
-
-    /// Keeps `state` as ``localHostState(ofVM:inDirectory:)`` answers it for
-    /// VM `id` in the directory `fileNumber` numbers.
-    ///
-    /// One entry per VM, under a key of its own, so two copies of Kernova
-    /// writing for different VMs replace nothing of each other's.
-    func setLocalHostState(_ state: VMLocalHostState, ofVM id: UUID, inDirectory fileNumber: UInt64) {
-        guard state != localHostState(ofVM: id, inDirectory: fileNumber) else { return }
-        let key = Keys.vmLocalHostStatePrefix + id.uuidString
-        guard state != VMLocalHostState() else {
-            defaults.removeObject(forKey: key)
-            return
-        }
-        defaults.set(
-            [
-                LocalHostStateKeys.directory: String(fileNumber),
-                LocalHostStateKeys.startsAutomaticallyOnLaunch: state.startsAutomaticallyOnLaunch,
-                LocalHostStateKeys.clipboardPassthroughEnabled: state.clipboardPassthroughEnabled,
-            ] as [String: Any],
-            forKey: key)
-    }
-
-    /// The keys of one VM's entry.
-    private enum LocalHostStateKeys {
-        static let directory = "directory"
-        static let startsAutomaticallyOnLaunch = "startsAutomaticallyOnLaunch"
-        static let clipboardPassthroughEnabled = "clipboardPassthroughEnabled"
     }
 
     /// Whether a GUI-origin quit (⌘Q, the app menu's soft-quit item, the Dock's

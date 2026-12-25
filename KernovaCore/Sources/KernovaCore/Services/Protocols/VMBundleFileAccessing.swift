@@ -89,8 +89,9 @@ package protocol VMBundleFileReading {
 
     /// The part of the bundle's host state this Mac keeps for the bundle's
     /// directory, apart from the files in it (``VMLocalHostState``); a new
-    /// VM's where this Mac keeps none for that directory.
-    func localHostState() -> VMLocalHostState
+    /// VM's where this Mac keeps none for that directory. Throws when the
+    /// bundle's `config.json` does not say which VM it is.
+    func localHostState() throws -> VMLocalHostState
 }
 
 /// ``VMBundleFileReading`` plus the one write a state file takes.
@@ -100,6 +101,7 @@ package protocol VMBundleFileWriting: VMBundleFileReading {
     /// bundle; a bundle that is not there fails the write.
     func replace(atRelativePath relativePath: String, with data: Data) throws
 
-    /// Keeps `state` as ``localHostState()`` answers it from now on.
-    func setLocalHostState(_ state: VMLocalHostState)
+    /// Keeps `state` as ``localHostState()`` answers it from now on; throws
+    /// when it cannot be kept.
+    func setLocalHostState(_ state: VMLocalHostState) throws
 }

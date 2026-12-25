@@ -20,8 +20,7 @@ package enum VMSystemKeyForwarding: String, Codable, Sendable, Equatable, CaseIt
 }
 
 /// The part of a VM's host state this Mac keeps for the bundle's directory,
-/// apart from the files in it
-/// (``AppPreferences/localHostState(ofVM:inDirectory:)``): the settings that
+/// apart from the files in it (``VMLocalHostStateFiles``): the settings that
 /// act on this Mac with no further user action.
 ///
 /// A copy of the bundle's files is another directory, so it brings none of
