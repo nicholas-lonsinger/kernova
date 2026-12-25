@@ -1,26 +1,28 @@
 import Foundation
+import KernovaCommandModel
 import KernovaLogging
 
-/// The GUI close a downgraded quit needs, which the residency cluster owns.
+/// What a quit that leaves the app running does to its GUI, which the
+/// residency cluster owns.
 @MainActor
-package protocol SoftQuitHosting: AnyObject {
+package protocol QuitHosting: AnyObject {
     /// Closes every user-facing window and settles the headless state.
     func closeGUIForSoftQuit()
+
+    /// Puts the library on screen, without activating the app, for the alert
+    /// saying why a quit was called off.
+    func surfaceCalledOffQuit()
 }
 
 /// The one owner of what a quit does: which senders terminate the agent, the
 /// full quit that asks AppKit to, the async save pass that suspends every live
-/// guest before the process exits, and the relaunch a TCC revocation needs.
+/// guest before the process exits — the first save that fails calling the quit
+/// off — and the relaunch a TCC revocation needs.
 @MainActor
 package final class AppTerminationController {
     private let viewModel: VMLibraryViewModel
-    /// Where a downgraded quit closes the GUI.
-    private let residency: any SoftQuitHosting
-
-    /// Whether `applicationWillTerminate` launches the relaunch helper: a TCC
-    /// revocation's quit that had to wait on the save pass, whose length
-    /// outlasts macOS's own relaunch.
-    private var relaunchAfterTermination = false
+    /// Where a quit that leaves the app running changes the GUI.
+    private let residency: any QuitHosting
 
     /// Reads the quit Apple Event being handled — `nil` when the pending quit
     /// was not delivered by one.
@@ -32,9 +34,9 @@ package final class AppTerminationController {
     /// Asks AppKit to terminate the app.
     private let terminate: @MainActor () -> Void
 
-    /// Answers the reply the termination gate deferred, letting the termination
-    /// go ahead.
-    private let replyToTermination: @MainActor () -> Void
+    /// Answers the reply the termination gate deferred: whether the
+    /// termination goes ahead.
+    private let replyToTermination: @MainActor (Bool) -> Void
 
     /// The full quit whose `terminate:` call is on the stack, bound for that
     /// call alone.
@@ -43,11 +45,11 @@ package final class AppTerminationController {
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "AppTermination")
 
     package init(
-        viewModel: VMLibraryViewModel, residency: any SoftQuitHosting,
+        viewModel: VMLibraryViewModel, residency: any QuitHosting,
         pendingQuitEvent: @escaping @MainActor () -> QuitEvent?,
         senderProbe: QuitSenderProbe,
         terminate: @escaping @MainActor () -> Void,
-        replyToTermination: @escaping @MainActor () -> Void
+        replyToTermination: @escaping @MainActor (Bool) -> Void
     ) {
         self.viewModel = viewModel
         self.residency = residency
@@ -249,44 +251,47 @@ package final class AppTerminationController {
     private enum Route {
         /// A soft quit: close the GUI and stay resident.
         case closeGUI
-        /// Begin the termination.
-        case commit
-        /// The save pass is already running, and ends the process for this
-        /// quit too.
+        /// Begin the termination, relaunching after it or not.
+        case commit(relaunches: Bool)
+        /// The save pass is already running, and decides this quit too.
         case join
         /// The save pass is over: let AppKit end the process.
         case leave
+        /// The termination is being called off: AppKit gets nothing.
+        case calledOff
     }
 
     /// The route of the quit being handled, read by both doors it comes
     /// through (``admitsTerminateCall()``, ``handleTerminationRequest()``).
     /// A termination already under way outranks the soft-quit downgrade, since
-    /// closing the GUI would tell the user an app on its way out stays
-    /// resident.
+    /// closing the GUI would tell the user an app that may be about to exit
+    /// stays resident.
     private func route() -> Route {
-        if viewModel.library.termination == .leaving {
-            Self.fullQuit?.callAsFunction(.accepted)
+        switch viewModel.library.termination {
+        case .leaving(let attempt):
+            Self.fullQuit?.callAsFunction(.accepted(attempt.ended))
             return .leave
-        }
-        let demand = pendingQuitDemand()
-        // macOS quits and relaunches the app when a TCC permission is revoked, and
-        // its built-in relaunch times out while VMs are saving. Mark for relaunch
-        // so `applicationWillTerminate` launches the helper after saves complete.
-        if demand == .terminateAndRelaunch {
-            relaunchAfterTermination = true
-        }
-        if viewModel.library.termination == .saving {
+        case .saving(let attempt):
+            // macOS quits and relaunches the app when a TCC permission is
+            // revoked, and its built-in relaunch times out while VMs are saving.
+            viewModel.joinTermination(relaunches: pendingQuitDemand() == .terminateAndRelaunch)
             Self.logger.log(.notice, "Quit requested while the termination save pass is running — deferring to it")
-            Self.fullQuit?.callAsFunction(.accepted)
+            Self.fullQuit?.callAsFunction(.accepted(attempt.ended))
             return .join
+        case .callingOff(let attempt):
+            Self.logger.log(.notice, "Quit requested while the last one is being called off — turning it back")
+            Self.fullQuit?.callAsFunction(.accepted(attempt.ended))
+            return .calledOff
+        case .notBegun:
+            let demand = pendingQuitDemand()
+            guard demand == .stayResident else { return .commit(relaunches: demand == .terminateAndRelaunch) }
+            Self.logger.log(.notice, "GUI-origin quit — closing the GUI; app stays resident")
+            // Deferred so the close runs after this termination request is over.
+            Task { @MainActor in
+                self.residency.closeGUIForSoftQuit()
+            }
+            return .closeGUI
         }
-        guard demand == .stayResident else { return .commit }
-        Self.logger.log(.notice, "GUI-origin quit — closing the GUI; app stays resident")
-        // Deferred so the close runs after this termination request is over.
-        Task { @MainActor in
-            self.residency.closeGUIForSoftQuit()
-        }
-        return .closeGUI
     }
 
     /// What `NSApplication.terminate(_:)` asks before AppKit acts: whether
@@ -297,12 +302,13 @@ package final class AppTerminationController {
     /// quit Apple Event asks the gate first and calls `terminate:` only to
     /// finish, after `.terminateNow` or the deferred reply. A second
     /// `terminate:` while a reply is deferred ends the process without asking,
-    /// so a quit joining the save pass must not reach AppKit; the finishing
-    /// call, made once the pass is over, must.
+    /// so a quit joining the save pass, or arriving while one is called off,
+    /// must not reach AppKit; the finishing call, made once every save landed,
+    /// must.
     package func admitsTerminateCall() -> Bool {
         switch route() {
         case .commit, .leave: true
-        case .closeGUI, .join: false
+        case .closeGUI, .join, .calledOff: false
         }
     }
 
@@ -313,11 +319,11 @@ package final class AppTerminationController {
     ///
     /// A quit that terminates commits here: the library's termination begins,
     /// so admission refuses every operation the save pass did not ask for, and
-    /// the pass starts, answering the deferred reply when it ends. It runs
-    /// once; a later quit joins it.
+    /// the pass starts, answering the deferred reply when it ends. A quit
+    /// arriving while the pass runs joins it.
     package func handleTerminationRequest() -> TerminationReply {
         switch route() {
-        case .closeGUI:
+        case .closeGUI, .calledOff:
             return .cancel
         case .join:
             // Deferred, never cancelled: a `.cancel` here would report a veto to
@@ -326,30 +332,52 @@ package final class AppTerminationController {
             return .later
         case .leave:
             return .now
-        case .commit:
-            viewModel.beginTermination()
-            viewModel.abandonWorkForTermination()
-            // Answered before the pass's task exists, so a quit verb's answer is
-            // on its way to its caller ahead of anything the pass does.
-            Self.fullQuit?.callAsFunction(.accepted)
+        case .commit(let relaunches):
+            let attempt = viewModel.beginTermination(relaunches: relaunches)
+            // Answered before the pass's task exists, so a quit verb's caller
+            // holds the attempt's outcome ahead of anything the pass does.
+            Self.fullQuit?.callAsFunction(.accepted(attempt.ended))
             Task { @MainActor in
-                await self.runTerminationSavePass()
-                // A drop/odoc delivered during the async save window above can
-                // register a fresh arrival, and a guest still running can begin
-                // a drag out, so sweep again before leaving: a staged tree would
-                // wait for the next launch's reclaim, and a drag's promises
-                // would be resolved on the way out.
-                self.viewModel.abandonWorkForTermination()
-                self.viewModel.finishTerminationSaves()
-                self.replyToTermination()
+                if let (instance, error) = await self.runTerminationSavePass() {
+                    self.callOffTermination(failedToSave: instance, error: error)
+                } else {
+                    // Only a quit that can no longer be called off abandons
+                    // work: the arrivals still writing, and the drags a guest
+                    // still running holds, whose staged trees would otherwise
+                    // wait for the next launch's reclaim and whose promises
+                    // would be resolved on the way out.
+                    self.viewModel.abandonWorkForTermination()
+                    self.viewModel.finishTerminationSaves()
+                    self.replyToTermination(true)
+                }
             }
             return .later
         }
     }
 
+    /// Keeps Kernova running after `instance` could not be saved, and tells
+    /// the user why.
+    private func callOffTermination(failedToSave instance: VMInstance, error: any Error) {
+        let failure = CommandError.operationFailed(
+            verb: .quit,
+            message:
+                "\u{201C}\(instance.name)\u{201D} couldn\u{2019}t be suspended, so Kernova is still running. "
+                + error.localizedDescription,
+            offering: viewModel.steps(offeredBy: error))
+        viewModel.callOffTermination(failure)
+        // Settled once AppKit's wait has unwound — see
+        // ``VMLibrary/Termination/callingOff(_:)``.
+        RunLoop.main.perform(inModes: [.default]) { [viewModel] in
+            MainActor.assumeIsolated { viewModel.settleCalledOffTermination() }
+        }
+        replyToTermination(false)
+        residency.surfaceCalledOffQuit()
+        viewModel.present(failure, failing: .quit, about: .vm(instance))
+    }
+
     /// Answers `applicationWillTerminate(_:)`.
     package func handleWillTerminate() {
-        if relaunchAfterTermination {
+        if case .leaving(let attempt) = viewModel.library.termination, attempt.relaunches {
             launchRelaunchHelper()
         }
     }
@@ -358,8 +386,10 @@ package final class AppTerminationController {
 
     /// What AppKit made of a full quit.
     package enum FullQuitAnswer: Equatable, Sendable {
-        /// The termination has begun, and ends the process.
-        case accepted
+        /// The quit reached a termination, whose outcome says whether
+        /// every VM was saved: success, and the process ends; a failure, and
+        /// the quit was called off.
+        case accepted(VMOutcome)
         /// AppKit turned the quit away without asking the app; nothing changed.
         case refused
     }
@@ -381,128 +411,109 @@ package final class AppTerminationController {
         }
     }
 
-    /// The single "truly terminate the resident app" path: asks AppKit to
-    /// terminate, bypassing the keep-in-menu-bar downgrade, and answers once
-    /// AppKit has taken the quit or turned it away. A command verb, an intent,
-    /// an observation-driven reconcile and a menu action all come this way.
+    /// The "truly terminate the resident app" path someone asked for: asks
+    /// AppKit to terminate, bypassing the keep-in-menu-bar downgrade, and
+    /// answers once AppKit has taken the quit or turned it away. A command
+    /// verb, an intent and a menu action all come this way.
     ///
     /// An accepted quit answers before anything is saved. One asked for while a
-    /// termination is already under way joins it.
+    /// termination is already under way gets that termination's outcome.
     @discardableResult
     package func requestFullQuit() async -> FullQuitAnswer {
         Self.logger.log(.notice, "User-requested full quit")
         let answer: FullQuitAnswer = await withCheckedContinuation { continuation in
-            let quit = FullQuit { continuation.resume(returning: $0) }
-            // A run-loop block, never a main-actor job: `terminate:` runs the
-            // run loop until a deferred reply comes (Apple's `terminate(_:)`
-            // documentation), and a run loop nested inside a main-queue job
-            // drains no other main-queue job, the save pass's among them.
-            RunLoop.main.perform(inModes: [.common]) {
-                MainActor.assumeIsolated {
-                    Self.$fullQuit.withValue(quit) { self.terminate() }
-                    quit(.refused)
+            callTerminate(for: FullQuit { continuation.resume(returning: $0) })
+        }
+        if answer == .refused { Self.logRefusedQuit() }
+        return answer
+    }
+
+    /// The full quit a state of the app asks for, not a person: the last
+    /// window closing with *Continue running in the menu bar* off.
+    ///
+    /// `isDue` is read in the job that calls `terminate:`, so a request that
+    /// waited its turn is dropped once that state has gone — as it has when a
+    /// quit was called off meanwhile and the library is back up for its alert.
+    package func requestQuit(while isDue: @escaping @MainActor () -> Bool) {
+        let quit = FullQuit { answer in
+            if answer == .refused { Self.logRefusedQuit() }
+        }
+        callTerminate(for: quit, while: isDue)
+    }
+
+    /// Calls `terminate:` for `quit` while `isDue` holds, answering `.refused`
+    /// when the gate was never asked.
+    private func callTerminate(for quit: FullQuit, while isDue: @escaping @MainActor () -> Bool = { true }) {
+        // A run-loop block, never a main-actor job: `terminate:` runs the
+        // run loop until a deferred reply comes (Apple's `terminate(_:)`
+        // documentation), and a run loop nested inside a main-queue job
+        // drains no other main-queue job, the save pass's among them.
+        RunLoop.main.perform(inModes: [.common]) {
+            MainActor.assumeIsolated {
+                guard isDue() else {
+                    Self.logger.log(.notice, "A quit asked for by the app's state is no longer due — dropped")
+                    return
                 }
+                Self.$fullQuit.withValue(quit) { self.terminate() }
+                quit(.refused)
             }
         }
-        if answer == .refused {
-            Self.logger.log(.error, "macOS refused the quit without asking Kernova; nothing changed")
-        }
-        return answer
+    }
+
+    private static func logRefusedQuit() {
+        logger.log(.error, "macOS refused the quit without asking Kernova; nothing changed")
     }
 
     // MARK: - Save Pass
 
     /// Save-suspends every VM a quit saves, one session at a time, and waits
     /// out whatever a quit must not exit through whenever nothing is left to
-    /// save. With neither, it ends at once.
+    /// save. With neither, it ends at once; the first save that fails ends it
+    /// too.
     ///
     /// Saving comes first, so an operation that never ends holds back only
     /// the process's exit, never another VM's save. The wait ends as soon as
     /// another VM settles live, and more work a quit waits out can follow:
-    /// an Ephemeral VM's power-off — a save's force-stop fallback among them —
-    /// admits its baseline revert, and an operation's end admits the reconcile
-    /// an edit admitted before the quit owes that VM. Nothing else can: the
-    /// library's termination has begun, so admission refuses every other
-    /// operation — which is also why a VM selected here is still settled live
-    /// when its save is decided, in the same main-actor turn.
+    /// an Ephemeral VM's power-off admits its baseline revert, and an
+    /// operation's end admits the reconcile an edit admitted before the quit
+    /// owes that VM. Nothing else can: the library's termination has begun, so
+    /// admission refuses every other operation — which is also why a VM
+    /// selected here is still settled live when its save is decided, in the
+    /// same main-actor turn.
     ///
-    /// Each session is saved at most once: a force stop that failed leaves the
-    /// same session live, and re-selecting it would loop forever, while a VM
-    /// brought back live by a revert holds a new session and is saved again.
-    private func runTerminationSavePass() async {
-        var handled: Set<UUID> = []
+    /// - Returns: The VM whose save failed and how, or `nil` when every one
+    ///   was saved.
+    private func runTerminationSavePass() async -> (VMInstance, any Error)? {
         var savedCount = 0
-        var failedCount = 0
         while true {
-            if let (instance, sessionID) = nextSessionToSave(excluding: handled) {
-                handled.insert(sessionID)
-                if await saveForTermination(instance) {
+            if let instance = nextVMToSave() {
+                do {
+                    try await viewModel.saveForTermination(instance)
                     savedCount += 1
-                } else {
-                    failedCount += 1
+                } catch {
+                    Self.logger.log(
+                        .error,
+                        "Failed to save '\(instance.name, privacy: .public)' during termination, calling the quit off: \(error.localizedDescription, privacy: .public)"
+                    )
+                    return (instance, error)
                 }
                 continue
             }
             guard viewModel.quitMustWaitOut else { break }
             Self.logger.log(.notice, "Termination waiting on work a quit must not exit through")
-            let saved = handled
             await waitForObservedChange { [viewModel] in
-                !viewModel.quitMustWaitOut || self.nextSessionToSave(excluding: saved) != nil
+                !viewModel.quitMustWaitOut || self.nextVMToSave() != nil
             }
         }
-        Self.logger.log(
-            .notice,
-            "Termination save complete: \(savedCount, privacy: .public) saved, \(failedCount, privacy: .public) failed"
-        )
-    }
-
-    /// The first VM a quit save-suspends on a session not in `handled`, and
-    /// that session.
-    private func nextSessionToSave(excluding handled: Set<UUID>) -> (VMInstance, UUID)? {
-        for instance in viewModel.instances {
-            guard let sessionID = Self.sessionToSave(of: instance), !handled.contains(sessionID)
-            else { continue }
-            return (instance, sessionID)
-        }
+        Self.logger.log(.notice, "Termination save complete: \(savedCount, privacy: .public) saved")
         return nil
     }
 
-    /// The session a quit save-suspends of `instance`
-    /// (``VMLifecycle/QuitStanding/savesSession(_:)``), or `nil`.
-    private static func sessionToSave(of instance: VMInstance) -> UUID? {
-        guard case .savesSession(let sessionID) = instance.lifecycle.quit else { return nil }
-        return sessionID
-    }
-
-    /// Save-suspends one VM for termination, force-stopping it when the save
-    /// fails and left a guest still live, so a half-live VM can't outlive the
-    /// process.
-    ///
-    /// A save that fails leaves the guest live unless its session ended
-    /// meanwhile, so the termination is asked for only where a Force Stop is
-    /// admitted.
-    ///
-    /// - Returns: `true` when the state was saved.
-    private func saveForTermination(_ instance: VMInstance) async -> Bool {
-        do {
-            try await viewModel.saveForTermination(instance)
-            return true
-        } catch {
-            Self.logger.log(
-                .error,
-                "Failed to save '\(instance.name, privacy: .public)' during termination: \(error.localizedDescription, privacy: .public)"
-            )
-            guard instance.activity.decide(.sessionAction(.forceStop), posture: .commit) == .admit
-            else { return false }
-            do {
-                try await viewModel.tryForceStop(instance)
-            } catch {
-                Self.logger.log(
-                    .error,
-                    "Failed to force-stop '\(instance.name, privacy: .public)' during termination: \(error.localizedDescription, privacy: .public)"
-                )
-            }
-            return false
+    /// The first VM whose session a quit save-suspends
+    /// (``VMLifecycle/QuitStanding/savesSession(_:)``).
+    private func nextVMToSave() -> VMInstance? {
+        viewModel.instances.first {
+            if case .savesSession = $0.lifecycle.quit { true } else { false }
         }
     }
 

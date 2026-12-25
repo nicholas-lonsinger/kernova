@@ -36,6 +36,10 @@ package struct FailedAction: Sendable {
 
 @MainActor
 extension FailedAction {
+    // MARK: - Application
+
+    nonisolated static let quit = Self("Quit Kernova")
+
     // MARK: - Lifecycle
 
     /// A start of `instance`, named by the operation its start control

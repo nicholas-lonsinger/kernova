@@ -328,7 +328,7 @@ package final class VMIntentGateway {
     /// has to run over, and a quit racing it would take the process down with
     /// nothing to suspend.
     func quit() async throws {
-        try await perform(.quit, on: nil) { try await self.commands.quit() }
+        try await perform(.quit, on: nil) { _ = try await self.commands.quit() }
     }
 
     // MARK: - Snapshots

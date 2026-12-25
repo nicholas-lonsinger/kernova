@@ -134,7 +134,8 @@ public struct VMCommandRequest: Codable, Sendable, Hashable {
         case deleteNetwork(network: String)
 
         /// Quits Kernova the way the status item's Quit does, save-suspending
-        /// running and paused VMs on the way out.
+        /// running and paused VMs on the way out. Answered once they are saved,
+        /// and with a failure, Kernova still running, when one can't be.
         case quit
 
         /// Which verb this is.

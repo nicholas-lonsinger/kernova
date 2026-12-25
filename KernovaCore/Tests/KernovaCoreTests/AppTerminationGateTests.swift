@@ -1,4 +1,5 @@
 import Foundation
+import KernovaCommandModel
 import KernovaTestSupport
 import Testing
 
@@ -23,11 +24,16 @@ struct AppTerminationGateTests {
 
     /// Records the GUI close a downgraded quit asks the residency cluster for.
     @MainActor
-    private final class SoftQuitSpy: SoftQuitHosting {
+    private final class SoftQuitSpy: QuitHosting {
         private(set) var closeCount = 0
+        private(set) var calledOffCount = 0
 
         func closeGUIForSoftQuit() {
             closeCount += 1
+        }
+
+        func surfaceCalledOffQuit() {
+            calledOffCount += 1
         }
     }
 
@@ -40,8 +46,12 @@ struct AppTerminationGateTests {
         var refuses = false
         /// The `terminate:` calls that reached AppKit.
         private(set) var terminateCount = 0
-        private(set) var replyCount = 0
+        /// Each answer to a deferred reply, in order.
+        private(set) var replies: [Bool] = []
+        var replyCount: Int { replies.count }
         weak var controller: AppTerminationController?
+        /// Whether a `terminate:` is made from inside a `false` reply.
+        var terminatesWhenCalledOff = false
 
         func terminate() {
             guard let controller, controller.admitsTerminateCall() else { return }
@@ -50,23 +60,25 @@ struct AppTerminationGateTests {
             _ = controller.handleTerminationRequest()
         }
 
-        func replyToTermination() {
-            replyCount += 1
+        func reply(_ shouldTerminate: Bool) {
+            replies.append(shouldTerminate)
+            if !shouldTerminate, terminatesWhenCalledOff { terminate() }
             replied.notify()
         }
 
-        func waitForReply() async throws {
-            try await replied.wait { replyCount > 0 }
+        func waitForReply(count: Int = 1) async throws {
+            try await replied.wait { replyCount >= count }
         }
     }
 
     /// A controller over `appKit`, with *Continue running in the menu bar* on,
     /// and whose pending quit was delivered by `quitEvent`.
     private func makeController(
-        residency: any SoftQuitHosting = SoftQuitSpy(),
-        quitEvent: AppTerminationController.QuitEvent? = nil
+        residency: any QuitHosting = SoftQuitSpy(),
+        quitEvent: AppTerminationController.QuitEvent? = nil,
+        virtualization: MockVirtualizationService = MockVirtualizationService()
     ) -> (AppTerminationController, VMLibraryViewModel, AppKitFake) {
-        let viewModel = makeLibraryViewModel(preferences: preferences)
+        let viewModel = makeLibraryViewModel(preferences: preferences, virtualizationService: virtualization)
         viewModel.preferences.keepInMenuBarOnQuit = true
         let appKit = AppKitFake()
         let controller = AppTerminationController(
@@ -76,7 +88,7 @@ struct AppTerminationGateTests {
             // `osascript`'s quit.
             senderProbe: .init(isProcessAlive: { _ in true }, bundleID: { _ in nil }),
             terminate: { appKit.terminate() },
-            replyToTermination: { appKit.replyToTermination() })
+            replyToTermination: { appKit.reply($0) })
         appKit.controller = controller
         return (controller, viewModel, appKit)
     }
@@ -118,7 +130,7 @@ struct AppTerminationGateTests {
         #expect(appKit.replyCount == 0)
 
         appKit.refuses = false
-        #expect(try await requestFullQuit(controller) == .accepted)
+        #expect(try await requestFullQuit(controller) != .refused)
         try await appKit.waitForReply()
         #expect(live.lifecycle == .suspended)
         #expect(appKit.replyCount == 1)
@@ -139,8 +151,8 @@ struct AppTerminationGateTests {
         }
         try await gate.waitUntilEntered()
 
-        #expect(try await requestFullQuit(controller) == .accepted)
-        #expect(try await requestFullQuit(controller) == .accepted)
+        #expect(try await requestFullQuit(controller) != .refused)
+        #expect(try await requestFullQuit(controller) != .refused)
         #expect(appKit.terminateCount == 1)
 
         gate.release()
@@ -163,7 +175,7 @@ struct AppTerminationGateTests {
         }
         try await gate.waitUntilEntered()
 
-        #expect(try await requestFullQuit(controller) == .accepted)
+        #expect(try await requestFullQuit(controller) != .refused)
         // A ⌘Q, a logout, or a TCC revocation landing during the pass:
         // deferred rather than vetoed, because a `.cancel` reaches loginwindow
         // as a refusal to shut down.
@@ -180,6 +192,73 @@ struct AppTerminationGateTests {
         #expect(controller.admitsTerminateCall())
     }
 
+    @Test("A save that fails calls the quit off, and the next quit saves every VM")
+    func failedSaveCallsTheQuitOff() async throws {
+        let virtualization = MockVirtualizationService()
+        let session = MockSnapshotSession(guestState: .running)
+        await session.setSaveError(VirtualizationError.noVirtualMachine)
+        virtualization.saveSession = session
+        let residency = SoftQuitSpy()
+        let (controller, viewModel, appKit) = makeController(
+            residency: residency, virtualization: virtualization)
+        let presenter = MockVMLibraryPresenting()
+        viewModel.presenter = presenter
+        let failing = admitPeer(named: "Failing", to: viewModel)
+        let failingSession = UUID()
+        failing.activity.placeForTesting(.running(sessionID: failingSession))
+        let other = admitPeer(named: "Other", to: viewModel)
+        let otherSession = UUID()
+        other.activity.placeForTesting(.running(sessionID: otherSession))
+        let gate = GatedStep()
+        let arrival = viewModel.library.beginGatedArrival(named: "Arriving", gate: gate)
+        try await gate.waitUntilEntered()
+
+        #expect(try await requestFullQuit(controller) != .refused)
+        try await appKit.waitForReply()
+        try await drainMainQueue()
+        #expect(appKit.replies == [false])
+        #expect(failing.liveSessionID == failingSession)
+        #expect(failing.lifecycle.guestIsExecuting)
+        #expect(other.liveSessionID == otherSession)
+        #expect(other.lifecycle.guestIsExecuting)
+        #expect(virtualization.saveCallCount == 1)
+        #expect(virtualization.forceStopCallCount == 0)
+        #expect(viewModel.arrivals.map(\.id) == [arrival.id])
+        #expect(!viewModel.library.isTerminating)
+        #expect(presenter.errorTitles == ["Couldn\u{2019}t Quit Kernova"])
+        #expect(presenter.errors.first?.contains("\u{201C}Failing\u{201D}") == true)
+        #expect(residency.calledOffCount == 1)
+        try #require(appKit.replies == [false])
+
+        virtualization.saveSession = nil
+        try await waitForChange { viewModel.library.termination == .notBegun }
+        #expect(try await requestFullQuit(controller) != .refused)
+        try await appKit.waitForReply(count: 2)
+        #expect(appKit.replies == [false, true])
+        #expect(failing.status == .suspended)
+        #expect(other.status == .suspended)
+
+        gate.release()
+        try await arrival.settle()
+    }
+
+    @Test("A terminate: made while the quit is being called off never reaches AppKit")
+    func terminateDuringTheCallOffIsTurnedBack() async throws {
+        let virtualization = MockVirtualizationService()
+        let session = MockSnapshotSession(guestState: .running)
+        await session.setSaveError(VirtualizationError.noVirtualMachine)
+        virtualization.saveSession = session
+        let (controller, viewModel, appKit) = makeController(virtualization: virtualization)
+        appKit.terminatesWhenCalledOff = true
+        let failing = admitPeer(named: "Failing", to: viewModel)
+        failing.activity.placeForTesting(.running(sessionID: UUID()))
+
+        #expect(try await requestFullQuit(controller) != .refused)
+        try await appKit.waitForReply()
+        try await drainMainQueue()
+        #expect(appKit.terminateCount == 1)
+    }
+
     // MARK: - What a Quit Waits Out
 
     @Test("A quit waits out a snapshot trash")
@@ -194,7 +273,7 @@ struct AppTerminationGateTests {
         }
         try await gate.waitUntilEntered()
 
-        #expect(try await requestFullQuit(controller) == .accepted)
+        #expect(try await requestFullQuit(controller) != .refused)
         try await drainMainQueue()
         #expect(viewModel.library.isTerminating)
         #expect(appKit.replyCount == 0)
@@ -219,7 +298,7 @@ struct AppTerminationGateTests {
         let live = admitPeer(named: "Live", to: viewModel)
         live.activity.placeForTesting(.running(sessionID: UUID()))
 
-        #expect(try await requestFullQuit(controller) == .accepted)
+        #expect(try await requestFullQuit(controller) != .refused)
         try await waitForChange { live.lifecycle == .suspended }
         #expect(stuck.lifecycle.operation?.kind == .saving)
         #expect(appKit.replyCount == 0)

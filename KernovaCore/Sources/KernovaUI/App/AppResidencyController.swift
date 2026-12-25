@@ -28,6 +28,10 @@ protocol AppLaunchHosting: AnyObject {
     /// Asks for the app to be terminated, bypassing the keep-in-menu-bar
     /// downgrade.
     func requestFullQuit()
+    /// Asks for the same termination on the app's own account, dropped unless
+    /// `isDue` still holds when AppKit is asked
+    /// (``AppTerminationController/requestQuit(while:)``).
+    func requestQuit(while isDue: @escaping @MainActor () -> Bool)
 }
 
 /// The one owner of what the process *is* when no window is on screen: the
@@ -398,11 +402,13 @@ final class AppResidencyController: WindowResidencyHosting {
     /// ordered front.
     private func presentSummonedInterface(showing target: SummonTarget, arrival: Arrival) {
         setActivationPolicy(.regular)
+        summonsNotYetShown += 1
         // Defer the show to the next runloop tick so the menu bar has refreshed
         // (the .accessory→.regular menu-bar quirk, FB7743313).
         Task { @MainActor in
             if arrival == .summoned { self.leaveHiddenState() }
             self.putOnScreen(target)
+            self.summonsNotYetShown -= 1
             // After the order-front: WindowServer denies an activation request
             // from an app presenting no window (`CPS: … presents 0 windows …
             // Denying the request`, #1377's macOS 27 probe).
@@ -534,14 +540,19 @@ final class AppResidencyController: WindowResidencyHosting {
 
     // MARK: - Window Reconcile
 
+    /// The summons whose window is not on screen yet: a summon shows its
+    /// window a runloop tick after it is asked for
+    /// (``presentSummonedInterface(showing:arrival:)``).
+    private var summonsNotYetShown = 0
+
     /// Whether any user-facing Kernova window is currently on screen, counting a
-    /// miniaturized one as present.
+    /// miniaturized one as present, and one a summon is about to show.
     ///
     /// The Dock icon (`.regular`) must be present iff this is `true` — except
     /// while the app is hidden, where every window reads `false` and the
     /// reconcile leaves the policy the app already had (``AppResidencyPolicy/ResidencyOutcome/waitForUnhide``).
     private var hasVisibleUserWindow: Bool {
-        windows.hasUserWindow
+        windows.hasUserWindow || summonsNotYetShown > 0
     }
 
     /// Whether closing `window` can change what `hasVisibleUserWindow` returns,
@@ -549,10 +560,7 @@ final class AppResidencyController: WindowResidencyHosting {
     ///
     /// Every window `hasVisibleUserWindow` counts is titled, so a borderless
     /// close (a dismissing status-item menu, a tooltip) never changes the
-    /// answer — and must not run the reconcile: the status menu dismisses
-    /// *before* its action fires, so its close otherwise lands a reconcile
-    /// between the summon's `.regular` morph and the deferred window show,
-    /// flipping the app back to `.accessory` mid-summon.
+    /// answer.
     static func windowCloseAffectsActivationPolicy(_ window: NSWindow) -> Bool {
         window.styleMask.contains(.titled)
     }
@@ -566,12 +574,7 @@ final class AppResidencyController: WindowResidencyHosting {
     /// hidden app's windows legible again, so a partial close can never strand
     /// the policy.
     func syncActivationPolicy() {
-        switch AppResidencyPolicy.residencyOutcome(
-            hasVisibleUserWindow: hasVisibleUserWindow,
-            isHidden: focus.isHidden,
-            keepInMenuBar: viewModel.preferences.keepInMenuBarOnQuit,
-            hasUninterruptibleWork: viewModel.hasUninterruptibleWork
-        ) {
+        switch residencyOutcome {
         case .showDockIcon:
             setActivationPolicy(.regular)
         case .goHeadless:
@@ -580,8 +583,17 @@ final class AppResidencyController: WindowResidencyHosting {
             break
         case .quit:
             Self.logger.log(.notice, "Last window closed with the app set to quit — terminating")
-            host?.requestFullQuit()
+            host?.requestQuit { [weak self] in self?.residencyOutcome == .quit }
         }
+    }
+
+    /// What the app's windows, as they are now, make of its residency.
+    private var residencyOutcome: AppResidencyPolicy.ResidencyOutcome {
+        AppResidencyPolicy.residencyOutcome(
+            hasVisibleUserWindow: hasVisibleUserWindow,
+            isHidden: focus.isHidden,
+            keepInMenuBar: viewModel.preferences.keepInMenuBarOnQuit,
+            hasUninterruptibleWork: viewModel.hasUninterruptibleWork)
     }
 
     /// Runs the decision a hide deferred: every window a hidden app has reports
@@ -623,8 +635,11 @@ final class AppResidencyController: WindowResidencyHosting {
     }
 }
 
-// MARK: - SoftQuitHosting
+// MARK: - QuitHosting
 
-/// Where a downgraded quit lands: ``closeGUIForSoftQuit()`` is the whole
-/// conformance.
-extension AppResidencyController: SoftQuitHosting {}
+extension AppResidencyController: QuitHosting {
+    func surfaceCalledOffQuit() {
+        prepareForExternalSurface()
+        presentSummonedInterface()
+    }
+}

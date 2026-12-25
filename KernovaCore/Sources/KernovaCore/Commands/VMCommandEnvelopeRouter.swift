@@ -242,7 +242,7 @@ package struct VMCommandEnvelopeRouter {
                     selector, assignments: assignments, consent: consent))
 
         case .quit:
-            try await commands.quit()
+            try await commands.quit().value()
             return .ok
         }
     }

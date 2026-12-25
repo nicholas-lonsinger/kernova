@@ -91,9 +91,8 @@ struct CLIExitCodeTests {
 
     @Test("A quit is a success even when the app hangs up instead of answering")
     func quitTreatsEndOfStreamAsSuccess() {
-        // The app encodes `ok` before it starts going down, but the process it
-        // was asked to leave is leaving: a closed connection is the quit
-        // happening, not a failure.
+        // The process asked to leave is leaving: a connection closed before
+        // the app's `ok` arrives is the quit happening, not a failure.
         #expect(throws: Never.self) { try KernovaCommand.Quit.outcome(for: nil) }
         #expect(throws: Never.self) {
             try KernovaCommand.Quit.outcome(for: VMCommandResponse(result: .ok))

@@ -497,7 +497,7 @@ struct VMLibraryViewModelTests {
         #expect(instance.configuration.removableMedia == nil)
     }
 
-    // MARK: - saveForTermination / tryForceStop
+    // MARK: - saveForTermination
 
     @Test("Once the termination has begun, its own suspend is admitted and a user's is refused")
     func terminationSuspendIsItsOwn() async throws {
@@ -509,7 +509,7 @@ struct VMLibraryViewModelTests {
             instance.peers = viewModel.library
         }
 
-        viewModel.beginTermination()
+        viewModel.beginTermination(relaunches: false)
 
         await #expect(throws: CommandError.terminating) {
             try await viewModel.commandsLeavingEditsOpen.suspend(.id(user.id))

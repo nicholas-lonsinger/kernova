@@ -362,6 +362,10 @@ extension AppDelegate: AppLaunchHosting {
     func requestFullQuit() {
         Task { await termination.requestFullQuit() }
     }
+
+    func requestQuit(while isDue: @escaping @MainActor () -> Bool) {
+        termination.requestQuit(while: isDue)
+    }
 }
 
 // MARK: - Display Boot Geometry

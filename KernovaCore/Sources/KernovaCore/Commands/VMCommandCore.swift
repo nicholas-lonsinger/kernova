@@ -825,7 +825,8 @@ package final class VMCommandCore {
 
     /// Hands a failure of `action` that no command call is waiting on to
     /// ``onFailure`` — except a refusal the app's own termination raised,
-    /// which nobody is told about: the app is on its way out.
+    /// which is only logged, even where a failed save then calls the quit
+    /// off.
     func report(_ failure: CommandError, failing action: FailedAction, on instance: VMInstance?) {
         guard failure != .terminating else {
             logger.log(
