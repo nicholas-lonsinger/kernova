@@ -9,9 +9,11 @@ import KernovaCommandModel
 /// flag alone is not the question — turning sharing on over a flag already set
 /// grants the guest the same continuous read of this Mac's clipboard that an
 /// explicit passthrough enable does. The configuration verb asks this of every
-/// write of either flag, and both live in the host state, which no snapshot
-/// holds and a copy brings in with passthrough off
-/// (``VMHostState/arriveAsCopy()``), so no surface can grant it silently.
+/// write of either flag, and the commit holds it: a write that starts
+/// passthrough in `host-state.json` lands only under the grant consent gives
+/// (``VMEditClasses/clipboardPassthroughGrant``). Both flags live in the host
+/// state, which no snapshot holds and an import or a clone brings in with
+/// passthrough off (``VMHostState/arriveAsCopy()``).
 ///
 /// Headless: it holds the prompt's words but presents nothing — the pane raises
 /// an alert with them, and a wire client receives them as a

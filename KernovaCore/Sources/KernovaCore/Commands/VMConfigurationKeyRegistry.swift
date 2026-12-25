@@ -135,6 +135,9 @@ package struct VMConfigurationKey: Sendable {
     /// Whether the key means anything for a guest of each OS at all. A key
     /// that does not apply is left out of a whole-VM read and refused when named.
     private let appliesToGuest: @Sendable (VMGuestOS) -> Bool
+    /// The edit classes a write of this key holds beyond its gate's, for the
+    /// consent its caller gave.
+    private let classesGranted: @Sendable (Consent) -> VMEditClasses
     let field: Field
 
     /// A key over the VM's configuration, taken under `gate`, whose value is
@@ -158,6 +161,7 @@ package struct VMConfigurationKey: Sendable {
         kind = codec.kind
         self.gate = gate
         self.appliesToGuest = applies
+        classesGranted = { _ in [] }
         field = .configuration(
             ConfigurationField(
                 read: { codec.text(read($0)) },
@@ -174,6 +178,9 @@ package struct VMConfigurationKey: Sendable {
     /// refusal would leave the configuration landed without it. So an
     /// assignment that leaves the value where it is is refused wherever the
     /// gate is, an operation holding the VM among them.
+    ///
+    /// `classesGranted` names what the caller's consent lets a write of this
+    /// key move beyond its gate's classes.
     init<Value>(
         name: String,
         summary: String,
@@ -186,13 +193,15 @@ package struct VMConfigurationKey: Sendable {
             -> (inout VMHostState) -> Void,
         refusalOnResult: @escaping @Sendable (VMHostState, VMConfigurationWriteContext) -> String? = {
             _, _ in nil
-        }
+        },
+        classesGranted: @escaping @Sendable (Consent) -> VMEditClasses = { _ in [] }
     ) {
         self.name = name
         self.summary = summary
         kind = codec.kind
         self.gate = gate
         self.appliesToGuest = applies
+        self.classesGranted = classesGranted
         field = .hostState(
             HostStateField(
                 read: { codec.text(readHostState($0)) },
@@ -285,15 +294,16 @@ package struct VMConfigurationKey: Sendable {
                 }))
     }
 
-    /// What a write of `value` touches — the edit classes the permit for it is
-    /// minted for, read off ``capability(writing:)``.
-    func editClasses(writing value: String) -> VMEditClasses {
+    /// What a write of `value` under `consent` touches — the edit classes the
+    /// permit for it is minted for: those of ``capability(writing:)``, and
+    /// what `consent` grants this key.
+    func editClasses(writing value: String, consent: Consent) -> VMEditClasses {
         let capability = capability(writing: value)
         guard let classes = capability.editClasses else {
             assertionFailure("The gate capability \(capability) names no edit class")
             return .all
         }
-        return classes
+        return classes.union(classesGranted(consent))
     }
 
     /// The capability a write of `value` has to pass.
@@ -711,7 +721,8 @@ package enum VMConfigurationKeyRegistry {
         summary: "Share the clipboard with the guest: true or false.",
         codec: .boolean,
         readHostState: \.clipboardSharingEnabled,
-        changeHostState: { enabled, _ in { $0.clipboardSharingEnabled = enabled } })
+        changeHostState: { enabled, _ in { $0.clipboardSharingEnabled = enabled } },
+        classesGranted: clipboardPassthroughGrant)
 
     package static let clipboardPassthrough = VMConfigurationKey(
         name: "clipboard.passthrough",
@@ -726,7 +737,15 @@ package enum VMConfigurationKeyRegistry {
             return
                 "Automatic clipboard passthrough rides on clipboard sharing, which is off. "
                 + "Set clipboard.sharing=true as well."
-        })
+        },
+        classesGranted: clipboardPassthroughGrant)
+
+    /// What the consent to automatic clipboard passthrough grants a write of
+    /// either clipboard flag: the class that starts it
+    /// (``VMEditClasses/clipboardPassthroughGrant``).
+    private static let clipboardPassthroughGrant: @Sendable (Consent) -> VMEditClasses = {
+        $0.covers(.enableClipboardPassthrough) ? .clipboardPassthroughGrant : []
+    }
 
     package static let dropFiles = VMConfigurationKey(
         name: "dropFiles",

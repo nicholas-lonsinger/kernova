@@ -167,8 +167,8 @@ extension VMHostState {
         .field("displayPreference", \.displayPreference, .hostPresentation),
         .field("lastFullscreenDisplayID", \.lastFullscreenDisplayID, .hostPresentation),
         .field("agentInstallNudgeDismissed", \.agentInstallNudgeDismissed, .liveKeys),
-        .field("clipboardSharingEnabled", \.clipboardSharingEnabled, .liveKeys),
-        .field("clipboardPassthroughEnabled", \.clipboardPassthroughEnabled, .liveKeys),
+        .clipboardFlag(clipboardFlagNames.sharing, \.clipboardSharingEnabled),
+        .clipboardFlag(clipboardFlagNames.passthrough, \.clipboardPassthroughEnabled),
         .field("dropFilesEnabled", \.dropFilesEnabled, .liveKeys),
         .field("serialSocketRelayEnabled", \.serialSocketRelayEnabled, .liveKeys),
         .field("systemKeyForwarding", \.systemKeyForwarding, .liveKeys),
@@ -179,6 +179,37 @@ extension VMHostState {
         // activity settling a session's end.
         .field("hasUnsettledSession", \.hasUnsettledSession, .sessionSettlement),
     ])
+}
+
+extension VMHostState {
+    /// The names ``fieldClasses`` gives the two clipboard flags.
+    fileprivate static let clipboardFlagNames = (
+        sharing: "clipboardSharingEnabled", passthrough: "clipboardPassthroughEnabled"
+    )
+}
+
+extension VMStateFieldClasses<VMHostState>.Field {
+    /// One of the two clipboard flags: a move that leaves passthrough running
+    /// where the file had it not (``ClipboardPassthroughConsent``) is written
+    /// only under the grant the user's consent gives, whichever flag moved.
+    fileprivate static func clipboardFlag(
+        _ name: String, _ keyPath: KeyPath<VMHostState, Bool> & Sendable
+    ) -> Self {
+        Self(name: name, keyPath: keyPath) { old, new in
+            guard old[keyPath: keyPath] != new[keyPath: keyPath] else { return nil }
+            return ClipboardPassthroughConsent.isNewlyEffective(from: old, to: new)
+                ? .clipboardPassthroughGrant : .liveKeys
+        }
+    }
+}
+
+extension VMStateFieldRefusal {
+    /// Whether the write was refused for starting clipboard passthrough
+    /// without the grant, and nothing else.
+    var isUngrantedClipboardPassthrough: Bool {
+        let flags = VMHostState.clipboardFlagNames
+        return Set(fields).isSubset(of: [flags.sharing, flags.passthrough])
+    }
 }
 
 extension VMSnapshotManifest {

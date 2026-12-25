@@ -88,7 +88,7 @@ extension VMCommandCore {
     /// every shutdown returns the VM to.
     ///
     /// A gate that refuses names every assignment it refused. Each gate names
-    /// an edit class (``VMConfigurationKey/editClasses(writing:)``); the
+    /// an edit class (``VMConfigurationKey/editClasses(writing:consent:)``); the
     /// write holds a permit for the classes of the named keys the VM takes, and
     /// an assignment that moves a field those classes may not write
     /// (``VMStateFieldClasses``) is refused.
@@ -171,28 +171,34 @@ extension VMCommandCore {
                 capabilities.accepts($0.key.capability(writing: $0.value), on: instance)
             }
         let classes = (hostStateEdits + admittedConfigurationEdits).reduce(into: VMEditClasses()) {
-            $0.formUnion($1.key.editClasses(writing: $1.value))
+            $0.formUnion($1.key.editClasses(writing: $1.value, consent: consent))
         }
         let admittedKeys = Set(admittedConfigurationEdits.map(\.key.name))
 
         var moved: [VMConfigurationKey] = []
         try edit(classes, on: instance, verb: .setConfiguration) { permit in
-            try requireSaved(
-                library.updateSettings(
-                    permit,
-                    configuration: { config in
-                        moved = try apply(
-                            configurationWrites, to: &config, on: instance, within: permit.authority,
-                            admittedKeys: admittedKeys, context: context)
-                    },
-                    hostState: { hostState in
-                        for change in hostStateChanges {
-                            let before = change.field.read(hostState)
-                            change.change(&hostState)
-                            if change.field.read(hostState) != before { moved.append(change.key) }
-                        }
-                    }),
-                of: instance, verb: .setConfiguration)
+            let written = try library.updateSettings(
+                permit,
+                configuration: { config in
+                    moved = try apply(
+                        configurationWrites, to: &config, on: instance, within: permit.authority,
+                        admittedKeys: admittedKeys, context: context)
+                },
+                hostState: { hostState in
+                    for change in hostStateChanges {
+                        let before = change.field.read(hostState)
+                        change.change(&hostState)
+                        if change.field.read(hostState) != before { moved.append(change.key) }
+                    }
+                })
+            // `host-state.json` held a clipboard flag this copy had not read,
+            // so the write starts passthrough there where the check above
+            // judged it not to; the commit refused it for want of the grant.
+            if case .refused(.outsidePermit(let refused)) = written, refused.isUngrantedClipboardPassthrough {
+                throw CommandError.confirmationRequired(
+                    ClipboardPassthroughConsent.prompt(vmName: instance.name))
+            }
+            try requireSaved(written, of: instance, verb: .setConfiguration)
         }
         if !moved.isEmpty {
             logger.log(
@@ -332,12 +338,15 @@ extension VMCommandCore {
     }
 
     /// Refuses a change that turns automatic clipboard passthrough on — the
-    /// host state becoming `candidate` — without the user's consent.
+    /// host state becoming `candidate` — without the user's consent, before
+    /// either file is written.
     ///
     /// The gate itself is ``ClipboardPassthroughConsent``, so a sharing enable
     /// over a passthrough flag already set confirms exactly as a passthrough
     /// enable does. A caller supplies the consent as a parameter; the settings
-    /// pane gathers it in an alert.
+    /// pane gathers it in an alert. What holds the rule is the commit: a write
+    /// that starts passthrough in `host-state.json` lands only under the grant
+    /// that consent gives (``VMEditClasses/clipboardPassthroughGrant``).
     private func requireClipboardPassthroughConsent(
         on instance: VMInstance, becoming candidate: VMHostState, consent: Consent
     ) throws {
