@@ -411,10 +411,10 @@ package final class AppTerminationController {
         }
     }
 
-    /// The single "truly terminate the resident app" path: asks AppKit to
-    /// terminate, bypassing the keep-in-menu-bar downgrade, and answers once
-    /// AppKit has taken the quit or turned it away. A command verb, an intent,
-    /// an observation-driven reconcile and a menu action all come this way.
+    /// The "truly terminate the resident app" path someone asked for: asks
+    /// AppKit to terminate, bypassing the keep-in-menu-bar downgrade, and
+    /// answers once AppKit has taken the quit or turned it away. A command
+    /// verb, an intent and a menu action all come this way.
     ///
     /// An accepted quit answers before anything is saved. One asked for while a
     /// termination is already under way gets that termination's outcome.
@@ -422,22 +422,46 @@ package final class AppTerminationController {
     package func requestFullQuit() async -> FullQuitAnswer {
         Self.logger.log(.notice, "User-requested full quit")
         let answer: FullQuitAnswer = await withCheckedContinuation { continuation in
-            let quit = FullQuit { continuation.resume(returning: $0) }
-            // A run-loop block, never a main-actor job: `terminate:` runs the
-            // run loop until a deferred reply comes (Apple's `terminate(_:)`
-            // documentation), and a run loop nested inside a main-queue job
-            // drains no other main-queue job, the save pass's among them.
-            RunLoop.main.perform(inModes: [.common]) {
-                MainActor.assumeIsolated {
-                    Self.$fullQuit.withValue(quit) { self.terminate() }
-                    quit(.refused)
+            callTerminate(for: FullQuit { continuation.resume(returning: $0) })
+        }
+        if answer == .refused { Self.logRefusedQuit() }
+        return answer
+    }
+
+    /// The full quit a state of the app asks for, not a person: the last
+    /// window closing with *Continue running in the menu bar* off.
+    ///
+    /// `isDue` is read in the job that calls `terminate:`, so a request that
+    /// waited its turn is dropped once that state has gone — as it has when a
+    /// quit was called off meanwhile and the library is back up for its alert.
+    package func requestQuit(while isDue: @escaping @MainActor () -> Bool) {
+        let quit = FullQuit { answer in
+            if answer == .refused { Self.logRefusedQuit() }
+        }
+        callTerminate(for: quit, while: isDue)
+    }
+
+    /// Calls `terminate:` for `quit` while `isDue` holds, answering `.refused`
+    /// when the gate was never asked.
+    private func callTerminate(for quit: FullQuit, while isDue: @escaping @MainActor () -> Bool = { true }) {
+        // A run-loop block, never a main-actor job: `terminate:` runs the
+        // run loop until a deferred reply comes (Apple's `terminate(_:)`
+        // documentation), and a run loop nested inside a main-queue job
+        // drains no other main-queue job, the save pass's among them.
+        RunLoop.main.perform(inModes: [.common]) {
+            MainActor.assumeIsolated {
+                guard isDue() else {
+                    Self.logger.log(.notice, "A quit asked for by the app's state is no longer due — dropped")
+                    return
                 }
+                Self.$fullQuit.withValue(quit) { self.terminate() }
+                quit(.refused)
             }
         }
-        if answer == .refused {
-            Self.logger.log(.error, "macOS refused the quit without asking Kernova; nothing changed")
-        }
-        return answer
+    }
+
+    private static func logRefusedQuit() {
+        logger.log(.error, "macOS refused the quit without asking Kernova; nothing changed")
     }
 
     // MARK: - Save Pass
