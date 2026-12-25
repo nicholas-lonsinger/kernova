@@ -3,14 +3,15 @@ import KernovaCore
 import UniformTypeIdentifiers
 
 extension NSOpenPanel {
-    /// Presents a pre-configured disk image browser and returns the selected URLs.
-    ///
-    /// Returns an empty array if the user cancels.
+    /// Presents a pre-configured disk image browser as a sheet on `window`,
+    /// handing `completion` the selected URLs unless the user cancels.
     @MainActor
     static func browseDiskImages(
+        on window: NSWindow,
         message: String,
-        allowsMultipleSelection: Bool = false
-    ) -> [URL] {
+        allowsMultipleSelection: Bool = false,
+        completion: @escaping @MainActor ([URL]) -> Void
+    ) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
@@ -19,8 +20,10 @@ extension NSOpenPanel {
         panel.message = message
         panel.prompt = "Attach"
 
-        guard panel.runModal() == .OK else { return [] }
-        return panel.urls
+        panel.beginSheet(on: window) { response in
+            guard response == .OK else { return }
+            completion(panel.urls)
+        }
     }
 }
 

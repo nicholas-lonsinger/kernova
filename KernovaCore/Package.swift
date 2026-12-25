@@ -82,7 +82,6 @@ let package = Package(
                 .product(name: "KernovaAgentHost", package: "KernovaKit"),
                 .product(name: "KernovaCommandModel", package: "KernovaKit"),
                 .product(name: "KernovaAppKitShared", package: "KernovaKit"),
-                .product(name: "KernovaAppRegistry", package: "KernovaKit"),
                 .product(name: "KernovaLogging", package: "KernovaKit"),
             ],
             swiftSettings: sharedSwiftSettings

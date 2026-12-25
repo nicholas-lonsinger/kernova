@@ -112,7 +112,7 @@ struct VMCommandEnvelopeRouterTests {
         let harness = makeHarness()
         let ended = VMOutcome()
         ended.resolve(.failure(CommandError.operationFailed(verb: .quit, message: "Not suspended.")))
-        harness.wired.core.requestQuit = { .accepted(ended) }
+        harness.wired.core.requestQuit = { ended }
 
         let response = try await harness.transport.send(.quit)
 

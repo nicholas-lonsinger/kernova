@@ -17,7 +17,7 @@ protocol WindowResidencyHosting: AnyObject {
 }
 
 /// The launch-cluster seam a residency needs but cannot own: the auto-start
-/// pass, the first library read, and the true quit.
+/// pass, the first library read, and a quit.
 @MainActor
 protocol AppLaunchHosting: AnyObject {
     /// Arms the pass that brings up the VMs marked to start automatically, once
@@ -25,13 +25,8 @@ protocol AppLaunchHosting: AnyObject {
     func armAutoStartPass()
     /// Awaits the app's first library read.
     func awaitLibraryReady() async
-    /// Asks for the app to be terminated, bypassing the keep-in-menu-bar
-    /// downgrade.
-    func requestFullQuit()
-    /// Asks for the same termination on the app's own account, dropped unless
-    /// `isDue` still holds when AppKit is asked
-    /// (``AppTerminationController/requestQuit(while:)``).
-    func requestQuit(while isDue: @escaping @MainActor () -> Bool)
+    /// Takes a quit to its owner (``AppTerminationController/quit(_:)``).
+    func quit(_ request: QuitRequest)
 }
 
 /// The one owner of what the process *is* when no window is on screen: the
@@ -235,7 +230,7 @@ final class AppResidencyController: WindowResidencyHosting {
             viewModel: viewModel,
             heldAlerts: heldAlerts,
             onOpen: { [weak self] entryID in self?.summonStatusItemTarget(for: entryID) },
-            onQuit: { [weak self] in self?.host?.requestFullQuit() }
+            onQuit: { [weak self] in self?.host?.quit(.fullQuit) }
         )
     }
 
@@ -514,7 +509,7 @@ final class AppResidencyController: WindowResidencyHosting {
     ///
     /// `.accessory` is asserted rather than reconciled: this path has just
     /// closed every window and is only reached with *Continue running in the
-    /// menu bar* on (``AppTerminationController/handleTerminationRequest()``), so it knows
+    /// menu bar* on (``AppTerminationController``), so it knows
     /// the answer the reconcile would have to infer — and while the app is
     /// hidden the reconcile infers nothing, which would leave a window-less app
     /// holding a Dock icon that only an unhide could clear.
@@ -582,8 +577,7 @@ final class AppResidencyController: WindowResidencyHosting {
         case .waitForUnhide:
             break
         case .quit:
-            Self.logger.log(.notice, "Last window closed with the app set to quit — terminating")
-            host?.requestQuit { [weak self] in self?.residencyOutcome == .quit }
+            host?.quit(.lastWindowClosed)
         }
     }
 
@@ -638,6 +632,8 @@ final class AppResidencyController: WindowResidencyHosting {
 // MARK: - QuitHosting
 
 extension AppResidencyController: QuitHosting {
+    var isWindowlessAndSetToQuit: Bool { residencyOutcome == .quit }
+
     func surfaceCalledOffQuit() {
         prepareForExternalSurface()
         presentSummonedInterface()

@@ -76,6 +76,9 @@ final class FakeVMEngine: VMEngine {
     /// Runs as a guest begins executing — where a test reads what the
     /// bring-up committed before the guest could write anything.
     var whenGuestExecutes: (@MainActor () -> Void)?
+    /// Thrown by every write of a guest's state once its file is written,
+    /// whichever VM's — where a test must set or clear it without suspending.
+    var saveError: (any Error)?
     /// Parks a pause before the guest is paused.
     var pauseGate: GatedStep?
 

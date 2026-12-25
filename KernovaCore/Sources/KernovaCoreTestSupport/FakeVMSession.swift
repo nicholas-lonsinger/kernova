@@ -148,6 +148,7 @@ actor FakeVMSession: VMSessionOperating {
         await engine?.stateSaved()
         await afterSave?()
         if let saveError { throw saveError }
+        if let error = await engine?.saveError { throw error }
     }
 
     /// The URLs `restoreMachineState(from:)` was handed, in order.

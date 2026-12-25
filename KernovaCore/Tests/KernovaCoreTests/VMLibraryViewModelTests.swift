@@ -515,7 +515,7 @@ struct VMLibraryViewModelTests {
             instance.place(.running(sessionID: UUID()))
         }
 
-        viewModel.beginTermination(relaunches: false)
+        viewModel.library.commitTermination(relaunches: false)
 
         await #expect(throws: CommandError.terminating) {
             try await viewModel.commandsLeavingEditsOpen.suspend(.id(user.id))
