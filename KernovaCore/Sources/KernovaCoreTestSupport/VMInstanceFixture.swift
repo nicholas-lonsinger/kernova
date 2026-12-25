@@ -50,7 +50,7 @@ enum VMInstanceFixture {
             rest: .stopped, preferences: preferences,
             hostPasteboard: hostPasteboard, bundleProducts: bundleProducts,
             agentConnector: agentConnector, stagingRoot: stagingRoot)
-        if lifecycle != .stopped { instance.activity.placeForTesting(lifecycle) }
+        if lifecycle != .stopped { instance.place(lifecycle) }
         return instance
     }
 

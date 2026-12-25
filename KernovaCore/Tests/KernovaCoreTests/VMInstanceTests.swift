@@ -19,7 +19,7 @@ struct VMInstanceTests {
 
         try VMInstanceFixture.writeSaveFile(for: instance)
         for lifecycle: VMLifecycle in [.suspended, .stopped, .stopped.holdingFailure(.start, "x"), .initialBoot] {
-            instance.activity.placeForTesting(lifecycle)
+            instance.place(lifecycle)
             #expect(instance.holdsSuspendedSession, "\(lifecycle)")
             #expect(!instance.activity.admits(.edit(.machineKeys)), "\(lifecycle)")
             #expect(instance.activity.admits(.resume), "\(lifecycle)")
@@ -31,7 +31,7 @@ struct VMInstanceTests {
             .operating(.bringUp(.guestStart(.starting(recovery: false))), from: .stopped),
             .operating(.bringUp(.reverting(snapshotID: UUID(), resumesAfter: false)), from: .stopped),
         ] {
-            instance.activity.placeForTesting(lifecycle)
+            instance.place(lifecycle)
             #expect(!instance.holdsSuspendedSession, "\(lifecycle)")
         }
     }
@@ -56,7 +56,7 @@ struct VMInstanceTests {
 
         // Only that term is lifted: a VM whose state admits no such edit stays
         // refused.
-        instance.activity.placeForTesting(.running(sessionID: UUID()))
+        instance.place(.running(sessionID: UUID()))
         #expect(instance.activity.decide(edit, posture: .commit, after: .deletesSaveFile) != .admit)
     }
 
@@ -114,7 +114,7 @@ struct VMInstanceTests {
             (.operating(.forceStopping, from: live), false, false),
         ]
         for row in rows {
-            instance.activity.placeForTesting(row.lifecycle)
+            instance.place(row.lifecycle)
             instance.networkAttachmentReported(.detached(retrying: row.retrying), on: context)
             let notice = try #require(instance.networkAttachmentNotice, "\(row)")
             #expect(notice.offersReconnect == row.offersReconnect, "\(row)")

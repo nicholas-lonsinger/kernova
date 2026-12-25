@@ -18,7 +18,7 @@ struct VMCommandCoreBundleLinkTests {
 
     @Test("A start of a VM whose disk is a symbolic link is refused, naming the link, and boots nothing")
     func startRefusesALinkedDisk() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let instance = harness.register(name: "Linked")
         try VMInstanceFixture.linkDiskImage(of: instance)
@@ -37,11 +37,11 @@ struct VMCommandCoreBundleLinkTests {
 
     @Test("A resume of a saved state in a bundle holding a symbolic link is refused, keeping the saved state")
     func resumeRefusesALinkedDiskKeepingTheSavedState() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let instance = harness.register(name: "Linked")
         try VMInstanceFixture.writeSaveFile(for: instance)
-        instance.activity.placeForTesting(.suspended)
+        instance.place(.suspended)
         try VMInstanceFixture.linkDiskImage(of: instance)
 
         let error = try await #require(throws: CommandError.self) {

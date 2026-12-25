@@ -22,7 +22,7 @@ struct EphemeralSessionSettlementTests {
 
     @Test("A start marks the session unsettled before the guest starts, from the disks or the slot")
     func startMarksTheSessionFirst() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let (cold, _, _) = try harness.registerWithBaseline(ephemeral: false)
         try await harness.core.start(.id(cold.id), recovery: false, consent: .none)
@@ -67,7 +67,7 @@ struct EphemeralSessionSettlementTests {
         "A session Virtualization stops with an error raises one alert and ends a wait with its message, wherever the VM rests",
         arguments: CrashedVM.allCases)
     func sessionStoppedWithErrorIsToldOnce(vm: CrashedVM) async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let clock = GatedEngineClock()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences, clock: clock)
         let alerts = recordingAlerts(of: harness)
@@ -121,7 +121,7 @@ struct EphemeralSessionSettlementTests {
         "A Restart keeps an Ephemeral VM's session and boots it, however the session it waits on ends",
         arguments: RestartedSessionEnd.allCases)
     func restartKeepsTheSession(end: RestartedSessionEnd) async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.guestIgnoresShutdownRequest = end != .shutdownAsked
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let session = UUID()
@@ -152,7 +152,7 @@ struct EphemeralSessionSettlementTests {
 
     @Test("A Force Restart keeps an Ephemeral VM's session and boots it, as its prompt says, with no revert")
     func forceRestartKeepsTheSession() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let (instance, baseline, _) = try harness.registerWithBaseline(lifecycle: .running(sessionID: UUID()))
         let message = VMCommandCore.forceRestartPrompt(instance).message
@@ -176,7 +176,7 @@ struct EphemeralSessionSettlementTests {
 
     @Test("A start finding an Ephemeral VM's session unsettled reverts it first, then starts on the baseline")
     func startOnAnUnsettledVMRevertsFirst() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let (instance, baseline, _) = try harness.registerWithBaseline(unsettled: true)
 
@@ -190,7 +190,7 @@ struct EphemeralSessionSettlementTests {
 
     @Test("A start whose owed revert fails is refused, booting nothing")
     func failedOwedRevertRefusesTheStart() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.revertToSnapshotError = VMSnapshotError.snapshotMissingSavedState
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let (instance, baseline, _) = try harness.registerWithBaseline(unsettled: true)
@@ -211,7 +211,7 @@ struct EphemeralSessionSettlementTests {
 
     @Test("A start owing the revert, of a VM whose bundle holds a symbolic link, is refused before the revert")
     func linkedStartIsRefusedBeforeTheOwedRevert() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let (instance, _, _) = try harness.registerWithBaseline(unsettled: true)
         try VMInstanceFixture.linkDiskImage(of: instance)
@@ -229,7 +229,7 @@ struct EphemeralSessionSettlementTests {
 
     @Test("A live revert that would resume a VM whose bundle holds a symbolic link is refused before the revert")
     func linkedRevertAndResumeIsRefusedBeforeTheRevert() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let (instance, _, other) = try harness.registerWithBaseline(
             other: .warm, lifecycle: .running(sessionID: UUID()))
@@ -269,7 +269,7 @@ struct EphemeralSessionSettlementTests {
         "A request carrying the guest's files forward waits out a baseline revert in flight, however it started",
         arguments: RevertStart.allCases, Request.allCases)
     func requestWaitsOutARevertInFlight(started: RevertStart, request: Request) async throws {
-        let virtualization = SuspendingMockVirtualizationService()
+        let virtualization = SuspendingFakeVMEngine()
         virtualization.shouldSuspendOnStart = false
         virtualization.shouldSuspendOnRevert = true
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
@@ -343,7 +343,7 @@ struct EphemeralSessionSettlementTests {
 
     @Test("Changing the baseline asks first, and confirmed moves it and reverts nothing now")
     func baselineChangeAsks() throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let (instance, baseline, other) = try harness.registerWithBaseline()
         let change = [VMConfigurationKeyRegistry.ephemeralBaseline.assigning(other.id.uuidString)]

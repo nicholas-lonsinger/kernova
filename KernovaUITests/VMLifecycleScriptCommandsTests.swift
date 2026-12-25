@@ -42,7 +42,7 @@ struct VMLifecycleScriptCommandsTests {
 
     @Test("start passes recovery mode through")
     func startPassesRecoveryMode() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let wired = WiredCommandCore(virtualization: virtualization)
         let alpha = wired.register(name: "Alpha", guestOS: .macOS)
         let command = try makeCommand(
@@ -59,7 +59,7 @@ struct VMLifecycleScriptCommandsTests {
         "stop method anyway asks for its consent where offered, and is refused naming the For everyone install where not"
     )
     func stopStopAnywayRoutes() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let wired = WiredCommandCore(virtualization: virtualization)
         let alpha = wired.register(name: "Alpha", lifecycle: .running(sessionID: UUID()), guestOS: .macOS)
         alpha.beginSessionContextForTesting()
@@ -91,7 +91,7 @@ struct VMLifecycleScriptCommandsTests {
 
     @Test("stop's deadline bounds the wait for the power-off")
     func stopPassesItsDeadline() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.guestIgnoresShutdownRequest = true
         let wired = WiredCommandCore(virtualization: virtualization, clock: TestEngineClock())
         let alpha = wired.register(name: "Alpha", lifecycle: .running(sessionID: UUID()))
@@ -108,7 +108,7 @@ struct VMLifecycleScriptCommandsTests {
 
     @Test("restart passes the deadline through")
     func restartPassesItsDeadline() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.guestIgnoresShutdownRequest = true
         let wired = WiredCommandCore(virtualization: virtualization, clock: TestEngineClock())
         let alpha = wired.register(name: "Alpha", lifecycle: .running(sessionID: UUID()))
@@ -125,7 +125,7 @@ struct VMLifecycleScriptCommandsTests {
 
     @Test("restart with confirmation answers the consent it asks for")
     func restartPassesItsConfirmation() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let preferences = makeTestPreferences()
         preferences.allowsDuplicateMachineIDOverride = true
         let wired = WiredCommandCore(virtualization: virtualization, preferences: preferences)
@@ -156,7 +156,7 @@ struct VMLifecycleScriptCommandsTests {
 
     @Test("pause, resume, suspend and reveal each reach their verb")
     func plainVerbsReachTheCore() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let wired = WiredCommandCore(virtualization: virtualization)
         let alpha = wired.register(name: "Alpha", lifecycle: .running(sessionID: UUID()))
         let gateway = makeGateway(wired)

@@ -23,7 +23,7 @@ struct VMCapabilityCatalogTests {
     }
 
     private func makeHarness(
-        virtualization: any VirtualizationProviding = MockVirtualizationService(),
+        virtualization: FakeVMEngine = FakeVMEngine(),
         usbAccessoryPassthrough: USBAccessoryPassthrough = .unavailable(.needsEntitlement)
     ) -> Harness {
         let storage = MockVMStorageService()

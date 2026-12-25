@@ -19,7 +19,7 @@ struct VMCapabilityAgreementTests {
     private let scratch = TestScratchDirectory(prefix: "VMCapabilityAgreementTests")
 
     private func makeHarness() -> WiredCommandCore {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         // A shutdown request that lands on a held VM changes nothing: the
         // session the operation holds stays, and nothing waits on it.
         virtualization.guestIgnoresShutdownRequest = true
@@ -195,7 +195,7 @@ struct VMCapabilityAgreementTests {
                 if operation.admittedFrom == .rests(.suspended) {
                     try VMInstanceFixture.writeSaveFile(for: instance)
                 }
-                instance.activity.placeForTesting(lifecycle)
+                instance.place(lifecycle)
                 // A verb that joins the placed operation awaits its outcome,
                 // which no body is running to resolve.
                 operation.outcome.resolve(.success(()))

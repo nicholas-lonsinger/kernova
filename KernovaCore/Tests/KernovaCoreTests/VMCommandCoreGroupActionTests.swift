@@ -14,18 +14,17 @@ import Testing
 struct VMCommandCoreGroupActionTests {
     private let preferences = makeTestPreferences()
 
-    private typealias Harness = WiredCommandCore.Scripted<MockVirtualizationService>
+    private typealias Harness = WiredCommandCore
 
     private func makeHarness(
-        virtualization: MockVirtualizationService = MockVirtualizationService(),
+        virtualization: FakeVMEngine = FakeVMEngine(),
         networks: VMNetworkDirectory = VMNetworkDirectory(fileURL: nil),
         organization: VMOrganizationDirectory = VMOrganizationDirectory(fileURL: nil),
         clock: any EngineClock = makePlatformEngineClock()
     ) -> Harness {
-        Harness(
-            WiredCommandCore(
+        WiredCommandCore(
                 virtualization: virtualization, networks: networks, organization: organization,
-                preferences: preferences, clock: clock))
+                preferences: preferences, clock: clock)
     }
 
     @discardableResult
@@ -102,7 +101,7 @@ struct VMCommandCoreGroupActionTests {
         // Past every deadline the moment its wait arms, so a guest still up
         // when its wait begins is one the deadline finds up.
         for ignoresShutdown in [false, true] {
-            let virtualization = MockVirtualizationService()
+            let virtualization = FakeVMEngine()
             virtualization.guestIgnoresShutdownRequest = ignoresShutdown
             let harness = makeHarness(virtualization: virtualization, clock: TestEngineClock())
             let running = makeInstance(in: harness, name: "Running", lifecycle: .running(sessionID: UUID()))
@@ -128,7 +127,7 @@ struct VMCommandCoreGroupActionTests {
 
     @Test("Restart All reports a member whose restart Cancel Restart withdrew as withdrawn, leaving nothing undone")
     func restartAllWithAWithdrawnMember() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.guestIgnoresShutdownRequest = true
         let harness = makeHarness(virtualization: virtualization)
         let running = makeInstance(in: harness, name: "Running", lifecycle: .running(sessionID: UUID()))

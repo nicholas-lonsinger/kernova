@@ -15,20 +15,20 @@ struct VMLibraryViewModelSnapshotTests {
     private struct Harness {
         let viewModel: VMLibraryViewModel
         let storage: MockVMStorageService
-        let virtualization: MockVirtualizationService
+        let virtualization: FakeVMEngine
         let snapshots: MockVMBundleMachineFiles
     }
 
     private func makeHarness() -> Harness {
         let storage = MockVMStorageService()
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let snapshots = MockVMBundleMachineFiles()
         let viewModel = VMLibraryViewModel(
             storageService: storage,
             diskImageService: MockDiskImageService(),
             machineFiles: snapshots,
             virtualizationHost: FakeVirtualizationHost(),
-            virtualizationService: virtualization,
+            virtualizationService: .testing(on: virtualization),
             installService: MockMacOSInstallService(),
             ipswService: MockIPSWService(),
             localImageInspector: MockLocalRestoreImageInspector(),

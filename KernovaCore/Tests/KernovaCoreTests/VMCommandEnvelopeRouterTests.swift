@@ -64,7 +64,7 @@ struct VMCommandEnvelopeRouterTests {
 
     private func makeHarness(
         installService: any MacOSInstallProviding = MockMacOSInstallService(),
-        virtualization: any VirtualizationProviding = MockVirtualizationService(),
+        virtualization: FakeVMEngine = FakeVMEngine(),
         usbAccessoryPassthrough: USBAccessoryPassthrough = .unavailable(.needsEntitlement),
         clock: any EngineClock = makePlatformEngineClock()
     ) -> Harness {
@@ -81,7 +81,7 @@ struct VMCommandEnvelopeRouterTests {
         guestOS: VMGuestOS = .linux, hostState: VMHostState = VMHostState(),
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
-        harness.wired.register(
+        harness.register(
             name: name, lifecycle: lifecycle, guestOS: guestOS, hostState: hostState, mutate: mutate)
     }
 
@@ -112,7 +112,7 @@ struct VMCommandEnvelopeRouterTests {
         let harness = makeHarness()
         let ended = VMOutcome()
         ended.resolve(.failure(CommandError.operationFailed(verb: .quit, message: "Not suspended.")))
-        harness.wired.core.requestQuit = { .accepted(ended) }
+        harness.core.requestQuit = { .accepted(ended) }
 
         let response = try await harness.transport.send(.quit)
 
@@ -152,7 +152,7 @@ struct VMCommandEnvelopeRouterTests {
     func aRenameWithoutANameIsRefused(name: String) async throws {
         let harness = makeHarness()
         let snapshot = VMSnapshot(name: "Baseline", kind: .cold, macAddress: nil)
-        let instance = harness.wired.register(name: "Wired", snapshots: [snapshot])
+        let instance = harness.register(name: "Wired", snapshots: [snapshot])
         func isInvalidArgument(_ response: VMCommandResponse) -> Bool {
             guard case .invalidArgument? = response.failure else { return false }
             return true
@@ -173,7 +173,7 @@ struct VMCommandEnvelopeRouterTests {
 
     @Test("A peer speaking another version of the vocabulary is refused")
     func foreignProtocolVersionIsRefused() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let harness = makeHarness(virtualization: virtualization)
         let instance = makeInstance(in: harness)
         var request = VMCommandRequest(

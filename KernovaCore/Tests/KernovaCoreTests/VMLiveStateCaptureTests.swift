@@ -15,7 +15,7 @@ struct VMLiveStateCaptureTests {
 
     /// Suspends `instance` over `session` inside the save operation the VM
     /// admits.
-    private func suspend(_ instance: VMInstance, over session: MockSnapshotSession) async throws {
+    private func suspend(_ instance: VMInstance, over session: FakeVMSession) async throws {
         try await instance.activity.perform(.saving) { context in
             try await VMLiveStateCapture.suspend(context, session: session)
         }
@@ -39,7 +39,7 @@ struct VMLiveStateCaptureTests {
             settlements.count += 1
             return []
         }
-        let session = MockSnapshotSession(guestState: .running, writesStateFile: true)
+        let session = FakeVMSession(guestState: .running, writesStateFile: true)
         if sessionStoppedWithError {
             // `didStopWithError`'s main-actor hop landing before the save's
             // continuation: the platform reported the save complete first.
@@ -89,14 +89,14 @@ struct VMLiveStateCaptureTests {
         arguments: [
             (.detach, .running), (.detach, .paused), (.pause, .running), (.save, .running), (.save, .paused),
             (.saveAsTheSessionEnds, .running),
-        ] as [(FailingStep, MockSnapshotSession.GuestState)])
-    func failedSuspendKeepsTheGuest(at step: FailingStep, found: MockSnapshotSession.GuestState) async throws {
+        ] as [(FailingStep, FakeVMSession.GuestState)])
+    func failedSuspendKeepsTheGuest(at step: FailingStep, found: FakeVMSession.GuestState) async throws {
         let sessionID = UUID()
         let lifecycle: VMLifecycle =
             found == .paused ? .livePaused(sessionID: sessionID) : .running(sessionID: sessionID)
         let fixture = try await instanceHoldingAccessory(lifecycle, sessionID: sessionID)
         let instance = fixture.instance
-        let session = MockSnapshotSession(guestState: found, writesStateFile: true)
+        let session = FakeVMSession(guestState: found, writesStateFile: true)
         let error = VMSessionError.usbControllerUnavailable
         switch step {
         case .detach:

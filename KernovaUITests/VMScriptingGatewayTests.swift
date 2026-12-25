@@ -262,7 +262,7 @@ struct VMScriptingGatewayTests {
         "Each stop method a script names reaches the core as its way down, for stop and restart alike",
         arguments: ["Stop", "Rstr"])
     func eachStopMethodReachesTheCore(verb: String) async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let wired = WiredCommandCore(virtualization: virtualization)
         let normal = wired.register(name: "Normal", lifecycle: .running(sessionID: UUID()))
         let anyway = wired.register(name: "Anyway", lifecycle: .running(sessionID: UUID()), guestOS: .macOS)

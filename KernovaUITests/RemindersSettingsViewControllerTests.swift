@@ -19,14 +19,14 @@ struct RemindersSettingsViewControllerTests {
     }
 
     private func makeViewModel(
-        virtualization: MockVirtualizationService = MockVirtualizationService()
+        virtualization: FakeVMEngine = FakeVMEngine()
     ) -> VMLibraryViewModel {
         VMLibraryViewModel(
             storageService: MockVMStorageService(),
             diskImageService: MockDiskImageService(),
             machineFiles: VMBundleMachineFiles(fileSystem: MockFileSystem(), platform: FakePlatformFiles()),
             virtualizationHost: VirtualizationHost(),
-            virtualizationService: virtualization,
+            virtualizationService: .testing(on: virtualization),
             installService: MockMacOSInstallService(),
             ipswService: MockIPSWService(),
             localImageInspector: LocalRestoreImageInspector(),

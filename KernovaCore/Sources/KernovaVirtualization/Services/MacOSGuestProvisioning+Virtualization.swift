@@ -20,9 +20,6 @@ extension MacOSGuestProvisioning {
     /// An account Virtualization refuses here starts the guest unprovisioned,
     /// at Setup Assistant: that is the whole of the loss, where refusing the
     /// start would leave the user a VM that will not come up at all.
-    ///
-    /// `nonisolated` so the fresh options object stays in a disconnected region
-    /// the session's `sending` parameter can take.
     nonisolated static func macOSStartOptions(
         bootIntoRecovery: Bool, guestOS: VMGuestOS, provisioning: GuestProvisioningCredentials?
     ) -> VZMacOSVirtualMachineStartOptions? {

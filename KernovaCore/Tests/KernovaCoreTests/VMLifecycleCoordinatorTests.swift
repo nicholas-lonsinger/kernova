@@ -27,13 +27,13 @@ struct VMLifecycleCoordinatorTests {
         downloadsDirectory: URL = makeTestDownloadsDirectory()
     ) -> (
         VMLifecycleCoordinator,
-        MockVirtualizationService,
+        FakeVMEngine,
         MockMacOSInstallService,
         MockIPSWService,
         MockRemovableMediaDeviceService,
         MockDownloadService
     ) {
-        let virtService = MockVirtualizationService()
+        let virtService = FakeVMEngine()
         let installService = MockMacOSInstallService()
         let ipswService = MockIPSWService()
         let removableMediaService = MockRemovableMediaDeviceService()
@@ -50,9 +50,9 @@ struct VMLifecycleCoordinatorTests {
 
     private func makeSuspendingCoordinator() -> (
         VMLifecycleCoordinator,
-        SuspendingMockVirtualizationService
+        SuspendingFakeVMEngine
     ) {
-        let suspendingService = SuspendingMockVirtualizationService()
+        let suspendingService = SuspendingFakeVMEngine()
         let coordinator = makeTestLifecycle(virtualization: suspendingService)
         return (coordinator, suspendingService)
     }
@@ -319,7 +319,7 @@ struct VMLifecycleCoordinatorTests {
             $0.linuxInstallContext = context
             mutate(&$0)
         }
-        instance.activity.placeForTesting(.initialBoot)
+        instance.place(.initialBoot)
         return instance
     }
 

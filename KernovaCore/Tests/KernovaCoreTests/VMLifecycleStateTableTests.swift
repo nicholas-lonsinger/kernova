@@ -192,7 +192,7 @@ struct VMLifecycleStateTableTests {
 
         // A pause, and a disconnect while the guest cannot take a reconcile.
         try await instance.activity.perform(.pausing) { context in
-            try await context.pauseGuest(MockSnapshotSession(guestState: .running))
+            try await context.pauseGuest(FakeVMSession(guestState: .running))
             return .rest(.live, ())
         }
         try await sim.check(Expected(guest: .paused, quit: .savesTheSession, sessionsStarted: 1), "paused")
@@ -202,7 +202,7 @@ struct VMLifecycleStateTableTests {
         // A live capture of the paused guest leaves it paused throughout.
         try await instance.activity.launchedCapture(.live) { capture in
             await VMLiveStateCapture.captureWarm(
-                capture, session: MockSnapshotSession(guestState: .paused),
+                capture, session: FakeVMSession(guestState: .paused),
                 prepare: {
                     try await sim.check(
                         Expected(
@@ -216,7 +216,7 @@ struct VMLifecycleStateTableTests {
 
         // The resume reconciles what the pause dropped.
         try await instance.activity.perform(.resuming) { context in
-            try await context.resumeGuest(MockSnapshotSession(guestState: .paused))
+            try await context.resumeGuest(FakeVMSession(guestState: .paused))
             return .rest(.live, ())
         }
         try await sim.check(Expected(guest: .executing, quit: .savesTheSession, sessionsStarted: 1), "resumed")
@@ -227,13 +227,13 @@ struct VMLifecycleStateTableTests {
         let sessionA = try #require(instance.liveSessionID)
         let sleepPause = VMFollowUp(scope: .session(sessionA), rank: .ordinary, work: .sleepPause) { outcome in
             try instance.activity.launch(.pausing, resolving: outcome) { context in
-                try await context.pauseGuest(MockSnapshotSession(guestState: .running))
+                try await context.pauseGuest(FakeVMSession(guestState: .running))
                 return .rest(.live, ())
             }
         }
         try await instance.activity.launchedCapture(.live) { capture in
             await VMLiveStateCapture.captureWarm(
-                capture, session: MockSnapshotSession(guestState: .running),
+                capture, session: FakeVMSession(guestState: .running),
                 prepare: {
                     try await sim.check(
                         Expected(
@@ -259,10 +259,10 @@ struct VMLifecycleStateTableTests {
 
         // A suspend pauses the guest for its write, and its session then ends.
         try await instance.activity.perform(.resuming) { context in
-            try await context.resumeGuest(MockSnapshotSession(guestState: .paused))
+            try await context.resumeGuest(FakeVMSession(guestState: .paused))
             return .rest(.live, ())
         }
-        let suspendSession = MockSnapshotSession(guestState: .running, writesStateFile: true)
+        let suspendSession = FakeVMSession(guestState: .running, writesStateFile: true)
         await suspendSession.setAfterSave {
             do {
                 try await sim.check(

@@ -26,14 +26,14 @@ struct VMLibraryViewModelTests {
     private func makeViewModel(
         storageService: MockVMStorageService = MockVMStorageService(),
         diskImageService: MockDiskImageService = MockDiskImageService(),
-        virtualizationService: MockVirtualizationService = MockVirtualizationService(),
+        virtualizationService: FakeVMEngine = FakeVMEngine(),
         removableMediaDeviceService: any RemovableMediaAttaching = MockRemovableMediaDeviceService(),
         linuxImageResolveService: MockLinuxImageResolveService = MockLinuxImageResolveService(),
         downloadService: MockDownloadService = MockDownloadService(),
         downloadsDirectory: URL = makeTestDownloadsDirectory(),
         bundleProducts: AppBundleProducts = .testing
     ) -> (
-        VMLibraryViewModel, MockVMStorageService, MockDiskImageService, MockVirtualizationService,
+        VMLibraryViewModel, MockVMStorageService, MockDiskImageService, FakeVMEngine,
         any RemovableMediaAttaching
     ) {
         let vm = VMLibraryViewModel(
@@ -41,7 +41,7 @@ struct VMLibraryViewModelTests {
             diskImageService: diskImageService,
             machineFiles: VMBundleMachineFiles(fileSystem: fileSystem, platform: FakePlatformFiles()),
             virtualizationHost: FakeVirtualizationHost(),
-            virtualizationService: virtualizationService,
+            virtualizationService: .testing(on: virtualizationService),
             installService: MockMacOSInstallService(),
             ipswService: MockIPSWService(),
             localImageInspector: MockLocalRestoreImageInspector(),
@@ -273,10 +273,10 @@ struct VMLibraryViewModelTests {
 
     @Test("start is refused while another VM with the same machine ID is running")
     func startBlockedByRunningMachineIDTwin() async {
-        let virtService = MockVirtualizationService()
+        let virtService = FakeVMEngine()
         let (viewModel, _, _, _, _) = makeViewModel(virtualizationService: virtService)
         let (starting, other) = appendMachineIDPair(to: viewModel)
-        other.activity.placeForTesting(.running(sessionID: UUID()))
+        other.place(.running(sessionID: UUID()))
 
         await viewModel.start(starting)
 
@@ -289,10 +289,10 @@ struct VMLibraryViewModelTests {
 
     @Test("start beside a machine ID twin it could not ask about shows the refusal as an error")
     func startUnaskedShowsTheRefusal() async {
-        let virtService = MockVirtualizationService()
+        let virtService = FakeVMEngine()
         let (viewModel, _, _, _, _) = makeViewModel(virtualizationService: virtService)
         let (starting, other) = appendMachineIDPair(to: viewModel)
-        other.activity.placeForTesting(.running(sessionID: UUID()))
+        other.place(.running(sessionID: UUID()))
         preferences.allowsDuplicateMachineIDOverride = true
         presenter.confirmationAnswer = .unasked
 
@@ -311,10 +311,10 @@ struct VMLibraryViewModelTests {
 
     @Test("Confirming without Don't ask again, or declining, saves nothing")
     func answersWithoutTheCheckboxSaveNothing() async {
-        let virtService = MockVirtualizationService()
+        let virtService = FakeVMEngine()
         let (viewModel, _, _, _, _) = makeViewModel(virtualizationService: virtService)
         let (starting, other) = appendMachineIDPair(to: viewModel)
-        other.activity.placeForTesting(.running(sessionID: UUID()))
+        other.place(.running(sessionID: UUID()))
         preferences.allowsDuplicateMachineIDOverride = true
 
         presenter.confirmationAnswer = .answered(.decline)
@@ -436,7 +436,7 @@ struct VMLibraryViewModelTests {
         "A resume offers the removal however the medium turned out to be unusable",
         arguments: UnusableAttachment.allCases)
     func resumeOffersRemovalForEveryUnusableMedium(way: UnusableAttachment) async throws {
-        let virtService = MockVirtualizationService()
+        let virtService = FakeVMEngine()
         let (viewModel, _, _, _, _) = makeViewModel(virtualizationService: virtService)
         let item = RemovableMediaItem(path: "/tmp/stale.iso", readOnly: true, label: "Stale ISO")
         let instance = viewModel.library.admitFixture(lifecycle: .suspended) { $0.removableMedia = [item] }
@@ -463,7 +463,7 @@ struct VMLibraryViewModelTests {
     /// so its entry is no more recoverable than `Disk.asif`'s.
     @Test("An internal disk the user added is not offered either")
     func internalAdditionalDiskIsNotOffered() async {
-        let virtService = MockVirtualizationService()
+        let virtService = FakeVMEngine()
         let (viewModel, _, _, _, _) = makeViewModel(virtualizationService: virtService)
         let extra = StorageDisk(
             id: UUID(), path: "AdditionalDisks/\(UUID().uuidString).asif", readOnly: false,
@@ -505,7 +505,7 @@ struct VMLibraryViewModelTests {
         let user = viewModel.library.admitFixture(name: "User")
         let quit = viewModel.library.admitFixture(name: "Quit")
         for instance in [user, quit] {
-            instance.activity.placeForTesting(.running(sessionID: UUID()))
+            instance.place(.running(sessionID: UUID()))
             instance.peers = viewModel.library
         }
 
@@ -578,7 +578,7 @@ struct VMLibraryViewModelTests {
             diskImageService: MockDiskImageService(),
             machineFiles: VMBundleMachineFiles(fileSystem: MockFileSystem(), platform: FakePlatformFiles()),
             virtualizationHost: FakeVirtualizationHost(),
-            virtualizationService: MockVirtualizationService(),
+            virtualizationService: .testing(),
             installService: raceInstaller,
             ipswService: MockIPSWService(),
             localImageInspector: MockLocalRestoreImageInspector(),
@@ -601,7 +601,7 @@ struct VMLibraryViewModelTests {
                 source: .localFile, localIPSWPath: "/tmp/foo.ipsw"
             )
         }
-        instance.activity.placeForTesting(.initialBoot)
+        instance.place(.initialBoot)
 
         // Spawn the install + auto-boot pipeline; returns immediately after
         // launching the setup operation.
@@ -681,7 +681,7 @@ struct VMLibraryViewModelTests {
             .operating(.forceStopping, from: live),
             .operating(.copyingOut(.stopped), from: .stopped),
         ] {
-            instance.activity.placeForTesting(lifecycle)
+            instance.place(lifecycle)
             #expect(viewModel.hasUninterruptibleWork, "\(lifecycle)")
         }
         // A quit save-suspends a live session and waits out the rest, so none
@@ -693,7 +693,7 @@ struct VMLibraryViewModelTests {
             .operating(.bringUp(.reverting(snapshotID: UUID(), resumesAfter: false)), from: .stopped),
             .operating(.reconcilingMedia, from: live),
         ] {
-            instance.activity.placeForTesting(lifecycle)
+            instance.place(lifecycle)
             #expect(!viewModel.hasUninterruptibleWork, "\(lifecycle)")
         }
     }
@@ -704,7 +704,7 @@ struct VMLibraryViewModelTests {
         let instance = viewModel.library.admitFixture()
 
         for lifecycle in VMLifecycleFixtures.all {
-            instance.activity.placeForTesting(lifecycle)
+            instance.place(lifecycle)
             let waitsOut = lifecycle.operation?.kind.declaration.quit == .waitOut
             #expect(viewModel.quitMustWaitOut == waitsOut, "\(lifecycle)")
         }
@@ -723,7 +723,7 @@ struct VMLibraryViewModelTests {
             .operating(.removingStorageDisk, from: .stopped),
             .operating(.creatingRemovableMedia, from: live),
         ] {
-            instance.activity.placeForTesting(lifecycle)
+            instance.place(lifecycle)
             #expect(viewModel.quitMustWaitOut, "\(lifecycle)")
         }
         for lifecycle in [
@@ -734,7 +734,7 @@ struct VMLibraryViewModelTests {
             .operating(.forceStopping, from: live),
             live, .suspended, .stopped,
         ] {
-            instance.activity.placeForTesting(lifecycle)
+            instance.place(lifecycle)
             #expect(!viewModel.quitMustWaitOut, "\(lifecycle)")
         }
     }
@@ -843,7 +843,7 @@ struct VMLibraryViewModelTests {
             currentID: later)
         let instance = viewModel.library.registerFixture(
             name: "Original", hostState: sourceHostState, snapshots: manifest)
-        instance.activity.placeForTesting(.stopped)
+        instance.place(.stopped)
 
         // Each listed snapshot's directory, plus a revert's staging directory
         // and a directory no manifest entry names — neither of which is a
@@ -896,7 +896,7 @@ struct VMLibraryViewModelTests {
                 startsAutomaticallyOnLaunch: true, displayPreference: .fullscreen, clipboardSharingEnabled: true,
                 clipboardPassthroughEnabled: true, dropFilesEnabled: false, serialSocketRelayEnabled: true,
                 systemKeyForwarding: .never, agentLogForwardingEnabled: true, tags: tags))
-        instance.activity.placeForTesting(.stopped)
+        instance.place(.stopped)
 
         viewModel.cloneVM(instance, as: .newMachine)
         try await viewModel.awaitArrivals()
@@ -916,7 +916,7 @@ struct VMLibraryViewModelTests {
     func requestForceStop() {
         let (viewModel, _, _, _, _) = makeViewModel()
         let instance = viewModel.library.admitFixture()
-        instance.activity.placeForTesting(.running(sessionID: UUID()))
+        instance.place(.running(sessionID: UUID()))
 
         viewModel.requestForceStop(instance)
 
@@ -984,7 +984,7 @@ struct VMLibraryViewModelTests {
         oldItem.notes = "from the Ubuntu mirror"
         let instance = viewModel.library.admitFixture { $0.removableMedia = [oldItem] }
         let sessionID = UUID()
-        instance.activity.placeForTesting(.running(sessionID: sessionID))
+        instance.place(.running(sessionID: sessionID))
         instance.beginSessionContextForTesting()
         instance.recordAttachedMedia(
             RemovableMediaDeviceInfo(id: id, path: "/tmp/old.iso", readOnly: true), for: sessionID)

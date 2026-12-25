@@ -2,21 +2,21 @@ import Foundation
 import KernovaCommandModel
 import KernovaTestSupport
 import Testing
-import Virtualization
 
 @testable import KernovaCore
 @testable import KernovaCoreTestSupport
-@testable import KernovaVirtualization
-@testable import KernovaVirtualizationTestSupport
 
 @Suite("VirtualizationService Tests", .caseScoped)
 @MainActor
 struct VirtualizationServiceTests {
-    private let service = VirtualizationService(
-        vmnetNetworks: VmnetNetworkService.scripted(), vmnetAttachments: MockVmnetAttachments().maker,
-        bridgedInterfaces: MockBridgedInterfaceProvider(), entitlements: .unentitled, guestAgents: .testing,
-        isProtectedDataAvailable: { true })
+    private let engine: FakeVMEngine
+    private let service: VirtualizationService
     private let scratch = TestScratchDirectory(prefix: "VirtualizationServiceTests")
+
+    init() {
+        engine = FakeVMEngine()
+        service = .testing(on: engine)
+    }
 
     // MARK: - A bundle that moves under an operation
 
@@ -44,7 +44,7 @@ struct VirtualizationServiceTests {
         let (instance, moved) = try vmWithMovedBundle(lifecycle: .suspended)
         let original = instance.bundleLayout
         let movedLayout = VMBundleLayout(bundleURL: moved)
-        let session = MockSnapshotSession(guestState: .paused)
+        let session = FakeVMSession(guestState: .paused)
         await session.setAfterRestore {
             await MainActor.run { instance.bundle.relocate(to: moved) }
         }
@@ -84,7 +84,7 @@ struct VirtualizationServiceTests {
 
     /// Restores `instance` from its slot over `session` inside the bring-up the
     /// VM admits, through the production restore.
-    private func restore(_ instance: VMInstance, over session: MockSnapshotSession) async throws {
+    private func restore(_ instance: VMInstance, over session: FakeVMSession) async throws {
         try await instance.activity.launchStartGuest(.restoringSavedState) { context in
             context.bringUp.bindSessionForTesting(UUID())
             try await VirtualizationService.restoreSavedState(
@@ -98,7 +98,7 @@ struct VirtualizationServiceTests {
     func refusedSpendKeepsTheGuestFromExecuting() async throws {
         let instance = VMInstanceFixture.make(lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: instance)
-        let session = MockSnapshotSession(guestState: .paused)
+        let session = FakeVMSession(guestState: .paused)
         let unlock = try Self.lockBundleDirectory(of: instance)
         defer { unlock() }
 
@@ -118,7 +118,7 @@ struct VirtualizationServiceTests {
         let bundleURL = instance.bundleURL
         let moved = bundleURL.deletingLastPathComponent()
             .appendingPathComponent("Moved-\(UUID().uuidString).kernova", isDirectory: true)
-        let session = MockSnapshotSession(guestState: .paused)
+        let session = FakeVMSession(guestState: .paused)
         // Once VZ has loaded the slot, with no rescan to follow the move.
         await session.setAfterRestore {
             try? FileManager.default.moveItem(at: bundleURL, to: moved)
@@ -142,7 +142,7 @@ struct VirtualizationServiceTests {
     func refusedSpentSlotRemovalStillRestsStopped() async throws {
         let instance = VMInstanceFixture.make(lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: instance)
-        let session = MockSnapshotSession(guestState: .paused)
+        let session = FakeVMSession(guestState: .paused)
         let unlock = UnlockBox()
         defer { unlock.run() }
         await session.setBeforeResume {
@@ -174,7 +174,7 @@ struct VirtualizationServiceTests {
     func refusedRestoreLeavesTheMarkerAndSlot() async throws {
         let instance = VMInstanceFixture.make(lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: instance)
-        let session = MockSnapshotSession(guestState: .paused)
+        let session = FakeVMSession(guestState: .paused)
         await session.setRestoreError(Probe())
 
         await #expect(throws: (any Error).self) { try await restore(instance, over: session) }
@@ -188,7 +188,7 @@ struct VirtualizationServiceTests {
     func failedResumeRetractsTheMark() async throws {
         let instance = VMInstanceFixture.make(lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: instance)
-        let session = MockSnapshotSession(guestState: .paused)
+        let session = FakeVMSession(guestState: .paused)
         await session.setResumeError(Probe())
 
         await #expect(throws: (any Error).self) { try await restore(instance, over: session) }
@@ -234,9 +234,7 @@ struct VirtualizationServiceTests {
             bundleURL: AppBundleProducts.testing.bundleURL, hostVersion: "1.0", buildNumber: "1",
             guestAgents: .linux(agent: agent, disk: cache))
         let service = VirtualizationService(
-            vmnetNetworks: VmnetNetworkService.scripted(), vmnetAttachments: MockVmnetAttachments().maker,
-            bridgedInterfaces: MockBridgedInterfaceProvider(), entitlements: .unentitled,
-            guestAgents: products.guestAgents, isProtectedDataAvailable: { true })
+            engine: FakeVMEngine(), guestAgents: products.guestAgents, isProtectedDataAvailable: { true })
         return (service, products, cache)
     }
 
@@ -255,11 +253,7 @@ struct VirtualizationServiceTests {
         try Data("the saved copy".utf8).write(to: copy)
         try Data("a later build's disk".utf8).write(to: cache.url)
 
-        // The bring-up's copy step leaves the saved copy alone; the build then
-        // stops at the bundle's missing main disk.
-        await #expect(throws: ConfigurationBuilderError.self) {
-            try await start(instance, .restoringSavedState, on: service)
-        }
+        try await start(instance, .restoringSavedState, on: service)
 
         #expect(try Data(contentsOf: copy) == Data("the saved copy".utf8))
         #expect(instance.configuration.removableMedia?.map(\.path) == [path])
@@ -277,7 +271,7 @@ struct VirtualizationServiceTests {
     /// operation the VM admits.
     @discardableResult
     private func captureWarm(
-        _ instance: VMInstance, snapshot: VMSnapshotCaptureRequest, session: MockSnapshotSession
+        _ instance: VMInstance, snapshot: VMSnapshotCaptureRequest, session: FakeVMSession
     ) async throws -> VMSnapshot {
         try await instance.activity.launchedCapture(.live) { context in
             try await VirtualizationService.captureWarmSnapshot(
@@ -291,7 +285,7 @@ struct VirtualizationServiceTests {
         let store = MockVMBundleMachineFiles()
         let instance = VMInstanceFixture.make(
             lifecycle: .running(sessionID: sessionID), bundleFactory: VMBundle.Factory(machineFiles: store))
-        let session = MockSnapshotSession(guestState: .running)
+        let session = FakeVMSession(guestState: .running)
         let snapshot = VMSnapshotCaptureRequest(name: "Before the update")
         let whileCapturing = SessionEndRecord()
         // `didStopWithError` lands while the disks copy, exactly as a guest
@@ -341,7 +335,7 @@ struct VirtualizationServiceTests {
 
         let captured = try await captureWarm(
             instance, snapshot: VMSnapshotCaptureRequest(name: "With the disk"),
-            session: MockSnapshotSession(guestState: .running))
+            session: FakeVMSession(guestState: .running))
 
         #expect(store.capturedPaths[captured.id]?.contains(VMBundleLayout.guestAgentDiskRelativePath) == true)
         let snapshotFile = VMBundleFiles(url: instance.bundleURL, access: instance.bundle.fileAccessForTesting)
@@ -621,9 +615,8 @@ struct VirtualizationServiceTests {
             ),
             (
                 "raw VZ validation",
-                NSError(
-                    domain: VZError.errorDomain,
-                    code: VZError.Code.invalidVirtualMachineConfiguration.rawValue)
+                // `VZError.Code.invalidVirtualMachineConfiguration`.
+                NSError(domain: "VZErrorDomain", code: 2)
             ),
             ("restore", VirtualizationError.restoreFailed(underlying: NSError(domain: "t", code: 1))),
         ]

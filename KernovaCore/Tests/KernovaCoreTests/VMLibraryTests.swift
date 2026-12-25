@@ -20,7 +20,7 @@ struct VMLibraryTests {
 
     private func makeLibrary(
         storageService: MockVMStorageService = MockVMStorageService(),
-        virtualizationService: MockVirtualizationService = MockVirtualizationService(),
+        virtualizationService: FakeVMEngine = FakeVMEngine(),
         removableMediaDeviceService: any RemovableMediaAttaching = MockRemovableMediaDeviceService(),
         linuxImageResolveService: MockLinuxImageResolveService = MockLinuxImageResolveService(),
         downloadService: MockDownloadService = MockDownloadService(),
@@ -28,7 +28,7 @@ struct VMLibraryTests {
         vmnetNetworks: VmnetNetworkService = .scripted(),
         arpTable: ScriptedARPTable = ScriptedARPTable(),
         appActivation: HostNotification = HostNotifications.isolated().appDidBecomeActive
-    ) -> (VMLibrary, MockVMStorageService, MockVirtualizationService, any RemovableMediaAttaching) {
+    ) -> (VMLibrary, MockVMStorageService, FakeVMEngine, any RemovableMediaAttaching) {
         let library = makeWiredLibrary(
             storage: storageService,
             machineFiles: VMBundleMachineFiles(fileSystem: fileSystem, platform: FakePlatformFiles()),

@@ -154,11 +154,11 @@ package actor VMSession: VMSessionOperating {
     // MARK: - Lifecycle
 
     // swiffery:ignore:parameters execution - a capability: its type admits the caller
-    /// Starts the guest, which `execution` admits only once its session is
-    /// marked unsettled.
-    func start(
-        options: sending VZVirtualMachineStartOptions?, execution: borrowing VMGuestExecution
-    ) async throws {
+    /// Starts the guest as `boot` asks, which `execution` admits only once its
+    /// session is marked unsettled.
+    package func start(_ boot: VMGuestBoot, _ execution: borrowing VMGuestExecution) async throws {
+        let options = MacOSGuestProvisioning.macOSStartOptions(
+            bootIntoRecovery: boot.recovery, guestOS: boot.guestOS, provisioning: boot.provisioning)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             if let options {
                 vm.start(options: options) { error in

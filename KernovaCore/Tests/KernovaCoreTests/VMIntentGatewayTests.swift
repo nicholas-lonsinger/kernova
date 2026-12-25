@@ -36,7 +36,7 @@ struct VMIntentGatewayTests {
     /// would leave Force Stop permanently unreachable for a hung guest.
     @Test("Force-stopping a running VM confirms, alternative or not")
     func consentRetriesAForceStopThatOffersShutDown() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let harness = WiredCommandCore(virtualization: virtualization)
         let vm = harness.register(name: "Hung", lifecycle: .running(sessionID: UUID()))
         let gateway = makeGateway(over: harness)
@@ -61,7 +61,7 @@ struct VMIntentGatewayTests {
     /// takes — would capture a guest mid-shutdown.
     @Test("A stop's Give Up After reaches the core as the wait for power-off")
     func stopPassesItsDeadline() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.guestIgnoresShutdownRequest = true
         let clock = GatedEngineClock()
         let harness = WiredCommandCore(virtualization: virtualization, clock: clock)

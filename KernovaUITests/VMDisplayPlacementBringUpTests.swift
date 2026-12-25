@@ -31,7 +31,7 @@ struct VMDisplayPlacementBringUpTests {
         "A display entering fullscreen while its VM starts records it without an alert",
         arguments: [VMDisplayPreference.popOut, .fullscreen])
     func enteringFullscreenDuringStartRaisesNoAlert(preference: VMDisplayPreference) async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let gate = GatedStep()
         virtualization.startGate = gate
         let viewModel = makeLibraryViewModel(

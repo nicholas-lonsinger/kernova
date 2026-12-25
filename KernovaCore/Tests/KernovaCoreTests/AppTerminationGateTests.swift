@@ -76,9 +76,9 @@ struct AppTerminationGateTests {
     private func makeController(
         residency: any QuitHosting = SoftQuitSpy(),
         quitEvent: AppTerminationController.QuitEvent? = nil,
-        virtualization: MockVirtualizationService = MockVirtualizationService()
+        virtualization: FakeVMEngine = FakeVMEngine()
     ) -> (AppTerminationController, VMLibraryViewModel, AppKitFake) {
-        let viewModel = makeLibraryViewModel(preferences: preferences, virtualizationService: virtualization)
+        let viewModel = makeLibraryViewModel(preferences: preferences, virtualization: virtualization)
         viewModel.preferences.keepInMenuBarOnQuit = true
         let appKit = AppKitFake()
         let controller = AppTerminationController(
@@ -112,7 +112,7 @@ struct AppTerminationGateTests {
     func refusedQuitChangesNothing() async throws {
         let (controller, viewModel, appKit) = makeController()
         let live = admitPeer(named: "Live", to: viewModel)
-        live.activity.placeForTesting(.running(sessionID: UUID()))
+        live.place(.running(sessionID: UUID()))
         let running = live.lifecycle
         let gate = GatedStep()
         let arrival = viewModel.library.beginGatedArrival(named: "Arriving", gate: gate)
@@ -143,7 +143,7 @@ struct AppTerminationGateTests {
     func secondFullQuitJoinsTheFirst() async throws {
         let (controller, viewModel, appKit) = makeController()
         let stuck = admitPeer(named: "Stuck", to: viewModel)
-        stuck.activity.placeForTesting(.running(sessionID: UUID()))
+        stuck.place(.running(sessionID: UUID()))
         let gate = GatedStep()
         let save = try stuck.activity.launch(.saving) { _ in
             try await gate.pass()
@@ -167,7 +167,7 @@ struct AppTerminationGateTests {
         let softQuit = SoftQuitSpy()
         let (controller, viewModel, appKit) = makeController(residency: softQuit)
         let stuck = admitPeer(named: "Stuck", to: viewModel)
-        stuck.activity.placeForTesting(.running(sessionID: UUID()))
+        stuck.place(.running(sessionID: UUID()))
         let gate = GatedStep()
         let save = try stuck.activity.launch(.saving) { _ in
             try await gate.pass()
@@ -194,8 +194,8 @@ struct AppTerminationGateTests {
 
     @Test("A save that fails calls the quit off, and the next quit saves every VM")
     func failedSaveCallsTheQuitOff() async throws {
-        let virtualization = MockVirtualizationService()
-        let session = MockSnapshotSession(guestState: .running)
+        let virtualization = FakeVMEngine()
+        let session = FakeVMSession(guestState: .running)
         await session.setSaveError(VirtualizationError.noVirtualMachine)
         virtualization.saveSession = session
         let residency = SoftQuitSpy()
@@ -205,10 +205,10 @@ struct AppTerminationGateTests {
         viewModel.presenter = presenter
         let failing = admitPeer(named: "Failing", to: viewModel)
         let failingSession = UUID()
-        failing.activity.placeForTesting(.running(sessionID: failingSession))
+        failing.place(.running(sessionID: failingSession))
         let other = admitPeer(named: "Other", to: viewModel)
         let otherSession = UUID()
-        other.activity.placeForTesting(.running(sessionID: otherSession))
+        other.place(.running(sessionID: otherSession))
         let gate = GatedStep()
         let arrival = viewModel.library.beginGatedArrival(named: "Arriving", gate: gate)
         try await gate.waitUntilEntered()
@@ -244,14 +244,14 @@ struct AppTerminationGateTests {
 
     @Test("A terminate: made while the quit is being called off never reaches AppKit")
     func terminateDuringTheCallOffIsTurnedBack() async throws {
-        let virtualization = MockVirtualizationService()
-        let session = MockSnapshotSession(guestState: .running)
+        let virtualization = FakeVMEngine()
+        let session = FakeVMSession(guestState: .running)
         await session.setSaveError(VirtualizationError.noVirtualMachine)
         virtualization.saveSession = session
         let (controller, viewModel, appKit) = makeController(virtualization: virtualization)
         appKit.terminatesWhenCalledOff = true
         let failing = admitPeer(named: "Failing", to: viewModel)
-        failing.activity.placeForTesting(.running(sessionID: UUID()))
+        failing.place(.running(sessionID: UUID()))
 
         #expect(try await requestFullQuit(controller) != .refused)
         try await appKit.waitForReply()
@@ -265,7 +265,7 @@ struct AppTerminationGateTests {
     func quitWaitsOutASnapshotTrash() async throws {
         let (controller, viewModel, appKit) = makeController()
         let instance = admitPeer(named: "Trashing", to: viewModel)
-        instance.activity.placeForTesting(.stopped)
+        instance.place(.stopped)
         let gate = GatedStep()
         let trash = try instance.activity.launch(.deletingSnapshot) { _ in
             try await gate.pass()
@@ -288,7 +288,7 @@ struct AppTerminationGateTests {
     func quitSavesOtherVMsBeforeWaiting() async throws {
         let (controller, viewModel, appKit) = makeController()
         let stuck = admitPeer(named: "Stuck", to: viewModel)
-        stuck.activity.placeForTesting(.running(sessionID: UUID()))
+        stuck.place(.running(sessionID: UUID()))
         let gate = GatedStep()
         let save = try stuck.activity.launch(.saving) { _ in
             try await gate.pass()
@@ -296,7 +296,7 @@ struct AppTerminationGateTests {
         }
         try await gate.waitUntilEntered()
         let live = admitPeer(named: "Live", to: viewModel)
-        live.activity.placeForTesting(.running(sessionID: UUID()))
+        live.place(.running(sessionID: UUID()))
 
         #expect(try await requestFullQuit(controller) != .refused)
         try await waitForChange { live.lifecycle == .suspended }

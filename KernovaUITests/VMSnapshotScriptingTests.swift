@@ -90,7 +90,7 @@ struct VMSnapshotScriptingTests {
         "make answers the snapshot it took by a reference revert to lands on, which fails once it is deleted",
         arguments: MakeForm.allCases)
     func aTakenSnapshotIsTheReferenceItsVerbsLandOn(form: MakeForm) async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let wired = WiredCommandCore(virtualization: virtualization)
         let earlier = VMSnapshot(name: "Earlier", kind: .cold, macAddress: nil)
         let alpha = register(in: wired, name: "Alpha", snapshots: [earlier])
@@ -124,7 +124,7 @@ struct VMSnapshotScriptingTests {
 
     @Test("revert to and delete refuse without with confirmation, naming it, then land on the snapshot named with it")
     func revertAndDeleteTakeTheirConsent() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let wired = WiredCommandCore(virtualization: virtualization)
         let clean = VMSnapshot(name: "Clean", kind: .cold, macAddress: nil)
         let dirty = VMSnapshot(name: "Dirty", kind: .cold, macAddress: nil)
@@ -165,7 +165,7 @@ struct VMSnapshotScriptingTests {
 
     @Test("A snapshot reference lands on its own VM where another VM lists a snapshot under the same identifier")
     func aSnapshotReferenceNamesItsOwnVM() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let wired = WiredCommandCore(virtualization: virtualization)
         // A clone carries its source's snapshot identifiers.
         let baseline = VMSnapshot(name: "Baseline", kind: .cold, macAddress: nil)

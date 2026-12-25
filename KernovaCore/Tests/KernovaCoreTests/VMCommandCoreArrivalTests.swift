@@ -17,12 +17,11 @@ struct VMCommandCoreArrivalTests {
     private let storage = MockVMStorageService()
     private let scratch = TestScratchDirectory(prefix: "ArrivalTests")
 
-    private typealias Harness = WiredCommandCore.Scripted<MockVirtualizationService>
+    private typealias Harness = WiredCommandCore
 
     private func makeHarness() -> Harness {
-        Harness(
-            WiredCommandCore(
-                virtualization: MockVirtualizationService(), storage: storage, preferences: preferences))
+        WiredCommandCore(
+                virtualization: FakeVMEngine(), storage: storage, preferences: preferences)
     }
 
     private func makeSource(in harness: Harness) -> VMInstance {
@@ -229,7 +228,7 @@ struct VMCommandCoreArrivalTests {
         let harness = makeHarness()
         let sessionID = UUID()
         let source = register(.running(sessionID: sessionID), in: harness)
-        let session = MockSnapshotSession(guestState: .running, writesStateFile: true)
+        let session = FakeVMSession(guestState: .running, writesStateFile: true)
         harness.virtualization.liveCopySession = session
         let hold = DispatchSemaphore(value: 0)
         storage.setCloneHold(hold)

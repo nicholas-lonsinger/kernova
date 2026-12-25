@@ -16,40 +16,38 @@ struct VMCommandCoreTests {
     private let preferences = makeTestPreferences()
     private let scratch = TestScratchDirectory(prefix: "VMCommandCoreTests")
 
-    private typealias Harness = WiredCommandCore.Scripted<MockVirtualizationService>
+    private typealias Harness = WiredCommandCore
     /// A core whose virtualization service holds one operation suspended, so a
     /// test can look at the world while a VZ call is still in flight.
-    private typealias SuspendingHarness = WiredCommandCore.Scripted<SuspendingMockVirtualizationService>
+    private typealias SuspendingHarness = WiredCommandCore
 
     private func makeHarness(
-        virtualization: MockVirtualizationService = MockVirtualizationService(),
+        virtualization: FakeVMEngine = FakeVMEngine(),
         diskImages: MockDiskImageService = MockDiskImageService(),
         install: any MacOSInstallProviding = MockMacOSInstallService(),
         host: FakeVirtualizationHost = FakeVirtualizationHost(),
         clock: any EngineClock = makePlatformEngineClock()
     ) -> Harness {
-        Harness(
-            WiredCommandCore(
+        WiredCommandCore(
                 virtualization: virtualization, installService: install, diskImages: diskImages,
-                preferences: preferences, virtualizationHost: host, clock: clock))
+                preferences: preferences, virtualizationHost: host, clock: clock)
     }
 
     private func makeSuspendingHarness(
         clock: any EngineClock = makePlatformEngineClock()
     ) -> SuspendingHarness {
-        SuspendingHarness(
-            WiredCommandCore(
-                virtualization: SuspendingMockVirtualizationService(), preferences: preferences, clock: clock))
+        WiredCommandCore(
+                virtualization: SuspendingFakeVMEngine(), preferences: preferences, clock: clock)
     }
 
     @discardableResult
-    private func makeInstance<Virtualization>(
-        in harness: WiredCommandCore.Scripted<Virtualization>, name: String = "Core VM",
+    private func makeInstance(
+        in harness: WiredCommandCore, name: String = "Core VM",
         lifecycle: VMLifecycle = .stopped, guestOS: VMGuestOS = .linux,
         snapshots: [VMSnapshot] = [], hostState: VMHostState = VMHostState(),
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
-        harness.wired.register(
+        harness.register(
             name: name, lifecycle: lifecycle, guestOS: guestOS, snapshots: snapshots,
             hostState: hostState, mutate: mutate)
     }
@@ -90,7 +88,7 @@ struct VMCommandCoreTests {
             recovery.activate()
             // The network went, and recovery's attempts with it.
             device.detach()
-            instance.activity.placeForTesting(lifecycle)
+            instance.place(lifecycle)
 
             let ending: Ending
             do {
@@ -798,7 +796,7 @@ struct VMCommandCoreTests {
 
     @Test("Two restarts owed to one shutdown bring the guest up once, and both succeed")
     func twoRestartsShareOneBoot() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.guestIgnoresShutdownRequest = true
         let clock = GatedEngineClock()
         let harness = makeHarness(virtualization: virtualization, clock: clock)
@@ -863,7 +861,7 @@ struct VMCommandCoreTests {
     private func makeCancelRestartFixture(
         _ state: CancelRestartState, ephemeral: Bool = false
     ) async throws -> CancelRestartFixture {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.guestIgnoresShutdownRequest = true
         virtualization.forceStopCompletes = false
         let harness = makeHarness(virtualization: virtualization)
@@ -1056,7 +1054,7 @@ struct VMCommandCoreTests {
 
     @Test("A pause landing mid-wait is not the power-off a stop is waiting for")
     func stopIsNotSettledByAPauseWhileItWaits() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.guestIgnoresShutdownRequest = true
         let clock = GatedEngineClock()
         let harness = makeHarness(virtualization: virtualization, clock: clock)
@@ -1089,7 +1087,7 @@ struct VMCommandCoreTests {
 
     @Test("A Force Stop's deadline expires on a process that hasn't ended; every refusal meanwhile says how to end it")
     func forceStopDeadlineCarriesTheProcessEnd() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.forceStopCompletes = false
         let harness = makeHarness(virtualization: virtualization, clock: TestEngineClock())
         let session = UUID()

@@ -38,7 +38,7 @@ struct VMCommandSocketListenerTests {
     }
 
     private func makeHarness(authorization: PeerAuthorization) throws -> Harness {
-        let wired = WiredCommandCore(virtualization: MockVirtualizationService())
+        let wired = WiredCommandCore(virtualization: FakeVMEngine())
         let claim = try makeClaim()
         let listener = VMCommandSocketListener(
             router: VMCommandEnvelopeRouter(commands: wired.core),

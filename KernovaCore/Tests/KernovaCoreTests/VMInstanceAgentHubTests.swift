@@ -130,12 +130,12 @@ struct VMInstanceAgentHubTests {
         if row.entry == .hotResume {
             Self.publishHistories(of: row, to: instance)
             try await instance.activity.perform(.pausing) { context in
-                try await context.pauseGuest(MockSnapshotSession(guestState: .running))
+                try await context.pauseGuest(FakeVMSession(guestState: .running))
                 return .rest(.live, ())
             }
             readings.beforeRunning = instance.agentPresentation?.status.kind
             try await instance.activity.perform(.resuming) { context in
-                try await context.resumeGuest(MockSnapshotSession(guestState: .paused))
+                try await context.resumeGuest(FakeVMSession(guestState: .paused))
                 return .rest(.live, ())
             }
         }

@@ -35,7 +35,7 @@ struct StopAnywayTests {
     }
 
     private struct Fixture {
-        let harness: WiredCommandCore.Scripted<MockVirtualizationService>
+        let harness: WiredCommandCore
         let instance: VMInstance
         let probe: AgentHubProbe
         /// The system service's connection index, where one is connected.
@@ -53,10 +53,9 @@ struct StopAnywayTests {
             [.accepted, .finished(.handedOff)]
         }
     ) async throws -> Fixture {
-        let harness = WiredCommandCore.Scripted<MockVirtualizationService>(
-            WiredCommandCore(virtualization: MockVirtualizationService(), preferences: preferences))
+        let harness = WiredCommandCore(virtualization: FakeVMEngine(), preferences: preferences)
         let probe = AgentHubProbe()
-        let instance = harness.wired.register(
+        let instance = harness.register(
             name: "Anyway", lifecycle: lifecycle ?? .running(sessionID: UUID()), guestOS: agents.guestOS,
             agentConnector: probe)
         instance.beginSessionContextForTesting()

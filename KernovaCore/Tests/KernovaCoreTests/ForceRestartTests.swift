@@ -13,16 +13,16 @@ import Testing
 struct ForceRestartTests {
     private let preferences = makeTestPreferences()
 
-    private typealias Harness = WiredCommandCore.Scripted<MockVirtualizationService>
+    private typealias Harness = WiredCommandCore
 
     private func makeHarness() -> Harness {
-        Harness(WiredCommandCore(virtualization: MockVirtualizationService(), preferences: preferences))
+        WiredCommandCore(virtualization: FakeVMEngine(), preferences: preferences)
     }
 
     @Test("The intent gateway's restart is refused for Force Restart's consent without one, and restarts with one")
     func intentGatewayRoute() async throws {
         let harness = makeHarness()
-        let instance = harness.wired.register(name: "Shortcut", lifecycle: .running(sessionID: UUID()))
+        let instance = harness.register(name: "Shortcut", lifecycle: .running(sessionID: UUID()))
         let gateway = VMIntentGateway(
             commands: harness.core, readiness: LibraryReadiness(awaitReady: {}), index: MockVMEntityIndex(),
             record: makeTestIndexRecord())

@@ -56,7 +56,7 @@ struct VMSnapshotIntentTests {
 
     @Test("Every snapshot verb addresses its VM by identifier and names its snapshot")
     func verbsAddressBothTheVMAndTheSnapshot() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let wired = WiredCommandCore(virtualization: virtualization)
         let target = VMSnapshot(name: "Target", kind: .cold, macAddress: nil)
         let deleted = VMSnapshot(name: "Deleted", kind: .cold, macAddress: nil)
@@ -88,7 +88,7 @@ struct VMSnapshotIntentTests {
 
     @Test("Take Snapshot answers the snapshot it took, which a revert returns the VM to")
     func takenSnapshotIsTheRevertTarget() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let wired = WiredCommandCore(virtualization: virtualization)
         let earlier = VMSnapshot(name: "Earlier", kind: .cold, macAddress: nil)
         let vm = register(in: wired, snapshots: [earlier])
@@ -126,7 +126,7 @@ struct VMSnapshotIntentTests {
 
     @Test("A revert asks once, then re-issues with the consent")
     func revertConsentRetriesTheVerb() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let wired = WiredCommandCore(virtualization: virtualization)
         let listed = VMSnapshot(name: "Clean", kind: .cold, macAddress: nil)
         let vm = register(in: wired, snapshots: [listed])

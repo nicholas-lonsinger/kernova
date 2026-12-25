@@ -241,8 +241,10 @@ struct VMActivityTests {
         let snapshot = VMSnapshot(name: "Kept", macAddress: nil)
         let instance = VMInstanceFixture.make(
             lifecycle: .running(sessionID: session), snapshots: VMSnapshotManifest(snapshots: [snapshot]))
-        let recorder = StopRecordingSession(id: session)
-        instance.beginSessionContextForTesting().session = recorder
+        // The VM process a stop is waiting on, which answers nothing.
+        let engine = FakeVMEngine()
+        engine.forceStopCompletes = false
+        instance.place(.running(sessionID: session), on: engine)
 
         // A revert's teardown: only a bring-up stops its own session.
         let outcome = try instance.activity.launchAnyBringUp(
@@ -251,7 +253,7 @@ struct VMActivityTests {
             try await bringUp.stopSession()
             return .rest(.atRest(.stopped), ())
         }
-        try await recorder.stopped.wait { recorder.stops == 1 }
+        try await engine.forceStopSent.wait { engine.forceStopCallCount == 1 }
         #expect(instance.liveSessionID == session)
 
         let event: VMSessionEvent =
@@ -319,40 +321,6 @@ struct VMActivityTests {
             withExtendedLifetime(library) {}
         }
     }
-}
-
-/// A session that counts the stops sent to it and answers nothing else — the
-/// VM process a stop is waiting on.
-private final class StopRecordingSession: VMSessionOperating, @unchecked Sendable {
-    let id: UUID
-    let hasUSBController = false
-    /// Fires as each stop arrives, after ``stops`` rises.
-    let stopped = AsyncGate()
-    private let lock = NSLock()
-    private var stopCount = 0
-
-    var stops: Int { lock.withLock { stopCount } }
-
-    init(id: UUID) {
-        self.id = id
-    }
-
-    func stop() {
-        lock.withLock { stopCount += 1 }
-        stopped.notify()
-    }
-
-    func requestStop() async throws {}
-    func attachMassStorage(url: URL, readOnly: Bool, uuid: UUID?) async throws -> UUID { UUID() }
-    func makeAgentTransport() -> (any GuestStreamTransport)? { nil }
-    func applyDirectoryShare(_ share: MacOSDirectoryShare, installed: @escaping @Sendable () -> Void) {}
-    func pause(_ grant: borrowing VMGuestPause) async throws {}
-    func pauseIfRunning(_ grant: borrowing VMGuestPause) async throws -> Bool { false }
-    func resumeIfPaused(_ execution: borrowing VMGuestExecution) async throws -> Bool { false }
-    func saveMachineState(to url: URL, _ grant: VMLiveStateCapture.SaveGrant) async throws {}
-    func restoreMachineState(from url: URL) async throws {}
-    func resume(_ execution: borrowing VMGuestExecution) async throws {}
-    func detachUSBDevice(uuid: UUID) async throws {}
 }
 
 /// The ways Virtualization can end a session a Force Stop is waiting on before

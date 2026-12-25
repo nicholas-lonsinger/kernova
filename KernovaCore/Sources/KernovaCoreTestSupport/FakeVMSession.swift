@@ -1,20 +1,35 @@
 import Foundation
+import KernovaAgentHost
+import KernovaCommandModel
 
 @testable import KernovaCore
 
-/// Stands in for a `VMSession`'s guest during a pause, a resume, a suspend or a
-/// snapshot capture, modelling VZ's own `state` rather than the caller's
-/// intent.
+/// Stands in for a `VMSession` and the machine behind it, modelling VZ's own
+/// `state` rather than the caller's intent.
 ///
 /// `pauseIfRunning` and `resumeIfPaused` act on whatever the guest is doing,
-/// as VZ's do.
-actor MockSnapshotSession: VMSnapshotSessionOperating {
+/// as VZ's do. One a ``FakeVMEngine`` made, or placed on a VM, answers by that
+/// engine's script and delivers its events as a `VMSession` does.
+actor FakeVMSession: VMSessionOperating {
     enum GuestState: Sendable {
+        /// A machine just made, which nothing has started or restored.
+        case notStarted
+        /// Loaded from a saved state and not yet resumed.
+        case restored
         case running
         case paused
     }
 
-    /// What the guest is doing, mutated by the calls the capture makes.
+    nonisolated let id: UUID
+    nonisolated let hasUSBController = false
+
+    /// The engine whose script this session answers by, `nil` for one a test
+    /// drives directly.
+    private nonisolated let engine: FakeVMEngine?
+    /// Where the session delivers its events.
+    private nonisolated let events: VMSessionEvents?
+
+    /// What the guest is doing, mutated by the calls made on the session.
     private(set) var guestState: GuestState
     private(set) var calls: [String] = []
 
@@ -27,10 +42,49 @@ actor MockSnapshotSession: VMSnapshotSessionOperating {
     /// finds its session gone at exactly the point a real one would.
     private var afterSave: (@Sendable () async -> Void)?
 
-    init(guestState: GuestState, writesStateFile: Bool = false) {
+    init(
+        id: UUID = UUID(), guestState: GuestState, writesStateFile: Bool = false,
+        engine: FakeVMEngine? = nil, events: VMSessionEvents? = nil
+    ) {
+        self.id = id
         self.guestState = guestState
         self.writesStateFile = writesStateFile
+        self.engine = engine
+        self.events = events
     }
+
+    // MARK: - Start and Stop
+
+    func start(_ boot: VMGuestBoot, _ execution: borrowing VMGuestExecution) async throws {
+        calls.append("start")
+        try await engine?.guestStarting(boot.recovery ? .recoveryBoot : .coldBoot)
+        guestState = .running
+    }
+
+    /// Sent from the main actor, as the service that sends it is.
+    nonisolated func stop() {
+        MainActor.assumeIsolated { engine?.stopSent(to: id, events) }
+    }
+
+    func requestStop() async throws {
+        calls.append("requestStop")
+        try await engine?.stopRequested(of: id, events)
+    }
+
+    // MARK: - Devices
+
+    func attachMassStorage(url: URL, readOnly: Bool, uuid: UUID?) async throws -> UUID {
+        calls.append("attachMassStorage")
+        return uuid ?? UUID()
+    }
+
+    nonisolated func makeAgentTransport() -> (any GuestStreamTransport)? { nil }
+
+    nonisolated func applyDirectoryShare(_ share: MacOSDirectoryShare, installed: @escaping @Sendable () -> Void) {
+        installed()
+    }
+
+    // MARK: - Pause, Save and Restore
 
     func setAfterSave(_ work: @escaping @Sendable () async -> Void) {
         afterSave = work
@@ -38,6 +92,7 @@ actor MockSnapshotSession: VMSnapshotSessionOperating {
 
     func pause(_ grant: borrowing VMGuestPause) async throws {
         calls.append("pause")
+        try await engine?.guestPausing()
         guestState = .paused
     }
 
@@ -90,6 +145,7 @@ actor MockSnapshotSession: VMSnapshotSessionOperating {
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data("saved-state".utf8).write(to: url)
         }
+        await engine?.stateSaved()
         await afterSave?()
         if let saveError { throw saveError }
     }
@@ -116,6 +172,8 @@ actor MockSnapshotSession: VMSnapshotSessionOperating {
         calls.append("restoreMachineState")
         restoredStateURLs.append(url)
         if let restoreError { throw restoreError }
+        try await engine?.stateRestoring()
+        guestState = .restored
         await afterRestore?()
     }
 
@@ -138,6 +196,13 @@ actor MockSnapshotSession: VMSnapshotSessionOperating {
         calls.append("resume")
         await beforeResume?()
         if let resumeError { throw resumeError }
+        // A restored session's resume is the call its guest first executes
+        // in; any other hands a paused guest back.
+        if guestState == .restored {
+            try await engine?.guestStarting(.restoredSavedState)
+        } else {
+            await engine?.guestResumed()
+        }
         guestState = .running
     }
 }

@@ -17,7 +17,7 @@ struct VMLibraryViewModelEphemeralTests {
     private struct Harness {
         let viewModel: VMLibraryViewModel
         let storage: MockVMStorageService
-        let virtualization: MockVirtualizationService
+        let virtualization: FakeVMEngine
         let instance: VMInstance
         let baseline: VMSnapshot
         let later: VMSnapshot
@@ -61,7 +61,7 @@ struct VMLibraryViewModelEphemeralTests {
     /// it.
     private func makeHarness(unsettled: Bool = false) async throws -> Harness {
         let storage = MockVMStorageService()
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let snapshots = MockVMBundleMachineFiles()
 
         let seeded = try seedVM(named: "Throwaway", storage: storage, unsettled: unsettled)
@@ -71,7 +71,7 @@ struct VMLibraryViewModelEphemeralTests {
             diskImageService: MockDiskImageService(),
             machineFiles: snapshots,
             virtualizationHost: FakeVirtualizationHost(),
-            virtualizationService: virtualization,
+            virtualizationService: .testing(on: virtualization),
             installService: MockMacOSInstallService(),
             ipswService: MockIPSWService(),
             localImageInspector: MockLocalRestoreImageInspector(),
@@ -91,7 +91,7 @@ struct VMLibraryViewModelEphemeralTests {
         await viewModel.library.loadVMs()
         let instance = try #require(
             viewModel.instances.first { $0.configuration.id == seeded.config.id })
-        if !unsettled { instance.activity.placeForTesting(.running(sessionID: UUID())) }
+        if !unsettled { instance.place(.running(sessionID: UUID())) }
 
         return Harness(
             viewModel: viewModel, storage: storage, virtualization: virtualization,

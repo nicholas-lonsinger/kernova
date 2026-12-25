@@ -20,7 +20,7 @@ struct VMRemovableMediaReconcilerTests {
         let library: VMLibrary
         let storage: MockVMStorageService
         let lifecycle: VMLifecycleCoordinator
-        let virtualization: MockVirtualizationService
+        let virtualization: FakeVMEngine
 
         /// The configuration `instance`'s bundle holds.
         func saved(_ instance: VMInstance) -> VMConfiguration? {
@@ -32,7 +32,7 @@ struct VMRemovableMediaReconcilerTests {
         removableMediaDeviceService: any RemovableMediaAttaching = MockRemovableMediaDeviceService(),
         usbAccessoryPassthrough: USBAccessoryPassthrough = .unavailable(.needsEntitlement)
     ) -> Harness {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let lifecycle = makeTestLifecycle(
             virtualization: virtualization, removableMedia: removableMediaDeviceService,
             usbAccessoryPassthrough: usbAccessoryPassthrough, fileSystem: fileSystem)
@@ -50,7 +50,7 @@ struct VMRemovableMediaReconcilerTests {
     ) -> (instance: VMInstance, sessionID: UUID) {
         let instance = harness.library.registerFixture(mutate: mutate)
         let sessionID = UUID()
-        instance.activity.placeForTesting(.running(sessionID: sessionID))
+        instance.place(.running(sessionID: sessionID))
         instance.beginSessionContextForTesting()
         return (instance, sessionID)
     }
@@ -85,7 +85,7 @@ struct VMRemovableMediaReconcilerTests {
 
         for lifecycle in unattachable + admitting {
             let instance = VMInstanceFixture.make()
-            instance.activity.placeForTesting(lifecycle)
+            instance.place(lifecycle)
 
             let takesMedia = (try? instance.activity.edit(.hotPlugMedia) { _ in }) != nil
             let takesMachineKeys = (try? instance.activity.edit(.machineKeys) { _ in }) != nil
