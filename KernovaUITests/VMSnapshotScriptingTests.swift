@@ -90,8 +90,7 @@ struct VMSnapshotScriptingTests {
         "make answers the snapshot it took by a reference revert to lands on, which fails once it is deleted",
         arguments: MakeForm.allCases)
     func aTakenSnapshotIsTheReferenceItsVerbsLandOn(form: MakeForm) async throws {
-        let virtualization = FakeVMEngine()
-        let wired = WiredCommandCore(virtualization: virtualization)
+        let wired = WiredCommandCore()
         let earlier = VMSnapshot(name: "Earlier", kind: .cold, macAddress: nil)
         let alpha = register(in: wired, name: "Alpha", snapshots: [earlier])
         let host = ScriptHost()
@@ -111,21 +110,20 @@ struct VMSnapshotScriptingTests {
 
         let reverted = try await host.send(Self.revert(to: reference, confirmation: true), to: gateway)
         #expect(reverted.errorNumber == 0)
-        #expect(virtualization.revertedSnapshots.map(\.id) == [taken.id])
+        #expect(wired.machineFiles.restoredSnapshotIDs == [taken.id])
         let deleted = try await host.send(ScriptEvent.delete(reference, confirmation: true), to: gateway)
         #expect(deleted.errorNumber == 0)
         #expect(wired.machineFiles.discardedIDs == [taken.id])
         let stale = try await host.send(Self.revert(to: reference, confirmation: true), to: gateway)
 
         #expect(stale.errorNumber == Int(errAENoSuchObject))
-        #expect(virtualization.revertedSnapshots.map(\.id) == [taken.id])
+        #expect(wired.machineFiles.restoredSnapshotIDs == [taken.id])
         #expect(alpha.snapshotManifest.snapshots.map(\.id) == [earlier.id])
     }
 
     @Test("revert to and delete refuse without with confirmation, naming it, then land on the snapshot named with it")
     func revertAndDeleteTakeTheirConsent() async throws {
-        let virtualization = FakeVMEngine()
-        let wired = WiredCommandCore(virtualization: virtualization)
+        let wired = WiredCommandCore()
         let clean = VMSnapshot(name: "Clean", kind: .cold, macAddress: nil)
         let dirty = VMSnapshot(name: "Dirty", kind: .cold, macAddress: nil)
         let alpha = register(in: wired, name: "Alpha", snapshots: [clean, dirty])
@@ -149,7 +147,7 @@ struct VMSnapshotScriptingTests {
                         consenting: CommandError.withConfirmation))
             #expect(reply.errorString?.contains("with confirmation") == true)
         }
-        #expect(virtualization.revertedSnapshots.isEmpty)
+        #expect(wired.machineFiles.restoredSnapshotIDs.isEmpty)
         #expect(wired.machineFiles.discardedIDs.isEmpty)
 
         let reverted = try await host.send(revertClean(true), to: gateway)
@@ -157,7 +155,7 @@ struct VMSnapshotScriptingTests {
 
         #expect(reverted.errorNumber == 0)
         #expect(deleted.errorNumber == 0)
-        #expect(virtualization.revertedSnapshots.map(\.id) == [clean.id])
+        #expect(wired.machineFiles.restoredSnapshotIDs == [clean.id])
         #expect(alpha.snapshotManifest.currentID == clean.id)
         #expect(wired.machineFiles.discardedIDs == [dirty.id])
         #expect(alpha.snapshotManifest.snapshots.map(\.id) == [clean.id])
@@ -165,8 +163,7 @@ struct VMSnapshotScriptingTests {
 
     @Test("A snapshot reference lands on its own VM where another VM lists a snapshot under the same identifier")
     func aSnapshotReferenceNamesItsOwnVM() async throws {
-        let virtualization = FakeVMEngine()
-        let wired = WiredCommandCore(virtualization: virtualization)
+        let wired = WiredCommandCore()
         // A clone carries its source's snapshot identifiers.
         let baseline = VMSnapshot(name: "Baseline", kind: .cold, macAddress: nil)
         let source = register(in: wired, name: "Source", snapshots: [baseline])

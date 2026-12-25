@@ -228,8 +228,7 @@ struct VMCommandCoreArrivalTests {
         let harness = makeHarness()
         let sessionID = UUID()
         let source = register(.running(sessionID: sessionID), in: harness)
-        let session = FakeVMSession(guestState: .running, writesStateFile: true)
-        harness.virtualization.liveCopySession = session
+        let session = source.fakeSession
         let hold = DispatchSemaphore(value: 0)
         storage.setCloneHold(hold)
 

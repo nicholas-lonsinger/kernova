@@ -51,7 +51,7 @@ struct VMLifecycleScriptCommandsTests {
         _ = try await command.act(makeGateway(wired), on: [.name("Alpha")])
 
         #expect(virtualization.startCallCount == 1)
-        #expect(virtualization.lastStartBootIntoRecovery)
+        #expect(virtualization.lastStartRoute == .recoveryBoot)
         #expect(alpha.status == .running)
     }
 

@@ -4,6 +4,7 @@ import Synchronization
 import Testing
 
 #if SWIFT_PACKAGE
+import KernovaTestSupport
 #endif
 
 @testable import KernovaCore
@@ -39,6 +40,8 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
     private let stagingHold = NSCondition()
     nonisolated(unsafe) private var stagingIsHeld = false
     nonisolated(unsafe) private var stagingIsParked = false
+    /// Fires as a staging begins, after `stagingIsParked` is set.
+    private let stagingParked = AsyncGate()
 
     /// What every operation outside the snapshot store runs through.
     private let real: VMBundleMachineFiles
@@ -117,8 +120,12 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
         stagingHold.withLock { stagingIsHeld = true }
     }
 
-    /// Whether a staging is parked behind ``holdStageRestore()``.
-    var isStagingRestore: Bool { stagingHold.withLock { stagingIsParked } }
+    /// Waits until a staging is parked behind ``holdStageRestore()``.
+    func waitUntilStagingRestore(fileID: String = #fileID, line: Int = #line) async throws {
+        try await stagingParked.wait(named: "waitUntilStagingRestore()", fileID: fileID, line: line) {
+            stagingHold.withLock { stagingIsParked }
+        }
+    }
 
     func releaseStageRestore() {
         stagingHold.withLock {
@@ -132,6 +139,7 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
     func stageRestore(bundleURL: URL, snapshotID: UUID, plan: VMSnapshotRestorePlan) throws {
         stagingHold.withLock {
             stagingIsParked = stagingIsHeld
+            stagingParked.notify()
             while stagingIsHeld { stagingHold.wait() }
             stagingIsParked = false
         }
@@ -205,7 +213,11 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
         try real.removeSpentSaveFile(bundleURL: bundleURL)
     }
 
+    /// Creates the bundle's directory first: a fixture bundle's state files
+    /// live in memory, so its directory may not be on disk until a machine
+    /// file is.
     func ensureEFIVariableStore(bundleURL: URL) throws {
+        try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
         try real.ensureEFIVariableStore(bundleURL: bundleURL)
     }
 

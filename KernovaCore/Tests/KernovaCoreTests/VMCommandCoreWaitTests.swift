@@ -72,15 +72,13 @@ struct VMCommandCoreWaitTests {
     @Test("A Suspend that fails ends the wait with the words its caller was told")
     func aSuspendFailureEndsTheWait() async throws {
         let virtualization = FakeVMEngine()
-        let session = FakeVMSession(guestState: .running)
-        await session.setSaveError(
-            NSError(
-                domain: "VZErrorDomain", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "The virtual machine's state could not be saved."]))
-        virtualization.saveSession = session
         let clock = GatedEngineClock()
         let harness = makeHarness(virtualization: virtualization, clock: clock)
         let vm = harness.register(name: "Unsaved", lifecycle: .running(sessionID: UUID()))
+        await vm.fakeSession.setSaveError(
+            NSError(
+                domain: "VZErrorDomain", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "The virtual machine's state could not be saved."]))
 
         let wait = try await armedWait(in: harness, on: vm.id, until: .stopped, clock: clock)
         let thrown = try await #require(throws: CommandError.self) {
@@ -113,8 +111,7 @@ struct VMCommandCoreWaitTests {
     @Test("A restore a group start runs that fails, resting the VM suspended again, ends the wait")
     func aGroupMembersRestoreFailureEndsTheWait() async throws {
         let virtualization = FakeVMEngine()
-        virtualization.restoreError = VirtualizationError.restoreFailed(
-            underlying: NSError(domain: "test", code: 1))
+        virtualization.restoreError = NSError(domain: "test", code: 1)
         let clock = GatedEngineClock()
         let harness = makeHarness(virtualization: virtualization, clock: clock)
         let suspended = harness.register(name: "Suspended", lifecycle: .suspended)
@@ -213,12 +210,10 @@ struct VMCommandCoreWaitTests {
         try #require(!stoppable.isEmpty)
         for kind in stoppable {
             let clock = GatedEngineClock()
-            let virtualization = SuspendingFakeVMEngine()
-            virtualization.shouldSuspendOnStart = false
-            virtualization.shouldSuspendOnRevert = true
             let harness = WiredCommandCore(
-                    virtualization: virtualization, usbAccessoryPassthrough: .available(MockUSBAccessoryService()),
-                    preferences: preferences, clock: clock)
+                usbAccessoryPassthrough: .available(MockUSBAccessoryService()),
+                preferences: preferences, clock: clock)
+            harness.machineFiles.holdStageRestore()
             let session = UUID()
             let live: VMLifecycle =
                 kind == .resuming ? .livePaused(sessionID: session) : .running(sessionID: session)
@@ -242,11 +237,11 @@ struct VMCommandCoreWaitTests {
             #expect(vm.status == .stopped, "\(kind): the operation presents the rest")
             gate.release()
             try await operation.resolved()
-            try await harness.virtualization.waitUntilSuspended()
+            try await harness.machineFiles.waitUntilStagingRestore()
             try #require(vm.isHeldByRevert, "\(kind)")
             #expect(!finished.value, "\(kind): the wait was met before the VM came to rest")
 
-            harness.virtualization.resumeSuspended()
+            harness.machineFiles.releaseStageRestore()
             let met = try await wait.joined()
             #expect(met.state.status == .stopped, "\(kind)")
             #expect(vm.lifecycle == .stopped, "\(kind)")
@@ -359,10 +354,8 @@ struct VMCommandCoreWaitTests {
     @Test("Waiting for an address through a start queued behind the Ephemeral revert ends on its guest")
     func anAddressWaitWaitsThroughAStartQueuedBehindARevert() async throws {
         let clock = GatedEngineClock()
-        let virtualization = SuspendingFakeVMEngine()
-        virtualization.shouldSuspendOnStart = false
-        virtualization.shouldSuspendOnRevert = true
-        let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences, clock: clock)
+        let harness = WiredCommandCore(preferences: preferences, clock: clock)
+        harness.machineFiles.holdStageRestore()
         harness.vmnet.join(.common(.nat), on: "192.168.64.0")
         let session = UUID()
         let (vm, _, _) = try harness.registerWithBaseline(lifecycle: .running(sessionID: session)) {
@@ -372,7 +365,7 @@ struct VMCommandCoreWaitTests {
         }
         // The guest powers off, and its return to the baseline holds the VM.
         vm.activity.deliverSessionEvent(.guestDidStop, from: session)
-        try await harness.virtualization.waitUntilSuspended()
+        try await harness.machineFiles.waitUntilStagingRestore()
         try #require(vm.isHeldByRevert)
         // Run to its first suspension in this turn, so it is queued behind
         // the revert before anything else runs.
@@ -388,7 +381,7 @@ struct VMCommandCoreWaitTests {
         // the revert lands, the start runs and the guest is seen only after it
         // has started waiting.
         Task { @MainActor in
-            harness.virtualization.resumeSuspended()
+            harness.machineFiles.releaseStageRestore()
             _ = try? await start.joined()
             await harness.library.guestAddresses.readForTesting()
         }
@@ -399,8 +392,9 @@ struct VMCommandCoreWaitTests {
     @Test("Waiting for an address on a VM still starting waits until its guest is seen")
     func anAddressWaitWaitsThroughAStart() async throws {
         let clock = GatedEngineClock()
-        let harness = WiredCommandCore(
-                virtualization: SuspendingFakeVMEngine(), preferences: preferences, clock: clock)
+        let harness = makeHarness(clock: clock)
+        let boot = GatedStep()
+        harness.virtualization.makeSessionGate = boot
         harness.vmnet.join(.common(.nat), on: "192.168.64.0")
         let vm = harness.register(name: "Booting") {
             $0.networkEnabled = true
@@ -408,7 +402,7 @@ struct VMCommandCoreWaitTests {
             $0.macAddress = "aa:bb:cc:dd:ee:ff"
         }
         let start = Task { try await harness.core.start(.id(vm.id), recovery: false, consent: .none) }
-        try await harness.virtualization.waitUntilSuspended()
+        try await boot.waitUntilEntered()
         try #require(vm.stateReport.operation == .starting)
 
         harness.arpTable.setTable([
@@ -417,7 +411,7 @@ struct VMCommandCoreWaitTests {
         // The wait below reads and arms before the main actor is given up, so
         // the guest comes up and is seen only after it has started waiting.
         Task { @MainActor in
-            harness.virtualization.resumeSuspended()
+            boot.release()
             _ = try? await start.joined()
             await harness.library.guestAddresses.readForTesting()
         }
@@ -428,8 +422,9 @@ struct VMCommandCoreWaitTests {
     @Test("Waiting for the address of a VM restarting ends only on what the Mac sees of its new session")
     func anAddressWaitAcrossARestartEndsOnTheNewSession() async throws {
         let clock = GatedEngineClock()
-        let harness = WiredCommandCore(
-                virtualization: SuspendingFakeVMEngine(), preferences: preferences, clock: clock)
+        let harness = makeHarness(clock: clock)
+        let boot = GatedStep()
+        harness.virtualization.makeSessionGate = boot
         harness.vmnet.join(.common(.nat), on: "192.168.64.0")
         let vm = harness.register(name: "Rebooting", lifecycle: .running(sessionID: UUID())) {
             $0.networkEnabled = true
@@ -445,7 +440,7 @@ struct VMCommandCoreWaitTests {
         let restart = Task {
             try await harness.core.restart(.id(vm.id), disposition: .graceful, timeout: 60, consent: .none)
         }
-        try await harness.virtualization.waitUntilSuspended()
+        try await boot.waitUntilEntered()
         try #require(vm.stateReport.operation == .starting)
 
         // The network's run ended with its last guest, taking the entry with
@@ -456,7 +451,7 @@ struct VMCommandCoreWaitTests {
         // The wait below reads and arms before the main actor is given up, so
         // the guest comes up and is seen only after it has started waiting.
         Task { @MainActor in
-            harness.virtualization.resumeSuspended()
+            boot.release()
             _ = try? await restart.joined()
             await harness.library.guestAddresses.readForTesting()
         }

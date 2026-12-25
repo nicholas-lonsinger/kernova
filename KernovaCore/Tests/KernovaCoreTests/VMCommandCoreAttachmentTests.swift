@@ -266,7 +266,7 @@ struct VMCommandCoreAttachmentTests {
         }
         #expect(vm.id == b.id)
         #expect(other.id == a.id)
-        #expect(harness.virtualization.revertedSnapshots.isEmpty)
+        #expect(harness.machineFiles.restoredSnapshotIDs.isEmpty)
         #expect(b.configuration.removableMedia == nil)
     }
 

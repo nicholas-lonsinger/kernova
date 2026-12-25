@@ -81,7 +81,7 @@ struct VMCommandEnvelopeRouterTests {
         guestOS: VMGuestOS = .linux, hostState: VMHostState = VMHostState(),
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
-        harness.register(
+        harness.wired.register(
             name: name, lifecycle: lifecycle, guestOS: guestOS, hostState: hostState, mutate: mutate)
     }
 
@@ -112,7 +112,7 @@ struct VMCommandEnvelopeRouterTests {
         let harness = makeHarness()
         let ended = VMOutcome()
         ended.resolve(.failure(CommandError.operationFailed(verb: .quit, message: "Not suspended.")))
-        harness.core.requestQuit = { .accepted(ended) }
+        harness.wired.core.requestQuit = { .accepted(ended) }
 
         let response = try await harness.transport.send(.quit)
 
@@ -152,7 +152,7 @@ struct VMCommandEnvelopeRouterTests {
     func aRenameWithoutANameIsRefused(name: String) async throws {
         let harness = makeHarness()
         let snapshot = VMSnapshot(name: "Baseline", kind: .cold, macAddress: nil)
-        let instance = harness.register(name: "Wired", snapshots: [snapshot])
+        let instance = harness.wired.register(name: "Wired", snapshots: [snapshot])
         func isInvalidArgument(_ response: VMCommandResponse) -> Bool {
             guard case .invalidArgument? = response.failure else { return false }
             return true

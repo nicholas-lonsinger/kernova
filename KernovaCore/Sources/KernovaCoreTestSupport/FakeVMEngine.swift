@@ -59,6 +59,9 @@ final class FakeVMEngine: VMEngine {
     /// Parks a bring-up as it asks for its machine, before any session is
     /// bound.
     var makeSessionGate: GatedStep?
+    /// Thrown in place of a machine, standing in for a configuration the
+    /// engine refuses to build.
+    var makeSessionError: (any Error)?
     /// Thrown by the call a guest first executes in: a boot's start, or a
     /// restored session's resume.
     var startError: (any Error)?
@@ -85,6 +88,7 @@ final class FakeVMEngine: VMEngine {
         startCallCount += 1
         configurationAtStart = configuration
         try await makeSessionGate?.pass()
+        if let makeSessionError { throw makeSessionError }
         let session = FakeVMSession(
             guestState: .notStarted, writesStateFile: true, engine: self, events: events)
         sessions.append(session)
@@ -173,10 +177,12 @@ extension VMInstance {
     }
 
     /// Gives a VM already placed holding a session the session a bring-up
-    /// would have bound, as ``place(_:on:)`` does.
+    /// would have bound, as ``place(_:on:)`` does. A VM placed again on the
+    /// session it holds keeps that session's context.
     func holdPlacedSession(on engine: FakeVMEngine? = nil) {
         guard let sessionID = lifecycle.sessionID else { return }
-        let context = beginSessionContextForTesting()
+        let held = sessionContext.flatMap { $0.session?.id == sessionID ? $0 : nil }
+        let context = held ?? beginSessionContextForTesting()
         context.session = (engine ?? libraryEngine ?? FakeVMEngine()).placedSession(
             id: sessionID, guestState: lifecycle.guestIsPaused ? .paused : .running,
             events: makeSessionEvents())

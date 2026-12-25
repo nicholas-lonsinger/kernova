@@ -195,9 +195,6 @@ struct AppTerminationGateTests {
     @Test("A save that fails calls the quit off, and the next quit saves every VM")
     func failedSaveCallsTheQuitOff() async throws {
         let virtualization = FakeVMEngine()
-        let session = FakeVMSession(guestState: .running)
-        await session.setSaveError(VirtualizationError.noVirtualMachine)
-        virtualization.saveSession = session
         let residency = SoftQuitSpy()
         let (controller, viewModel, appKit) = makeController(
             residency: residency, virtualization: virtualization)
@@ -206,6 +203,7 @@ struct AppTerminationGateTests {
         let failing = admitPeer(named: "Failing", to: viewModel)
         let failingSession = UUID()
         failing.place(.running(sessionID: failingSession))
+        await failing.fakeSession.setSaveError(VirtualizationError.noVirtualMachine)
         let other = admitPeer(named: "Other", to: viewModel)
         let otherSession = UUID()
         other.place(.running(sessionID: otherSession))
@@ -230,7 +228,7 @@ struct AppTerminationGateTests {
         #expect(residency.calledOffCount == 1)
         try #require(appKit.replies == [false])
 
-        virtualization.saveSession = nil
+        await failing.fakeSession.setSaveError(nil)
         try await waitForChange { viewModel.library.termination == .notBegun }
         #expect(try await requestFullQuit(controller) != .refused)
         try await appKit.waitForReply(count: 2)
@@ -245,13 +243,11 @@ struct AppTerminationGateTests {
     @Test("A terminate: made while the quit is being called off never reaches AppKit")
     func terminateDuringTheCallOffIsTurnedBack() async throws {
         let virtualization = FakeVMEngine()
-        let session = FakeVMSession(guestState: .running)
-        await session.setSaveError(VirtualizationError.noVirtualMachine)
-        virtualization.saveSession = session
         let (controller, viewModel, appKit) = makeController(virtualization: virtualization)
         appKit.terminatesWhenCalledOff = true
         let failing = admitPeer(named: "Failing", to: viewModel)
         failing.place(.running(sessionID: UUID()))
+        await failing.fakeSession.setSaveError(VirtualizationError.noVirtualMachine)
 
         #expect(try await requestFullQuit(controller) != .refused)
         try await appKit.waitForReply()

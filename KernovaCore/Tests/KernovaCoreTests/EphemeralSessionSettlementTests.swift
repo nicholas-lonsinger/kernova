@@ -25,15 +25,21 @@ struct EphemeralSessionSettlementTests {
         let virtualization = FakeVMEngine()
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let (cold, _, _) = try harness.registerWithBaseline(ephemeral: false)
+        var unsettledAsGuestExecuted: [Bool] = []
+        virtualization.whenGuestExecutes = { unsettledAsGuestExecuted.append(cold.hostState.hasUnsettledSession) }
         try await harness.core.start(.id(cold.id), recovery: false, consent: .none)
         #expect(virtualization.lastStartRoute == .coldBoot)
-        #expect(virtualization.hostStateAtStart?.hasUnsettledSession == true)
+        #expect(unsettledAsGuestExecuted == [true])
 
         let other = WiredCommandCore(virtualization: virtualization, preferences: preferences)
         let (suspended, _, _) = try other.registerWithBaseline(ephemeral: false, lifecycle: .suspended)
+        #expect(!suspended.hostState.hasUnsettledSession)
+        virtualization.whenGuestExecutes = {
+            unsettledAsGuestExecuted.append(suspended.hostState.hasUnsettledSession)
+        }
         try await other.core.resume(.id(suspended.id), consent: .none)
         #expect(virtualization.lastStartRoute == .restoredSavedState)
-        #expect(virtualization.hostStateAtStart?.hasUnsettledSession == true)
+        #expect(unsettledAsGuestExecuted == [true, true])
     }
 
     // MARK: - A session stopped with an error
@@ -92,9 +98,9 @@ struct EphemeralSessionSettlementTests {
         #expect(instance.failure == VMFailureReport.titled(.stoppedWithError, message))
         switch vm {
         case .notEphemeral:
-            #expect(virtualization.revertedSnapshots.isEmpty)
+            #expect(harness.machineFiles.restoredSnapshotIDs.isEmpty)
         case .coldBaseline, .warmBaseline:
-            #expect(virtualization.revertedSnapshots.map(\.id) == [baseline.id])
+            #expect(harness.machineFiles.restoredSnapshotIDs == [baseline.id])
         }
         #expect(alerts.errors == [message])
         #expect(alerts.errorTitles == ["\u{201C}Throwaway\u{201D} Stopped Because of an Error"])
@@ -141,7 +147,7 @@ struct EphemeralSessionSettlementTests {
         }
         _ = try await restart.joined()
 
-        #expect(virtualization.revertCallCount == 0)
+        #expect(harness.machineFiles.restoredSnapshotIDs.isEmpty)
         // The disks the session left, booted cold — not the baseline's saved
         // state a revert installs.
         #expect(virtualization.lastStartRoute == .coldBoot)
@@ -166,7 +172,7 @@ struct EphemeralSessionSettlementTests {
             .id(instance.id), disposition: .force, timeout: nil, consent: Consent([.forceRestart]))
 
         #expect(virtualization.forceStopCallCount == 1)
-        #expect(virtualization.revertCallCount == 0)
+        #expect(harness.machineFiles.restoredSnapshotIDs.isEmpty)
         #expect(virtualization.lastStartRoute == .coldBoot)
         #expect(instance.status == .running)
         #expect(instance.hostState.hasUnsettledSession)
@@ -182,7 +188,7 @@ struct EphemeralSessionSettlementTests {
 
         try await harness.core.start(.id(instance.id), recovery: false, consent: .none)
 
-        #expect(virtualization.revertedSnapshots.map(\.id) == [baseline.id])
+        #expect(harness.machineFiles.restoredSnapshotIDs == [baseline.id])
         #expect(virtualization.startCallCount == 1)
         #expect(virtualization.lastStartRoute == .restoredSavedState)
         #expect(instance.status == .running)
@@ -191,8 +197,8 @@ struct EphemeralSessionSettlementTests {
     @Test("A start whose owed revert fails is refused, booting nothing")
     func failedOwedRevertRefusesTheStart() async throws {
         let virtualization = FakeVMEngine()
-        virtualization.revertToSnapshotError = VMSnapshotError.snapshotMissingSavedState
         let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
+        harness.machineFiles.setStageRestoreError(VMSnapshotError.snapshotMissingSavedState)
         let (instance, baseline, _) = try harness.registerWithBaseline(unsettled: true)
 
         await #expect {
@@ -221,7 +227,7 @@ struct EphemeralSessionSettlementTests {
         }
         try await harness.library.waitForRevertsToSettle()
 
-        #expect(virtualization.revertCallCount == 0)
+        #expect(harness.machineFiles.restoredSnapshotIDs.isEmpty)
         #expect(virtualization.startCallCount == 0)
         #expect(instance.status == .stopped)
         #expect(instance.hostState.hasUnsettledSession)
@@ -239,7 +245,7 @@ struct EphemeralSessionSettlementTests {
             try await harness.core.revertToSnapshot(.id(instance.id), snapshot: other.id, consent: .all)
         }
 
-        #expect(virtualization.revertCallCount == 0)
+        #expect(harness.machineFiles.restoredSnapshotIDs.isEmpty)
         #expect(instance.status == .running)
     }
 
@@ -269,10 +275,8 @@ struct EphemeralSessionSettlementTests {
         "A request carrying the guest's files forward waits out a baseline revert in flight, however it started",
         arguments: RevertStart.allCases, Request.allCases)
     func requestWaitsOutARevertInFlight(started: RevertStart, request: Request) async throws {
-        let virtualization = SuspendingFakeVMEngine()
-        virtualization.shouldSuspendOnStart = false
-        virtualization.shouldSuspendOnRevert = true
-        let harness = WiredCommandCore(virtualization: virtualization, preferences: preferences)
+        let harness = WiredCommandCore(preferences: preferences)
+        harness.machineFiles.holdStageRestore()
         let session = UUID()
         let (instance, _, _) = try harness.registerWithBaseline(
             lifecycle: started == .powerOff ? .running(sessionID: session) : .suspended)
@@ -288,7 +292,7 @@ struct EphemeralSessionSettlementTests {
                     .id(instance.id), disposition: .force, consent: .all, timeout: nil)
             }
         }
-        try await virtualization.waitUntilSuspended()
+        try await harness.machineFiles.waitUntilStagingRestore()
         #expect(instance.isHeldByRevert)
 
         // Run to its first suspension in this turn, so what it queued is read
@@ -308,7 +312,7 @@ struct EphemeralSessionSettlementTests {
         #expect(instance.lifecycle.owed.count == 1)
         #expect(instance.isHeldByRevert)
 
-        virtualization.resumeSuspended()
+        harness.machineFiles.releaseStageRestore()
         try await stop?.joined()
         try await asked.joined()
 
@@ -360,6 +364,6 @@ struct EphemeralSessionSettlementTests {
             .id(instance.id), assignments: change, consent: Consent([.setEphemeralBaseline]))
 
         #expect(instance.ephemeralBaselineSnapshot?.id == other.id)
-        #expect(virtualization.revertCallCount == 0)
+        #expect(harness.machineFiles.restoredSnapshotIDs.isEmpty)
     }
 }

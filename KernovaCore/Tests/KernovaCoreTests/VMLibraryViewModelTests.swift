@@ -376,6 +376,8 @@ struct VMLibraryViewModelTests {
             $0.displayResolution = DisplayBootSizing.Resolution(
                 width: 1920, height: 1200, density: .standard)
         }
+        try FileManager.default.createDirectory(
+            at: instance.bundleURL, withIntermediateDirectories: true)
 
         await viewModel.start(instance)
         // A chosen size boots as chosen; the framework resizes it at attach.
@@ -383,7 +385,6 @@ struct VMLibraryViewModelTests {
         #expect(booted.displayWidth == (sizesToWindow ? 2800 : 1920))
         #expect(booted.displayHeight == (sizesToWindow ? 1760 : 1200))
 
-        instance.beginSessionContextForTesting()
         instance.displayFollowsView(at: 2)
         let policy = instance.agentHubPolicy(for: instance.settings)
         #expect(DisplayScalePolicyValue(policy)?.scale == 2)
@@ -443,7 +444,7 @@ struct VMLibraryViewModelTests {
         try VMInstanceFixture.writeSaveFile(for: instance)
         // A resume restoring a saved state assembles the same configuration a
         // boot does, so it fails over the same entry.
-        virtService.restoreError = way.removableMedia(
+        virtService.makeSessionError = way.removableMedia(
             id: item.id, path: item.path, label: item.label)
 
         await viewModel.resume(instance)
@@ -469,7 +470,7 @@ struct VMLibraryViewModelTests {
             id: UUID(), path: "AdditionalDisks/\(UUID().uuidString).asif", readOnly: false,
             label: "20 GB Disk", isInternal: true, kind: .virtio)
         let instance = makeInstanceWithDisks(in: viewModel.library) { [StorageDisk.mainDisk(layout: $0), extra] }
-        virtService.startError = ConfigurationBuilderError.storageDiskNotFound(
+        virtService.makeSessionError = ConfigurationBuilderError.storageDiskNotFound(
             id: extra.id, path: extra.path, label: extra.label)
 
         await viewModel.start(instance)
@@ -505,8 +506,8 @@ struct VMLibraryViewModelTests {
         let user = viewModel.library.admitFixture(name: "User")
         let quit = viewModel.library.admitFixture(name: "Quit")
         for instance in [user, quit] {
-            instance.place(.running(sessionID: UUID()))
             instance.peers = viewModel.library
+            instance.place(.running(sessionID: UUID()))
         }
 
         viewModel.beginTermination(relaunches: false)

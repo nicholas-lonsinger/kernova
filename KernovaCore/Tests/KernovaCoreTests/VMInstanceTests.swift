@@ -103,7 +103,7 @@ struct VMInstanceTests {
         let session = UUID()
         let live = VMLifecycle.running(sessionID: session)
         let instance = VMInstanceFixture.make(lifecycle: live)
-        let context = instance.beginSessionContextForTesting()
+        let context = try #require(instance.sessionContext)
         let rows: [(lifecycle: VMLifecycle, retrying: Bool, offersReconnect: Bool)] = [
             (live, true, false),
             (live, false, true),

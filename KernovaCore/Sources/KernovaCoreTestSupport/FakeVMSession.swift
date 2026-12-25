@@ -134,7 +134,7 @@ actor FakeVMSession: VMSessionOperating {
     /// state VZ fails to finish.
     private var saveError: (any Error)?
 
-    func setSaveError(_ error: any Error) {
+    func setSaveError(_ error: (any Error)?) {
         saveError = error
     }
 
