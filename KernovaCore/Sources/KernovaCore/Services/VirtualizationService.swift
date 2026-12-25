@@ -218,13 +218,8 @@ package final class VirtualizationService {
         }
     }
 
-    /// The guest's memory plus the bundle's disks, from a live VM, over the VZ
-    /// operations it needs rather than a concrete session.
-    ///
-    /// Takes the session as a parameter so the rest it answers — the
-    /// one place a capture can hand the VM back to a session that is no longer
-    /// there — is reachable without the virtualization entitlement a real
-    /// `VZVirtualMachine` needs.
+    /// The guest's memory plus the bundle's disks, from a live VM, written
+    /// through `session`.
     static func captureWarmSnapshot(
         _ instance: VMInstance, _ capture: borrowing VMCaptureContext,
         snapshot request: VMSnapshotCaptureRequest, session: any VMSnapshotSessionOperating
@@ -497,10 +492,7 @@ package final class VirtualizationService {
     }
 
     /// Loads the bundle's suspend slot into `session` and resumes the guest,
-    /// whose execution spends the slot (``VMOperationContext/executingGuest(_:)``),
-    /// over the VZ operations it needs rather than a concrete session — like
-    /// ``save(_:_:session:)``, so tests reach it without a real
-    /// `VZVirtualMachine`.
+    /// whose execution spends the slot (``VMOperationContext/executingGuest(_:)``).
     static func restoreSavedState(
         _ instance: VMInstance, _ context: borrowing VMOperationContext,
         session: any VMSnapshotSessionOperating,
