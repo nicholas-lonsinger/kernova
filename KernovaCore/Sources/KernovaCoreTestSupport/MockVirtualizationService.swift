@@ -153,7 +153,7 @@ final class MockVirtualizationService: VirtualizationProviding {
             saveSession
             ?? MockSnapshotSession(
                 guestState: instance.lifecycle.guestIsPaused ? .paused : .running, writesStateFile: true)
-        return try await VMLiveStateCapture.suspend(instance, context, session: session)
+        return try await VMLiveStateCapture.suspend(context, session: session)
     }
 
     /// Captures in the mode the capture operation was admitted in, and leaves
@@ -197,7 +197,7 @@ final class MockVirtualizationService: VirtualizationProviding {
             ?? MockSnapshotSession(
                 guestState: instance.lifecycle.guestIsPaused ? .paused : .running, writesStateFile: true)
         return await VMLiveStateCapture.captureWarm(
-            instance, context, session: session, prepare: prepare,
+            context.operation, session: session, prepare: prepare,
             savingStateTo: { saveFileURL }, copy: copy)
     }
 

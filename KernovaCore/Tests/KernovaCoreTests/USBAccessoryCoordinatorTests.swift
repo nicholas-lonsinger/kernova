@@ -179,13 +179,12 @@ struct USBAccessoryCoordinatorTests {
         _ instance: VMInstance, service: MockUSBAccessoryService, gate: GatedStep? = nil
     ) async throws {
         try await instance.activity.launchedCapture(.live) { context in
-            try await VMLiveStateCapture.captureLiveState(
-                context, session: MockSnapshotSession(guestState: .running), wasRunning: false,
-                saveFileURL: URL(filePath: "/var/empty/save.vzvmsave")
-            ) {}
+            let ending = await VMLiveStateCapture.captureWarm(
+                context.operation, session: MockSnapshotSession(guestState: .running),
+                prepare: {}, savingStateTo: { _ in URL(filePath: "/var/empty/save.vzvmsave") }, copy: { _ in })
             service.accessories.removeAll()
             try await gate?.pass()
-            return .rest(.asStarted, ())
+            return ending
         }
     }
 

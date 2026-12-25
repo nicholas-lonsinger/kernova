@@ -1721,9 +1721,8 @@ package final class VMActivity {
         return accessoryHolders?.release(deviceID: deviceID, of: owner, AccessoryHoldersKey())
     }
 
-    /// Spends the return a warm capture owes this VM of the accessory
-    /// carrying `identity`, answering the session it is owed to — `nil` when
-    /// none is owed here.
+    /// Spends the return owed to this VM of the accessory carrying `identity`,
+    /// answering the session it is owed to — `nil` when none is owed here.
     func spendOwedReturn(of identity: USBAccessoryIdentity) -> UUID? {
         guard let owner,
             accessoryHolders?.spendOwedReturn(of: identity, to: owner, AccessoryHoldersKey()) == true
@@ -2024,7 +2023,7 @@ package struct VMOperationContext: ~Copyable, Sendable {
     }
 
     /// Resumes the operation's guest through `session` when Virtualization
-    /// reports it paused — a capture handing back a guest it paused —
+    /// reports it paused — a write of its state handing back a guest it paused —
     /// recording it executing once a resume returns. Refused as
     /// ``resumeGuest(_:)`` is.
     @MainActor package func resumeGuestIfPaused(_ session: any VMSnapshotSessionOperating) async throws {
@@ -2061,6 +2060,30 @@ package struct VMOperationContext: ~Copyable, Sendable {
     @MainActor @discardableResult
     package func releaseAccessory(deviceID: UUID) -> AttachedUSBAccessory? {
         activity.accessoryLeftGuest(deviceID: deviceID)
+    }
+
+    // swiffery:ignore:parameters grant - an access token: its type admits the caller
+    /// Takes `item` off the operation's guest through `detach`, so the guest's
+    /// state can be written, and owes it back to that guest: its next arrival
+    /// goes there, unless nothing durable identifies it.
+    ///
+    /// Owed from just before `detach`, because macOS can assign the accessory
+    /// back before that returns, and forgiven when `detach` throws, which
+    /// leaves the guest holding `item`. The session's end drops what is still
+    /// owed, so a suspend that parks its session owes nothing.
+    @MainActor func takeAccessoryOff(
+        _ item: AttachedUSBAccessory, _ grant: VMLiveStateCapture.SaveGrant,
+        _ detach: () async throws -> Void
+    ) async throws {
+        let holders = instance.peers?.accessoryHolders
+        holders?.oweReturn(of: item, to: instance, AccessoryHoldersKey())
+        do { try await detach() } catch {
+            if let identity = item.accessory.identity {
+                holders?.spendOwedReturn(of: identity, to: instance, AccessoryHoldersKey())
+            }
+            throw error
+        }
+        releaseAccessory(deviceID: item.deviceID)
     }
 }
 
@@ -2182,23 +2205,6 @@ package struct VMCaptureContext: ~Copyable, Sendable {
     fileprivate init(operation: consuming VMOperationContext, mode: VMCaptureMode) {
         self.operation = operation
         self.mode = mode
-    }
-
-    /// Records `item`, which the guest holds, as owed back to this VM, for
-    /// its next arrival to take there — nothing when nothing durable
-    /// identifies it.
-    @MainActor package func oweReturn(of item: AttachedUSBAccessory) {
-        let instance = operation.instance
-        instance.peers?.accessoryHolders.oweReturn(of: item, to: instance, AccessoryHoldersKey())
-    }
-
-    /// Takes back the return ``oweReturn(of:)`` recorded for `item`, whose
-    /// detach failed and which the guest still holds.
-    @MainActor package func forgiveReturn(of item: AttachedUSBAccessory) {
-        guard let identity = item.accessory.identity else { return }
-        let instance = operation.instance
-        instance.peers?.accessoryHolders.spendOwedReturn(
-            of: identity, to: instance, AccessoryHoldersKey())
     }
 }
 
@@ -2355,7 +2361,7 @@ extension VMBodyKind {
     /// it (``VMLifecycle/failure``), never where it rests.
     var restAfterFailure: VMOperationRest {
         switch self {
-        case .bringUp(.guestStart), .bringUp(.reverting), .nonBringUp(.saving):
+        case .bringUp(.guestStart), .bringUp(.reverting):
             .atRest(.stopped)
         case .bringUp(.settingUp):
             .atRest(.initialBoot)

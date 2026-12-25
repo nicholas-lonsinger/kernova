@@ -67,7 +67,7 @@ package protocol VirtualizationProviding: Sendable {
     ) async throws -> VMOperationEnding<Void>
 
     /// Writes the guest's state to the bundle's suspend slot and ends the
-    /// session.
+    /// session. A write that fails leaves the guest live as it was found.
     func save(
         _ instance: VMInstance, _ context: borrowing VMOperationContext
     ) async throws -> VMOperationEnding<Void>
@@ -87,7 +87,8 @@ package protocol VirtualizationProviding: Sendable {
     /// the clone's bundle, then one pause writes the guest's memory into
     /// `saveFileURL` — after taking every passthrough accessory off — and runs
     /// `copy`, so the disks and the memory describe one instant. Leaves the
-    /// guest as it was found: running stays running, paused stays paused.
+    /// guest as it was found: running stays running, paused stays paused, on
+    /// a failure too.
     func copyLive(
         _ instance: VMInstance, _ context: borrowing VMCaptureContext,
         savingStateTo saveFileURL: URL,

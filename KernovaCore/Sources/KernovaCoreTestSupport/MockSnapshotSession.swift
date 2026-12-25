@@ -41,9 +41,17 @@ actor MockSnapshotSession: VMSnapshotSessionOperating {
         guestState = .paused
     }
 
+    /// What a pause throws, standing in for a guest VZ will not pause.
+    private var pauseError: (any Error)?
+
+    func setPauseError(_ error: any Error) {
+        pauseError = error
+    }
+
     func pauseIfRunning(_ grant: borrowing VMGuestPause) async throws -> Bool {
         calls.append("pauseIfRunning")
         guard guestState == .running else { return false }
+        if let pauseError { throw pauseError }
         guestState = .paused
         return true
     }
@@ -67,7 +75,8 @@ actor MockSnapshotSession: VMSnapshotSessionOperating {
         if let detachError { throw detachError }
     }
 
-    /// What a save throws, standing in for a state VZ fails to write.
+    /// What a save throws once it has written its file, standing in for a
+    /// state VZ fails to finish.
     private var saveError: (any Error)?
 
     func setSaveError(_ error: any Error) {
@@ -76,13 +85,13 @@ actor MockSnapshotSession: VMSnapshotSessionOperating {
 
     func saveMachineState(to url: URL, _ grant: VMLiveStateCapture.SaveGrant) async throws {
         calls.append("saveMachineState")
-        if let saveError { throw saveError }
         if writesStateFile {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data("saved-state".utf8).write(to: url)
         }
         await afterSave?()
+        if let saveError { throw saveError }
     }
 
     /// The URLs `restoreMachineState(from:)` was handed, in order.

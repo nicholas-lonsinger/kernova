@@ -109,9 +109,9 @@ final class USBAccessoryService: USBAccessoryProviding {
     /// Says why an assignment carries no durable key.
     ///
     /// Each shape is a `.warning` with the same consequence: what comes back
-    /// after a detach cannot be recognised as this unit, so a warm capture
-    /// cannot put it back on the guest and a stale record of it cannot be
-    /// reconciled. A node that answers while carrying neither a serial index
+    /// after a detach cannot be recognised as this unit, so one
+    /// taken off to write the guest's state cannot go back on the guest, and a
+    /// stale record of it cannot be reconciled. A node that answers while carrying neither a serial index
     /// nor a receptacle is also the shape a denied property read takes —
     /// `IORegistryEntryCreateCFProperties` reports success with the keys
     /// missing.
