@@ -18,7 +18,7 @@ struct VMCommandCoreMACConflictTests {
 
     private func makeHarness(entitlements: EntitlementService = .entitled) -> Harness {
         WiredCommandCore(
-                virtualization: FakeVMEngine(), entitlements: entitlements, preferences: preferences)
+            virtualization: FakeVMEngine(), entitlements: entitlements, preferences: preferences)
     }
 
     private static let sharedMAC = "02:4b:4e:56:0c:01"

@@ -21,7 +21,7 @@ struct VMCommandCoreArrivalTests {
 
     private func makeHarness() -> Harness {
         WiredCommandCore(
-                virtualization: FakeVMEngine(), storage: storage, preferences: preferences)
+            virtualization: FakeVMEngine(), storage: storage, preferences: preferences)
     }
 
     private func makeSource(in harness: Harness) -> VMInstance {

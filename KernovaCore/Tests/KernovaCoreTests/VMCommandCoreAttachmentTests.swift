@@ -25,9 +25,9 @@ struct VMCommandCoreAttachmentTests {
         bundleProducts: AppBundleProducts = .testing
     ) -> Harness {
         WiredCommandCore(
-                virtualization: FakeVMEngine(), diskImages: diskImages,
-                usbAccessoryPassthrough: usbAccessoryPassthrough, preferences: preferences,
-                virtualizationHost: virtualizationHost, bundleProducts: bundleProducts)
+            virtualization: FakeVMEngine(), diskImages: diskImages,
+            usbAccessoryPassthrough: usbAccessoryPassthrough, preferences: preferences,
+            virtualizationHost: virtualizationHost, bundleProducts: bundleProducts)
     }
 
     @discardableResult

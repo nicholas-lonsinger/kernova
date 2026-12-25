@@ -24,7 +24,7 @@ struct VMCommandCoreWaitTests {
         install: any MacOSInstallProviding = MockMacOSInstallService(), clock: GatedEngineClock
     ) -> Harness {
         WiredCommandCore(
-                virtualization: virtualization, installService: install, preferences: preferences, clock: clock)
+            virtualization: virtualization, installService: install, preferences: preferences, clock: clock)
     }
 
     /// A wait for `condition` on the VM `id` names, returned once it is armed.
@@ -275,8 +275,8 @@ struct VMCommandCoreWaitTests {
                 EntitlementService(hasVMNetworking: false, hasAccessoryAccess: true, hasTopologyObservation: true)
             }
         let harness = WiredCommandCore(
-                virtualization: FakeVMEngine(), entitlements: entitlements, preferences: preferences,
-                clock: clock)
+            virtualization: FakeVMEngine(), entitlements: entitlements, preferences: preferences,
+            clock: clock)
         harness.vmnet.join(.common(.nat), on: "192.168.64.0")
         let vm = harness.register(name: "Unseen", lifecycle: .running(sessionID: UUID())) {
             $0.networkEnabled = unseen != .noNetwork

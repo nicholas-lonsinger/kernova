@@ -26,8 +26,8 @@ struct VMCommandCoreTests {
         clock: any EngineClock = makePlatformEngineClock()
     ) -> Harness {
         WiredCommandCore(
-                virtualization: virtualization, installService: install, diskImages: diskImages,
-                preferences: preferences, virtualizationHost: host, clock: clock)
+            virtualization: virtualization, installService: install, diskImages: diskImages,
+            preferences: preferences, virtualizationHost: host, clock: clock)
     }
 
     /// A core whose bring-ups park as they ask for their machine, so a test can

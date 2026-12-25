@@ -55,6 +55,9 @@ final class FakeVMEngine: VMEngine {
     /// Whether a sent stop completes; off, it stays in flight — as when the
     /// VM process doesn't answer — until a test delivers its end.
     var forceStopCompletes = true
+    /// What a sent stop fails with, the guest running on, standing in for a
+    /// VM Virtualization cannot stop.
+    var forceStopError: (any Error)?
 
     /// Parks a bring-up as it asks for its machine, before any session is
     /// bound.
@@ -129,13 +132,14 @@ final class FakeVMEngine: VMEngine {
         events?.handle(sessionID, .guestDidStop)
     }
 
-    /// Unless ``forceStopCompletes`` is off, the stop completes, as the
-    /// session event the real stop's completion raises.
+    /// Unless ``forceStopCompletes`` is off, the stop completes or fails with
+    /// ``forceStopError``, as the session event the real stop's completion
+    /// raises.
     func stopSent(to sessionID: UUID, _ events: VMSessionEvents?) {
         forceStopCallCount += 1
         forceStopSent.notify()
         guard forceStopCompletes else { return }
-        events?.handle(sessionID, .stopDidComplete)
+        events?.handle(sessionID, forceStopError.map { .stopDidFail($0) } ?? .stopDidComplete)
     }
 
     func guestPausing() async throws {

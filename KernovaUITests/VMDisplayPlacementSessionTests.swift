@@ -40,6 +40,8 @@ struct VMDisplayPlacementSessionTests {
         placement.residency = residency
         viewModel.onReadyDisplay = { placement.readyDisplay(for: $0, presence: $1) }
         let instance = viewModel.library.admitFixture(name: "Popped Out")
+        // The view model's machine files write into the bundle on disk.
+        try FileManager.default.createDirectory(at: instance.bundleURL, withIntermediateDirectories: true)
         await viewModel.start(instance)
         try #require(instance.status == .running)
         placement.togglePopOut(for: instance)
@@ -52,6 +54,7 @@ struct VMDisplayPlacementSessionTests {
             await viewModel.restart(instance)
         case .stopThenStart:
             await viewModel.stop(instance)
+            try await waitForChange { instance.status == .stopped }
             await viewModel.start(instance)
         }
         // The window's observation runs behind the first barrier, and a close

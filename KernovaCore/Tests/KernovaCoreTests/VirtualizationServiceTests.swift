@@ -358,10 +358,15 @@ struct VirtualizationServiceTests {
         let library: VMLibrary
     }
 
-    private func makeRevertFixture(lifecycle: VMLifecycle = .stopped) throws -> RevertFixture {
-        let snapshot = VMSnapshot(name: "Before the update", kind: .warm, macAddress: nil)
+    /// A cold snapshot holds no saved state. A VM placed live holds one of
+    /// `engine`'s sessions.
+    private func makeRevertFixture(
+        lifecycle: VMLifecycle = .stopped, kind: VMSnapshotKind = .warm
+    ) throws -> RevertFixture {
+        let snapshot = VMSnapshot(name: "Before the update", kind: kind, macAddress: nil)
         let library = makeWiredLibrary(
-            machineFiles: VMBundleMachineFiles(fileSystem: MockFileSystem(), platform: FakePlatformFiles()))
+            machineFiles: VMBundleMachineFiles(fileSystem: MockFileSystem(), platform: FakePlatformFiles()),
+            lifecycle: makeTestLifecycle(virtualization: engine))
         let instance = try library.registerOnDiskFixture(
             name: "Revert VM", lifecycle: lifecycle, snapshots: VMSnapshotManifest(snapshots: [snapshot])
         ) {
@@ -385,7 +390,9 @@ struct VirtualizationServiceTests {
         try Data("captured-disk".utf8).write(to: snapshotLayout.diskImageURL)
         try Data("captured-extra".utf8).write(
             to: snapshotLayout.bundleURL.appendingPathComponent("AdditionalDisks/\(extraID.uuidString).asif"))
-        try Data("captured-state".utf8).write(to: snapshotLayout.saveFileURL)
+        if kind == .warm {
+            try Data("captured-state".utf8).write(to: snapshotLayout.saveFileURL)
+        }
         try VMConfiguration.makeJSONEncoder().encode(capturedConfiguration)
             .write(to: snapshotLayout.configURL)
 
@@ -414,14 +421,14 @@ struct VirtualizationServiceTests {
     /// bring-up the VM admits, handing the written configuration to
     /// `commitConfiguration`, or to the fixture's library.
     private func revert(
-        _ fixture: RevertFixture,
+        _ fixture: RevertFixture, resumesAfter: Bool = false,
         commitConfiguration: (@MainActor (borrowing VMEditPermit, VMSnapshotRestorePlan) throws -> Void)? = nil
     ) async throws {
         let commit =
             commitConfiguration ?? { permit, plan in
                 try fixture.library.commitRevertedConfiguration(plan, permit)
             }
-        try await fixture.instance.activity.launchRevert(to: fixture.snapshot, resumesAfter: false) {
+        try await fixture.instance.activity.launchRevert(to: fixture.snapshot, resumesAfter: resumesAfter) {
             context in
             try await service.revertToSnapshot(
                 fixture.instance, context, commitConfiguration: commit)
@@ -485,6 +492,77 @@ struct VirtualizationServiceTests {
         #expect(fixture.instance.lifecycle == .suspended)
     }
 
+    @Test("A revert of a running VM stops its session before staging a file, and rests stopped on a cold snapshot")
+    func revertStopsTheSessionBeforeStaging() async throws {
+        let session = UUID()
+        let fixture = try makeRevertFixture(lifecycle: .running(sessionID: session), kind: .cold)
+        let layout = fixture.instance.bundleLayout
+        // The stop stays in flight until this test delivers its completion.
+        engine.forceStopCompletes = false
+
+        let reverting = Task { try await revert(fixture) }
+        try await engine.forceStopSent.wait { engine.forceStopCallCount == 1 }
+
+        #expect(!FileManager.default.fileExists(atPath: layout.restoreStagingURL.path(percentEncoded: false)))
+        #expect(contents(of: layout.diskImageURL) == "live-disk")
+        #expect(fixture.instance.liveSessionID == session)
+
+        fixture.instance.activity.deliverSessionEvent(.stopDidComplete, from: session)
+        try await reverting.joined()
+
+        #expect(contents(of: layout.diskImageURL) == "captured-disk")
+        #expect(fixture.instance.configuration.memorySizeInGB == .gibibytes(8))
+        #expect(!fixture.instance.hasSaveFile)
+        #expect(fixture.instance.lifecycle == .stopped)
+        #expect(fixture.instance.session == nil)
+        #expect(engine.startCallCount == 0)
+    }
+
+    @Test("A revert that resumes comes back live on a new session restored from the snapshot's saved state")
+    func revertThatResumesRestoresANewSession() async throws {
+        let replaced = UUID()
+        let fixture = try makeRevertFixture(lifecycle: .running(sessionID: replaced))
+        let layout = fixture.instance.bundleLayout
+        var stateAsGuestExecuted: String?
+        engine.whenGuestExecutes = { stateAsGuestExecuted = contents(of: layout.spentSaveFileURL) }
+
+        try await revert(fixture, resumesAfter: true)
+
+        let session = try #require(engine.sessions.first)
+        #expect(engine.sessions.count == 1)
+        #expect(session.id != replaced)
+        #expect(fixture.instance.session === session)
+        #expect(fixture.instance.lifecycle == .running(sessionID: session.id))
+        #expect(await session.calls == ["restoreMachineState", "resume"])
+        #expect(await session.restoredStateURLs == [layout.saveFileURL])
+        // Loaded from the slot, which the guest's execution spends.
+        #expect(stateAsGuestExecuted == "captured-state")
+        #expect(!fixture.instance.hasSaveFile)
+        #expect(engine.configurationAtStart?.memorySizeInGB == .gibibytes(8))
+        #expect(contents(of: layout.diskImageURL) == "captured-disk")
+    }
+
+    @Test("A revert whose session can't be stopped ends the session itself and lands the files")
+    func revertWhoseStopFailsStillLands() async throws {
+        let fixture = try makeRevertFixture(lifecycle: .running(sessionID: UUID()))
+        let layout = fixture.instance.bundleLayout
+        engine.forceStopError = Probe()
+        var liveAsTheFilesCommit: Bool?
+
+        try await revert(fixture) { permit, plan in
+            liveAsTheFilesCommit = fixture.instance.hasLiveVirtualMachine
+            try fixture.library.commitRevertedConfiguration(plan, permit)
+        }
+
+        #expect(engine.forceStopCallCount == 1)
+        #expect(liveAsTheFilesCommit == false)
+        #expect(fixture.instance.session == nil)
+        #expect(!fixture.instance.hasLiveVirtualMachine)
+        #expect(contents(of: layout.diskImageURL) == "captured-disk")
+        #expect(contents(of: layout.saveFileURL) == "captured-state")
+        #expect(fixture.instance.lifecycle == .suspended)
+    }
+
     // MARK: - Cold snapshots
 
     @Test("A capture of a stopped VM writes the disks, no saved state, and rests stopped")
@@ -543,6 +621,20 @@ struct VirtualizationServiceTests {
             case .failed(let rest, let error): .failed(rest, error)
             }
         }.resolved()
+    }
+
+    @Test("A cold boot binds the session the engine made and leaves the VM running on it")
+    func coldBootRunsOnTheEnginesSession() async throws {
+        let instance = VMInstanceFixture.make()
+
+        try await start(instance)
+
+        let session = try #require(engine.sessions.first)
+        #expect(engine.sessions.count == 1)
+        #expect(instance.session === session)
+        #expect(instance.lifecycle == .running(sessionID: session.id))
+        #expect(await session.calls == ["start"])
+        #expect(engine.lastStartRoute == .coldBoot)
     }
 
     // MARK: - Duplicate Identity at Bring-Up

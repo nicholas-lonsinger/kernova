@@ -35,7 +35,7 @@ struct VMDisplayPlacementBringUpTests {
         let gate = GatedStep()
         virtualization.startGate = gate
         let viewModel = makeLibraryViewModel(
-            preferences: preferences, virtualizationService: virtualization)
+            preferences: preferences, virtualization: virtualization)
         let presenter = MockVMLibraryPresenting()
         viewModel.presenter = presenter
         let placement = VMDisplayPlacementController(viewModel: viewModel, stage: stage, focus: RecordingSessionFocus())

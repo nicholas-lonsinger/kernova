@@ -310,12 +310,15 @@ struct VMLibraryViewModelTests {
     }
 
     @Test("Confirming without Don't ask again, or declining, saves nothing")
-    func answersWithoutTheCheckboxSaveNothing() async {
+    func answersWithoutTheCheckboxSaveNothing() async throws {
         let virtService = FakeVMEngine()
         let (viewModel, _, _, _, _) = makeViewModel(virtualizationService: virtService)
         let (starting, other) = appendMachineIDPair(to: viewModel)
         other.place(.running(sessionID: UUID()))
         preferences.allowsDuplicateMachineIDOverride = true
+
+        // The view model's machine files write into the bundle on disk.
+        try FileManager.default.createDirectory(at: starting.bundleURL, withIntermediateDirectories: true)
 
         presenter.confirmationAnswer = .answered(.decline)
         await viewModel.start(starting)
@@ -325,6 +328,7 @@ struct VMLibraryViewModelTests {
         await viewModel.start(starting)
         #expect(preferences.duplicateMachineIDQuestionDismissed == false)
         #expect(presenter.confirmationRequests.count == 2)
+        #expect(starting.status == .running)
     }
 
     // MARK: - Match-Window Boot Resolution
@@ -463,20 +467,21 @@ struct VMLibraryViewModelTests {
     /// writes a new file under a new identity rather than re-adopting this one,
     /// so its entry is no more recoverable than `Disk.asif`'s.
     @Test("An internal disk the user added is not offered either")
-    func internalAdditionalDiskIsNotOffered() async {
+    func internalAdditionalDiskIsNotOffered() async throws {
         let virtService = FakeVMEngine()
         let (viewModel, _, _, _, _) = makeViewModel(virtualizationService: virtService)
         let extra = StorageDisk(
             id: UUID(), path: "AdditionalDisks/\(UUID().uuidString).asif", readOnly: false,
             label: "20 GB Disk", isInternal: true, kind: .virtio)
         let instance = makeInstanceWithDisks(in: viewModel.library) { [StorageDisk.mainDisk(layout: $0), extra] }
+        try FileManager.default.createDirectory(at: instance.bundleURL, withIntermediateDirectories: true)
         virtService.makeSessionError = ConfigurationBuilderError.storageDiskNotFound(
             id: extra.id, path: extra.path, label: extra.label)
 
         await viewModel.start(instance)
 
         #expect(presenter.startFailedAttachments.isEmpty)
-        #expect(presenter.showError == true)
+        #expect(presenter.errorMessage?.contains("20 GB Disk") == true)
     }
 
     /// The Linux agent's disk is made under `/var/empty`, which no write
