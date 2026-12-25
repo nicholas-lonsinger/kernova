@@ -2,14 +2,14 @@ import Foundation
 
 /// Which VM holds each USB accessory passed through to a guest — the library's
 /// one record of it, keyed by the accessory, so one accessory has at most one
-/// holder — and which VM is owed back each accessory a warm capture took off
-/// its guest.
+/// holder — and which VM is owed back each accessory a write of its guest's
+/// state took off it.
 ///
 /// Written only by ``VMActivity``: an accessory is reserved in the admission
 /// of the operation that attaches it, settled as that attach lands, and
 /// released at the operation's ending when it never landed, by a detach, by an
 /// unplug, and by the teardown of the holder's session. A return is owed from
-/// just before a capture detaches the accessory until its next arrival spends
+/// just before the write detaches the accessory until its next arrival spends
 /// it, the detach fails, or the teardown of that VM's session drops it. Every write takes an
 /// ``AccessoryHoldersKey``, which only `VMActivity.swift` can make.
 @MainActor
@@ -35,7 +35,7 @@ final class VMAccessoryHolders {
     private var holders: [UInt64: Holder] = [:]
     @ObservationIgnored private var nextSequence: UInt64 = 0
 
-    /// Keyed by durable identity rather than `registryID`: the capture's
+    /// Keyed by durable identity rather than `registryID`: the write's
     /// detach resets the device, and macOS assigns it back under a new one.
     ///
     /// Not a hold. Nothing is reserved while the accessory is off the guest,

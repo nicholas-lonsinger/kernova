@@ -1,4 +1,5 @@
 import Foundation
+import KernovaCommandModel
 import KernovaTestSupport
 import Testing
 
@@ -16,7 +17,7 @@ struct VMLiveStateCaptureTests {
     /// admits.
     private func suspend(_ instance: VMInstance, over session: MockSnapshotSession) async throws {
         try await instance.activity.perform(.saving) { context in
-            try await VMLiveStateCapture.suspend(instance, context, session: session)
+            try await VMLiveStateCapture.suspend(context, session: session)
         }
     }
 
@@ -58,67 +59,71 @@ struct VMLiveStateCaptureTests {
         #expect(settlements.count == 0)
     }
 
-    // MARK: - Detaching passthrough accessories before a save
+    // MARK: - Failing to suspend
 
-    /// A VM in a library whose live session holds `count` passthrough
-    /// accessories, attached the way every attach is.
+    /// A VM in a library whose session holds one passthrough accessory, attached
+    /// the way every attach is.
     private struct AccessoryFixture {
         /// Kept for the test's length: the VM reads what it holds from it.
         let library: VMLibrary
         let instance: VMInstance
-        let deviceIDs: [UUID]
+    }
 
-        /// Writes the guest's state inside a save operation holding the VM, as a
-        /// suspend does, leaving the guest live whatever the sweep did so what
-        /// it still holds can be read.
-        @MainActor
-        func sweep(_ session: MockSnapshotSession) async throws {
-            try await instance.activity.perform(.saving) { context in
-                do {
-                    try await VMLiveStateCapture.suspendState(
-                        context, session: session, to: URL(filePath: "/var/empty/save.vzvmsave"))
-                    return .rest(.asStarted, ())
-                } catch {
-                    return .failed(.asStarted, error)
+    private func instanceHoldingAccessory(_ lifecycle: VMLifecycle, sessionID: UUID) async throws -> AccessoryFixture {
+        let accessories = MockUSBAccessoryService()
+        let libraryLifecycle = makeTestLifecycle(usbAccessoryPassthrough: .available(accessories))
+        let library = makeWiredLibrary(lifecycle: libraryLifecycle)
+        let instance = library.registerFixture(lifecycle: lifecycle)
+        instance.beginSessionContextForTesting()
+        accessories.accessories.append(MockUSBAccessoryService.accessory(registryID: 1, serial: "SER0"))
+        accessories.nextDeviceID = UUID()
+        try await libraryLifecycle.attachUSBAccessory(1, to: instance, for: sessionID)
+        return AccessoryFixture(library: library, instance: instance)
+    }
+
+    /// Where a suspend fails.
+    enum FailingStep { case detach, pause, save, saveAsTheSessionEnds }
+
+    @Test(
+        "A suspend that fails leaves the guest on its session as it was found and no slot behind, resting the VM stopped only when the session ended",
+        arguments: [
+            (.detach, .running), (.detach, .paused), (.pause, .running), (.save, .running), (.save, .paused),
+            (.saveAsTheSessionEnds, .running),
+        ] as [(FailingStep, MockSnapshotSession.GuestState)])
+    func failedSuspendKeepsTheGuest(at step: FailingStep, found: MockSnapshotSession.GuestState) async throws {
+        let sessionID = UUID()
+        let lifecycle: VMLifecycle =
+            found == .paused ? .livePaused(sessionID: sessionID) : .running(sessionID: sessionID)
+        let fixture = try await instanceHoldingAccessory(lifecycle, sessionID: sessionID)
+        let instance = fixture.instance
+        let session = MockSnapshotSession(guestState: found, writesStateFile: true)
+        let error = VMSessionError.usbControllerUnavailable
+        switch step {
+        case .detach:
+            await session.setDetachError(error)
+        case .pause:
+            await session.setPauseError(error)
+        case .save:
+            await session.setSaveError(error)
+        case .saveAsTheSessionEnds:
+            await session.setAfterSave {
+                await MainActor.run {
+                    instance.activity.deliverSessionEvent(
+                        .didStopWithError(NSError(domain: "VZErrorDomain", code: 1)), from: sessionID)
                 }
             }
-        }
-    }
-
-    private func instanceHoldingAccessories(_ count: Int) async throws -> AccessoryFixture {
-        let accessories = MockUSBAccessoryService()
-        let lifecycle = makeTestLifecycle(usbAccessoryPassthrough: .available(accessories))
-        let library = makeWiredLibrary(lifecycle: lifecycle)
-        let sessionID = UUID()
-        let instance = library.registerFixture(lifecycle: .running(sessionID: sessionID))
-        instance.beginSessionContextForTesting()
-        var deviceIDs: [UUID] = []
-        for index in 0..<count {
-            let registryID = UInt64(index + 1)
-            accessories.accessories.append(
-                MockUSBAccessoryService.accessory(registryID: registryID, serial: "SER\(index)"))
-            let deviceID = UUID()
-            accessories.nextDeviceID = deviceID
-            try await lifecycle.attachUSBAccessory(registryID, to: instance, for: sessionID)
-            deviceIDs.append(deviceID)
-        }
-        return AccessoryFixture(library: library, instance: instance, deviceIDs: deviceIDs)
-    }
-
-    @Test("A detach that fails for any other reason stops the save rather than writing state")
-    func aFailedDetachStopsTheSave() async throws {
-        let fixture = try await instanceHoldingAccessories(1)
-        let session = MockSnapshotSession(guestState: .running)
-        await session.setDetachError(VMSessionError.usbControllerUnavailable)
-
-        // Swallowing this would write a saved state still carrying a
-        // passthrough device, from an operation that reported success.
-        await #expect(throws: VMSessionError.self) {
-            try await fixture.sweep(session)
+            await session.setSaveError(error)
         }
 
-        let calls = await session.calls
-        #expect(!calls.contains("saveMachineState"))
-        #expect(fixture.instance.liveUSBAccessories.count == 1)
+        await #expect(throws: VMSessionError.self) { try await suspend(instance, over: session) }
+
+        #expect(!instance.hasSaveFile)
+        #expect(instance.failure?.kind == .suspend)
+        if step == .saveAsTheSessionEnds {
+            #expect(instance.lifecycle.standing == .rests(.stopped))
+        } else {
+            #expect(instance.lifecycle.standing == lifecycle.standing)
+            #expect(await session.guestState == found)
+        }
     }
 }

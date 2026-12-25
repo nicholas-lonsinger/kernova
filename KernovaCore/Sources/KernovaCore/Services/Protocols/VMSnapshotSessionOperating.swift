@@ -24,6 +24,6 @@ package protocol VMSnapshotSessionOperating: Sendable {
     func resume(_ execution: borrowing VMGuestExecution) async throws
     /// Detaches the USB device carrying `uuid`. A save calls it for every
     /// passthrough accessory before writing state — see
-    /// ``VMLiveStateCapture/suspendState(_:session:to:)``.
+    /// ``VMLiveStateCapture/writeState(_:session:to:)``.
     func detachUSBDevice(uuid: UUID) async throws
 }

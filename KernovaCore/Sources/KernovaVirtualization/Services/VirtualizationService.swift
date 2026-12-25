@@ -178,12 +178,12 @@ package final class VirtualizationService {
     // MARK: - Save
 
     /// Suspends the guest to the bundle's suspend slot
-    /// (``VMLiveStateCapture/suspend(_:_:session:)``).
+    /// (``VMLiveStateCapture/suspend(_:session:)``).
     package func save(
         _ instance: VMInstance, _ context: borrowing VMOperationContext
     ) async throws -> VMOperationEnding<Void> {
         guard let session = context.session else { throw VirtualizationError.noVirtualMachine }
-        return try await VMLiveStateCapture.suspend(instance, context, session: session)
+        return try await VMLiveStateCapture.suspend(context, session: session)
     }
 
     // MARK: - Snapshots
@@ -241,7 +241,7 @@ package final class VirtualizationService {
         let snapshotID = snapshot.id
 
         let captured = await VMLiveStateCapture.captureWarm(
-            instance, capture, session: session,
+            capture, session: session,
             prepare: {
                 try await capture.operation.bundle.prepareSnapshot(
                     snapshotID, configuration: configuration)
@@ -281,7 +281,7 @@ package final class VirtualizationService {
         return .rest(rest, VMSnapshot(snapshot, capturedUnder: configuration))
     }
 
-    /// Copies a live VM into a clone through ``VMLiveStateCapture/captureWarm(_:_:session:prepare:savingStateTo:copy:)``:
+    /// Copies a live VM into a clone through ``VMLiveStateCapture/captureWarm(_:session:prepare:savingStateTo:copy:)``:
     /// `prepare` lays down the clone's staged bundle, and `copy` copies the
     /// files the saved state restores onto into it inside the pause that
     /// writes the guest's memory to `saveFileURL` first.
@@ -295,7 +295,7 @@ package final class VirtualizationService {
             throw VirtualizationError.noVirtualMachine
         }
         let ending = await VMLiveStateCapture.captureWarm(
-            instance, context, session: session, prepare: prepare,
+            context, session: session, prepare: prepare,
             savingStateTo: { saveFileURL }, copy: copy)
         switch ending {
         case .failed(_, let error):

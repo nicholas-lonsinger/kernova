@@ -102,7 +102,7 @@ struct VMActivityTests {
             (.pausing, .running(sessionID: session), .running(sessionID: session), nil),
             // A failed hot resume leaves the guest where it was, still in memory.
             (.resuming, .livePaused(sessionID: session), .livePaused(sessionID: session), .resume),
-            (.saving, .running(sessionID: session), .stopped, .suspend),
+            (.saving, .running(sessionID: session), .running(sessionID: session), .suspend),
             (.deletingSnapshot, .stopped, .stopped, nil),
             (.capturingSnapshot(.stopped), .stopped, .stopped, nil),
             (

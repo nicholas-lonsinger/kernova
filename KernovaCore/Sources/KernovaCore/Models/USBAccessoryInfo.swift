@@ -58,10 +58,10 @@ package struct USBAccessoryInfo: Sendable, Equatable, Identifiable {
     /// detaching a passthrough device resets it, and what macOS hands back
     /// about 700 ms later is the same stick in the same hole. It has to retake
     /// its key, or the record still naming it could never be reconciled and the
-    /// accessory a warm capture ejected could never be found again. Every other
-    /// key belongs to a unit somewhere else — a second one of a model whose
-    /// vendor duplicated the serial, above all — and handing it the same key
-    /// would make one indistinguishable from the other.
+    /// accessory a write of the guest's state ejected could never be found
+    /// again. Every other key belongs to a unit somewhere else — a second one
+    /// of a model whose vendor duplicated the serial, above all — and handing
+    /// it the same key would make one indistinguishable from the other.
     private static func keysClaimedAgainst(
         arrivalIn receptacle: String?, by held: [USBAccessoryInfo]
     ) -> Set<String> {

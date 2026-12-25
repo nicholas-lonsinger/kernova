@@ -478,9 +478,9 @@ package final class AppTerminationController {
     /// fails and left a guest still live, so a half-live VM can't outlive the
     /// process.
     ///
-    /// A save that failed on its own terms ended its session on the way out,
-    /// which is why the termination is asked for only where a Force Stop is
-    /// still admitted: the VM it is owed to is one handed back live.
+    /// A save that fails leaves the guest live unless its session ended
+    /// meanwhile, so the termination is asked for only where a Force Stop is
+    /// admitted.
     ///
     /// - Returns: `true` when the state was saved.
     private func saveForTermination(_ instance: VMInstance) async -> Bool {

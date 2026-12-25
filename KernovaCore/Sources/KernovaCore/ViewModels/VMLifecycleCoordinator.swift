@@ -241,11 +241,8 @@ final class VMLifecycleCoordinator {
         }
     }
 
-    /// Suspends the VM to disk.
-    ///
-    /// The accessories the write ejects stay off, on both outcomes: the guest
-    /// is going away, and a suspend that fails takes the session down with it,
-    /// so there is no guest left to put anything back on.
+    /// Suspends the VM to disk. A suspend that fails leaves the guest live as
+    /// it was found, each accessory taken off it for the write owed back.
     func save(_ instance: VMInstance, origin: VMRequestOrigin = .newWork) async throws {
         try await instance.activity.perform(.saving, origin: origin) { context in
             try await virtualizationService.save(instance, context)
@@ -257,14 +254,10 @@ final class VMLifecycleCoordinator {
     /// Captures `snapshot` in `mode` and lists it with `record`, inside one
     /// capture operation, which ends once the snapshot's files are written.
     ///
-    /// A warm capture takes every passthrough accessory off before it writes
-    /// the guest's state, for the reason
-    /// ``VMLiveStateCapture/suspendState(_:session:to:)`` gives. Unlike
-    /// a suspend the guest is still running afterwards, so each one is owed
-    /// back to it as it goes
-    /// (``VMLiveStateCapture/captureLiveState(_:session:wasRunning:saveFileURL:captureDisks:)``):
-    /// the capture's detach resets the device, macOS assigns it back after a
-    /// delay nothing bounds, and that arrival follows the attach to this VM.
+    /// Every passthrough accessory is taken off before the guest's state is
+    /// written, and owed back to the guest: the detach resets the device,
+    /// macOS assigns it back after a delay nothing bounds, and that arrival
+    /// follows the attach to this VM.
     /// `record` that throws leaves nothing behind: unlisted files are files no
     /// surface can reach or remove, so the capture is undone.
     ///

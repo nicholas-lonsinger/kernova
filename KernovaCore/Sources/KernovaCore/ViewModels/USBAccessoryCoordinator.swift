@@ -24,9 +24,10 @@ package struct USBAccessoryPairingRequest {
 /// Starts the accessory listener, keeps each guest's record of what it holds
 /// honest, and hands an accessory back to the guest it was last placed on.
 ///
-/// An accessory a warm capture took off a guest goes back to that guest on its
-/// next arrival, whatever the pairings say: the capture's detach reset it, and
-/// the unit coming back is known to be the one the guest held.
+/// An accessory taken off a guest to write its state (a suspend, a snapshot or
+/// a clone) goes back to that guest on its next arrival while its session lasts,
+/// whatever the pairings say: the detach reset it, and the unit coming back is
+/// known to be the one the guest held.
 ///
 /// macOS answers *whether* — the user assigns the accessory to Kernova in
 /// Apple's *Virtual Machine Accessories* menu extra. *Which VM* is the user's
@@ -220,7 +221,7 @@ final class USBAccessoryCoordinator {
     private enum AutoAttachReason {
         /// The accessory is paired with the VM.
         case paired
-        /// A warm capture took the accessory off the VM's guest.
+        /// A write of the VM's guest's state took the accessory off it.
         case owedReturn
     }
 
@@ -254,7 +255,7 @@ final class USBAccessoryCoordinator {
                 let because =
                     switch reason {
                     case .paired: "it is paired with that virtual machine"
-                    case .owedReturn: "a snapshot took it off that virtual machine"
+                    case .owedReturn: "it was taken off that virtual machine to write its state"
                     }
                 Self.logger.log(
                     .notice,

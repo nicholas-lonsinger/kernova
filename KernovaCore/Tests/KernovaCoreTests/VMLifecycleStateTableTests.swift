@@ -202,7 +202,7 @@ struct VMLifecycleStateTableTests {
         // A live capture of the paused guest leaves it paused throughout.
         try await instance.activity.launchedCapture(.live) { capture in
             await VMLiveStateCapture.captureWarm(
-                instance, capture, session: MockSnapshotSession(guestState: .paused),
+                capture, session: MockSnapshotSession(guestState: .paused),
                 prepare: {
                     try await sim.check(
                         Expected(
@@ -233,7 +233,7 @@ struct VMLifecycleStateTableTests {
         }
         try await instance.activity.launchedCapture(.live) { capture in
             await VMLiveStateCapture.captureWarm(
-                instance, capture, session: MockSnapshotSession(guestState: .running),
+                capture, session: MockSnapshotSession(guestState: .running),
                 prepare: {
                     try await sim.check(
                         Expected(
@@ -262,16 +262,16 @@ struct VMLifecycleStateTableTests {
             try await context.resumeGuest(MockSnapshotSession(guestState: .paused))
             return .rest(.live, ())
         }
+        let suspendSession = MockSnapshotSession(guestState: .running, writesStateFile: true)
+        await suspendSession.setAfterSave {
+            do {
+                try await sim.check(
+                    Expected(guest: .paused, operation: .saving, quit: .waitsOut, sessionsStarted: 1),
+                    "a suspend, its guest paused")
+            } catch { Issue.record(error) }
+        }
         try await instance.activity.perform(.saving) { context in
-            try await VMLiveStateCapture.suspendState(
-                context, session: MockSnapshotSession(guestState: .running), to: context.bundle.saveFileURL)
-            try await sim.check(
-                Expected(guest: .paused, operation: .saving, quit: .waitsOut, sessionsStarted: 1),
-                "a suspend, its guest paused")
-            try VMInstanceFixture.writeSaveFile(for: instance)
-            context.parkedSession()
-            context.endSession()
-            return .rest(.atRest(.stopped), ())
+            try await VMLiveStateCapture.suspend(context, session: suspendSession)
         }
         try await sim.check(Expected(quit: .rests, sessionsStarted: 1), "suspended")
 
