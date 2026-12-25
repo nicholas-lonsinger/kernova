@@ -37,7 +37,7 @@ struct USBAccessoryCoordinatorTests {
     @discardableResult
     private func makeInstance(in h: Harness, sessionID: UUID, named name: String = "USB VM") -> VMInstance {
         let instance = makeStoppedInstance(in: h, named: name)
-        instance.activity.placeForTesting(.running(sessionID: sessionID))
+        instance.place(.running(sessionID: sessionID))
         instance.beginSessionContextForTesting()
         return instance
     }
@@ -180,7 +180,7 @@ struct USBAccessoryCoordinatorTests {
     ) async throws {
         try await instance.activity.launchedCapture(.live) { context in
             let ending = await VMLiveStateCapture.captureWarm(
-                context, session: MockSnapshotSession(guestState: .running),
+                context, session: FakeVMSession(guestState: .running),
                 prepare: {}, savingStateTo: { _ in URL(filePath: "/var/empty/save.vzvmsave") }, copy: { _ in })
             service.accessories.removeAll()
             try await gate?.pass()
@@ -239,7 +239,7 @@ struct USBAccessoryCoordinatorTests {
         service.accessories = [mine, theirs, alsoMine]
 
         instance.beginSessionContextForTesting()
-        instance.activity.placeForTesting(.running(sessionID: UUID()))
+        instance.place(.running(sessionID: UUID()))
 
         // The first attach holds the VM; the second waits behind it.
         #expect(instance.lifecycle.operation?.kind == .attachingUSB(registryID: 1))

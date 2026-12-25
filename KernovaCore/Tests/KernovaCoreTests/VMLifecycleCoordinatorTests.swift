@@ -27,13 +27,13 @@ struct VMLifecycleCoordinatorTests {
         downloadsDirectory: URL = makeTestDownloadsDirectory()
     ) -> (
         VMLifecycleCoordinator,
-        MockVirtualizationService,
+        FakeVMEngine,
         MockMacOSInstallService,
         MockIPSWService,
         MockRemovableMediaDeviceService,
         MockDownloadService
     ) {
-        let virtService = MockVirtualizationService()
+        let virtService = FakeVMEngine()
         let installService = MockMacOSInstallService()
         let ipswService = MockIPSWService()
         let removableMediaService = MockRemovableMediaDeviceService()
@@ -48,15 +48,6 @@ struct VMLifecycleCoordinatorTests {
         )
     }
 
-    private func makeSuspendingCoordinator() -> (
-        VMLifecycleCoordinator,
-        SuspendingMockVirtualizationService
-    ) {
-        let suspendingService = SuspendingMockVirtualizationService()
-        let coordinator = makeTestLifecycle(virtualization: suspendingService)
-        return (coordinator, suspendingService)
-    }
-
     // MARK: - Lifecycle Forwarding
 
     private static let coldBoot = VMGuestStartKind.starting(recovery: false)
@@ -65,14 +56,16 @@ struct VMLifecycleCoordinatorTests {
 
     @Test("a snapshot delete during another operation is rejected, not run")
     func rejectsSnapshotDeleteDuringAnotherOperation() async throws {
-        let (coordinator, suspendingService) = makeSuspendingCoordinator()
+        let (coordinator, engine, _, _, _, _) = makeCoordinator()
+        let boot = GatedStep()
+        engine.makeSessionGate = boot
         let store = MockVMBundleMachineFiles()
         let instance = VMInstanceFixture.make(bundleFactory: VMBundle.Factory(machineFiles: store))
 
         let task = Task { @MainActor in
             try await coordinator.launchStart(instance, Self.coldBoot).resolved()
         }
-        try await suspendingService.waitUntilSuspended()
+        try await boot.waitUntilEntered()
 
         // A revert reads the very directory this would move to the Trash.
         await #expect(throws: VMAdmissionRefusal(refusal: .busy(.bringUp(.guestStart(Self.coldBoot))))) {
@@ -80,7 +73,7 @@ struct VMLifecycleCoordinatorTests {
         }
         #expect(store.discardedIDs.isEmpty)
 
-        suspendingService.resumeSuspended()
+        boot.release()
         _ = try await task.joined()
     }
 
@@ -319,7 +312,7 @@ struct VMLifecycleCoordinatorTests {
             $0.linuxInstallContext = context
             mutate(&$0)
         }
-        instance.activity.placeForTesting(.initialBoot)
+        instance.place(.initialBoot)
         return instance
     }
 

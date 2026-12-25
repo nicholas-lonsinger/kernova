@@ -55,6 +55,10 @@ package protocol VMSessionOperating: AnyObject, VMSnapshotSessionOperating {
     // device presence stay synchronous.
     var hasUSBController: Bool { get }
 
+    /// Boots the guest from its disks as `boot` asks, which `execution` admits
+    /// only once its session is marked unsettled.
+    func start(_ boot: VMGuestBoot, _ execution: borrowing VMGuestExecution) async throws
+
     /// Sends the VM a stop and returns at once, its completion arriving as
     /// ``VMSessionEvent/stopDidComplete`` or ``VMSessionEvent/stopDidFail(_:)``
     /// — so nothing waits on a completion that may never come.

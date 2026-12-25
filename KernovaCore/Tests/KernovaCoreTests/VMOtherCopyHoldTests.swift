@@ -124,7 +124,7 @@ struct VMOtherCopyHoldTests {
     func anotherCopysHoldDropsTheFailure() {
         let access = WriteObservingBundleFiles()
         let instance = makeInstance(over: access)
-        instance.activity.placeForTesting(.stopped.holdingFailure(.start, "Boot failed."))
+        instance.place(.stopped.holdingFailure(.start, "Boot failed."))
         #expect(instance.failure != nil)
 
         access.store.holdElsewhere(instance.bundleURL)

@@ -31,7 +31,7 @@ func makeSettingsViewModel(
         diskImageService: MockDiskImageService(),
         machineFiles: machineFiles ?? VMBundleMachineFiles(fileSystem: MockFileSystem(), platform: FakePlatformFiles()),
         virtualizationHost: VirtualizationHost(),
-        virtualizationService: MockVirtualizationService(),
+        virtualizationService: .testing(),
         installService: MockMacOSInstallService(),
         ipswService: MockIPSWService(),
         localImageInspector: LocalRestoreImageInspector(),

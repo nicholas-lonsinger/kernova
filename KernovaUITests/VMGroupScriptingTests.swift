@@ -40,7 +40,7 @@ struct VMGroupScriptingTests {
         "stop of a group asks only its own running members to shut down, not another kind's of the same name, and answers just those",
         arguments: VMGroupKind.allCases)
     func aGroupActionLandsOnItsOwnGroup(kind: VMGroupKind) async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let wired = WiredCommandCore(virtualization: virtualization)
         let beta = wired.register(name: "Beta", lifecycle: .running(sessionID: UUID()))
         let delta = wired.register(name: "Delta", lifecycle: .running(sessionID: UUID()))
@@ -99,7 +99,7 @@ struct VMGroupScriptingTests {
         "A verb given VMs answers each one it acted on by identifier: a reference for one, a list in order for several",
         arguments: ["Strt", "Stop", "Susp", "Rstr"], VMForm.allCases)
     func aVerbAnswersTheVMsItActedOn(verb: String, form: VMForm) async throws {
-        let wired = WiredCommandCore(virtualization: MockVirtualizationService())
+        let wired = WiredCommandCore(virtualization: FakeVMEngine())
         let lifecycle: VMLifecycle = verb == "Strt" ? .stopped : .running(sessionID: UUID())
         let vms = ["Alpha", "Beta", "Gamma"].map { wired.register(name: $0, lifecycle: lifecycle) }
         let host = ScriptHost()
@@ -121,7 +121,7 @@ struct VMGroupScriptingTests {
     func aVMLeftUndoneFailsTheGroupAction() async throws {
         let preferences = makeTestPreferences()
         preferences.allowsDuplicateMachineIDOverride = true
-        let wired = WiredCommandCore(virtualization: MockVirtualizationService(), preferences: preferences)
+        let wired = WiredCommandCore(virtualization: FakeVMEngine(), preferences: preferences)
         let identity = Data([7, 7, 7])
         wired.register(name: "Live", lifecycle: .running(sessionID: UUID())) {
             $0.genericMachineIdentifierData = identity

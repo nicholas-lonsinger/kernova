@@ -64,7 +64,7 @@ struct VMCommandEnvelopeRouterTests {
 
     private func makeHarness(
         installService: any MacOSInstallProviding = MockMacOSInstallService(),
-        virtualization: any VirtualizationProviding = MockVirtualizationService(),
+        virtualization: FakeVMEngine = FakeVMEngine(),
         usbAccessoryPassthrough: USBAccessoryPassthrough = .unavailable(.needsEntitlement),
         clock: any EngineClock = makePlatformEngineClock()
     ) -> Harness {
@@ -173,7 +173,7 @@ struct VMCommandEnvelopeRouterTests {
 
     @Test("A peer speaking another version of the vocabulary is refused")
     func foreignProtocolVersionIsRefused() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let harness = makeHarness(virtualization: virtualization)
         let instance = makeInstance(in: harness)
         var request = VMCommandRequest(

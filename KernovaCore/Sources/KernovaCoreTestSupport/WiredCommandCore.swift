@@ -19,6 +19,8 @@ final class WiredCommandCore {
     let core: VMCommandCore
     let library: VMLibrary
     let lifecycle: VMLifecycleCoordinator
+    /// The fake engine the lifecycle's virtualization service runs on.
+    let virtualization: FakeVMEngine
     let storage: MockVMStorageService
     let machineFiles: MockVMBundleMachineFiles
     let fileSystem: MockFileSystem
@@ -51,7 +53,7 @@ final class WiredCommandCore {
     let failureReported = AsyncGate()
 
     init(
-        virtualization: any VirtualizationProviding = MockVirtualizationService(),
+        virtualization: FakeVMEngine = FakeVMEngine(),
         installService: any MacOSInstallProviding = MockMacOSInstallService(),
         diskImages: MockDiskImageService = MockDiskImageService(),
         usbAccessoryPassthrough: USBAccessoryPassthrough = .unavailable(.needsEntitlement),
@@ -104,6 +106,7 @@ final class WiredCommandCore {
         self.core = core
         self.library = library
         self.lifecycle = lifecycle
+        self.virtualization = virtualization
         self.storage = storage
         self.machineFiles = machineFiles
         self.fileSystem = fileSystem
@@ -170,34 +173,7 @@ final class WiredCommandCore {
         }
         try instance.bundle.refresh()
         if lifecycle == .suspended { try VMInstanceFixture.writeSaveFile(for: instance) }
-        if lifecycle != .stopped { instance.activity.placeForTesting(lifecycle) }
+        if lifecycle != .stopped { instance.place(lifecycle) }
         return (instance, baseline, other)
-    }
-}
-
-extension WiredCommandCore {
-    /// A wired core with the virtualization service it runs on kept at its own
-    /// type, for a test that scripts that service; every other member reads
-    /// through to the harness.
-    @MainActor
-    @dynamicMemberLookup
-    struct Scripted<Virtualization: VirtualizationProviding> {
-        let wired: WiredCommandCore
-        let virtualization: Virtualization
-
-        /// `wired`, with the service its lifecycle runs on read back at
-        /// `Virtualization`; a harness built over another service is a
-        /// mistake in the test.
-        init(_ wired: WiredCommandCore) {
-            guard let virtualization = wired.lifecycle.virtualizationService as? Virtualization else {
-                preconditionFailure("The harness runs on \(type(of: wired.lifecycle.virtualizationService))")
-            }
-            self.wired = wired
-            self.virtualization = virtualization
-        }
-
-        subscript<Value>(dynamicMember keyPath: KeyPath<WiredCommandCore, Value>) -> Value {
-            wired[keyPath: keyPath]
-        }
     }
 }

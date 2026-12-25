@@ -9,16 +9,10 @@ import Virtualization
 package final class MacOSInstallService {
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "MacOSInstallService")
 
-    private let configBuilder: ConfigurationBuilder
+    private let engine: VirtualizationEngine
 
-    package init(
-        vmnetNetworks: VmnetNetworkService, vmnetAttachments: VmnetAttachmentMaker,
-        bridgedInterfaces: any BridgedInterfaceProviding, entitlements: EntitlementService,
-        guestAgents: BundledGuestAgents
-    ) {
-        configBuilder = ConfigurationBuilder(
-            bridgedInterfaces: bridgedInterfaces, vmnetNetworks: vmnetNetworks,
-            vmnetAttachments: vmnetAttachments, entitlements: entitlements, guestAgents: guestAgents)
+    package init(engine: VirtualizationEngine) {
+        self.engine = engine
     }
 
     // MARK: - Installation
@@ -67,12 +61,10 @@ package final class MacOSInstallService {
         try await context.operation.bundle.createMacAuxiliaryStorage(hardwareModel: hardwareModelData)
 
         let attempt = instance.beginSessionContext(context, bootedWithoutAgents: true)
-        let result = try await configBuilder.build(
-            from: instance.effectiveConfiguration,
-            bundleURL: context.operation.bundle.url
-        )
-
-        let session = try await instance.bringUpSession(attempt, with: result)
+        let (session, made) = try await engine.makeMachine(
+            from: instance.effectiveConfiguration, bundleURL: context.operation.bundle.url,
+            events: instance.makeSessionEvents())
+        instance.attachSession(attempt, made)
 
         try Task.checkCancellation()
 

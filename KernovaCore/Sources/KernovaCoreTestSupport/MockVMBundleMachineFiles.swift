@@ -4,6 +4,7 @@ import Synchronization
 import Testing
 
 #if SWIFT_PACKAGE
+import KernovaTestSupport
 #endif
 
 @testable import KernovaCore
@@ -22,6 +23,9 @@ import Testing
 final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
     private struct State {
         var capturedPaths: [UUID: [String]] = [:]
+        var restoredSnapshotIDs: [UUID] = []
+        var stagedSnapshotID: UUID?
+        var stageRestoreError: (any Error)?
         var discardedIDs: [UUID] = []
         var removedDirectoryIDs: [UUID] = []
         var sweptStagingBundleURLs: [URL] = []
@@ -31,6 +35,13 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
     }
 
     private let state = Mutex(State())
+
+    /// Guards the two flags below.
+    private let stagingHold = NSCondition()
+    nonisolated(unsafe) private var stagingIsHeld = false
+    nonisolated(unsafe) private var stagingIsParked = false
+    /// Fires as a staging begins, after `stagingIsParked` is set.
+    private let stagingParked = AsyncGate()
 
     /// What every operation outside the snapshot store runs through.
     private let real: VMBundleMachineFiles
@@ -94,9 +105,66 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
             kind: kind)
     }
 
-    func stageRestore(bundleURL: URL, snapshotID: UUID, plan: VMSnapshotRestorePlan) throws {}
+    /// The snapshots reverts installed, in order.
+    var restoredSnapshotIDs: [UUID] { state.withLock { $0.restoredSnapshotIDs } }
 
-    func installRestore(bundleURL: URL, plan: VMSnapshotRestorePlan) throws {}
+    /// Fails every staging with `error`, standing in for a volume with no
+    /// room for the snapshot's files.
+    func setStageRestoreError(_ error: (any Error)?) {
+        state.withLock { $0.stageRestoreError = error }
+    }
+
+    /// Parks every staging as it begins, standing in for the window a revert
+    /// spends copying files, until ``releaseStageRestore()``.
+    func holdStageRestore() {
+        stagingHold.withLock { stagingIsHeld = true }
+    }
+
+    /// Waits until a staging is parked behind ``holdStageRestore()``.
+    func waitUntilStagingRestore(fileID: String = #fileID, line: Int = #line) async throws {
+        try await stagingParked.wait(named: "waitUntilStagingRestore()", fileID: fileID, line: line) {
+            stagingHold.withLock { stagingIsParked }
+        }
+    }
+
+    func releaseStageRestore() {
+        stagingHold.withLock {
+            stagingIsHeld = false
+            stagingHold.broadcast()
+        }
+    }
+
+    /// Called off the main actor, so a parked staging blocks only its own
+    /// thread.
+    func stageRestore(bundleURL: URL, snapshotID: UUID, plan: VMSnapshotRestorePlan) throws {
+        stagingHold.withLock {
+            stagingIsParked = stagingIsHeld
+            stagingParked.notify()
+            while stagingIsHeld { stagingHold.wait() }
+            stagingIsParked = false
+        }
+        try state.withLock {
+            if let error = $0.stageRestoreError { throw error }
+            $0.stagedSnapshotID = snapshotID
+        }
+    }
+
+    /// Records the revert and leaves the suspend slot as a real install does —
+    /// a stand-in for a warm snapshot's saved state, none for a cold one —
+    /// since every predicate that asks about the slot reads the file.
+    func installRestore(bundleURL: URL, plan: VMSnapshotRestorePlan) throws {
+        let layout = VMBundleLayout(bundleURL: bundleURL)
+        if plan.kind == .warm {
+            try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
+            try Data("snapshot saved state".utf8).write(to: layout.saveFileURL)
+        } else {
+            try real.removeSaveFile(bundleURL: bundleURL)
+        }
+        state.withLock {
+            if let staged = $0.stagedSnapshotID { $0.restoredSnapshotIDs.append(staged) }
+            $0.stagedSnapshotID = nil
+        }
+    }
 
     func discardSnapshot(bundleURL: URL, snapshotID: UUID) throws {
         state.withLock { $0.discardedIDs.append(snapshotID) }
@@ -145,7 +213,11 @@ final class MockVMBundleMachineFiles: VMBundleMachineFileWorking {
         try real.removeSpentSaveFile(bundleURL: bundleURL)
     }
 
+    /// Creates the bundle's directory first: a fixture bundle's state files
+    /// live in memory, so its directory may not be on disk until a machine
+    /// file is.
     func ensureEFIVariableStore(bundleURL: URL) throws {
+        try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
         try real.ensureEFIVariableStore(bundleURL: bundleURL)
     }
 

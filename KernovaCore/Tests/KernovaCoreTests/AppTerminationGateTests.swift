@@ -112,9 +112,9 @@ struct AppTerminationGateTests {
     private func makeController(
         residency: any QuitHosting = SoftQuitSpy(),
         quitEvent: AppTerminationController.QuitEvent? = nil,
-        virtualization: MockVirtualizationService = MockVirtualizationService()
+        virtualization: FakeVMEngine = FakeVMEngine()
     ) -> (AppTerminationController, VMLibraryViewModel, AppKitFake) {
-        let viewModel = makeLibraryViewModel(preferences: preferences, virtualizationService: virtualization)
+        let viewModel = makeLibraryViewModel(preferences: preferences, virtualization: virtualization)
         viewModel.preferences.keepInMenuBarOnQuit = true
         let appKit = AppKitFake()
         let controller = AppTerminationController(
@@ -151,7 +151,7 @@ struct AppTerminationGateTests {
     func refusedQuitChangesNothing() async throws {
         let (controller, viewModel, appKit) = makeController()
         let live = admitPeer(named: "Live", to: viewModel)
-        live.activity.placeForTesting(.running(sessionID: UUID()))
+        live.place(.running(sessionID: UUID()))
         let running = live.lifecycle
         let gate = GatedStep()
         let arrival = viewModel.library.beginGatedArrival(named: "Arriving", gate: gate)
@@ -185,7 +185,7 @@ struct AppTerminationGateTests {
         let softQuit = SoftQuitSpy()
         let (controller, viewModel, appKit) = makeController(residency: softQuit)
         let stuck = admitPeer(named: "Stuck", to: viewModel)
-        stuck.activity.placeForTesting(.running(sessionID: UUID()))
+        stuck.place(.running(sessionID: UUID()))
         let gate = GatedStep()
         let save = try stuck.activity.launch(.saving) { _ in
             try await gate.pass()
@@ -214,10 +214,7 @@ struct AppTerminationGateTests {
 
     @Test("A save that fails calls the quit off, and the next quit saves every VM")
     func failedSaveCallsTheQuitOff() async throws {
-        let virtualization = MockVirtualizationService()
-        let session = MockSnapshotSession(guestState: .running)
-        await session.setSaveError(VirtualizationError.noVirtualMachine)
-        virtualization.saveSession = session
+        let virtualization = FakeVMEngine()
         let residency = SoftQuitSpy()
         let (controller, viewModel, appKit) = makeController(
             residency: residency, virtualization: virtualization)
@@ -225,10 +222,11 @@ struct AppTerminationGateTests {
         viewModel.presenter = presenter
         let failing = admitPeer(named: "Failing", to: viewModel)
         let failingSession = UUID()
-        failing.activity.placeForTesting(.running(sessionID: failingSession))
+        failing.place(.running(sessionID: failingSession))
+        await failing.fakeSession.setSaveError(VirtualizationError.noVirtualMachine)
         let other = admitPeer(named: "Other", to: viewModel)
         let otherSession = UUID()
-        other.activity.placeForTesting(.running(sessionID: otherSession))
+        other.place(.running(sessionID: otherSession))
         let gate = GatedStep()
         let arrival = viewModel.library.beginGatedArrival(named: "Arriving", gate: gate)
         try await gate.waitUntilEntered()
@@ -251,7 +249,7 @@ struct AppTerminationGateTests {
         #expect(residency.calledOffCount == 1)
         try #require(appKit.replies == [false])
 
-        virtualization.saveSession = nil
+        await failing.fakeSession.setSaveError(nil)
         try await fullQuit(controller)
         try await appKit.waitForReply(count: 2)
         #expect(appKit.replies == [false, true])
@@ -264,19 +262,17 @@ struct AppTerminationGateTests {
 
     @Test("A quit asked for while one is being called off is asked of AppKit after its wait")
     func quitDuringTheCallOffWaitsForAppKit() async throws {
-        let virtualization = MockVirtualizationService()
-        let session = MockSnapshotSession(guestState: .running)
-        await session.setSaveError(VirtualizationError.noVirtualMachine)
-        virtualization.saveSession = session
+        let virtualization = FakeVMEngine()
+        virtualization.saveError = VirtualizationError.noVirtualMachine
         let (controller, viewModel, appKit) = makeController(virtualization: virtualization)
         appKit.whenCalledOff = {
-            virtualization.saveSession = nil
+            virtualization.saveError = nil
             controller.quit(.fullQuit)
         }
         let failing = admitPeer(named: "Failing", to: viewModel)
-        failing.activity.placeForTesting(.running(sessionID: UUID()))
+        failing.place(.running(sessionID: UUID()))
         let other = admitPeer(named: "Other", to: viewModel)
-        other.activity.placeForTesting(.running(sessionID: UUID()))
+        other.place(.running(sessionID: UUID()))
 
         try await fullQuit(controller)
         try await appKit.waitForReply(count: 2)
@@ -312,7 +308,7 @@ struct AppTerminationGateTests {
     func quitWaitsOutASnapshotTrash() async throws {
         let (controller, viewModel, appKit) = makeController()
         let instance = admitPeer(named: "Trashing", to: viewModel)
-        instance.activity.placeForTesting(.stopped)
+        instance.place(.stopped)
         let gate = GatedStep()
         let trash = try instance.activity.launch(.deletingSnapshot) { _ in
             try await gate.pass()
@@ -335,7 +331,7 @@ struct AppTerminationGateTests {
     func quitSavesOtherVMsBeforeWaiting() async throws {
         let (controller, viewModel, appKit) = makeController()
         let stuck = admitPeer(named: "Stuck", to: viewModel)
-        stuck.activity.placeForTesting(.running(sessionID: UUID()))
+        stuck.place(.running(sessionID: UUID()))
         let gate = GatedStep()
         let save = try stuck.activity.launch(.saving) { _ in
             try await gate.pass()
@@ -343,7 +339,7 @@ struct AppTerminationGateTests {
         }
         try await gate.waitUntilEntered()
         let live = admitPeer(named: "Live", to: viewModel)
-        live.activity.placeForTesting(.running(sessionID: UUID()))
+        live.place(.running(sessionID: UUID()))
 
         try await fullQuit(controller)
         try await waitForChange { live.lifecycle == .suspended }

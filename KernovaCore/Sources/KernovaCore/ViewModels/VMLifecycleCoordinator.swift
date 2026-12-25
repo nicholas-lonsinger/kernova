@@ -13,7 +13,7 @@ import KernovaWire
 final class VMLifecycleCoordinator {
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "VMLifecycleCoordinator")
 
-    let virtualizationService: any VirtualizationProviding
+    let virtualizationService: VirtualizationService
     let installService: any MacOSInstallProviding
     let ipswService: any IPSWProviding
     let removableMediaDeviceService: any RemovableMediaAttaching
@@ -39,7 +39,7 @@ final class VMLifecycleCoordinator {
     let downloadsDirectory: URL
 
     init(
-        virtualizationService: any VirtualizationProviding,
+        virtualizationService: VirtualizationService,
         installService: any MacOSInstallProviding,
         ipswService: any IPSWProviding,
         removableMediaDeviceService: any RemovableMediaAttaching,

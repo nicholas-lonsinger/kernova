@@ -45,7 +45,9 @@ ones open in `AppResidencyController.registerAutomationFrontDoors`:
 
 `VMInstance` is the `@MainActor` runtime owner of one VM: it reads its state
 off its `VMBundle`, and its `VMActivity` holds at most one `VMSessionContext`,
-whose `VMSession` actor alone touches the `VZVirtualMachine`. The activity
+whose `VMSession` actor alone touches the `VZVirtualMachine`.
+`VirtualizationService` runs each lifecycle operation's body over that session,
+which the engine makes through the `VMEngine` seam. The activity
 stores the VM's lifecycle as one `VMLifecycle`, which every reader of its state
 reads and `VMAdmission` decides over. Every surface that shows or reports a VM —
 the app's views, `kernova`, AppleScript and Shortcuts — reads it as one

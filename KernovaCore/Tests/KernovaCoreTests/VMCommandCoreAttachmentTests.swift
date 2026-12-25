@@ -16,7 +16,7 @@ struct VMCommandCoreAttachmentTests {
     private let preferences = makeTestPreferences()
     private let scratch = TestScratchDirectory(prefix: "VMCommandCoreAttachmentTests")
 
-    private typealias Harness = WiredCommandCore.Scripted<MockVirtualizationService>
+    private typealias Harness = WiredCommandCore
 
     private func makeHarness(
         diskImages: MockDiskImageService = MockDiskImageService(),
@@ -24,11 +24,10 @@ struct VMCommandCoreAttachmentTests {
         virtualizationHost: FakeVirtualizationHost = FakeVirtualizationHost(),
         bundleProducts: AppBundleProducts = .testing
     ) -> Harness {
-        Harness(
-            WiredCommandCore(
-                virtualization: MockVirtualizationService(), diskImages: diskImages,
-                usbAccessoryPassthrough: usbAccessoryPassthrough, preferences: preferences,
-                virtualizationHost: virtualizationHost, bundleProducts: bundleProducts))
+        WiredCommandCore(
+            virtualization: FakeVMEngine(), diskImages: diskImages,
+            usbAccessoryPassthrough: usbAccessoryPassthrough, preferences: preferences,
+            virtualizationHost: virtualizationHost, bundleProducts: bundleProducts)
     }
 
     @discardableResult
@@ -267,7 +266,7 @@ struct VMCommandCoreAttachmentTests {
         }
         #expect(vm.id == b.id)
         #expect(other.id == a.id)
-        #expect(harness.virtualization.revertedSnapshots.isEmpty)
+        #expect(harness.machineFiles.restoredSnapshotIDs.isEmpty)
         #expect(b.configuration.removableMedia == nil)
     }
 
@@ -712,7 +711,7 @@ struct VMCommandCoreAttachmentTests {
         // A bring-up another door issued while the alert was up — the slot is
         // still on disk, and VZ has not finished loading it.
         let placed = lifecycle.lifecycle
-        instance.activity.placeForTesting(placed)
+        instance.place(placed)
 
         await #expect(throws: CommandError.self) {
             try await harness.core.removeStartFailedAttachment(

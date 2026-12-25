@@ -191,12 +191,12 @@ struct VMRunLockTests {
 
         // Live operations keep it.
         try await instance.activity.perform(.pausing) { context in
-            try await context.pauseGuest(MockSnapshotSession(guestState: .running))
+            try await context.pauseGuest(FakeVMSession(guestState: .running))
             return .rest(.live, ())
         }
         expectLockFollowsLifecycle(instance, store)
         try await instance.activity.perform(.resuming) { context in
-            try await context.resumeGuest(MockSnapshotSession(guestState: .paused))
+            try await context.resumeGuest(FakeVMSession(guestState: .paused))
             return .rest(.live, ())
         }
         expectLockFollowsLifecycle(instance, store)

@@ -59,6 +59,9 @@ enum KernovaApp {
         let bridgedInterfaces = HostBridgedInterfaceProvider()
         let hostNotifications = HostNotifications.appKit()
         let guestAgents = products.guestAgents
+        let engine = VirtualizationEngine(
+            vmnetNetworks: vmnetNetworks, vmnetAttachments: .host,
+            bridgedInterfaces: bridgedInterfaces, entitlements: entitlements, guestAgents: guestAgents)
         return VMLibraryViewModel(
             storageService: VMStorageService(
                 libraryDirectory: VMStorageService.productionLibraryDirectory,
@@ -68,12 +71,9 @@ enum KernovaApp {
                 fileSystem: FileManager.default, platform: VirtualizationPlatformFiles()),
             virtualizationHost: VirtualizationHost(),
             virtualizationService: VirtualizationService(
-                vmnetNetworks: vmnetNetworks, vmnetAttachments: .host,
-                bridgedInterfaces: bridgedInterfaces, entitlements: entitlements, guestAgents: guestAgents,
+                engine: engine, guestAgents: guestAgents,
                 isProtectedDataAvailable: { NSApplication.shared.isProtectedDataAvailable }),
-            installService: MacOSInstallService(
-                vmnetNetworks: vmnetNetworks, vmnetAttachments: .host,
-                bridgedInterfaces: bridgedInterfaces, entitlements: entitlements, guestAgents: guestAgents),
+            installService: MacOSInstallService(engine: engine),
             ipswService: IPSWService(),
             localImageInspector: LocalRestoreImageInspector(),
             removableMediaDeviceService: RemovableMediaDeviceService(),

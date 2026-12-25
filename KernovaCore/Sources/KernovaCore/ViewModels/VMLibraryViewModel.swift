@@ -686,7 +686,7 @@ package final class VMLibraryViewModel {
         diskImageService: any DiskImageProviding,
         machineFiles: any VMBundleMachineFileWorking,
         virtualizationHost: any VirtualizationHostProviding,
-        virtualizationService: any VirtualizationProviding,
+        virtualizationService: VirtualizationService,
         installService: any MacOSInstallProviding,
         ipswService: any IPSWProviding,
         localImageInspector: any LocalRestoreImageInspecting,

@@ -15,20 +15,20 @@ struct VMLibraryViewModelSnapshotTests {
     private struct Harness {
         let viewModel: VMLibraryViewModel
         let storage: MockVMStorageService
-        let virtualization: MockVirtualizationService
+        let virtualization: FakeVMEngine
         let snapshots: MockVMBundleMachineFiles
     }
 
     private func makeHarness() -> Harness {
         let storage = MockVMStorageService()
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         let snapshots = MockVMBundleMachineFiles()
         let viewModel = VMLibraryViewModel(
             storageService: storage,
             diskImageService: MockDiskImageService(),
             machineFiles: snapshots,
             virtualizationHost: FakeVirtualizationHost(),
-            virtualizationService: virtualization,
+            virtualizationService: .testing(on: virtualization),
             installService: MockMacOSInstallService(),
             ipswService: MockIPSWService(),
             localImageInspector: MockLocalRestoreImageInspector(),
@@ -113,8 +113,10 @@ struct VMLibraryViewModelSnapshotTests {
 
         try await harness.viewModel.takeSnapshot(instance, name: "Clean install", notes: " tidy ").joined()
 
-        #expect(harness.virtualization.takenSnapshots.map(\.name) == ["Clean install"])
         #expect(instance.snapshotManifest.snapshots.map(\.name) == ["Clean install"])
+        #expect(instance.snapshotManifest.snapshots.map(\.kind) == [.warm])
+        #expect(Set(harness.snapshots.capturedPaths.keys) == Set(instance.snapshotManifest.snapshots.map(\.id)))
+        #expect(await instance.fakeSession.calls == ["pauseIfRunning", "saveMachineState", "resumeIfPaused"])
         #expect(instance.snapshotManifest.snapshots.first?.notes == "tidy")
         #expect(instance.snapshotManifest.currentID == instance.snapshotManifest.snapshots.first?.id)
         #expect(instance.manifestOnDisk == instance.snapshotManifest)
@@ -203,22 +205,26 @@ struct VMLibraryViewModelSnapshotTests {
 
         await harness.viewModel.revert(instance, to: target, takingSnapshotFirst: true)
 
-        #expect(harness.virtualization.takenSnapshots.map(\.kind) == [.cold])
-        #expect(harness.virtualization.revertedSnapshots == [target])
+        let taken = instance.snapshotManifest.snapshots.filter { $0.id != target.id }
+        #expect(taken.map(\.kind) == [.cold])
+        #expect(Set(harness.snapshots.capturedPaths.keys) == Set(taken.map(\.id)))
+        #expect(harness.snapshots.restoredSnapshotIDs == [target.id])
         #expect(instance.status == .stopped)
     }
 
     @Test("Snapshot-then-revert stops when the capture fails")
     func snapshotThenRevertStopsOnCaptureFailure() async {
         let harness = makeHarness()
-        harness.virtualization.takeSnapshotError = VMSnapshotError.captureSourceMissing("Disk.asif")
         let instance = makeInstance(in: harness.viewModel, files: harness.storage.files)
+        await instance.fakeSession.setSaveError(NSError(domain: "VZErrorDomain", code: 1))
         let target = makeSnapshot()
         seed(harness.storage.files, instance, [target])
 
         await harness.viewModel.revert(instance, to: target, takingSnapshotFirst: true)
 
-        #expect(harness.virtualization.revertedSnapshots.isEmpty)
+        #expect(instance.snapshotManifest.snapshots.map(\.id) == [target.id])
+        #expect(harness.snapshots.restoredSnapshotIDs.isEmpty)
+        #expect(instance.status == .running)
         #expect(presenter.showError)
     }
 

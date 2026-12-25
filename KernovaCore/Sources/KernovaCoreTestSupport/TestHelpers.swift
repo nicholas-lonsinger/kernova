@@ -65,7 +65,7 @@ func makeTestDownloadsDirectory() -> URL {
 /// user's.
 @MainActor
 func makeTestLifecycle(
-    virtualization: any VirtualizationProviding = MockVirtualizationService(),
+    virtualization: FakeVMEngine = FakeVMEngine(),
     installService: any MacOSInstallProviding = MockMacOSInstallService(),
     ipswService: any IPSWProviding = MockIPSWService(),
     removableMedia: any RemovableMediaAttaching = MockRemovableMediaDeviceService(),
@@ -76,7 +76,7 @@ func makeTestLifecycle(
     downloadsDirectory: URL = makeTestDownloadsDirectory()
 ) -> VMLifecycleCoordinator {
     VMLifecycleCoordinator(
-        virtualizationService: virtualization,
+        virtualizationService: .testing(on: virtualization),
         installService: installService,
         ipswService: ipswService,
         removableMediaDeviceService: removableMedia,
@@ -188,7 +188,16 @@ extension VMLibrary {
                 name: name, guestOS: guestOS,
                 hostState: VMInstanceFixture.hostState(hostState, placedAt: lifecycle),
                 snapshots: snapshots, pairings: pairings, files: files, mutate: mutate),
-            placedAt: lifecycle, preferences: preferences)
+            placedAt: lifecycle, preferences: preferences
+        ).holdingPlacedSession(on: engine)
+    }
+
+    /// The fake engine this library's lifecycle runs on.
+    var engine: FakeVMEngine {
+        guard let engine = lifecycle.virtualizationService.engine as? FakeVMEngine else {
+            preconditionFailure("The library runs on \(type(of: lifecycle.virtualizationService.engine))")
+        }
+        return engine
     }
 
     /// ``admitFixture(name:guestOS:lifecycle:preferences:hostState:snapshots:pairings:files:mutate:)``,
@@ -217,7 +226,8 @@ extension VMLibrary {
             snapshots: snapshots, pairings: pairings, files: files, mutate: mutate)
         files.forward(to: storage.files)
         let instance = admitForTesting(
-            read, placedAt: lifecycle, preferences: preferences, agentConnector: agentConnector)
+            read, placedAt: lifecycle, preferences: preferences, agentConnector: agentConnector
+        ).holdingPlacedSession(on: engine)
         wireHooks(for: instance)
         return instance
     }
@@ -238,7 +248,8 @@ extension VMLibrary {
         let instance = admitForTesting(
             try VMInstanceFixture.seedOnDisk(
                 name: name, guestOS: guestOS, snapshots: snapshots, mutate: mutate),
-            placedAt: lifecycle, preferences: preferences)
+            placedAt: lifecycle, preferences: preferences
+        ).holdingPlacedSession(on: engine)
         wireHooks(for: instance)
         return instance
     }

@@ -1,19 +1,20 @@
 import Foundation
 import KernovaCommandModel
-import KernovaCore
 import KernovaLogging
-import Virtualization
 
-/// Manages VM lifecycle operations: start, stop, pause, resume, save, and restore.
+/// The Virtualization work each lifecycle operation's body runs: start, stop,
+/// pause, resume, save, snapshot and revert.
 ///
-/// Stays on the main actor because it mutates `VMInstance`; every
-/// `VZVirtualMachine` touch goes through the instance's `VMSession`, the VM's
-/// own isolation domain on its private queue.
+/// Every method runs inside the operation ``VMActivity`` admitted, under its
+/// context, and answers where the VM rests. Stays on the main actor because it
+/// mutates `VMInstance`; every machine it drives is one ``engine`` made, driven
+/// through the session the VM holds.
 @MainActor
 package final class VirtualizationService {
     private static let logger = KernovaLogger(subsystem: "app.kernova", category: "VirtualizationService")
 
-    private let configBuilder: ConfigurationBuilder
+    /// What makes each bring-up's machine.
+    package let engine: any VMEngine
 
     /// The guest agents this build bundles, whose installer disk a configuration may carry.
     private let guestAgents: BundledGuestAgents
@@ -24,13 +25,10 @@ package final class VirtualizationService {
     private let isProtectedDataAvailable: @MainActor () -> Bool
 
     package init(
-        vmnetNetworks: VmnetNetworkService, vmnetAttachments: VmnetAttachmentMaker,
-        bridgedInterfaces: any BridgedInterfaceProviding, entitlements: EntitlementService,
-        guestAgents: BundledGuestAgents, isProtectedDataAvailable: @escaping @MainActor () -> Bool
+        engine: any VMEngine, guestAgents: BundledGuestAgents,
+        isProtectedDataAvailable: @escaping @MainActor () -> Bool
     ) {
-        configBuilder = ConfigurationBuilder(
-            bridgedInterfaces: bridgedInterfaces, vmnetNetworks: vmnetNetworks,
-            vmnetAttachments: vmnetAttachments, entitlements: entitlements, guestAgents: guestAgents)
+        self.engine = engine
         self.guestAgents = guestAgents
         self.isProtectedDataAvailable = isProtectedDataAvailable
     }
@@ -91,23 +89,19 @@ package final class VirtualizationService {
 
     // MARK: - Cold Boot
 
-    /// Builds a fresh configuration and `VZVirtualMachine`, wires the session
-    /// plumbing, and starts the machine.
+    /// Builds a fresh configuration and machine, wires the session plumbing,
+    /// and starts the machine.
     private func coldBoot(
         _ instance: VMInstance, _ context: borrowing VMBringUpContext, bootIntoRecovery: Bool,
         provisioning: GuestProvisioningCredentials?
     ) async throws {
         let attempt = instance.beginSessionContext(context, bootedWithoutAgents: bootIntoRecovery)
-        let result = try await buildConfiguration(
-            try instance.coldBootConfiguration(context), context.operation)
-        let session = try await instance.bringUpSession(attempt, with: result)
+        let session = try await bringUpSession(
+            instance, attempt, from: try instance.coldBootConfiguration(context), context.operation)
+        let boot = VMGuestBoot(
+            recovery: bootIntoRecovery, guestOS: instance.configuration.guestOS, provisioning: provisioning)
         try await context.operation.executingGuest { execution in
-            // Made here, so the options are sent to the session from the one
-            // region that holds them.
-            let startOptions = MacOSGuestProvisioning.macOSStartOptions(
-                bootIntoRecovery: bootIntoRecovery, guestOS: instance.configuration.guestOS,
-                provisioning: provisioning)
-            try await session.start(options: startOptions, execution: execution)
+            try await session.start(boot, execution)
         }
     }
 
@@ -224,13 +218,8 @@ package final class VirtualizationService {
         }
     }
 
-    /// The guest's memory plus the bundle's disks, from a live VM, over the VZ
-    /// operations it needs rather than a concrete session.
-    ///
-    /// Takes the session as a parameter so the rest it answers — the
-    /// one place a capture can hand the VM back to a session that is no longer
-    /// there — is reachable without the virtualization entitlement a real
-    /// `VZVirtualMachine` needs.
+    /// The guest's memory plus the bundle's disks, from a live VM, written
+    /// through `session`.
     static func captureWarmSnapshot(
         _ instance: VMInstance, _ capture: borrowing VMCaptureContext,
         snapshot request: VMSnapshotCaptureRequest, session: any VMSnapshotSessionOperating
@@ -464,21 +453,25 @@ package final class VirtualizationService {
 
     // MARK: - Private Helpers
 
-    /// Builds `config` into a VZ configuration, first making the VM's copy of
-    /// each installer disk it attaches that the bundle lacks and creating the
-    /// EFI variable store an EFI boot reads when the bundle holds none.
-    private func buildConfiguration(
-        _ config: VMConfiguration, _ context: borrowing VMOperationContext
-    ) async throws -> sending ConfigurationBuilder.BuildResult {
+    /// Has the engine make `config`'s machine and binds its session to the
+    /// bring-up holding the VM through `attempt`, first making the VM's copy
+    /// of each installer disk it attaches that the bundle lacks and creating
+    /// the EFI variable store an EFI boot reads when the bundle holds none.
+    private func bringUpSession(
+        _ instance: VMInstance, _ attempt: consuming VMSessionAttempt, from config: VMConfiguration,
+        _ context: borrowing VMOperationContext
+    ) async throws -> any VMSessionOperating {
         try await GuestAgentDiskCopies.ensure(
             for: config, in: VMBundleLayout(bundleURL: context.bundle.url), agents: guestAgents)
         if config.bootMode == .efi {
             try await context.bundle.ensureEFIVariableStore()
         }
-        return try await configBuilder.build(from: config, bundleURL: context.bundle.url)
+        let made = try await engine.makeSession(
+            from: config, bundleURL: context.bundle.url, events: instance.makeSessionEvents())
+        return instance.attachSession(attempt, made)
     }
 
-    /// Builds a `VZVirtualMachine`, restores from a save file, and resumes.
+    /// Makes a machine, restores it from the save file, and resumes.
     ///
     /// A failure before the restore — a configuration build, a file another
     /// process keeps locked — propagates as-is (the caller's attachment
@@ -491,18 +484,15 @@ package final class VirtualizationService {
         _ instance: VMInstance, _ context: borrowing VMBringUpContext
     ) async throws {
         let attempt = instance.beginSessionContext(context, bootedWithoutAgents: false)
-        let result = try await buildConfiguration(instance.effectiveConfiguration, context.operation)
-        let session = try await instance.bringUpSession(attempt, with: result)
+        let session = try await bringUpSession(
+            instance, attempt, from: instance.effectiveConfiguration, context.operation)
         try await Self.restoreSavedState(
             instance, context.operation, session: session,
             isProtectedDataAvailable: isProtectedDataAvailable)
     }
 
     /// Loads the bundle's suspend slot into `session` and resumes the guest,
-    /// whose execution spends the slot (``VMOperationContext/executingGuest(_:)``),
-    /// over the VZ operations it needs rather than a concrete session — like
-    /// ``save(_:_:session:)``, so tests reach it without a real
-    /// `VZVirtualMachine`.
+    /// whose execution spends the slot (``VMOperationContext/executingGuest(_:)``).
     static func restoreSavedState(
         _ instance: VMInstance, _ context: borrowing VMOperationContext,
         session: any VMSnapshotSessionOperating,
@@ -523,7 +513,3 @@ package final class VirtualizationService {
         }
     }
 }
-
-// MARK: - VirtualizationProviding
-
-extension VirtualizationService: VirtualizationProviding {}

@@ -56,8 +56,7 @@ struct VMSnapshotIntentTests {
 
     @Test("Every snapshot verb addresses its VM by identifier and names its snapshot")
     func verbsAddressBothTheVMAndTheSnapshot() async throws {
-        let virtualization = MockVirtualizationService()
-        let wired = WiredCommandCore(virtualization: virtualization)
+        let wired = WiredCommandCore()
         let target = VMSnapshot(name: "Target", kind: .cold, macAddress: nil)
         let deleted = VMSnapshot(name: "Deleted", kind: .cold, macAddress: nil)
         let vm = register(in: wired, snapshots: [target, deleted])
@@ -74,7 +73,7 @@ struct VMSnapshotIntentTests {
         try await gateway.deleteSnapshot(
             vm.id, snapshot: SnapshotEntityID(vm: vm.id, snapshot: deleted.id), consent: .all)
 
-        #expect(virtualization.revertedSnapshots.map(\.id) == [target.id])
+        #expect(wired.machineFiles.restoredSnapshotIDs == [target.id])
         #expect(vm.snapshotManifest.currentID == target.id)
         #expect(vm.snapshotManifest.snapshots.map(\.id) == [target.id])
         let renamed = try #require(vm.snapshotManifest.snapshot(id: target.id))
@@ -88,8 +87,7 @@ struct VMSnapshotIntentTests {
 
     @Test("Take Snapshot answers the snapshot it took, which a revert returns the VM to")
     func takenSnapshotIsTheRevertTarget() async throws {
-        let virtualization = MockVirtualizationService()
-        let wired = WiredCommandCore(virtualization: virtualization)
+        let wired = WiredCommandCore()
         let earlier = VMSnapshot(name: "Earlier", kind: .cold, macAddress: nil)
         let vm = register(in: wired, snapshots: [earlier])
         let gateway = makeGateway(wired)
@@ -98,7 +96,7 @@ struct VMSnapshotIntentTests {
         let added = try #require(vm.snapshotManifest.snapshots.first { $0.id != earlier.id })
         try await gateway.revertToSnapshot(vm.id, snapshot: taken.id, consent: .all)
 
-        #expect(virtualization.revertedSnapshots.map(\.id) == [added.id])
+        #expect(wired.machineFiles.restoredSnapshotIDs == [added.id])
     }
 
     // MARK: - Sizes
@@ -126,8 +124,7 @@ struct VMSnapshotIntentTests {
 
     @Test("A revert asks once, then re-issues with the consent")
     func revertConsentRetriesTheVerb() async throws {
-        let virtualization = MockVirtualizationService()
-        let wired = WiredCommandCore(virtualization: virtualization)
+        let wired = WiredCommandCore()
         let listed = VMSnapshot(name: "Clean", kind: .cold, macAddress: nil)
         let vm = register(in: wired, snapshots: [listed])
         let prompt = VMCommandCore.revertPrompt(listed, on: vm)
@@ -140,7 +137,7 @@ struct VMSnapshotIntentTests {
         }
 
         #expect(asked == [prompt])
-        #expect(virtualization.revertedSnapshots.map(\.id) == [listed.id])
+        #expect(wired.machineFiles.restoredSnapshotIDs == [listed.id])
         #expect(vm.snapshotManifest.currentID == listed.id)
     }
 

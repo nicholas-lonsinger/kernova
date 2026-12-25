@@ -24,7 +24,7 @@ struct SidebarSmartGroupTests {
             diskImageService: MockDiskImageService(),
             machineFiles: VMBundleMachineFiles(fileSystem: MockFileSystem(), platform: FakePlatformFiles()),
             virtualizationHost: VirtualizationHost(),
-            virtualizationService: MockVirtualizationService(),
+            virtualizationService: .testing(),
             installService: MockMacOSInstallService(),
             ipswService: MockIPSWService(),
             localImageInspector: LocalRestoreImageInspector(),

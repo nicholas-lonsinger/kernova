@@ -14,18 +14,17 @@ import Testing
 struct VMCommandCoreGroupActionTests {
     private let preferences = makeTestPreferences()
 
-    private typealias Harness = WiredCommandCore.Scripted<MockVirtualizationService>
+    private typealias Harness = WiredCommandCore
 
     private func makeHarness(
-        virtualization: MockVirtualizationService = MockVirtualizationService(),
+        virtualization: FakeVMEngine = FakeVMEngine(),
         networks: VMNetworkDirectory = VMNetworkDirectory(fileURL: nil),
         organization: VMOrganizationDirectory = VMOrganizationDirectory(fileURL: nil),
         clock: any EngineClock = makePlatformEngineClock()
     ) -> Harness {
-        Harness(
-            WiredCommandCore(
-                virtualization: virtualization, networks: networks, organization: organization,
-                preferences: preferences, clock: clock))
+        WiredCommandCore(
+            virtualization: virtualization, networks: networks, organization: organization,
+            preferences: preferences, clock: clock)
     }
 
     @discardableResult
@@ -99,12 +98,14 @@ struct VMCommandCoreGroupActionTests {
 
     @Test("Stop All with a deadline reports each guest off, or one still up as one VM's stop refuses it")
     func stopAllWithADeadline() async throws {
-        // Past every deadline the moment its wait arms, so a guest still up
-        // when its wait begins is one the deadline finds up.
+        // A guest that ignores the request meets a clock past every deadline
+        // the moment its wait arms; one that honors it meets a deadline that
+        // never expires, so only its power-off can end the wait.
         for ignoresShutdown in [false, true] {
-            let virtualization = MockVirtualizationService()
+            let virtualization = FakeVMEngine()
             virtualization.guestIgnoresShutdownRequest = ignoresShutdown
-            let harness = makeHarness(virtualization: virtualization, clock: TestEngineClock())
+            let clock: any EngineClock = ignoresShutdown ? TestEngineClock() : GatedEngineClock()
+            let harness = makeHarness(virtualization: virtualization, clock: clock)
             let running = makeInstance(in: harness, name: "Running", lifecycle: .running(sessionID: UUID()))
             let folder = try harness.library.organization.createFolder(named: "Lab", members: [running.id])
 
@@ -128,7 +129,7 @@ struct VMCommandCoreGroupActionTests {
 
     @Test("Restart All reports a member whose restart Cancel Restart withdrew as withdrawn, leaving nothing undone")
     func restartAllWithAWithdrawnMember() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.guestIgnoresShutdownRequest = true
         let harness = makeHarness(virtualization: virtualization)
         let running = makeInstance(in: harness, name: "Running", lifecycle: .running(sessionID: UUID()))

@@ -15,7 +15,7 @@ func makeLibraryViewModel(
     fileSystem: MockFileSystem = MockFileSystem(),
     usbAccessoryPassthrough: USBAccessoryPassthrough = .unavailable(.needsEntitlement),
     diskImageService: MockDiskImageService = MockDiskImageService(),
-    virtualizationService: MockVirtualizationService = MockVirtualizationService(),
+    virtualization: FakeVMEngine = FakeVMEngine(),
     organization: VMOrganizationDirectory = VMOrganizationDirectory(fileURL: nil),
     bundleProducts: AppBundleProducts = .testing
 ) -> VMLibraryViewModel {
@@ -24,7 +24,7 @@ func makeLibraryViewModel(
         diskImageService: diskImageService,
         machineFiles: VMBundleMachineFiles(fileSystem: fileSystem, platform: FakePlatformFiles()),
         virtualizationHost: FakeVirtualizationHost(),
-        virtualizationService: virtualizationService,
+        virtualizationService: .testing(on: virtualization),
         installService: MockMacOSInstallService(),
         ipswService: MockIPSWService(),
         localImageInspector: MockLocalRestoreImageInspector(),

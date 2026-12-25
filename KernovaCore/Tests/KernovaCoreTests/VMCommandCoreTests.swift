@@ -16,40 +16,37 @@ struct VMCommandCoreTests {
     private let preferences = makeTestPreferences()
     private let scratch = TestScratchDirectory(prefix: "VMCommandCoreTests")
 
-    private typealias Harness = WiredCommandCore.Scripted<MockVirtualizationService>
-    /// A core whose virtualization service holds one operation suspended, so a
-    /// test can look at the world while a VZ call is still in flight.
-    private typealias SuspendingHarness = WiredCommandCore.Scripted<SuspendingMockVirtualizationService>
+    private typealias Harness = WiredCommandCore
 
     private func makeHarness(
-        virtualization: MockVirtualizationService = MockVirtualizationService(),
+        virtualization: FakeVMEngine = FakeVMEngine(),
         diskImages: MockDiskImageService = MockDiskImageService(),
         install: any MacOSInstallProviding = MockMacOSInstallService(),
         host: FakeVirtualizationHost = FakeVirtualizationHost(),
         clock: any EngineClock = makePlatformEngineClock()
     ) -> Harness {
-        Harness(
-            WiredCommandCore(
-                virtualization: virtualization, installService: install, diskImages: diskImages,
-                preferences: preferences, virtualizationHost: host, clock: clock))
+        WiredCommandCore(
+            virtualization: virtualization, installService: install, diskImages: diskImages,
+            preferences: preferences, virtualizationHost: host, clock: clock)
     }
 
-    private func makeSuspendingHarness(
-        clock: any EngineClock = makePlatformEngineClock()
-    ) -> SuspendingHarness {
-        SuspendingHarness(
-            WiredCommandCore(
-                virtualization: SuspendingMockVirtualizationService(), preferences: preferences, clock: clock))
+    /// A core whose bring-ups park as they ask for their machine, so a test can
+    /// look at the world while one is still in flight.
+    private func makeParkedBootHarness() -> (harness: Harness, boot: GatedStep) {
+        let harness = makeHarness()
+        let boot = GatedStep()
+        harness.virtualization.makeSessionGate = boot
+        return (harness, boot)
     }
 
     @discardableResult
-    private func makeInstance<Virtualization>(
-        in harness: WiredCommandCore.Scripted<Virtualization>, name: String = "Core VM",
+    private func makeInstance(
+        in harness: WiredCommandCore, name: String = "Core VM",
         lifecycle: VMLifecycle = .stopped, guestOS: VMGuestOS = .linux,
         snapshots: [VMSnapshot] = [], hostState: VMHostState = VMHostState(),
         mutate: (inout VMConfiguration) -> Void = { _ in }
     ) -> VMInstance {
-        harness.wired.register(
+        harness.register(
             name: name, lifecycle: lifecycle, guestOS: guestOS, snapshots: snapshots,
             hostState: hostState, mutate: mutate)
     }
@@ -78,7 +75,7 @@ struct VMCommandCoreTests {
             let harness = makeHarness()
             let instance = makeInstance(in: harness, lifecycle: live) { $0.networkEnabled = networkEnabled }
             let device = MockNetworkDeviceControl()
-            let context = instance.beginSessionContextForTesting()
+            let context = try #require(instance.sessionContext)
             let recovery = NetworkAttachmentCoordinator(
                 vmName: instance.name, device: device, interfaces: MockBridgedInterfaceProvider(),
                 linkObserver: MockNetworkLinkObserver(), vmnetNetworks: device.vmnetNetworks,
@@ -90,7 +87,7 @@ struct VMCommandCoreTests {
             recovery.activate()
             // The network went, and recovery's attempts with it.
             device.detach()
-            instance.activity.placeForTesting(lifecycle)
+            instance.place(lifecycle)
 
             let ending: Ending
             do {
@@ -116,19 +113,19 @@ struct VMCommandCoreTests {
         // automatically and a socket verb both reach the VM once its read
         // lands, and whichever runs first claims it. Both orders have to end
         // with the VM running.
-        let harness = makeSuspendingHarness()
+        let (harness, boot) = makeParkedBootHarness()
         let instance = makeInstance(in: harness, name: "Joining")
 
         let first = Task { @MainActor in
             try await harness.core.start(.id(instance.id), recovery: false, consent: .none)
         }
-        try await harness.virtualization.waitUntilSuspended()
+        try await boot.waitUntilEntered()
         #expect(instance.stateReport.operation == .starting)
 
         // The join is entered synchronously from the call below and parks with
         // its observation armed before the main actor is given up, so this
         // release cannot land ahead of it.
-        Task { @MainActor in harness.virtualization.resumeSuspended() }
+        Task { @MainActor in boot.release() }
         try await harness.core.start(.id(instance.id), recovery: false, consent: .none)
         _ = try await first.joined()
 
@@ -141,34 +138,34 @@ struct VMCommandCoreTests {
         // A different target than the boot in flight, so there is nothing to
         // join — the honest answer is that the VM is busy coming up. A macOS
         // guest, since a Linux one is refused Recovery whatever it is doing.
-        let harness = makeSuspendingHarness()
+        let (harness, boot) = makeParkedBootHarness()
         let instance = makeInstance(in: harness, name: "Booting", guestOS: .macOS)
 
         let first = Task { @MainActor in
             try await harness.core.start(.id(instance.id), recovery: false, consent: .none)
         }
-        try await harness.virtualization.waitUntilSuspended()
+        try await boot.waitUntilEntered()
 
         let error = try await #require(throws: CommandError.self) {
             try await harness.core.start(.id(instance.id), recovery: true, consent: .none)
         }
         #expect({ if case .busy = error { true } else { false } }())
 
-        harness.virtualization.resumeSuspended()
+        boot.release()
         _ = try await first.joined()
     }
 
     @Test("A resume arriving while a restore is in flight joins it")
     func resumeJoinsTheRestoreAlreadyInFlight() async throws {
-        let harness = makeSuspendingHarness()
+        let (harness, boot) = makeParkedBootHarness()
         let instance = makeInstance(in: harness, name: "Restoring", lifecycle: .suspended)
         try VMInstanceFixture.writeSaveFile(for: instance)
 
         let first = Task { @MainActor in try await harness.core.resume(.id(instance.id), consent: .none) }
-        try await harness.virtualization.waitUntilSuspended()
+        try await boot.waitUntilEntered()
         #expect(instance.stateReport.operation == .restoringSavedState)
 
-        Task { @MainActor in harness.virtualization.resumeSuspended() }
+        Task { @MainActor in boot.release() }
         try await harness.core.resume(.id(instance.id), consent: .none)
         try await first.joined()
 
@@ -373,12 +370,12 @@ struct VMCommandCoreTests {
         let prompt = try #require(error.confirmationPrompt)
         #expect(prompt.kind == .startBesideSharedMachineIdentity)
         #expect(prompt.title == "Resume \u{201C}Reverting\u{201D} with a Duplicate Machine ID?")
-        #expect(harness.virtualization.revertedSnapshots.isEmpty)
+        #expect(harness.machineFiles.restoredSnapshotIDs.isEmpty)
 
         try await harness.core.revertToSnapshot(
             .id(reverting.id), snapshot: snapshot.id,
             consent: Consent([.revertToSnapshot, .startBesideSharedMachineIdentity]))
-        #expect(harness.virtualization.revertedSnapshots.count == 1)
+        #expect(harness.machineFiles.restoredSnapshotIDs == [snapshot.id])
     }
 
     @Test("A force stop with no consent refuses, describing what confirming does")
@@ -486,10 +483,10 @@ struct VMCommandCoreTests {
         #expect(prompt.title == "Revert \u{201C}Ephemeral\u{201D} to \u{201C}Clean install\u{201D}?")
         #expect(prompt.confirmTitle == "Revert to Baseline")
         #expect(prompt.message.contains("is ephemeral, so it returns to"))
-        #expect(harness.virtualization.revertedSnapshots.isEmpty)
+        #expect(harness.machineFiles.restoredSnapshotIDs.isEmpty)
 
         try await harness.core.stop(.id(instance.id), disposition: .graceful, consent: .all, timeout: nil)
-        #expect(harness.virtualization.revertedSnapshots.map(\.id) == [baseline.id])
+        #expect(harness.machineFiles.restoredSnapshotIDs == [baseline.id])
     }
 
     @Test("A delete refuses as busy while a revert holds the VM")
@@ -497,8 +494,8 @@ struct VMCommandCoreTests {
         // The revert holds the VM from its admission, through the plan read
         // and the file copy, so the catalog's answer and the delete's own
         // refusal are one decision.
-        let harness = makeSuspendingHarness()
-        harness.virtualization.shouldSuspendOnRevert = true
+        let harness = makeHarness()
+        harness.machineFiles.holdStageRestore()
         let snapshot = VMSnapshot(name: "Clean install", macAddress: nil)
         let instance = makeInstance(
             in: harness, name: "Reverting", lifecycle: .suspended, snapshots: [snapshot])
@@ -509,7 +506,7 @@ struct VMCommandCoreTests {
             try await harness.core.revertToSnapshot(
                 .id(instance.id), snapshot: snapshot.id, consent: .all)
         }
-        try await harness.virtualization.waitUntilSuspended()
+        try await harness.machineFiles.waitUntilStagingRestore()
 
         #expect(!harness.library.capabilities.accepts(.delete, on: instance))
         let error = try await #require(throws: CommandError.self) {
@@ -519,7 +516,7 @@ struct VMCommandCoreTests {
         #expect({ if case .busy = error { true } else { false } }())
         #expect(harness.storage.deleteVMBundleCallCount == 0)
 
-        harness.virtualization.resumeSuspended()
+        harness.machineFiles.releaseStageRestore()
         try await revert.joined()
     }
 
@@ -613,7 +610,7 @@ struct VMCommandCoreTests {
         #expect(prompt.kind == .revertToSnapshot)
         #expect(prompt.confirmTitle == "Revert")
         #expect(prompt.alternatives.isEmpty)
-        #expect(harness.virtualization.revertedSnapshots.isEmpty)
+        #expect(harness.machineFiles.restoredSnapshotIDs.isEmpty)
     }
 
     // MARK: - Snapshots
@@ -798,7 +795,7 @@ struct VMCommandCoreTests {
 
     @Test("Two restarts owed to one shutdown bring the guest up once, and both succeed")
     func twoRestartsShareOneBoot() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.guestIgnoresShutdownRequest = true
         let clock = GatedEngineClock()
         let harness = makeHarness(virtualization: virtualization, clock: clock)
@@ -863,7 +860,7 @@ struct VMCommandCoreTests {
     private func makeCancelRestartFixture(
         _ state: CancelRestartState, ephemeral: Bool = false
     ) async throws -> CancelRestartFixture {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.guestIgnoresShutdownRequest = true
         virtualization.forceStopCompletes = false
         let harness = makeHarness(virtualization: virtualization)
@@ -1027,12 +1024,12 @@ struct VMCommandCoreTests {
 
     @Test("A stop settles on the power-off, not on the baseline revert behind it")
     func stopSettlesWhileAnEphemeralRevertIsStillWriting() async throws {
-        // The clock is already past the deadline the moment the wait arms, so a
-        // stop that waited for anything beyond the guest going down would refuse
+        // The revert stays parked until the stop has answered, so a stop that
+        // waited for anything beyond the guest going down would never return
         // here — an Ephemeral VM's revert is Kernova's own work, not a guest
         // that would not shut down.
-        let harness = makeSuspendingHarness(clock: TestEngineClock())
-        harness.virtualization.shouldSuspendOnRevert = true
+        let harness = makeHarness(clock: GatedEngineClock())
+        harness.machineFiles.holdStageRestore()
         let baseline = VMSnapshot(name: "Clean install", macAddress: nil)
         let instance = makeInstance(
             in: harness, name: "Ephemeral", lifecycle: .running(sessionID: UUID()),
@@ -1041,22 +1038,25 @@ struct VMCommandCoreTests {
         harness.storage.files.setSnapshotConfiguration(
             instance.configuration, id: baseline.id, at: instance.bundleURL)
 
-        try await harness.core.stop(
-            .id(instance.id), disposition: .graceful, consent: .none, timeout: 60)
+        let stop = Task { @MainActor in
+            try await harness.core.stop(
+                .id(instance.id), disposition: .graceful, consent: .none, timeout: 60)
+        }
+        _ = try await stop.joined()
 
         // The stop answered on the power-off; the revert it started is parked
         // mid-copy behind it.
-        try await harness.virtualization.waitUntilSuspended()
+        try await harness.machineFiles.waitUntilStagingRestore()
         #expect(!instance.hasLiveVirtualMachine)
         #expect(instance.isHeldByRevert)
 
-        harness.virtualization.resumeSuspended()
+        harness.machineFiles.releaseStageRestore()
         try await waitForChange { !instance.isHeldByRevert }
     }
 
     @Test("A pause landing mid-wait is not the power-off a stop is waiting for")
     func stopIsNotSettledByAPauseWhileItWaits() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.guestIgnoresShutdownRequest = true
         let clock = GatedEngineClock()
         let harness = makeHarness(virtualization: virtualization, clock: clock)
@@ -1089,7 +1089,7 @@ struct VMCommandCoreTests {
 
     @Test("A Force Stop's deadline expires on a process that hasn't ended; every refusal meanwhile says how to end it")
     func forceStopDeadlineCarriesTheProcessEnd() async throws {
-        let virtualization = MockVirtualizationService()
+        let virtualization = FakeVMEngine()
         virtualization.forceStopCompletes = false
         let harness = makeHarness(virtualization: virtualization, clock: TestEngineClock())
         let session = UUID()

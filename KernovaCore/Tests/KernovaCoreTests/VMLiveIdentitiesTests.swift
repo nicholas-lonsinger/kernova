@@ -21,7 +21,7 @@ struct VMLiveIdentitiesTests {
             $0.genericMachineIdentifierData = identity
         }
 
-        first.activity.placeForTesting(
+        first.place(
             .operating(.bringUp(.guestStart(.starting(recovery: false))), from: .stopped))
 
         // No session exists yet on either side: the operation alone is what

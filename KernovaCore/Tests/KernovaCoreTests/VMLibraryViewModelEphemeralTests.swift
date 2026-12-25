@@ -17,7 +17,7 @@ struct VMLibraryViewModelEphemeralTests {
     private struct Harness {
         let viewModel: VMLibraryViewModel
         let storage: MockVMStorageService
-        let virtualization: MockVirtualizationService
+        let machineFiles: MockVMBundleMachineFiles
         let instance: VMInstance
         let baseline: VMSnapshot
         let later: VMSnapshot
@@ -61,7 +61,6 @@ struct VMLibraryViewModelEphemeralTests {
     /// it.
     private func makeHarness(unsettled: Bool = false) async throws -> Harness {
         let storage = MockVMStorageService()
-        let virtualization = MockVirtualizationService()
         let snapshots = MockVMBundleMachineFiles()
 
         let seeded = try seedVM(named: "Throwaway", storage: storage, unsettled: unsettled)
@@ -71,7 +70,7 @@ struct VMLibraryViewModelEphemeralTests {
             diskImageService: MockDiskImageService(),
             machineFiles: snapshots,
             virtualizationHost: FakeVirtualizationHost(),
-            virtualizationService: virtualization,
+            virtualizationService: .testing(),
             installService: MockMacOSInstallService(),
             ipswService: MockIPSWService(),
             localImageInspector: MockLocalRestoreImageInspector(),
@@ -91,15 +90,17 @@ struct VMLibraryViewModelEphemeralTests {
         await viewModel.library.loadVMs()
         let instance = try #require(
             viewModel.instances.first { $0.configuration.id == seeded.config.id })
-        if !unsettled { instance.activity.placeForTesting(.running(sessionID: UUID())) }
+        if !unsettled { instance.place(.running(sessionID: UUID())) }
 
         return Harness(
-            viewModel: viewModel, storage: storage, virtualization: virtualization,
+            viewModel: viewModel, storage: storage, machineFiles: snapshots,
             instance: instance, baseline: seeded.baseline, later: seeded.later)
     }
 
-    /// Awaits every revert a power-off started, if it started any.
+    /// Awaits the guest's power-off and every revert it started, if it started
+    /// any.
     private func settleEphemeralRevert(_ harness: Harness) async throws {
+        try await waitForChange { !harness.instance.hasLiveVirtualMachine }
         try await harness.viewModel.library.waitForRevertsToSettle()
     }
 
@@ -133,7 +134,7 @@ struct VMLibraryViewModelEphemeralTests {
         await harness.viewModel.stop(instance)
         try await settleEphemeralRevert(harness)
 
-        #expect(harness.virtualization.revertedSnapshots == [harness.baseline])
+        #expect(harness.machineFiles.restoredSnapshotIDs == [harness.baseline.id])
         #expect(instance.configuration.displayAutoResizes == capturedAutoResizes)
         #expect(instance.hostState == editedHostState)
         #expect(harness.storage.hostStates[instance.bundleURL] == editedHostState)
@@ -142,7 +143,7 @@ struct VMLibraryViewModelEphemeralTests {
     @Test("A baseline revert that fails surfaces the error")
     func failedBaselineRevertSurfacesTheError() async throws {
         let harness = try await makeHarness()
-        harness.virtualization.revertToSnapshotError = VMSnapshotError.snapshotMissingSavedState
+        harness.machineFiles.setStageRestoreError(VMSnapshotError.snapshotMissingSavedState)
 
         await harness.viewModel.stop(harness.instance)
         try await settleEphemeralRevert(harness)
@@ -160,7 +161,7 @@ struct VMLibraryViewModelEphemeralTests {
         let harness = try await makeHarness(unsettled: true)
         try await settleEphemeralRevert(harness)
 
-        #expect(harness.virtualization.revertedSnapshots == [harness.baseline])
+        #expect(harness.machineFiles.restoredSnapshotIDs == [harness.baseline.id])
         #expect(!harness.instance.hostState.hasUnsettledSession)
         #expect(harness.instance.status == .suspended)
         #expect(!harness.instance.activity.holdsRunLock)
