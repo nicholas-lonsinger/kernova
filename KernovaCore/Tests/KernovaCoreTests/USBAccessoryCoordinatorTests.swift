@@ -180,7 +180,7 @@ struct USBAccessoryCoordinatorTests {
     ) async throws {
         try await instance.activity.launchedCapture(.live) { context in
             let ending = await VMLiveStateCapture.captureWarm(
-                context.operation, session: MockSnapshotSession(guestState: .running),
+                context, session: MockSnapshotSession(guestState: .running),
                 prepare: {}, savingStateTo: { _ in URL(filePath: "/var/empty/save.vzvmsave") }, copy: { _ in })
             service.accessories.removeAll()
             try await gate?.pass()

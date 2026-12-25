@@ -19,20 +19,22 @@ package enum VMLiveStateCapture {
     /// (``handingBackOnFailure(_:session:_:)``), which leaves whatever
     /// `prepare` laid down for the caller to discard.
     package static func captureWarm<Prepared: Sendable>(
-        _ context: borrowing VMOperationContext, session: any VMSnapshotSessionOperating,
+        _ capture: borrowing VMCaptureContext, session: any VMSnapshotSessionOperating,
         prepare: () async throws -> Prepared,
         savingStateTo saveFileURL: (Prepared) -> URL,
         copy: (Prepared) async throws -> Void
     ) async -> VMOperationEnding<Void> {
-        await handingBackOnFailure(context, session: session) { wasRunning in
+        await handingBackOnFailure(capture.operation, session: session) { wasRunning in
             let prepared = try await prepare()
-            try await writeState(context, session: session, to: saveFileURL(prepared))
+            try await writeState(capture.operation, session: session, to: saveFileURL(prepared))
             try await copy(prepared)
             // Conditional because `resumeIfPaused` reads VZ's `state`, which
             // does not say who paused the guest: one the user paused stays
             // paused. A session that ended while the disks copied left a
             // complete capture, and nothing to resume.
-            if wasRunning, context.sessionID != nil { try await context.resumeGuestIfPaused(session) }
+            if wasRunning, capture.operation.sessionID != nil {
+                try await capture.operation.resumeGuestIfPaused(session)
+            }
             return .rest(.live, ())
         }
     }

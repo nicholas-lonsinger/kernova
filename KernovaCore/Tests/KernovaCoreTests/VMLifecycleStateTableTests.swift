@@ -202,7 +202,7 @@ struct VMLifecycleStateTableTests {
         // A live capture of the paused guest leaves it paused throughout.
         try await instance.activity.launchedCapture(.live) { capture in
             await VMLiveStateCapture.captureWarm(
-                capture.operation, session: MockSnapshotSession(guestState: .paused),
+                capture, session: MockSnapshotSession(guestState: .paused),
                 prepare: {
                     try await sim.check(
                         Expected(
@@ -233,7 +233,7 @@ struct VMLifecycleStateTableTests {
         }
         try await instance.activity.launchedCapture(.live) { capture in
             await VMLiveStateCapture.captureWarm(
-                capture.operation, session: MockSnapshotSession(guestState: .running),
+                capture, session: MockSnapshotSession(guestState: .running),
                 prepare: {
                     try await sim.check(
                         Expected(

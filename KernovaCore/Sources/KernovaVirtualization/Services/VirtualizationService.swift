@@ -241,7 +241,7 @@ package final class VirtualizationService {
         let snapshotID = snapshot.id
 
         let captured = await VMLiveStateCapture.captureWarm(
-            capture.operation, session: session,
+            capture, session: session,
             prepare: {
                 try await capture.operation.bundle.prepareSnapshot(
                     snapshotID, configuration: configuration)
@@ -295,7 +295,7 @@ package final class VirtualizationService {
             throw VirtualizationError.noVirtualMachine
         }
         let ending = await VMLiveStateCapture.captureWarm(
-            context.operation, session: session, prepare: prepare,
+            context, session: session, prepare: prepare,
             savingStateTo: { saveFileURL }, copy: copy)
         switch ending {
         case .failed(_, let error):

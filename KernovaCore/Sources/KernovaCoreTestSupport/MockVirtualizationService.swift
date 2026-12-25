@@ -197,7 +197,7 @@ final class MockVirtualizationService: VirtualizationProviding {
             ?? MockSnapshotSession(
                 guestState: instance.lifecycle.guestIsPaused ? .paused : .running, writesStateFile: true)
         return await VMLiveStateCapture.captureWarm(
-            context.operation, session: session, prepare: prepare,
+            context, session: session, prepare: prepare,
             savingStateTo: { saveFileURL }, copy: copy)
     }
 
