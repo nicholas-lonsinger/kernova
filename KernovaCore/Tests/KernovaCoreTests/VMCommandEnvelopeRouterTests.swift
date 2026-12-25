@@ -105,6 +105,20 @@ struct VMCommandEnvelopeRouterTests {
                 == .refused(.unsupportedProtocolVersion(peer: 13, expected: VMCommandRequest.currentProtocolVersion)))
     }
 
+    // MARK: - Quit
+
+    @Test("A quit that is called off is answered with the failure that called it off")
+    func calledOffQuitAnswersItsFailure() async throws {
+        let harness = makeHarness()
+        let ended = VMOutcome()
+        ended.resolve(.failure(CommandError.operationFailed(verb: .quit, message: "Not suspended.")))
+        harness.wired.core.requestQuit = { .accepted(ended) }
+
+        let response = try await harness.transport.send(.quit)
+
+        #expect(response.failure == .operationFailed(verb: .quit, message: "Not suspended.", recovery: nil))
+    }
+
     // MARK: - Refusals
 
     @Test("A destructive verb with no consent comes back as the prompt to gather")

@@ -8,12 +8,12 @@ import KernovaCore
 extension AppTerminationController {
     /// A controller wired to the process's own Apple Event manager, running
     /// applications and `NSApp`.
-    convenience init(viewModel: VMLibraryViewModel, residency: any SoftQuitHosting) {
+    convenience init(viewModel: VMLibraryViewModel, residency: any QuitHosting) {
         self.init(
             viewModel: viewModel, residency: residency, pendingQuitEvent: Self.currentQuitEvent,
             senderProbe: .runningProcesses,
             terminate: { NSApp.terminate(nil) },
-            replyToTermination: { NSApp.reply(toApplicationShouldTerminate: true) })
+            replyToTermination: { NSApp.reply(toApplicationShouldTerminate: $0) })
     }
 
     /// Whether `event` is the Standard Suite's quit.

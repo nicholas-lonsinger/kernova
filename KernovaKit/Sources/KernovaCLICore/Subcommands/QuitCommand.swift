@@ -14,7 +14,8 @@ extension KernovaCommand {
                 + "the one verb that never starts it. Returns once Kernova has exited and macOS no "
                 + "longer lists it, so it can be opened again straight away by any means. The wait "
                 + "for macOS lasts at most \(Int(AppRegistryWait.defaultDeadline)) seconds after "
-                + "Kernova exits.")
+                + "Kernova exits. Fails, leaving Kernova running, when a virtual machine can't be "
+                + "suspended.")
 
         /// The options every subcommand carries. Quit acts on none of them; it
         /// carries the group so every verb accepts the same flags.
@@ -29,10 +30,10 @@ extension KernovaCommand {
             try client.post(.quit)
             let answer = try client.nextFrame()
             try Self.outcome(for: answer)
-            // `ok` only means the quit was accepted — the save pass still has to
-            // run. Exiting here would let `kernova quit && kernova start x`
-            // reach the dying instance, or spend the whole connect deadline
-            // against one on its way out.
+            // `ok` means every VM was saved, not that the process has exited.
+            // Exiting here would let `kernova quit && kernova start x` reach
+            // the dying instance, or spend the whole connect deadline against
+            // one on its way out.
             if answer != nil { try Self.awaitExit(of: client) }
             // An expired wait is still a successful quit: Kernova has exited,
             // and only the reopen the wait clears the way for is not promised.
@@ -41,9 +42,9 @@ extension KernovaCommand {
 
         /// Reads the answer a quit gets, treating end-of-stream as success.
         ///
-        /// The app encodes its `ok` before termination begins, but a client can
-        /// still find the connection closed first — the process it just asked
-        /// to leave is leaving. Only an answer that carries a refusal is one.
+        /// A client can find the connection closed before the app's `ok` reaches
+        /// it — the process it asked to leave is leaving. Only an answer that
+        /// carries an error is one.
         static func outcome(for answer: VMCommandResponse?) throws {
             guard let answer else { return }
             _ = try answer.payload()
@@ -54,7 +55,7 @@ extension KernovaCommand {
         /// socket earlier, so the hang-up means the process is gone.
         ///
         /// Anything the app says in the meantime is read and dropped: the quit
-        /// has been accepted, and the only thing left to wait for is the socket
+        /// has succeeded, and the only thing left to wait for is the socket
         /// going away.
         static func awaitExit(of client: VMCommandClient) throws {
             while try client.nextFrame() != nil {}

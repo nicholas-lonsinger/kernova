@@ -121,9 +121,18 @@ package final class VMLibraryViewModel {
 
     package var quitMustWaitOut: Bool { library.quitMustWaitOut }
 
-    package func beginTermination() { library.beginTermination() }
+    @discardableResult
+    func beginTermination(relaunches: Bool) -> VMLibrary.TerminationAttempt {
+        library.beginTermination(relaunches: relaunches)
+    }
 
-    package func finishTerminationSaves() { library.finishTerminationSaves() }
+    func joinTermination(relaunches: Bool) { library.joinTermination(relaunches: relaunches) }
+
+    func finishTerminationSaves() { library.finishTerminationSaves() }
+
+    func callOffTermination(_ failure: any Error) { library.callOffTermination(failure) }
+
+    func settleCalledOffTermination() { library.settleCalledOffTermination() }
 
     /// ``VMLibrary/startLibrary()``, answering the VMs its read found marked
     /// to start automatically.
@@ -1246,13 +1255,6 @@ package final class VMLibraryViewModel {
     /// Suspends a VM for the termination save pass, throwing on failure.
     package func saveForTermination(_ instance: VMInstance) async throws {
         try await commandsLeavingEditsOpen.suspend(instance, origin: .terminationSave)
-    }
-
-    /// Force-stops a VM, throwing on failure — the termination save pass's
-    /// fallback for a save that failed and left the guest live.
-    package func tryForceStop(_ instance: VMInstance) async throws {
-        try await commandsLeavingEditsOpen.stop(
-            .id(instance.id), disposition: .force, consent: Consent([.forceStop]), timeout: nil)
     }
 
     // MARK: - Snapshots

@@ -623,8 +623,11 @@ final class AppResidencyController: WindowResidencyHosting {
     }
 }
 
-// MARK: - SoftQuitHosting
+// MARK: - QuitHosting
 
-/// Where a downgraded quit lands: ``closeGUIForSoftQuit()`` is the whole
-/// conformance.
-extension AppResidencyController: SoftQuitHosting {}
+extension AppResidencyController: QuitHosting {
+    func surfaceCalledOffQuit() {
+        prepareForExternalSurface()
+        presentSummonedInterface()
+    }
+}
