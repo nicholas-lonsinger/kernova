@@ -5,14 +5,15 @@ import KernovaLogging
 import KernovaVirtualization
 import Virtualization
 
-/// The `VZVirtualMachineView` properties Kernova drives from a VM's settings,
-/// carried together so both display hosts write the same set.
+/// What a VM's settings ask of the view showing its display, carried together
+/// so both display hosts write the same set.
 struct VMDisplayViewSettings: Equatable {
     /// Whether the guest reconfigures its display to follow the view as it is
     /// resized.
     var automaticallyReconfiguresDisplay: Bool
-    /// Whether system hot keys reach the guest instead of the host.
-    var capturesSystemKeys: Bool
+    /// Whether system hot keys reach the guest instead of the host while the
+    /// display has the keyboard.
+    var sendsSystemKeysWhileFocused: Bool
 }
 
 /// Pure AppKit view containing the VM's screen (``VMDisplayMachineView``) with built-in pause and
@@ -91,11 +92,10 @@ final class VMDisplayBackingView: NSView {
     private static let promisedItemTypes: [NSPasteboard.PasteboardType] =
         NSFilePromiseReceiver.readableDraggedTypes.map { .init($0) }
 
-    /// What was last written to `machineView`, so ``apply(_:)`` touches a
-    /// framework property only when its value actually changes — a distinction
-    /// `automaticallyReconfiguresDisplay` makes: `VZVirtualMachineView.h` says
-    /// setting it on a second view targeting the same display turns it off on
-    /// the first.
+    /// What was last written to `machineView`, so ``apply(_:)`` sets
+    /// `automaticallyReconfiguresDisplay` only when its value actually changes:
+    /// `VZVirtualMachineView.h` says setting it on a second view targeting the
+    /// same display turns it off on the first.
     ///
     /// `nil` until the first pass, which is what lets the view start from VZ's
     /// own defaults instead of a copy of them kept here.
@@ -206,9 +206,7 @@ final class VMDisplayBackingView: NSView {
             machineView.automaticallyReconfiguresDisplay =
                 settings.automaticallyReconfiguresDisplay
         }
-        if settings.capturesSystemKeys != appliedSettings?.capturesSystemKeys {
-            machineView.capturesSystemKeys = settings.capturesSystemKeys
-        }
+        machineView.sendsSystemKeysWhileFocused = settings.sendsSystemKeysWhileFocused
         appliedSettings = settings
         if reconfiguringChanged {
             reportFollowing()
