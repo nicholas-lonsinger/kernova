@@ -5,14 +5,15 @@ import KernovaLogging
 import KernovaVirtualization
 import Virtualization
 
-/// The `VZVirtualMachineView` properties Kernova drives from a VM's settings,
-/// carried together so both display hosts write the same set.
+/// What a VM's settings ask of the view showing its display, carried together
+/// so both display hosts write the same set.
 struct VMDisplayViewSettings: Equatable {
     /// Whether the guest reconfigures its display to follow the view as it is
     /// resized.
     var automaticallyReconfiguresDisplay: Bool
-    /// Whether system hot keys reach the guest instead of the host.
-    var capturesSystemKeys: Bool
+    /// Whether system hot keys reach the guest instead of the host while the
+    /// display has the keyboard.
+    var sendsSystemKeysWhileFocused: Bool
 }
 
 /// Pure AppKit view containing the VM's screen (``VMDisplayMachineView``) with built-in pause and
@@ -206,9 +207,7 @@ final class VMDisplayBackingView: NSView {
             machineView.automaticallyReconfiguresDisplay =
                 settings.automaticallyReconfiguresDisplay
         }
-        if settings.capturesSystemKeys != appliedSettings?.capturesSystemKeys {
-            machineView.capturesSystemKeys = settings.capturesSystemKeys
-        }
+        machineView.sendsSystemKeysWhileFocused = settings.sendsSystemKeysWhileFocused
         appliedSettings = settings
         if reconfiguringChanged {
             reportFollowing()

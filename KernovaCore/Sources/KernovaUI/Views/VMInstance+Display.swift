@@ -4,14 +4,13 @@ import KernovaCore
 
 /// AppKit-surface properties derived from a VM's status.
 extension VMInstance {
-    /// The `VZVirtualMachineView` properties this VM's display should carry
-    /// right now.
+    /// What this VM's settings ask of the view showing its display right now.
     ///
     /// The one derivation of the set, so the inline display and the display
     /// window cannot disagree — and reading it inside an observation `track`
     /// closure registers exactly what it depends on, `displayMode` included.
     var displayViewSettings: VMDisplayViewSettings {
-        let capturesSystemKeys =
+        let sendsSystemKeysWhileFocused =
             switch hostState.systemKeyForwarding {
             case .never: false
             case .fullscreenOnly: isInFullscreen
@@ -19,7 +18,7 @@ extension VMInstance {
             }
         return VMDisplayViewSettings(
             automaticallyReconfiguresDisplay: configuration.displayAutoResizes,
-            capturesSystemKeys: capturesSystemKeys)
+            sendsSystemKeysWhileFocused: sendsSystemKeysWhileFocused)
     }
 
     /// The overlays this VM's display carries now: the operation covering it

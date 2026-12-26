@@ -71,6 +71,12 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
     /// guest with no catcher loses the drag once it is taken.
     private static let departureMargin: CGFloat = 24
 
+    /// Whether the guest gets system hot keys while this view has the
+    /// keyboard: what the VM's setting asks for now.
+    var sendsSystemKeysWhileFocused = false {
+        didSet { captureSystemKeysWhileFocused() }
+    }
+
     /// The machine this view has had the keyboard for.
     private weak var machineGivenKeyboard: VZVirtualMachine?
 
@@ -161,7 +167,7 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
         return !bounds.insetBy(dx: -Self.departureMargin, dy: -Self.departureMargin).contains(point)
     }
 
-    // MARK: - First keyboard focus
+    // MARK: - Keyboard
 
     /// Called by whoever gives this view its machine or takes it away.
     ///
@@ -188,11 +194,26 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
             ? nil
             : HostNotification(center: .default, name: NSWindow.didBecomeKeyNotification)
                 .observe { [weak self] in self?.keyboardStateChanged() }
+        captureSystemKeysWhileFocused()
     }
 
-    /// Records the machine as given the keyboard while this view holds it, by
-    /// whatever route, and otherwise sees to it that it is.
+    /// Has the framework take system hot keys only while this view is first
+    /// responder.
+    private func captureSystemKeysWhileFocused() {
+        // With the property left on, `VZVirtualMachineView` goes on sending the
+        // guest ⌘Q and ⌥⌘Q after it stops being first responder, hidden
+        // included, until its window stops being key: observed on macOS 27.3.1
+        // with an Ubuntu 26.04.1 guest (2026-12-25); not documented —
+        // `VZVirtualMachineView.h` says only that the property sends "certain
+        // system hot keys" to the guest.
+        capturesSystemKeys = sendsSystemKeysWhileFocused && window?.firstResponder === self
+    }
+
+    /// Follows the keyboard with the system-key capture, records the machine
+    /// as given the keyboard while this view holds it, by whatever route, and
+    /// otherwise sees to it that it is.
     private func keyboardStateChanged() {
+        captureSystemKeysWhileFocused()
         if window?.firstResponder === self {
             machineGivenKeyboard = virtualMachine
         } else if virtualMachine !== machineGivenKeyboard {
