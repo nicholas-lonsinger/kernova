@@ -186,7 +186,7 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
     /// Follows the first responder of the window this view is in, and which
     /// window is key.
     private func followKeyboard() {
-        firstResponderObservation = window?.observe(\.firstResponder, options: [.initial]) { [weak self] _, _ in
+        firstResponderObservation = window?.observe(\.firstResponder) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.keyboardStateChanged() }
         }
         keyWindowObservation =
@@ -194,7 +194,7 @@ class VMDisplayMachineView: VZVirtualMachineView, GuestDragDisplay {
             ? nil
             : HostNotification(center: .default, name: NSWindow.didBecomeKeyNotification)
                 .observe { [weak self] in self?.keyboardStateChanged() }
-        captureSystemKeysWhileFocused()
+        keyboardStateChanged()
     }
 
     /// Has the framework take system hot keys only while this view is first
